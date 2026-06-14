@@ -1,0 +1,158 @@
+import React, { useRef } from 'react'
+import { useApp } from '../context/AppContext'
+import { api } from '../api'
+
+export default function TabBar() {
+  const { state, dispatch } = useApp()
+  const { tabs, tabOrder, activeKey, usageData } = state
+  const dragKey = useRef(null)
+  const dragHoldTimer = useRef(null)
+  const dragStartX = useRef(0)
+  const dragStartY = useRef(0)
+
+  function switchTab(key) {
+    dispatch({ type: 'SWITCH_TAB', key })
+  }
+
+  function closeTab(key) {
+    const tb = tabs[key]
+    if (!tb) return
+    if (tb.busy && !confirm('Esta aba está ocupada (Claude trabalhando). Fechar mesmo assim?')) return
+    api('/api/close', { path: tb.path }).catch(() => {})
+  }
+
+  function newTab() {
+    dispatch({ type: 'SET_OPENING_NEW', value: true })
+    dispatch({ type: 'SET_SCREEN', screen: 'picker' })
+  }
+
+  function onDragOver(overKey) {
+    if (!dragKey.current || dragKey.current === overKey) return
+    const newOrder = tabOrder.filter(k => k !== dragKey.current)
+    const idx = newOrder.indexOf(overKey)
+    newOrder.splice(idx, 0, dragKey.current)
+    if (newOrder.join() !== tabOrder.join()) {
+      dispatch({ type: 'TAB_REORDER', tabOrder: newOrder })
+    }
+  }
+
+  function startTouchDrag(e, key) {
+    const t = e.touches[0]
+    dragStartX.current = t.clientX
+    dragStartY.current = t.clientY
+    dragHoldTimer.current = setTimeout(() => {
+      dragKey.current = key
+      // force re-render via a no-op dispatch — the component will re-render
+      dispatch({ type: 'TAB_REORDER', tabOrder: [...tabOrder] })
+      try { navigator.vibrate && navigator.vibrate(30) } catch (_) {}
+    }, 250)
+  }
+
+  React.useEffect(() => {
+    function handleTouchMove(e) {
+      if (!dragKey.current) {
+        if (dragHoldTimer.current && e.touches.length) {
+          const t = e.touches[0]
+          if (Math.abs(t.clientX - dragStartX.current) > 8 || Math.abs(t.clientY - dragStartY.current) > 8) {
+            clearTimeout(dragHoldTimer.current)
+            dragHoldTimer.current = null
+          }
+        }
+        return
+      }
+      e.preventDefault()
+      const t = e.touches[0]
+      const tabEls = [...document.querySelectorAll('.tab')]
+      let insertBefore = null
+      for (const el of tabEls) {
+        if (el.dataset.key === dragKey.current) continue
+        const r = el.getBoundingClientRect()
+        if (t.clientX < r.left + r.width / 2) { insertBefore = el.dataset.key; break }
+      }
+      const newOrder = tabOrder.filter(k => k !== dragKey.current)
+      if (insertBefore) { newOrder.splice(newOrder.indexOf(insertBefore), 0, dragKey.current) }
+      else { newOrder.push(dragKey.current) }
+      if (newOrder.join() !== tabOrder.join()) {
+        dispatch({ type: 'TAB_REORDER', tabOrder: newOrder })
+      }
+    }
+
+    function handleTouchEnd() {
+      clearTimeout(dragHoldTimer.current)
+      dragHoldTimer.current = null
+      if (dragKey.current) {
+        dragKey.current = null
+        dispatch({ type: 'TAB_REORDER', tabOrder: [...tabOrder] })
+      }
+    }
+
+    document.addEventListener('touchmove', handleTouchMove, { passive: false })
+    document.addEventListener('touchend', handleTouchEnd)
+    return () => {
+      document.removeEventListener('touchmove', handleTouchMove)
+      document.removeEventListener('touchend', handleTouchEnd)
+    }
+  }, [tabOrder, dispatch])
+
+  if (tabOrder.length === 0) return null
+
+  return (
+    <div className="tabbar on">
+      {tabOrder.map(k => {
+        const tb = tabs[k]
+        if (!tb) return null
+        const isActive = k === activeKey
+        const isDragging = k === dragKey.current
+        const hasAlert = tb.permId && !isActive
+
+        let cls = 'tab'
+        if (isActive) cls += ' active'
+        if (hasAlert) cls += ' alert'
+        if (isDragging) cls += ' dragging'
+
+        let pre = ''
+        if (tb.busy) pre = '⏳ '
+        else if (tb.unread && !isActive) pre = '🟢 '
+        else if (tb.permId && !isActive) pre = '⚠ '
+
+        const tabCost = (usageData.tab_usd || {})[k]
+
+        return (
+          <div
+            key={k}
+            className={cls}
+            data-key={k}
+            draggable
+            onClick={() => { if (!dragKey.current) switchTab(k) }}
+            onDragStart={e => {
+              dragKey.current = k
+              e.dataTransfer.effectAllowed = 'move'
+              setTimeout(() => dispatch({ type: 'TAB_REORDER', tabOrder: [...tabOrder] }), 0)
+            }}
+            onDragOver={e => { e.preventDefault(); onDragOver(k) }}
+            onDrop={e => e.preventDefault()}
+            onDragEnd={() => { dragKey.current = null; dispatch({ type: 'TAB_REORDER', tabOrder: [...tabOrder] }) }}
+            onTouchStart={e => startTouchDrag(e, k)}
+          >
+            <span className="tlabel">{pre + tb.name}</span>
+            {tabCost > 0 && (
+              <span className="tcost" title="Custo desta sessão">
+                {'$' + tabCost.toFixed(4)}
+              </span>
+            )}
+            <button
+              className="tclose"
+              title="Abrir pasta no Explorer"
+              onClick={e => { e.stopPropagation(); api('/api/open_folder', { path: tb.path }).catch(() => {}) }}
+            >📂</button>
+            <button
+              className="tclose"
+              onClick={e => { e.stopPropagation(); if (!dragKey.current) closeTab(k) }}
+            >✕</button>
+          </div>
+        )
+      })}
+      <button className="tadd" title="Nova aba" onClick={newTab}>＋</button>
+    </div>
+  )
+}

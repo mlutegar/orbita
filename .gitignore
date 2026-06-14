@@ -1,0 +1,17 @@
+# Python
+__pycache__/
+*.log
+
+# Node
+frontend/node_modules/
+
+# Vite build output (gerado por npm run build)
+static/assets/
+
+# Dados locais
+claude_web_recents.json
+claude_web_transcripts.json
+claude_web_usage.json
+claude_web_url.txt
+claude_chat_recents.json
+claude_chat.log

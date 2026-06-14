@@ -91,8 +91,9 @@ import webbrowser
 import urllib.request
 
 from starlette.applications import Starlette
-from starlette.routing import Route
+from starlette.routing import Mount, Route
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse
+from starlette.staticfiles import StaticFiles
 from starlette.datastructures import UploadFile
 from sse_starlette.sse import EventSourceResponse
 
@@ -1138,6 +1139,7 @@ routes = [
     Route("/api/events", api_events),
     Route("/api/config", api_config_get, methods=["GET"]),
     Route("/api/config", api_config_post, methods=["POST"]),
+    Mount("/assets", StaticFiles(directory=os.path.join(_HERE, "static", "assets"))),
 ]
 
 
