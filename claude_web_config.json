@@ -1,0 +1,24 @@
+{
+  "backend": "claude",
+  "auto_aprovar": "tudo",
+  "ntfy_topic": "mlute-claude-7q2x9k",
+  "ntfy_server": "https://ntfy.sh",
+  "notify_on_permission": true,
+  "notify_on_done": true,
+  "project_folders": [
+    "C:\\Users\\mlute\\gerenciar_claude_no_iphone"
+  ],
+  "scan_roots": [
+    "C:\\Users\\mlute\\PycharmProjects"
+  ],
+  "quick_prompts": [
+    "📱 Rode pro celular: inicie o servidor de desenvolvimento deste projeto escutando em 0.0.0.0 (todas as interfaces de rede), nao apenas localhost, para eu acessar do celular pelo Tailscale. Detecte o framework e use a flag certa (Vite/npm: npm run dev -- --host 0.0.0.0; Next.js: next dev -H 0.0.0.0; Vue CLI: --host 0.0.0.0; Create React App: defina HOST=0.0.0.0; Python http.server: --bind 0.0.0.0; uvicorn/flask: host 0.0.0.0). Quando subir, me diga a URL.",
+    "💻 Rode no computador: inicie o servidor de desenvolvimento deste projeto no localhost normal (sem expor na rede), para eu acessar aqui no PC. Detecte o framework e use o comando padrao (Vite/npm: npm run dev; Next.js: next dev; Vue CLI: npm run serve; Create React App: npm start; Python http.server: python -m http.server; uvicorn/flask: host 127.0.0.1). Quando subir, me diga a URL (http://localhost:porta).",
+    "continue",
+    "explique o que voce acabou de fazer",
+    "rode os testes",
+    "faca commit das mudancas com uma boa mensagem",
+    "resuma o estado atual do projeto"
+  ],
+  "gemini_api_key": ""
+}
