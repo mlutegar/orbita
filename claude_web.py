@@ -368,6 +368,7 @@ class State:
         self.recents = load_recents()
         self.usage = load_usage()  # historico total em disco
         self.session_usd = 0.0     # gasto nesta execucao do servidor (zera ao reiniciar)
+        self.tab_usd = {}          # key -> custo acumulado nesta sessao por aba
         # Aprovacao automatica LIGADA/DESLIGADA em tempo real (botao no celular).
         # Quando LIGADA, usa o modo configurado em AUTO_APROVAR.
         # Quando DESLIGADA, pergunta APROVAR/NEGAR para tudo (exceto leitura).
@@ -573,6 +574,7 @@ async def open_session(cwd):
         # atualiza recentes
         S.recents = [cwd] + [p for p in S.recents if norm(p) != key]
         save_recents(S.recents)
+        save_open_tabs()
         # restaura o historico salvo deste projeto (abre/foca a aba no celular)
         broadcast({"type": "load", "key": key, "name": name, "path": cwd,
                    "busy": S.busy.get(key, False),
@@ -633,6 +635,7 @@ async def run_send(text, path, display_text=None):
         if cost:
             import datetime
             S.session_usd += cost
+            S.tab_usd[key] = S.tab_usd.get(key, 0.0) + cost
             S.usage["total_usd"] = S.usage.get("total_usd", 0.0) + cost
             pname = proj_name(S.paths.get(key, key))
             S.usage.setdefault("by_project", {})[pname] = \
@@ -645,7 +648,8 @@ async def run_send(text, path, display_text=None):
                        "session_usd": S.session_usd,
                        "total_usd": S.usage["total_usd"],
                        "by_project": S.usage["by_project"],
-                       "by_day": S.usage["by_day"]})
+                       "by_day": S.usage["by_day"],
+                       "tab_usd": S.tab_usd})
         if NOTIFY_ON_DONE and completed:
             preview = last_text.strip().replace("\n", " ")
             if len(preview) > 180:
@@ -864,7 +868,9 @@ async def api_close(request):
     S.paths.pop(key, None)
     S.weburls.pop(key, None)
     S.transcripts.pop(key, None)
+    S.tab_usd.pop(key, None)
     broadcast({"type": "closed", "key": key})
+    save_open_tabs()
     return JSONResponse({"ok": True})
 
 
@@ -967,7 +973,8 @@ async def api_events(request):
                                        "session_usd": S.session_usd,
                                        "total_usd": S.usage.get("total_usd", 0.0),
                                        "by_project": S.usage.get("by_project", {}),
-                                       "by_day": S.usage.get("by_day", {})})}
+                                       "by_day": S.usage.get("by_day", {}),
+                                       "tab_usd": S.tab_usd})}
             # Reenvia permissoes que ficaram pendentes (ex.: o celular estava
             # com a tela bloqueada e perdeu o evento). Assim o botao reaparece.
             for rid, info in list(S.pending_info.items()):
@@ -1132,7 +1139,43 @@ routes = [
     Route("/api/config", api_config_get, methods=["GET"]),
     Route("/api/config", api_config_post, methods=["POST"]),
 ]
-app = Starlette(routes=routes)
+
+
+def save_open_tabs():
+    """Persiste a lista de abas abertas no config para restaurar apos reinicio."""
+    cfg_path = os.path.join(_HERE, "claude_web_config.json")
+    try:
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+        except Exception:
+            cfg = {}
+        cfg["open_tabs"] = list(S.paths.values())
+        with open(cfg_path, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+    except Exception:
+        log.exception("erro save_open_tabs")
+
+
+async def restore_open_tabs():
+    """Reabre automaticamente as abas que estavam abertas antes do ultimo reinicio."""
+    cfg_path = os.path.join(_HERE, "claude_web_config.json")
+    try:
+        with open(cfg_path, "r", encoding="utf-8") as f:
+            cfg = json.load(f)
+        paths = cfg.get("open_tabs") or []
+    except Exception:
+        paths = []
+    for path in paths:
+        if path and os.path.isdir(path):
+            try:
+                await open_session(path)
+                log.info(f"aba restaurada: {path}")
+            except Exception:
+                log.exception(f"erro ao restaurar aba: {path}")
+
+
+app = Starlette(routes=routes, on_startup=[restore_open_tabs])
 
 
 # ---------------------------------------------------------------------------
@@ -1186,6 +1229,9 @@ PAGE = r"""<!doctype html>
   .tab .tclose{ background:transparent; padding:0 4px; font-size:16px;
     color:#cfd3dd; border-radius:8px; }
   .tab.active .tclose{ color:#fff; }
+  .tcost{ font-size:10px; color:#a0c4a0; background:rgba(0,0,0,.25);
+    border-radius:6px; padding:1px 5px; margin:0 2px; white-space:nowrap; }
+  .tab.active .tcost{ color:#c8f0c8; }
   .tadd{ flex:0 0 auto; background:var(--gray); padding:9px 14px; font-size:18px;
     border-radius:12px; }
   .tab.alert{ animation:tabpulse 1s ease-in-out infinite; }
@@ -1445,7 +1491,7 @@ const q = (s)=>document.querySelector(s);
 let folders=[];
 
 // ---------- Uso / Custo ----------
-let usageData = {session_usd:0, total_usd:0, by_project:{}, by_day:{}};
+let usageData = {session_usd:0, total_usd:0, by_project:{}, by_day:{}, tab_usd:{}};
 
 function fmt(v){ return '$'+Number(v||0).toFixed(4); }
 
@@ -1773,6 +1819,14 @@ function renderTabs(){
     else if(tb.unread && k!==activeKey) pre = '🟢 ';
     else if(tb.permId && k!==activeKey) pre = '⚠ ';
     lab.textContent = pre + tb.name;
+    const tabCost = (usageData.tab_usd||{})[k];
+    if(tabCost > 0){
+      const badge = document.createElement('span');
+      badge.className = 'tcost';
+      badge.textContent = '$'+tabCost.toFixed(4);
+      badge.title = 'Custo desta sessão';
+      el.appendChild(badge);
+    }
     const folder = document.createElement('button');
     folder.className='tclose'; folder.textContent='📂';
     folder.title='Abrir pasta no Explorer';
