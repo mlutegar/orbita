@@ -11,5 +11,6 @@ export function api(path, body) {
 }
 
 export function apiFetch(path) {
-  return fetch(path + '?t=' + encodeURIComponent(T))
+  const sep = path.includes('?') ? '&' : '?'
+  return fetch(path + sep + 't=' + encodeURIComponent(T))
 }

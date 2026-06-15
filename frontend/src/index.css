@@ -7,6 +7,19 @@
 :root{ --bg:#101218; --card:#1b1f2a; --fg:#e8eaf0; --muted:#8b90a0;
        --blue:#2d6cdf; --green:#1f9d55; --red:#c0392b; --gray:#3a3f4b;
        --amber:#b9770e; --purple:#5b3d8c; }
+
+/* Tema claro */
+body.light{ --bg:#f0f2f5; --card:#ffffff; --fg:#1a1d26; --muted:#60657a;
+            --blue:#1a5cbf; --green:#1a8a47; --red:#b02020; --gray:#d0d4de;
+            --amber:#a06000; --purple:#4a2e80; }
+body.light html, body.light{ background:var(--bg); color:var(--fg); }
+body.light .tabbar{ background:#dde0e8; border-bottom-color:#c8ccd6; }
+body.light .tab{ background:#c8ccd6; }
+body.light .tab.active{ background:var(--blue); color:#fff; }
+body.light input.txt{ background:#e4e7ef; color:var(--fg); }
+body.light .log .msg.sys{ color:var(--muted); }
+body.light .perm{ background:#fff3e0; }
+body.light #usagebox{ background:var(--card); }
 *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
 html,body{ margin:0; height:100%; background:var(--bg); color:var(--fg);
   font-family:"Segoe UI",system-ui,Roboto,sans-serif; font-size:17px; }
@@ -104,7 +117,11 @@ input.txt{ width:100%; padding:16px; border-radius:14px; border:0;
 .quick{ display:flex; gap:8px; overflow-x:auto; padding:8px 10px; }
 .quick button{ background:var(--purple); padding:12px 14px; font-size:14px;
   white-space:nowrap; }
-.send{ display:flex; gap:8px; padding:10px; background:var(--card); }
+.send-wrap{ background:var(--card); }
+.send{ display:flex; gap:8px; padding:10px; }
+/* contador de tokens */
+.tok-estimate{ font-size:11px; color:var(--muted); text-align:right;
+  padding:0 12px 6px; }
 .send input{ flex:1; }
 .send button{ padding:0 22px; background:var(--green); font-size:18px; }
 .send button:disabled{ background:var(--gray); }

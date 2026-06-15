@@ -1,16 +1,24 @@
-import React, { useRef, useState } from 'react'
+import React, { useRef, useState, useEffect } from 'react'
 import { useApp } from '../../context/AppContext'
 import { api, T } from '../../api'
 
 export default function InputBar() {
   const { state, dispatch } = useApp()
-  const { activeKey, tabs, stagedFile } = state
+  const { activeKey, tabs, stagedFile, prefillInput } = state
   const activeTab = activeKey ? tabs[activeKey] : null
 
   const [text, setText] = useState('')
   const [uploadLabel, setUploadLabel] = useState('📎')
   const [uploadDisabled, setUploadDisabled] = useState(false)
   const fileInputRef = useRef(null)
+
+  // Preenche o campo quando algo manda um texto pra reusar (ex.: tela de historico)
+  useEffect(() => {
+    if (prefillInput !== null) {
+      setText(prefillInput)
+      dispatch({ type: 'SET_PREFILL', text: null })
+    }
+  }, [prefillInput, dispatch])
 
   const busy = activeTab?.busy || false
 
@@ -68,36 +76,49 @@ export default function InputBar() {
     }
   }
 
+  // Estimativa de tokens: ~4 chars por token (heurística padrão)
+  const estTokens = text.length > 0 ? Math.max(1, Math.round(text.length / 4)) : 0
+  // Preço Claude Sonnet: ~$3/M tokens de entrada
+  const estCost = estTokens > 0 ? (estTokens / 1_000_000 * 3) : 0
+
   return (
-    <div className="send">
-      <button
-        id="uploadbtn"
-        title="Anexar arquivo (ou Ctrl+V para colar imagem)"
-        style={{ padding: '12px 14px', background: 'var(--gray)', fontSize: '18px', flexShrink: 0 }}
-        disabled={uploadDisabled}
-        onClick={() => fileInputRef.current && fileInputRef.current.click()}
-      >
-        {uploadLabel}
-      </button>
-      <input
-        ref={fileInputRef}
-        type="file"
-        accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.bmp,.md,.txt,.csv,.json,.py,.js,.ts,.html,.css"
-        style={{ display: 'none' }}
-        onChange={uploadFile}
-      />
-      <input
-        id="entry"
-        className="txt"
-        placeholder="mensagem... (Ctrl+V para colar imagem)"
-        autoComplete="off"
-        value={text}
-        onChange={e => setText(e.target.value)}
-        onKeyDown={handleKeyDown}
-      />
-      <button id="sendbtn" onClick={sendMsg} disabled={busy}>
-        {busy ? '...' : 'Enviar'}
-      </button>
+    <div className="send-wrap">
+      <div className="send">
+        <button
+          id="uploadbtn"
+          title="Anexar arquivo (ou Ctrl+V para colar imagem)"
+          style={{ padding: '12px 14px', background: 'var(--gray)', fontSize: '18px', flexShrink: 0 }}
+          disabled={uploadDisabled}
+          onClick={() => fileInputRef.current && fileInputRef.current.click()}
+        >
+          {uploadLabel}
+        </button>
+        <input
+          ref={fileInputRef}
+          type="file"
+          accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.bmp,.md,.txt,.csv,.json,.py,.js,.ts,.html,.css"
+          style={{ display: 'none' }}
+          onChange={uploadFile}
+        />
+        <input
+          id="entry"
+          className="txt"
+          placeholder="mensagem... (Ctrl+V para colar imagem)"
+          autoComplete="off"
+          value={text}
+          onChange={e => setText(e.target.value)}
+          onKeyDown={handleKeyDown}
+        />
+        <button id="sendbtn" onClick={sendMsg} disabled={busy}>
+          {busy ? '...' : 'Enviar'}
+        </button>
+      </div>
+      {estTokens > 0 && (
+        <div className="tok-estimate">
+          ~{estTokens.toLocaleString()} tok
+          {estCost >= 0.0001 && <span style={{ marginLeft: '6px', opacity: 0.7 }}>(~${estCost.toFixed(4)})</span>}
+        </div>
+      )}
     </div>
   )
 }

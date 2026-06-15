@@ -24,19 +24,23 @@ SCAN_ROOTS = [
     r"C:\Users\mlute\PycharmProjects",
 ]
 QUICK_PROMPTS = [
-    "📱 Rode pro celular: inicie o servidor de desenvolvimento deste projeto "
+    "📱 Rode pro celular: inicie o(s) servidor(es) de desenvolvimento deste projeto "
     "escutando em 0.0.0.0 (todas as interfaces de rede), nao apenas localhost, "
-    "para eu acessar do celular pelo Tailscale. Detecte o framework e use a flag "
-    "certa (Vite/npm: npm run dev -- --host 0.0.0.0; Next.js: next dev -H 0.0.0.0; "
-    "Vue CLI: --host 0.0.0.0; Create React App: defina HOST=0.0.0.0; Python "
-    "http.server: --bind 0.0.0.0; uvicorn/flask: host 0.0.0.0). Quando subir, "
-    "me diga a URL.",
-    "💻 Rode no computador: inicie o servidor de desenvolvimento deste projeto "
-    "no localhost normal (sem expor na rede), para eu acessar aqui no PC. "
-    "Detecte o framework e use o comando padrao (Vite/npm: npm run dev; "
-    "Next.js: next dev; Vue CLI: npm run serve; Create React App: npm start; "
-    "Python http.server: python -m http.server; uvicorn/flask: host 127.0.0.1). "
-    "Quando subir, me diga a URL (http://localhost:porta).",
+    "para eu acessar do celular pelo Tailscale. Se o projeto tiver front-end E "
+    "back-end separados (ex.: pasta frontend/ com Vite/React + um servidor Python/"
+    "Node na raiz), suba OS DOIS, cada um em sua porta, escutando em 0.0.0.0. "
+    "Detecte o framework e use a flag certa (Vite/npm: npm run dev -- --host "
+    "0.0.0.0; Next.js: next dev -H 0.0.0.0; Vue CLI: --host 0.0.0.0; Create React "
+    "App: defina HOST=0.0.0.0; Python http.server: --bind 0.0.0.0; uvicorn/flask: "
+    "host 0.0.0.0). Quando subir, me diga a URL de cada um (front e back).",
+    "💻 Rode no computador: inicie o(s) servidor(es) de desenvolvimento deste "
+    "projeto no localhost normal (sem expor na rede), para eu acessar aqui no PC. "
+    "Se o projeto tiver front-end E back-end separados (ex.: pasta frontend/ com "
+    "Vite/React + um servidor Python/Node na raiz), suba OS DOIS ao mesmo tempo, "
+    "cada um em sua porta. Detecte o framework e use o comando padrao (Vite/npm: "
+    "npm run dev; Next.js: next dev; Vue CLI: npm run serve; Create React App: "
+    "npm start; Python http.server: python -m http.server; uvicorn/flask: host "
+    "127.0.0.1). Quando subir, me diga a URL de cada um (http://localhost:porta).",
     "continue",
     "explique o que voce acabou de fazer",
     "rode os testes",
@@ -77,6 +81,7 @@ NOTIFY_ON_DONE = True         # quando o Claude termina de responder e te espera
 
 import os
 import sys
+import time
 import shutil
 import re
 import json
@@ -131,8 +136,11 @@ os.makedirs(UPLOAD_TMP_DIR, exist_ok=True)
 RECENTS_FILE = os.path.join(_HERE, "claude_web_recents.json")
 TRANSCRIPTS_FILE = os.path.join(_HERE, "claude_web_transcripts.json")
 USAGE_FILE = os.path.join(_HERE, "claude_web_usage.json")
+PROMPT_HISTORY_FILE = os.path.join(_HERE, "claude_web_prompt_history.json")
+WEBURLS_FILE = os.path.join(_HERE, "claude_web_weburls.json")
 MAX_RECENTS = 30
 MAX_TRANSCRIPT_ITEMS = 200   # maximo de itens salvos por projeto
+MAX_PROMPT_HISTORY_ITEMS = 300  # maximo de prompts salvos por projeto
 
 def load_config():
     global BACKEND, AUTO_APROVAR, NTFY_TOPIC, NTFY_SERVER
@@ -284,6 +292,58 @@ def save_transcripts(transcripts):
         pass
 
 
+def load_prompt_history():
+    """Carrega o historico de prompts enviados, por projeto."""
+    try:
+        with open(PROMPT_HISTORY_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def save_prompt_history(history):
+    """Persiste o historico de prompts em disco (trunca cada projeto)."""
+    try:
+        out = {}
+        for key, items in history.items():
+            out[key] = items[-MAX_PROMPT_HISTORY_ITEMS:]
+        with open(PROMPT_HISTORY_FILE, "w", encoding="utf-8") as f:
+            json.dump(out, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+def record_prompt(key, path, text):
+    """Guarda um prompt enviado no historico do projeto (e persiste)."""
+    if not text or not text.strip():
+        return
+    entry = {
+        "text": text,
+        "ts": time.time(),
+        "path": path,
+    }
+    items = S.prompt_history.setdefault(key, [])
+    items.append(entry)
+    if len(items) > MAX_PROMPT_HISTORY_ITEMS:
+        del items[: len(items) - MAX_PROMPT_HISTORY_ITEMS]
+    save_prompt_history(S.prompt_history)
+
+
+def load_weburls():
+    """Carrega URLs de front salvas por projeto (chave = caminho normalizado)."""
+    try:
+        with open(WEBURLS_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+def save_weburls(weburls):
+    try:
+        with open(WEBURLS_FILE, "w", encoding="utf-8") as f:
+            json.dump(weburls, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
 def load_usage():
     """Carrega uso acumulado historico do disco."""
     try:
@@ -365,7 +425,8 @@ class State:
         self.pending = {}          # id -> Future (permissoes)
         self.pending_info = {}     # id -> {name, summary, key} p/ reenviar
         self.transcripts = load_transcripts()  # key(cwd) -> lista de eventos (restaurado do disco)
-        self.weburls = {}          # key(cwd) -> ultima URL detectada (por aba)
+        self.prompt_history = load_prompt_history()  # key(cwd) -> lista de prompts enviados (restaurado do disco)
+        self.weburls = load_weburls()  # key(cwd) -> URL do front (persistida em disco)
         self.recents = load_recents()
         self.usage = load_usage()  # historico total em disco
         self.session_usd = 0.0     # gasto nesta execucao do servidor (zera ao reiniciar)
@@ -418,6 +479,7 @@ def scan_url(text, key):
     if m:
         url = to_phone_url(m.group(0))
         S.weburls[key] = url
+        save_weburls(S.weburls)
         broadcast({"type": "weburl", "url": url, "key": key})
 
 
@@ -747,11 +809,46 @@ async def api_send(request):
     claude_text = "\n\n".join(claude_parts)
     display_text = "\n".join(display_parts)
 
+    if text:
+        record_prompt(norm(path), path, text)
+
     if claude_text:
         if BACKEND == "antigravity":
             asyncio.create_task(run_send_antigravity(claude_text, path, display_text=display_text))
         else:
             asyncio.create_task(run_send(claude_text, path, display_text=display_text))
+    return JSONResponse({"ok": True})
+
+
+async def api_prompt_history(request):
+    """Retorna o historico de prompts enviados de um projeto (ou de todos)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    path = request.query_params.get("path", "").strip()
+    if path:
+        key = norm(path)
+        items = list(reversed(S.prompt_history.get(key, [])))
+        return JSONResponse({"items": items})
+    # sem path: agrega todos os projetos, ordenado por mais recente
+    all_items = []
+    for key, items in S.prompt_history.items():
+        for it in items:
+            all_items.append({**it, "key": key, "project": proj_name(it.get("path", key))})
+    all_items.sort(key=lambda x: x.get("ts", 0), reverse=True)
+    return JSONResponse({"items": all_items[:MAX_PROMPT_HISTORY_ITEMS]})
+
+
+async def api_prompt_history_clear(request):
+    """Limpa o historico de prompts de um projeto."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    path = (body.get("path") or "").strip()
+    if not path:
+        return JSONResponse({"error": "path obrigatorio"}, status_code=400)
+    key = norm(path)
+    S.prompt_history.pop(key, None)
+    save_prompt_history(S.prompt_history)
     return JSONResponse({"ok": True})
 
 
@@ -993,6 +1090,25 @@ async def api_events(request):
 
 
 
+async def api_weburl_set(request):
+    """Define (ou limpa) manualmente a URL do front de um projeto."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    path = (body.get("path") or "").strip()
+    url = (body.get("url") or "").strip()
+    if not path:
+        return JSONResponse({"error": "path obrigatorio"}, status_code=400)
+    key = norm(path)
+    if url:
+        S.weburls[key] = url
+    else:
+        S.weburls.pop(key, None)
+    save_weburls(S.weburls)
+    broadcast({"type": "weburl", "url": url or None, "key": key})
+    return JSONResponse({"ok": True})
+
+
 async def api_config_get(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
@@ -1119,6 +1235,242 @@ async def api_config_post(request):
     }
     save_config(cfg)
     return JSONResponse({"ok": True})
+
+
+# ================ PORTAS ABERTAS (Python/Node) ================
+
+DEV_PROCESS_NAMES = (
+    "python", "python3", "python.exe",
+    "node", "node.exe",
+    "nodejs",
+)
+
+
+def _windows_process_list():
+    """Lista todos os processos do Windows com PID, nome e linha de comando via PowerShell."""
+    try:
+        ps_cmd = (
+            "Get-CimInstance Win32_Process | "
+            "Select-Object ProcessId,Name,CommandLine | ConvertTo-Json -Compress"
+        )
+        out = subprocess.check_output(
+            ["powershell", "-NoProfile", "-Command", ps_cmd],
+            text=True, errors="ignore", stderr=subprocess.DEVNULL, timeout=20,
+        )
+        data = json.loads(out)
+        if isinstance(data, dict):
+            data = [data]
+        result = []
+        for item in data:
+            pid = item.get("ProcessId")
+            if pid is None:
+                continue
+            result.append({
+                "pid": int(pid),
+                "name": item.get("Name") or "?",
+                "cmdline": item.get("CommandLine") or "",
+            })
+        return result
+    except Exception:
+        log.exception("erro ao listar processos (powershell)")
+        return []
+
+
+def _unix_process_list():
+    """Lista todos os processos lendo /proc (Linux/Mac)."""
+    result = []
+    try:
+        for entry in os.listdir("/proc"):
+            if not entry.isdigit():
+                continue
+            pid = int(entry)
+            try:
+                with open(f"/proc/{pid}/comm") as f:
+                    name = f.read().strip()
+            except Exception:
+                continue
+            cmdline = ""
+            try:
+                with open(f"/proc/{pid}/cmdline", "rb") as f:
+                    cmdline = f.read().replace(b"\x00", b" ").strip().decode(errors="ignore")
+            except Exception:
+                pass
+            result.append({"pid": pid, "name": name, "cmdline": cmdline})
+    except Exception:
+        log.exception("erro ao listar /proc")
+    return result
+
+
+def _all_processes():
+    return _windows_process_list() if os.name == "nt" else _unix_process_list()
+
+
+def _is_dev_name(name):
+    name_lower = (name or "").lower()
+    base = name_lower[:-4] if name_lower.endswith(".exe") else name_lower
+    return base in DEV_PROCESS_NAMES or name_lower in DEV_PROCESS_NAMES
+
+
+def list_open_ports():
+    """Lista portas TCP em LISTENING com PID, nome do processo e linha de comando."""
+    entries = []
+
+    if os.name == "nt":
+        out = subprocess.check_output(
+            ["netstat", "-ano", "-p", "TCP"],
+            text=True, errors="ignore", stderr=subprocess.DEVNULL,
+        )
+        for line in out.splitlines():
+            line = line.strip()
+            if not line.startswith("TCP"):
+                continue
+            parts = line.split()
+            if len(parts) < 4:
+                continue
+            local, state, pid_str = parts[1], parts[3], parts[-1]
+            if state != "LISTENING" or not pid_str.isdigit():
+                continue
+            addr, _, port_str = local.rpartition(":")
+            if not port_str.isdigit():
+                continue
+            pid = int(pid_str)
+            entries.append({"proto": "tcp", "addr": addr, "port": int(port_str), "pid": pid})
+    else:
+        try:
+            out = subprocess.check_output(
+                ["ss", "-tlnp"], text=True, errors="ignore", stderr=subprocess.DEVNULL,
+            )
+            lines = out.splitlines()[1:]
+        except Exception:
+            out = subprocess.check_output(
+                ["netstat", "-tlnp"], text=True, errors="ignore", stderr=subprocess.DEVNULL,
+            )
+            lines = [l for l in out.splitlines() if "LISTEN" in l]
+        for line in lines:
+            m = re.search(r":(\d+)\s+.*?(?:pid=|,pid=)(\d+)", line)
+            if not m:
+                continue
+            port_str, pid_str = m.group(1), m.group(2)
+            addr_m = re.search(r"(\S*):" + port_str, line)
+            addr = addr_m.group(1) if addr_m else ""
+            pid = int(pid_str)
+            entries.append({"proto": "tcp", "addr": addr, "port": int(port_str), "pid": pid})
+
+    procs = {p["pid"]: p for p in _all_processes()}
+
+    seen = set()
+    result = []
+    for e in entries:
+        key = (e["port"], e["pid"])
+        if key in seen:
+            continue
+        seen.add(key)
+        info = procs.get(e["pid"], {})
+        name = info.get("name") or "?"
+        e["process"] = name
+        e["cmdline"] = info.get("cmdline", "")
+        e["is_dev"] = _is_dev_name(name)
+        e["is_self"] = (e["pid"] == os.getpid()) or (e["port"] == PORT)
+        e["conflict_group"] = False
+        result.append(e)
+
+    result.sort(key=lambda x: x["port"])
+
+    # marca grupos de portas consecutivas usadas por processos dev (ex.: vite
+    # tentando 5173, 5174, 5175... porque a porta anterior já estava ocupada)
+    dev_entries = sorted((e for e in result if e["is_dev"]), key=lambda x: x["port"])
+    group = []
+
+    def flush():
+        if len(group) >= 2:
+            for g in group:
+                g["conflict_group"] = True
+
+    for e in dev_entries:
+        if group and e["port"] - group[-1]["port"] <= 1:
+            group.append(e)
+        else:
+            flush()
+            group = [e]
+    flush()
+
+    return result
+
+
+def list_orphan_dev_processes():
+    """Processos Python/Node que não estão escutando em nenhuma porta TCP."""
+    listening_pids = {e["pid"] for e in list_open_ports()}
+    orphans = []
+    for p in _all_processes():
+        if not _is_dev_name(p["name"]):
+            continue
+        if p["pid"] in listening_pids or p["pid"] == os.getpid():
+            continue
+        orphans.append(p)
+    return orphans
+
+
+async def api_ports(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    try:
+        return JSONResponse({"ports": list_open_ports(), "self_port": PORT})
+    except Exception as e:
+        log.exception("erro api_ports")
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+
+async def api_ports_orphans(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    try:
+        return JSONResponse({"orphans": list_orphan_dev_processes()})
+    except Exception as e:
+        log.exception("erro api_ports_orphans")
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+
+def _kill_pid(pid):
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(pid), "/F"], check=True,
+                        capture_output=True, text=True)
+    else:
+        os.kill(int(pid), 9)
+
+
+async def api_kill_port(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    pid = body.get("pid")
+    if not pid:
+        return JSONResponse({"error": "pid obrigatorio"}, status_code=400)
+    try:
+        _kill_pid(pid)
+        return JSONResponse({"ok": True})
+    except subprocess.CalledProcessError as e:
+        return JSONResponse({"error": e.stderr or str(e)}, status_code=500)
+    except Exception as e:
+        log.exception("erro api_kill_port")
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+
+async def api_kill_many(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    pids = body.get("pids") or []
+    errors = {}
+    for pid in pids:
+        try:
+            _kill_pid(pid)
+        except subprocess.CalledProcessError as e:
+            errors[str(pid)] = e.stderr or str(e)
+        except Exception as e:
+            errors[str(pid)] = str(e)
+    return JSONResponse({"ok": not errors, "errors": errors})
+
+
 routes = [
     Route("/", home),
     Route("/api/projects", api_projects),
@@ -1139,6 +1491,13 @@ routes = [
     Route("/api/events", api_events),
     Route("/api/config", api_config_get, methods=["GET"]),
     Route("/api/config", api_config_post, methods=["POST"]),
+    Route("/api/weburl", api_weburl_set, methods=["POST"]),
+    Route("/api/prompt_history", api_prompt_history, methods=["GET"]),
+    Route("/api/prompt_history/clear", api_prompt_history_clear, methods=["POST"]),
+    Route("/api/ports", api_ports),
+    Route("/api/ports/orphans", api_ports_orphans),
+    Route("/api/ports/kill", api_kill_port, methods=["POST"]),
+    Route("/api/ports/kill_many", api_kill_many, methods=["POST"]),
     Mount("/assets", StaticFiles(directory=os.path.join(_HERE, "static", "assets"))),
 ]
 
@@ -1177,7 +1536,14 @@ async def restore_open_tabs():
                 log.exception(f"erro ao restaurar aba: {path}")
 
 
-app = Starlette(routes=routes, on_startup=[restore_open_tabs])
+from contextlib import asynccontextmanager
+
+@asynccontextmanager
+async def lifespan(app):
+    await restore_open_tabs()
+    yield
+
+app = Starlette(routes=routes, lifespan=lifespan)
 
 
 def main():

@@ -1,5 +1,9 @@
 import React, { createContext, useContext, useReducer } from 'react'
 
+function initTheme() {
+  try { return localStorage.getItem('theme') || 'dark' } catch { return 'dark' }
+}
+
 const initialState = {
   screen: 'picker',
   tabs: {},
@@ -13,6 +17,8 @@ const initialState = {
   toastKey: null,
   showUsage: false,
   stagedFile: null,
+  prefillInput: null,
+  theme: initTheme(),
 }
 
 function reducer(state, action) {
@@ -70,6 +76,14 @@ function reducer(state, action) {
 
     case 'SET_STAGED_FILE':
       return { ...state, stagedFile: action.file }
+
+    case 'SET_PREFILL':
+      return { ...state, prefillInput: action.text }
+
+    case 'SET_THEME': {
+      try { localStorage.setItem('theme', action.theme) } catch {}
+      return { ...state, theme: action.theme }
+    }
 
     case 'TAB_REORDER':
       return { ...state, tabOrder: action.tabOrder }

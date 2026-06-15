@@ -12,6 +12,7 @@ static/assets/
 claude_web_recents.json
 claude_web_transcripts.json
 claude_web_usage.json
+claude_web_prompt_history.json
 claude_web_url.txt
 claude_chat_recents.json
 claude_chat.log

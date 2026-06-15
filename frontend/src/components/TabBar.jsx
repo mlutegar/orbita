@@ -2,6 +2,20 @@ import React, { useRef } from 'react'
 import { useApp } from '../context/AppContext'
 import { api } from '../api'
 
+function ThemeToggle() {
+  const { state, dispatch } = useApp()
+  return (
+    <button
+      className="tadd"
+      title={state.theme === 'dark' ? 'Modo claro' : 'Modo escuro'}
+      onClick={() => dispatch({ type: 'SET_THEME', theme: state.theme === 'dark' ? 'light' : 'dark' })}
+      style={{ fontSize: '16px', padding: '9px 12px' }}
+    >
+      {state.theme === 'dark' ? '☀️' : '🌙'}
+    </button>
+  )
+}
+
 export default function TabBar() {
   const { state, dispatch } = useApp()
   const { tabs, tabOrder, activeKey, usageData } = state
@@ -137,14 +151,9 @@ export default function TabBar() {
             <span className="tlabel">{pre + tb.name}</span>
             {tabCost > 0 && (
               <span className="tcost" title="Custo desta sessão">
-                {'$' + tabCost.toFixed(4)}
+                {'$' + tabCost.toFixed(3)}
               </span>
             )}
-            <button
-              className="tclose"
-              title="Abrir pasta no Explorer"
-              onClick={e => { e.stopPropagation(); api('/api/open_folder', { path: tb.path }).catch(() => {}) }}
-            >📂</button>
             <button
               className="tclose"
               onClick={e => { e.stopPropagation(); if (!dragKey.current) closeTab(k) }}
@@ -153,6 +162,7 @@ export default function TabBar() {
         )
       })}
       <button className="tadd" title="Nova aba" onClick={newTab}>＋</button>
+      <ThemeToggle />
     </div>
   )
 }

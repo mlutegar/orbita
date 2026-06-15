@@ -20,5 +20,9 @@
     "faca commit das mudancas com uma boa mensagem",
     "resuma o estado atual do projeto"
   ],
-  "gemini_api_key": ""
+  "gemini_api_key": "",
+  "open_tabs": [
+    "C:\\Users\\mlute\\PycharmProjects\\formulario_ibmec",
+    "C:/Users/mlute/gerenciar_claude_no_iphone"
+  ]
 }

@@ -55,6 +55,10 @@ export default function PickerScreen({ active }) {
     dispatch({ type: 'SET_SCREEN', screen: 'settings' })
   }
 
+  function openPorts() {
+    dispatch({ type: 'SET_SCREEN', screen: 'ports' })
+  }
+
   function openUsage() {
     if (window.__openUsage) window.__openUsage()
   }
@@ -88,6 +92,7 @@ export default function PickerScreen({ active }) {
             }}
           />
         </button>
+        <button onClick={openPorts} style={{ background: 'var(--gray)' }} title="Ver portas em uso">🔌</button>
         <button onClick={openSettings} style={{ background: 'var(--gray)' }}>⚙️</button>
       </div>
       <div className="pad">

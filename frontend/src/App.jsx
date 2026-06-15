@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useEffect } from 'react'
 import { AppProvider, useApp } from './context/AppContext'
 import useSSE from './hooks/useSSE'
 import TabBar from './components/TabBar'
@@ -7,6 +7,8 @@ import UsagePanel from './components/UsagePanel'
 import PickerScreen from './components/screens/PickerScreen'
 import SettingsScreen from './components/screens/SettingsScreen'
 import ChatScreen from './components/screens/ChatScreen'
+import PortsScreen from './components/screens/PortsScreen'
+import PromptHistoryScreen from './components/screens/PromptHistoryScreen'
 
 function SSEListener() {
   useSSE()
@@ -16,6 +18,10 @@ function SSEListener() {
 function AppInner() {
   const { state } = useApp()
 
+  useEffect(() => {
+    document.body.classList.toggle('light', state.theme === 'light')
+  }, [state.theme])
+
   return (
     <>
       <SSEListener />
@@ -24,6 +30,8 @@ function AppInner() {
       <div id="screens">
         <PickerScreen active={state.screen === 'picker'} />
         <SettingsScreen active={state.screen === 'settings'} />
+        <PortsScreen active={state.screen === 'ports'} />
+        <PromptHistoryScreen active={state.screen === 'prompt_history'} />
         <ChatScreen active={state.screen === 'chat'} />
       </div>
       <UsagePanel />
