@@ -22,6 +22,18 @@ function AppInner() {
     document.body.classList.toggle('light', state.theme === 'light')
   }, [state.theme])
 
+  // Título dinâmico da aba do browser
+  useEffect(() => {
+    const { activeKey, tabs } = state
+    const tab = activeKey ? tabs[activeKey] : null
+    if (tab?.name) {
+      const prefix = tab.busy ? '⏳ ' : tab.permId ? '⚠️ ' : ''
+      document.title = prefix + tab.name + ' — Claude'
+    } else {
+      document.title = 'Claude'
+    }
+  }, [state.activeKey, state.tabs])
+
   return (
     <>
       <SSEListener />

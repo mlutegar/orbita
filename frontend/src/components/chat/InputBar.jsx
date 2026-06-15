@@ -1,4 +1,4 @@
-import React, { useRef, useState, useEffect } from 'react'
+import React, { useRef, useState, useEffect, useCallback } from 'react'
 import { useApp } from '../../context/AppContext'
 import { api, T } from '../../api'
 
@@ -11,14 +11,23 @@ export default function InputBar() {
   const [uploadLabel, setUploadLabel] = useState('📎')
   const [uploadDisabled, setUploadDisabled] = useState(false)
   const fileInputRef = useRef(null)
+  const textareaRef = useRef(null)
 
-  // Preenche o campo quando algo manda um texto pra reusar (ex.: tela de historico)
+  // Preenche o campo quando algo manda um texto pra reusar
   useEffect(() => {
     if (prefillInput !== null) {
       setText(prefillInput)
       dispatch({ type: 'SET_PREFILL', text: null })
+      setTimeout(() => autoResize(), 0)
     }
   }, [prefillInput, dispatch])
+
+  const autoResize = useCallback(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = Math.min(el.scrollHeight, 160) + 'px'
+  }, [])
 
   const busy = activeTab?.busy || false
 
@@ -34,6 +43,7 @@ export default function InputBar() {
     if (!activeTab) return
     if (busy) { addMsg('sys', '(aguarde a resposta atual desta aba)'); return }
     setText('')
+    setTimeout(() => autoResize(), 0)
     const body = { path: activeTab.path }
     if (t) body.text = t
     if (stagedFile) body.file_path = stagedFile.path
@@ -76,18 +86,15 @@ export default function InputBar() {
     }
   }
 
-  // Estimativa de tokens: ~4 chars por token (heurística padrão)
   const estTokens = text.length > 0 ? Math.max(1, Math.round(text.length / 4)) : 0
-  // Preço Claude Sonnet: ~$3/M tokens de entrada
   const estCost = estTokens > 0 ? (estTokens / 1_000_000 * 3) : 0
 
   return (
     <div className="send-wrap">
       <div className="send">
         <button
-          id="uploadbtn"
+          className="icon-btn"
           title="Anexar arquivo (ou Ctrl+V para colar imagem)"
-          style={{ padding: '12px 14px', background: 'var(--gray)', fontSize: '18px', flexShrink: 0 }}
           disabled={uploadDisabled}
           onClick={() => fileInputRef.current && fileInputRef.current.click()}
         >
@@ -100,23 +107,35 @@ export default function InputBar() {
           style={{ display: 'none' }}
           onChange={uploadFile}
         />
-        <input
+
+        <textarea
+          ref={textareaRef}
           id="entry"
           className="txt"
-          placeholder="mensagem... (Ctrl+V para colar imagem)"
+          rows={1}
+          placeholder="mensagem... (Shift+Enter para nova linha)"
           autoComplete="off"
           value={text}
-          onChange={e => setText(e.target.value)}
+          onChange={e => { setText(e.target.value); autoResize() }}
           onKeyDown={handleKeyDown}
         />
-        <button id="sendbtn" onClick={sendMsg} disabled={busy}>
-          {busy ? '...' : 'Enviar'}
+
+        <button
+          className="send-btn"
+          onClick={sendMsg}
+          disabled={busy}
+          title="Enviar"
+        >
+          {busy ? '…' : '↑'}
         </button>
       </div>
+
       {estTokens > 0 && (
         <div className="tok-estimate">
           ~{estTokens.toLocaleString()} tok
-          {estCost >= 0.0001 && <span style={{ marginLeft: '6px', opacity: 0.7 }}>(~${estCost.toFixed(4)})</span>}
+          {estCost >= 0.0001 && (
+            <span style={{ marginLeft: '6px', opacity: 0.6 }}>(~${estCost.toFixed(4)})</span>
+          )}
         </div>
       )}
     </div>

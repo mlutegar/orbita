@@ -7,6 +7,7 @@ export default function PickerScreen({ active }) {
   const { folders, activeKey, tabs, openingNew } = state
   const [search, setSearch] = useState('')
   const [customPath, setCustomPath] = useState('')
+  const [menuOpen, setMenuOpen] = useState(false)
 
   useEffect(() => {
     if (active) loadProjects()
@@ -51,14 +52,6 @@ export default function PickerScreen({ active }) {
     setTimeout(pollRestart, 1000)
   }
 
-  function openSettings() {
-    dispatch({ type: 'SET_SCREEN', screen: 'settings' })
-  }
-
-  function openPorts() {
-    dispatch({ type: 'SET_SCREEN', screen: 'ports' })
-  }
-
   function openUsage() {
     if (window.__openUsage) window.__openUsage()
   }
@@ -67,34 +60,56 @@ export default function PickerScreen({ active }) {
   const showBack = hasActive || Object.keys(tabs).length > 0
   const filtered = folders.filter(f => f.name.toLowerCase().includes(search.toLowerCase()))
 
+  function closeMenu() { setMenuOpen(false) }
+
   return (
     <div className={'scr' + (active ? ' on' : '')} id="picker">
       <div className="top">
         {showBack && (
-          <button onClick={back}>‹ Voltar</button>
+          <button className="icon-btn" onClick={back} style={{ fontSize: '20px', fontWeight: 700 }}>‹</button>
         )}
-        <div className="title">Escolha um projeto (nova aba)</div>
-        <button className="red" onClick={shutdown}>⏻ Encerrar</button>
-        <button style={{ background: '#2e7d32' }} onClick={restartApp}>🔄 Reiniciar</button>
+        <div className="title">Projetos</div>
+        <button className="icon-btn" onClick={openUsage} title="Ver uso / custo">💰</button>
         <button
-          id="usagebtn"
-          onClick={openUsage}
-          style={{ background: 'var(--gray)', position: 'relative' }}
-          title="Ver uso / custo"
-        >
-          💰
-          <span
-            id="usagedot"
-            style={{
-              display: state.usageData.session_usd > 0 ? 'block' : 'none',
-              position: 'absolute', top: '2px', right: '2px',
-              width: '8px', height: '8px', borderRadius: '50%', background: '#8bc34a'
-            }}
-          />
-        </button>
-        <button onClick={openPorts} style={{ background: 'var(--gray)' }} title="Ver portas em uso">🔌</button>
-        <button onClick={openSettings} style={{ background: 'var(--gray)' }}>⚙️</button>
+          className="icon-btn"
+          onClick={() => setMenuOpen(true)}
+          title="Mais opções"
+          style={{ fontWeight: 700, fontSize: '20px' }}
+        >⋮</button>
       </div>
+
+      {menuOpen && (
+        <div className="menu-overlay" onClick={closeMenu}>
+          <div className="menu-sheet" onClick={e => e.stopPropagation()}>
+            <div className="menu-handle" />
+            <button
+              className="menu-item"
+              onClick={() => { closeMenu(); dispatch({ type: 'SET_SCREEN', screen: 'settings' }) }}
+            >
+              ⚙️ Configurações
+            </button>
+            <button
+              className="menu-item"
+              onClick={() => { closeMenu(); dispatch({ type: 'SET_SCREEN', screen: 'ports' }) }}
+            >
+              🔌 Portas em uso
+            </button>
+            <button
+              className="menu-item menu-item--warn"
+              onClick={() => { closeMenu(); restartApp() }}
+            >
+              🔄 Reiniciar aplicação
+            </button>
+            <button
+              className="menu-item menu-item--danger"
+              onClick={() => { closeMenu(); shutdown() }}
+            >
+              ⏻ Encerrar aplicação
+            </button>
+          </div>
+        </div>
+      )}
+
       <div className="pad">
         <input
           className="txt"
@@ -103,21 +118,25 @@ export default function PickerScreen({ active }) {
           onChange={e => setSearch(e.target.value)}
         />
       </div>
+
       <div className="projlist">
         {filtered.map(f => (
           <button key={f.path} onClick={() => openPath(f.path)}>
-            {(f.recent ? '⭐ ' : '') + f.name}
+            <span>{f.recent ? '⭐' : '📁'}</span>
+            <span style={{ flex: 1 }}>{f.name}</span>
           </button>
         ))}
       </div>
+
       <div className="row">
         <input
           className="txt"
           placeholder="ou cole o caminho de uma pasta..."
           value={customPath}
           onChange={e => setCustomPath(e.target.value)}
+          onKeyDown={e => e.key === 'Enter' && openCustom()}
         />
-        <button onClick={openCustom}>Abrir</button>
+        <button onClick={openCustom} style={{ background: 'var(--purple)', padding: '0 18px' }}>Abrir</button>
       </div>
     </div>
   )

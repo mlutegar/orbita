@@ -12,6 +12,7 @@ export default function ChatScreen({ active }) {
   const { activeKey, tabs, tabOrder, autoOn } = state
   const [editingUrl, setEditingUrl] = useState(false)
   const [urlDraft, setUrlDraft] = useState('')
+  const [menuOpen, setMenuOpen] = useState(false)
   const urlInputRef = useRef(null)
   const swipeStartX = useRef(null)
   const swipeStartY = useRef(null)
@@ -30,13 +31,12 @@ export default function ChatScreen({ active }) {
     const dy = e.changedTouches[0].clientY - swipeStartY.current
     swipeStartX.current = null
     swipeStartY.current = null
-    // só conta como swipe horizontal se o movimento horizontal for dominante
     if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return
     const idx = tabOrder.indexOf(activeKey)
     if (idx === -1) return
     let nextIdx
-    if (dx < 0) nextIdx = idx + 1  // swipe esquerda → próxima aba
-    else nextIdx = idx - 1          // swipe direita → aba anterior
+    if (dx < 0) nextIdx = idx + 1
+    else nextIdx = idx - 1
     if (nextIdx < 0 || nextIdx >= tabOrder.length) return
     dispatch({ type: 'SWITCH_TAB', key: tabOrder[nextIdx] })
   }, [activeKey, tabOrder, dispatch])
@@ -132,10 +132,11 @@ export default function ChatScreen({ active }) {
     await api('/api/weburl', { path: activeTab.path, url })
   }
 
-  // indicador de abas: ponto esquerdo/direito se há abas adjacentes
   const tabIdx = tabOrder.indexOf(activeKey)
   const hasPrev = tabIdx > 0
   const hasNext = tabIdx >= 0 && tabIdx < tabOrder.length - 1
+
+  function closeMenu() { setMenuOpen(false) }
 
   return (
     <div
@@ -144,70 +145,112 @@ export default function ChatScreen({ active }) {
       onTouchStart={handleTouchStart}
       onTouchEnd={handleTouchEnd}
     >
+      {/* ── Top bar ───────────────────────────────────────────────────── */}
       <div className="top">
-        <button onClick={newTab}>＋</button>
-        <div className="title">
-          {hasPrev && <span style={{ opacity: 0.4, marginRight: '4px', fontSize: '12px' }}>◀</span>}
-          {title}
-          {hasNext && <span style={{ opacity: 0.4, marginLeft: '4px', fontSize: '12px' }}>▶</span>}
-        </div>
-
         {editingUrl ? (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '4px', flex: 1, minWidth: 0 }}>
+          <div className="url-edit-row">
             <input
               ref={urlInputRef}
               className="txt"
-              style={{ flex: 1, fontSize: '13px', padding: '4px 8px', minWidth: 0 }}
               placeholder="http://100.x.x.x:5173"
               value={urlDraft}
               onChange={e => setUrlDraft(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') saveUrl(); if (e.key === 'Escape') setEditingUrl(false) }}
             />
-            {urlDraft && (
-              <button onClick={() => setUrlDraft('')} style={{ background: 'var(--gray)', padding: '4px 8px', fontSize: '13px' }} title="Limpar">✕</button>
-            )}
-            <button onClick={saveUrl} style={{ background: '#2e7d32', padding: '4px 10px', fontSize: '13px' }}>✓</button>
-            <button onClick={() => setEditingUrl(false)} style={{ background: 'var(--gray)', padding: '4px 8px', fontSize: '13px' }}>✕</button>
+            <button onClick={saveUrl} style={{ background: 'var(--green)' }}>✓</button>
+            <button onClick={() => setEditingUrl(false)} style={{ background: 'var(--gray)' }}>✕</button>
           </div>
         ) : (
           <>
+            <div className="title">
+              {hasPrev && <span className="swipe-hint">◀</span>}
+              {title}
+              {hasNext && <span className="swipe-hint">▶</span>}
+            </div>
+
+            {/* Link rápido para o front, quando definido */}
             {weburl && (
-              <a className="web on" href={weburl} target="_blank" rel="noopener">🌐 Front</a>
+              <a className="web-chip" href={weburl} target="_blank" rel="noopener">
+                🌐
+              </a>
             )}
+
+            {/* Auto toggle — permanece visível pois é frequente */}
             <button
-              onClick={openUrlEdit}
-              style={{ background: 'var(--gray)', padding: '5px 8px', fontSize: '14px' }}
-              title={weburl ? 'Editar URL do front' : 'Definir URL do front'}
+              className={'icon-btn ' + (autoOn ? 'autoon' : 'autooff')}
+              onClick={toggleAuto}
+              title={autoOn ? 'Auto-aprovar: ON' : 'Auto-aprovar: OFF'}
+              style={{ fontSize: '14px', fontWeight: 700, width: 'auto', padding: '0 10px' }}
             >
-              {weburl ? '✏️' : '📌'}
+              {autoOn ? '🤖 ON' : '🤖'}
             </button>
+
+            {/* Botão de parar — visível apenas quando ocupado */}
+            {activeTab?.busy && (
+              <button
+                className="icon-btn amber-btn"
+                onClick={interrupt}
+                title="Interromper"
+                style={{ fontSize: '16px' }}
+              >■</button>
+            )}
+
+            {/* Menu overflow ⋮ */}
+            <button
+              className="icon-btn"
+              onClick={() => setMenuOpen(true)}
+              title="Mais opções"
+              style={{ fontWeight: 700, fontSize: '20px', letterSpacing: '-.5px' }}
+            >⋮</button>
           </>
         )}
-
-        <button
-          id="autobtn"
-          className={autoOn ? 'autoon' : 'autooff'}
-          onClick={toggleAuto}
-        >
-          {autoOn ? '🤖 Auto: ON' : '🤖 Auto: OFF'}
-        </button>
-        <button onClick={openUsage} style={{ background: 'var(--gray)' }} title="Ver uso / custo">💰</button>
-        <button
-          onClick={() => dispatch({ type: 'SET_SCREEN', screen: 'prompt_history' })}
-          style={{ background: 'var(--gray)' }}
-          title="Histórico de prompts"
-        >📜</button>
-        <button onClick={clearChat}>🧹</button>
-        <button className="amber" onClick={interrupt}>■</button>
-        {activeTab && (
-          <button
-            className="red"
-            onClick={closeTab}
-            title="Fechar esta aba"
-            style={{ padding: '12px 12px' }}
-          >✕</button>
-        )}
       </div>
+
+      {/* ── Bottom-sheet de opções ─────────────────────────────────────── */}
+      {menuOpen && (
+        <div className="menu-overlay" onClick={closeMenu}>
+          <div className="menu-sheet" onClick={e => e.stopPropagation()}>
+            <div className="menu-handle" />
+
+            {weburl ? (
+              <a className="menu-item" href={weburl} target="_blank" rel="noopener">
+                🌐 Abrir front-end
+              </a>
+            ) : null}
+            <button className="menu-item" onClick={() => { closeMenu(); openUrlEdit() }}>
+              {weburl ? '✏️ Editar URL do front' : '📌 Definir URL do front'}
+            </button>
+
+            <div className="menu-section-title">Aba</div>
+            <button className="menu-item" onClick={() => { closeMenu(); newTab() }}>
+              ＋ Nova aba
+            </button>
+            <button
+              className="menu-item"
+              onClick={() => { closeMenu(); dispatch({ type: 'SET_SCREEN', screen: 'prompt_history' }) }}
+            >
+              📜 Histórico de prompts
+            </button>
+            <button className="menu-item" onClick={() => { closeMenu(); openUsage() }}>
+              💰 Ver uso / custo
+            </button>
+
+            <div className="menu-section-title">Ações</div>
+            <button className="menu-item menu-item--warn" onClick={() => { closeMenu(); interrupt() }}>
+              ■ Interromper Claude
+            </button>
+            <button className="menu-item" onClick={() => { closeMenu(); clearChat() }}>
+              🧹 Limpar conversa
+            </button>
+            {activeTab && (
+              <button className="menu-item menu-item--danger" onClick={() => { closeMenu(); closeTab() }}>
+                ✕ Fechar esta aba
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       <MessageLog />
       <PermissionPanel />
       <QuickPromptsBar />
