@@ -148,6 +148,11 @@ function reducer(state, action) {
       const { m } = action
       if (m.type === 'auto') return { ...state, autoOn: !!m.on }
       if (m.type === 'usage') return { ...state, usageData: { ...state.usageData, ...m } }
+      if (m.type === 'rename') {
+        const tab = state.tabs[m.key]
+        if (!tab) return state
+        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, name: m.name } } }
+      }
 
       const key = m.key
       if (!key) return state

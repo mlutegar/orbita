@@ -454,6 +454,23 @@ def save_weburls(weburls):
     except Exception:
         pass
 
+LABELS_FILE = os.path.join(_HERE, "claude_web_labels.json")
+
+def load_labels():
+    """Carrega nomes customizados de projetos (key -> label)."""
+    try:
+        with open(LABELS_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+def save_labels(labels):
+    try:
+        with open(LABELS_FILE, "w", encoding="utf-8") as f:
+            json.dump(labels, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
 def load_usage():
     """Carrega uso acumulado historico do disco."""
     try:
@@ -537,6 +554,7 @@ class State:
         self.transcripts = load_transcripts()  # key(cwd) -> lista de eventos (restaurado do disco)
         self.prompt_history = load_prompt_history()  # key(cwd) -> lista de prompts enviados (restaurado do disco)
         self.weburls = load_weburls()  # key(cwd) -> URL do front (persistida em disco)
+        self.labels = load_labels()    # key(cwd) -> nome customizado do projeto
         self.recents = load_recents()
         self.usage = load_usage()  # historico total em disco
         self.session_usd = 0.0     # gasto nesta execucao do servidor (zera ao reiniciar)
@@ -581,6 +599,9 @@ def emit(key, ev):
 
 
 def proj_name(cwd):
+    key = norm(cwd)
+    if key in S.labels:
+        return S.labels[key]
     return os.path.basename(cwd.rstrip("\\/")) or cwd
 
 
@@ -887,6 +908,57 @@ async def api_open_folder(request):
     return JSONResponse({"ok": True})
 
 
+async def api_rename(request):
+    """Renomeia um projeto (define label customizado)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    path = (body.get("path") or "").strip()
+    label = (body.get("label") or "").strip()
+    if not path:
+        return JSONResponse({"error": "path obrigatorio"}, status_code=400)
+    key = norm(path)
+    if key not in S.paths:
+        return JSONResponse({"error": "projeto nao aberto"}, status_code=404)
+    if label:
+        S.labels[key] = label
+    else:
+        S.labels.pop(key, None)  # remove label -> volta ao nome da pasta
+    save_labels(S.labels)
+    # Notifica todos os clientes com o novo nome
+    broadcast({"type": "rename", "key": key, "name": proj_name(path)})
+    return JSONResponse({"ok": True, "name": proj_name(path)})
+
+
+async def run_shell_cmd(cmd: str, path: str):
+    """Executa um comando shell e faz streaming da saída ao vivo via SSE."""
+    key = norm(path)
+    emit(key, {"type": "user", "text": f"$ {cmd}"})
+    emit(key, {"type": "busy", "busy": True, "key": key})
+    try:
+        proc = await asyncio.create_subprocess_shell(
+            cmd,
+            cwd=path if os.path.isdir(path) else None,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )
+        buffer = ""
+        async for raw in proc.stdout:
+            line = raw.decode("utf-8", errors="replace").rstrip()
+            buffer += line + "\n"
+            emit(key, {"type": "assistant", "text": buffer.strip()})
+        await proc.wait()
+        rc = proc.returncode
+        if rc != 0:
+            emit(key, {"type": "sys", "text": f"⚠️ Saiu com código {rc}"})
+        else:
+            emit(key, {"type": "sys", "text": "✅ Comando concluído"})
+    except Exception as e:
+        emit(key, {"type": "error", "text": f"Erro ao executar: {e}"})
+    finally:
+        broadcast({"type": "busy", "busy": False, "key": key})
+
+
 async def api_send(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
@@ -918,6 +990,13 @@ async def api_send(request):
 
     claude_text = "\n\n".join(claude_parts)
     display_text = "\n".join(display_parts)
+
+    # Comando shell: mensagens começando com "!" rodam direto no terminal
+    if text.startswith("!"):
+        cmd = text[1:].strip()
+        if cmd:
+            asyncio.create_task(run_shell_cmd(cmd, path))
+        return JSONResponse({"ok": True})
 
     if text:
         record_prompt(norm(path), path, text)
@@ -1601,6 +1680,7 @@ routes = [
     Route("/api/events", api_events),
     Route("/api/config", api_config_get, methods=["GET"]),
     Route("/api/config", api_config_post, methods=["POST"]),
+    Route("/api/rename", api_rename, methods=["POST"]),
     Route("/api/weburl", api_weburl_set, methods=["POST"]),
     Route("/api/prompt_history", api_prompt_history, methods=["GET"]),
     Route("/api/prompt_history/clear", api_prompt_history_clear, methods=["POST"]),

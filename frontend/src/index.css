@@ -229,6 +229,18 @@ body.light .tabbar { background: #dde1ec; border-bottom-color: #c8ccd8; }
   font-weight: 600;
   font-size: 13px;
 }
+.tab .trename-input {
+  max-width: 34vw;
+  font-weight: 600;
+  font-size: 13px;
+  background: var(--bg);
+  color: var(--fg);
+  border: 1px solid var(--accent, #4a9eff);
+  border-radius: 4px;
+  padding: 0 4px;
+  outline: none;
+  width: 120px;
+}
 .tab .tclose {
   background: transparent;
   padding: 2px 4px;

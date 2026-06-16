@@ -1,4 +1,4 @@
-import React, { useRef } from 'react'
+import React, { useRef, useState } from 'react'
 import { useApp } from '../context/AppContext'
 import { api } from '../api'
 
@@ -23,6 +23,27 @@ export default function TabBar() {
   const dragHoldTimer = useRef(null)
   const dragStartX = useRef(0)
   const dragStartY = useRef(0)
+  const [editingKey, setEditingKey] = useState(null)
+  const [editingValue, setEditingValue] = useState('')
+  const renameInputRef = useRef(null)
+
+  function startRename(k) {
+    setEditingKey(k)
+    setEditingValue(tabs[k]?.name || '')
+    setTimeout(() => { renameInputRef.current?.select() }, 50)
+  }
+
+  function commitRename(k) {
+    const tb = tabs[k]
+    if (!tb) { setEditingKey(null); return }
+    const label = editingValue.trim()
+    api('/api/rename', { path: tb.path, label }).catch(() => {})
+    setEditingKey(null)
+  }
+
+  function cancelRename() {
+    setEditingKey(null)
+  }
 
   function switchTab(key) {
     dispatch({ type: 'SWITCH_TAB', key })
@@ -148,7 +169,26 @@ export default function TabBar() {
             onDragEnd={() => { dragKey.current = null; dispatch({ type: 'TAB_REORDER', tabOrder: [...tabOrder] }) }}
             onTouchStart={e => startTouchDrag(e, k)}
           >
-            <span className="tlabel">{pre + tb.name}</span>
+            {editingKey === k ? (
+              <input
+                ref={renameInputRef}
+                className="trename-input"
+                value={editingValue}
+                onChange={e => setEditingValue(e.target.value)}
+                onBlur={() => commitRename(k)}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') { e.preventDefault(); commitRename(k) }
+                  if (e.key === 'Escape') cancelRename()
+                }}
+                onClick={e => e.stopPropagation()}
+              />
+            ) : (
+              <span
+                className="tlabel"
+                onDoubleClick={e => { e.stopPropagation(); startRename(k) }}
+                title="Duplo clique para renomear"
+              >{pre + tb.name}</span>
+            )}
             {tabCost > 0 && (
               <span className="tcost" title="Custo desta sessão">
                 {'$' + tabCost.toFixed(3)}
