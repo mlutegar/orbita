@@ -1,4 +1,4 @@
-import React, { useEffect, useState, useRef, useCallback } from 'react'
+import React, { useEffect, useState, useRef } from 'react'
 import { useApp } from '../../context/AppContext'
 import { api, T } from '../../api'
 import MessageLog from '../chat/MessageLog'
@@ -14,32 +14,7 @@ export default function ChatScreen({ active }) {
   const [urlDraft, setUrlDraft] = useState('')
   const [menuOpen, setMenuOpen] = useState(false)
   const urlInputRef = useRef(null)
-  const swipeStartX = useRef(null)
-  const swipeStartY = useRef(null)
-
   const activeTab = activeKey ? tabs[activeKey] : null
-
-  // ── Swipe horizontal para trocar de aba ─────────────────────────────────
-  const handleTouchStart = useCallback(e => {
-    swipeStartX.current = e.touches[0].clientX
-    swipeStartY.current = e.touches[0].clientY
-  }, [])
-
-  const handleTouchEnd = useCallback(e => {
-    if (swipeStartX.current === null) return
-    const dx = e.changedTouches[0].clientX - swipeStartX.current
-    const dy = e.changedTouches[0].clientY - swipeStartY.current
-    swipeStartX.current = null
-    swipeStartY.current = null
-    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 1.5) return
-    const idx = tabOrder.indexOf(activeKey)
-    if (idx === -1) return
-    let nextIdx
-    if (dx < 0) nextIdx = idx + 1
-    else nextIdx = idx - 1
-    if (nextIdx < 0 || nextIdx >= tabOrder.length) return
-    dispatch({ type: 'SWITCH_TAB', key: tabOrder[nextIdx] })
-  }, [activeKey, tabOrder, dispatch])
 
   // ── Fechar aba ──────────────────────────────────────────────────────────
   function closeTab() {
@@ -132,18 +107,12 @@ export default function ChatScreen({ active }) {
     await api('/api/weburl', { path: activeTab.path, url })
   }
 
-  const tabIdx = tabOrder.indexOf(activeKey)
-  const hasPrev = tabIdx > 0
-  const hasNext = tabIdx >= 0 && tabIdx < tabOrder.length - 1
-
   function closeMenu() { setMenuOpen(false) }
 
   return (
     <div
       className={'scr' + (active ? ' on' : '')}
       id="chat"
-      onTouchStart={handleTouchStart}
-      onTouchEnd={handleTouchEnd}
     >
       {/* ── Top bar ───────────────────────────────────────────────────── */}
       <div className="top">
@@ -162,11 +131,7 @@ export default function ChatScreen({ active }) {
           </div>
         ) : (
           <>
-            <div className="title">
-              {hasPrev && <span className="swipe-hint">◀</span>}
-              {title}
-              {hasNext && <span className="swipe-hint">▶</span>}
-            </div>
+            <div className="title">{title}</div>
 
             {/* Link rápido para o front, quando definido */}
             {weburl && (

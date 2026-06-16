@@ -125,12 +125,6 @@ button:disabled { opacity: .4; cursor: default; }
   white-space: nowrap;
 }
 
-.swipe-hint {
-  opacity: 0.35;
-  font-size: 11px;
-  margin: 0 3px;
-}
-
 /* Icon buttons in top bar */
 .top .icon-btn {
   display: flex;
