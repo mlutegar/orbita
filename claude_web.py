@@ -16,6 +16,17 @@ Como usar:
 
 BACKEND = "claude"
 GEMINI_API_KEY = ""
+GEMINI_MODEL = "gemini-2.0-flash"
+
+# Preços Gemini por 1M tokens (input, output) — usados para calcular custo estimado
+GEMINI_PRICES = {
+    "gemini-2.0-flash":          {"input": 0.075,  "output": 0.30},
+    "gemini-2.0-flash-thinking": {"input": 0.075,  "output": 0.30},
+    "gemini-2.5-flash":          {"input": 0.15,   "output": 0.60},
+    "gemini-2.5-pro":            {"input": 1.25,   "output": 10.00},
+    "gemini-1.5-pro":            {"input": 1.25,   "output": 5.00},
+    "gemini-1.5-flash":          {"input": 0.075,  "output": 0.30},
+}
 
 PROJECT_FOLDERS = [
     r"C:\Users\mlute\gerenciar_claude_no_iphone",
@@ -248,6 +259,7 @@ TRANSCRIPTS_FILE = os.path.join(_HERE, "claude_web_transcripts.json")
 USAGE_FILE = os.path.join(_HERE, "claude_web_usage.json")
 PROMPT_HISTORY_FILE = os.path.join(_HERE, "claude_web_prompt_history.json")
 WEBURLS_FILE = os.path.join(_HERE, "claude_web_weburls.json")
+PORTS_FILE   = os.path.join(_HERE, "claude_web_ports.json")
 MAX_RECENTS = 30
 MAX_TRANSCRIPT_ITEMS = 200   # maximo de itens salvos por projeto
 MAX_PROMPT_HISTORY_ITEMS = 300  # maximo de prompts salvos por projeto
@@ -255,7 +267,7 @@ MAX_PROMPT_HISTORY_ITEMS = 300  # maximo de prompts salvos por projeto
 def load_config():
     global BACKEND, AUTO_APROVAR, NTFY_TOPIC, NTFY_SERVER
     global NOTIFY_ON_PERMISSION, NOTIFY_ON_DONE
-    global PROJECT_FOLDERS, SCAN_ROOTS, QUICK_PROMPTS, GEMINI_API_KEY
+    global PROJECT_FOLDERS, SCAN_ROOTS, QUICK_PROMPTS, GEMINI_API_KEY, GEMINI_MODEL, GEMINI_PRICES
     cfg_path = os.path.join(_HERE, "claude_web_config.json")
     try:
         with open(cfg_path, "r", encoding="utf-8") as f:
@@ -270,6 +282,7 @@ def load_config():
         if "scan_roots" in cfg: SCAN_ROOTS = cfg["scan_roots"]
         if "quick_prompts" in cfg: QUICK_PROMPTS = cfg["quick_prompts"]
         if "gemini_api_key" in cfg: GEMINI_API_KEY = cfg["gemini_api_key"]
+        if "gemini_model" in cfg: GEMINI_MODEL = cfg["gemini_model"]
         if GEMINI_API_KEY:
             os.environ["GEMINI_API_KEY"] = GEMINI_API_KEY
     except Exception:
@@ -454,6 +467,85 @@ def save_weburls(weburls):
     except Exception:
         pass
 
+
+# ── Portas detectadas por projeto ───────────────────────────────────────────
+
+def load_project_ports():
+    """Carrega mapa de portas detectadas por projeto (key -> [porta, ...])."""
+    try:
+        with open(PORTS_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+def save_project_ports(ports):
+    try:
+        with open(PORTS_FILE, "w", encoding="utf-8") as f:
+            json.dump(ports, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+_PORT_RE_ENV  = re.compile(r'^(PORT|VITE_PORT|BACKEND_PORT|API_PORT|SERVER_PORT|APP_PORT|HTTP_PORT|REACT_APP_PORT)\s*=\s*["\']?(\d+)["\']?', re.IGNORECASE)
+_PORT_RE_JS   = re.compile(r'\bport\s*:\s*(\d{2,5})\b')
+_PORT_RE_FLAG = re.compile(r'(?:--port|-p)\s+(\d{2,5})')
+_PORT_RE_DC   = re.compile(r'"?(\d{2,5}):(\d{2,5})"?')
+
+def scan_project_ports(path):
+    """Lê arquivos de config do projeto e retorna lista de portas detectadas."""
+    ports = set()
+
+    # .env*
+    for env_name in ('.env', '.env.local', '.env.development', '.env.production', '.env.test'):
+        try:
+            with open(os.path.join(path, env_name), 'r', encoding='utf-8', errors='ignore') as f:
+                for line in f:
+                    m = _PORT_RE_ENV.match(line.strip())
+                    if m:
+                        ports.add(int(m.group(2)))
+        except Exception:
+            pass
+
+    # vite.config.*
+    for cfg in ('vite.config.js', 'vite.config.ts', 'vite.config.mjs', 'vite.config.cjs'):
+        try:
+            with open(os.path.join(path, cfg), 'r', encoding='utf-8', errors='ignore') as f:
+                for m in _PORT_RE_JS.finditer(f.read()):
+                    ports.add(int(m.group(1)))
+        except Exception:
+            pass
+
+    # package.json — scripts com --port ou -p
+    try:
+        with open(os.path.join(path, 'package.json'), 'r', encoding='utf-8') as f:
+            data = json.load(f)
+        for val in data.get('scripts', {}).values():
+            for m in _PORT_RE_FLAG.finditer(str(val)):
+                ports.add(int(m.group(1)))
+    except Exception:
+        pass
+
+    # docker-compose
+    for dc in ('docker-compose.yml', 'docker-compose.yaml'):
+        try:
+            with open(os.path.join(path, dc), 'r', encoding='utf-8', errors='ignore') as f:
+                for m in _PORT_RE_DC.finditer(f.read()):
+                    ports.add(int(m.group(1)))  # porta do host
+        except Exception:
+            pass
+
+    # Defaults por framework (só se nada explícito foi detectado)
+    if not ports:
+        exists = lambda f: os.path.exists(os.path.join(path, f))
+        if any(exists(f) for f in ('vite.config.js', 'vite.config.ts', 'vite.config.mjs')):
+            ports.add(5173)
+        if any(exists(f) for f in ('next.config.js', 'next.config.ts', 'next.config.mjs')):
+            ports.add(3000)
+        if exists('manage.py'):
+            ports.add(8000)
+
+    return sorted(ports)
+
+
 LABELS_FILE = os.path.join(_HERE, "claude_web_labels.json")
 
 def load_labels():
@@ -553,8 +645,9 @@ class State:
         self.pending_info = {}     # id -> {name, summary, key} p/ reenviar
         self.transcripts = load_transcripts()  # key(cwd) -> lista de eventos (restaurado do disco)
         self.prompt_history = load_prompt_history()  # key(cwd) -> lista de prompts enviados (restaurado do disco)
-        self.weburls = load_weburls()  # key(cwd) -> URL do front (persistida em disco)
-        self.labels = load_labels()    # key(cwd) -> nome customizado do projeto
+        self.weburls = load_weburls()         # key(cwd) -> URL do front (persistida em disco)
+        self.project_ports = load_project_ports()  # key(cwd) -> [porta, ...] detectadas
+        self.labels = load_labels()           # key(cwd) -> nome customizado do projeto
         self.recents = load_recents()
         self.usage = load_usage()  # historico total em disco
         self.session_usd = 0.0     # gasto nesta execucao do servidor (zera ao reiniciar)
@@ -605,6 +698,12 @@ def proj_name(cwd):
     return os.path.basename(cwd.rstrip("\\/")) or cwd
 
 
+def proj_name_for_key(key):
+    """Nome de exibição de uma aba — usa label customizado por aba se houver."""
+    cwd = S.paths.get(key, key)
+    return S.labels.get(key) or os.path.basename(cwd.rstrip("\\/")) or cwd
+
+
 def scan_url(text, key):
     m = URL_RE.search(text or "")
     if m:
@@ -640,7 +739,7 @@ def make_can_use_tool(key):
                        "summary": summary, "key": key})
             if NOTIFY_ON_PERMISSION:
                 msg = summary if len(summary) <= 180 else summary[:180] + " ..."
-                pname = proj_name(S.paths.get(key, key))
+                pname = proj_name_for_key(key)
                 asyncio.create_task(notify(
                     "Claude precisa de permissao",
                     f"[{pname}] Quer usar: {tool_name}\n{msg}",
@@ -655,133 +754,197 @@ def make_can_use_tool(key):
 
 
 
-async def open_session_antigravity(cwd):
+async def _antigravity_session_loop(key, cwd):
+    """Background task que mantém o Agent vivo com histórico completo."""
+    queue = S.clients[key]["queue"]
+    model = GEMINI_MODEL or "gemini-2.0-flash"
+    config = LocalAgentConfig(
+        model=model,
+        system_instructions="Voce e um assistente util programando. Responda em portugues.",
+    )
+    completed_last = False
+    last_text = ""
     try:
-        key = norm(cwd)
-        if key not in S.clients:
-            if not HAS_ANTIGRAVITY:
-                broadcast({"type": "error", "key": key, "text": "Erro: google-antigravity nao instalado."})
-                return
-            config = LocalAgentConfig(
-                system_instructions="Voce e um assistente util programando neste projeto."
-            )
-            # Como a inicializacao de ferramentas e context manager
-            # precisaremos manter a sessao aberta. Porem `Agent` precisa do `async with`.
-            # Uma solucao mais simples e recriar o agent no run_send para o chat(),
-            # mas isso perde o historico de chat dentro da SDK do antigravity.
-            # O SDK do Antigravity tem historico automatico? Sim, mas o ciclo de vida precisa
-            # ser mantido. 
-            # Como isso e complexo, vamos instanciar o Agente por requisicao e
-            # passar o historico de mensagens.
-            # O SDK pode ter um padrao diferente.
-            S.clients[key] = {"type": "antigravity", "history": []}
-            S.paths[key] = cwd
-            S.busy[key] = False
-            S.transcripts.setdefault(
-                key, [{"type": "sys", "text": "Pronto (Antigravity). Pode mandar sua mensagem."}])
-        
-        name = proj_name(cwd)
-        S.recents = [cwd] + [p for p in S.recents if norm(p) != key]
+        os.chdir(cwd)
+        async with Agent(config) as agent:
+            emit(key, {"type": "sys", "text": f"✦ Gemini ({model}) pronto. Pode mandar sua mensagem."})
+            while True:
+                item = await queue.get()
+                if item is None:          # sentinela — fechar sessão
+                    break
+                text, display_text = item
+                emit(key, {"type": "user", "text": display_text or text})
+                S.busy[key] = True
+                broadcast({"type": "busy", "busy": True, "key": key})
+                completed_last = False
+                last_text = ""
+                cost = None
+                try:
+                    response = await agent.chat(text)
+                    resp_text = await response.text()
+                    last_text = resp_text
+                    if resp_text.strip():
+                        emit(key, {"type": "assistant", "text": resp_text})
+                        scan_url(resp_text, key)
+                    # ── Calcula custo estimado ─────────────────────────────
+                    try:
+                        usage = getattr(response, 'usage_metadata', None) or getattr(response, 'usage', None)
+                        if usage:
+                            input_tokens  = getattr(usage, 'prompt_token_count', 0) or 0
+                            output_tokens = getattr(usage, 'candidates_token_count', 0) or 0
+                        else:
+                            input_tokens  = len(text) // 4
+                            output_tokens = len(resp_text) // 4
+                        prices = GEMINI_PRICES.get(model, {"input": 0.075, "output": 0.30})
+                        cost = (input_tokens * prices["input"] + output_tokens * prices["output"]) / 1_000_000
+                    except Exception:
+                        cost = None
+                    completed_last = True
+                except Exception as e:
+                    log.exception("erro chat antigravity")
+                    emit(key, {"type": "error", "text": f"Erro (Gemini): {e!r}"})
+                finally:
+                    S.busy[key] = False
+                    broadcast({"type": "busy", "busy": False, "cost": cost, "key": key})
+                    # Acumula custo no histórico (igual ao Claude)
+                    if cost:
+                        import datetime
+                        S.session_usd += cost
+                        S.tab_usd[key] = S.tab_usd.get(key, 0.0) + cost
+                        S.usage["total_usd"] = S.usage.get("total_usd", 0.0) + cost
+                        pname = proj_name_for_key(key)
+                        S.usage.setdefault("by_project", {})[pname] = \
+                            S.usage["by_project"].get(pname, 0.0) + cost
+                        today = datetime.date.today().isoformat()
+                        S.usage.setdefault("by_day", {})[today] = \
+                            S.usage["by_day"].get(today, 0.0) + cost
+                        save_usage(S.usage)
+                        broadcast({"type": "usage",
+                                   "session_usd": S.session_usd,
+                                   "total_usd": S.usage["total_usd"],
+                                   "by_project": S.usage["by_project"],
+                                   "by_day": S.usage["by_day"],
+                                   "tab_usd": S.tab_usd})
+                    if NOTIFY_ON_DONE and completed_last:
+                        preview = last_text.strip().replace("\n", " ")
+                        if len(preview) > 180:
+                            preview = preview[:180] + " ..."
+                        pname = proj_name_for_key(key)
+                        asyncio.create_task(notify(
+                            "Gemini terminou de responder",
+                            f"[{pname}] " + (preview or "Toque para abrir e ver a resposta."),
+                            tags="white_check_mark", priority="default"))
+    except Exception as e:
+        log.exception("erro sessão antigravity")
+        emit(key, {"type": "error", "text": f"Sessão Gemini encerrada: {e!r}"})
+    finally:
+        S.clients.pop(key, None)
+        S.busy.pop(key, None)
+
+
+async def open_session_antigravity(cwd, session_id=None, reset=False):
+    try:
+        if session_id is None:
+            session_id = secrets.token_hex(6)
+        key = f"{norm(cwd)}::{session_id}"
+        if not HAS_ANTIGRAVITY:
+            broadcast({"type": "error", "key": key, "text": "Erro: google-antigravity nao instalado. Rode: pip install google-genai-agent-sdk"})
+            return
+        queue = asyncio.Queue()
+        S.clients[key] = {"type": "antigravity", "queue": queue}
+        S.paths[key] = cwd
+        S.busy[key] = False
+        if not reset:
+            S.transcripts.setdefault(key, [])
+        # Inicia background task que mantém o Agent vivo (histórico real)
+        task = asyncio.create_task(_antigravity_session_loop(key, cwd))
+        S.clients[key]["task"] = task
+
+        name = proj_name_for_key(key)
+        norm_cwd = norm(cwd)
+        S.recents = [cwd] + [p for p in S.recents if norm(p) != norm_cwd]
         save_recents(S.recents)
+        save_open_tabs()
         broadcast({"type": "load", "key": key, "name": name, "path": cwd,
                    "busy": S.busy.get(key, False),
                    "weburl": S.weburls.get(key),
+                   "ports": S.project_ports.get(key, []),
                    "items": S.transcripts.get(key, [])})
     except Exception as e:
         log.exception("erro open_session_antigravity")
-        broadcast({"type": "error", "key": norm(cwd), "text": f"Nao consegui abrir: {e!r}"})
+        broadcast({"type": "error", "key": key if 'key' in dir() else norm(cwd), "text": f"Nao consegui abrir: {e!r}"})
 
-async def run_send_antigravity(text, path, display_text=None):
-    key = norm(path)
+async def run_send_antigravity(text, key, display_text=None):
+    """Enfileira a mensagem para a sessão persistente do Gemini."""
     client_state = S.clients.get(key)
     if not client_state or client_state.get("type") != "antigravity":
         return
-
-    emit(key, {"type": "user", "text": display_text or text})
-    S.busy[key] = True
-    broadcast({"type": "busy", "busy": True, "key": key})
-    completed = False
-    last_text = ""
+    queue = client_state.get("queue")
+    if queue:
+        await queue.put((text, display_text))
+async def open_session(cwd, session_id=None, reset=False):
     try:
-        config = LocalAgentConfig(
-            system_instructions="Voce e um assistente util programando. Responda em portugues."
-        )
-        os.chdir(path)
-        # Iniciar agent a cada chamada pode nao manter context nativo, entao passaremos
-        # O historico de turnos nao eh facilmente injetado se nao suportado, 
-        # Entao por ser simplificado vamos rodar um agent efemero se o context manager exigir.
-        # Na verdade, a documentacao diz que Agent mantem historico enquanto o `async with` estiver ativo.
-        # Portanto, precisariamos rodar um background task para manter o `async with` vivo 
-        # e comunicar via filas. 
-        # Para simplificar na prova de conceito, faremos uma chamada simples.
-        
-        async with Agent(config) as agent:
-            # Replay history (simplificado)
-            for msg in client_state["history"]:
-                # nao tem replay simples no SDK, entao usaremos as memorias caso exista
-                pass
-            
-            response = await agent.chat(text)
-            resp_text = await response.text()
-            client_state["history"].append(text)
-            client_state["history"].append(resp_text)
-            
-            if resp_text.strip():
-                last_text = resp_text
-                emit(key, {"type": "assistant", "text": resp_text})
-                scan_url(resp_text, key)
-                
-        completed = True
-    except Exception as e:
-        log.exception("erro run_send_antigravity")
-        emit(key, {"type": "error", "text": f"Erro (Antigravity): {e!r}"})
-    finally:
+        if session_id is None:
+            session_id = secrets.token_hex(6)
+        key = f"{norm(cwd)}::{session_id}"
+        opts = ClaudeAgentOptions(cwd=cwd, permission_mode="default",
+                                  can_use_tool=make_can_use_tool(key),
+                                  disallowed_tools=["AskUserQuestion"])
+        client = ClaudeSDKClient(options=opts)
+        await client.connect()
+        S.clients[key] = client
+        S.paths[key] = cwd
         S.busy[key] = False
-        broadcast({"type": "busy", "busy": False, "key": key})
-        if NOTIFY_ON_DONE and completed:
-            preview = last_text.strip().replace("\n", " ")
-            if len(preview) > 180:
-                preview = preview[:180] + " ..."
-            pname = proj_name(S.paths.get(key, key))
-            asyncio.create_task(notify(
-                "Antigravity terminou de responder",
-                f"[{pname}] " + (preview or "Toque para abrir e ver a resposta."),
-                tags="white_check_mark", priority="default"))
-async def open_session(cwd):
-    try:
-        key = norm(cwd)
-        if key not in S.clients:
-            opts = ClaudeAgentOptions(cwd=cwd, permission_mode="default",
-                                      can_use_tool=make_can_use_tool(key),
-                                      disallowed_tools=["AskUserQuestion"])
-            client = ClaudeSDKClient(options=opts)
-            await client.connect()
-            S.clients[key] = client
-            S.paths[key] = cwd
-            S.busy[key] = False
-            if key not in S.transcripts or not S.transcripts[key]:
+        if not reset:
+            existing = S.transcripts.get(key)
+            if not existing:
                 S.transcripts[key] = [{"type": "sys", "text": "Pronto. Pode mandar sua mensagem."}]
             else:
                 # Historico restaurado do disco — adiciona separador de sessao
                 S.transcripts[key].append({"type": "sys", "text": "── sessão reiniciada ──"})
-        name = proj_name(cwd)
+        name = proj_name_for_key(key)
         # atualiza recentes
-        S.recents = [cwd] + [p for p in S.recents if norm(p) != key]
+        norm_cwd = norm(cwd)
+        S.recents = [cwd] + [p for p in S.recents if norm(p) != norm_cwd]
         save_recents(S.recents)
         save_open_tabs()
+
+        # ── Detecção de portas e conflitos ──────────────────────────────
+        detected_ports = scan_project_ports(cwd)
+        if detected_ports:
+            S.project_ports[key] = detected_ports
+            save_project_ports(S.project_ports)
+            conflicts = []
+            for other_key, other_ports in S.project_ports.items():
+                if other_key == key or other_key not in S.clients:
+                    continue
+                for port in detected_ports:
+                    if port in other_ports:
+                        other_path = S.paths.get(other_key, other_key)
+                        conflicts.append({
+                            "port": port,
+                            "other_key": other_key,
+                            "other_name": proj_name_for_key(other_key),
+                        })
+            if conflicts:
+                broadcast({"type": "port_conflict", "key": key,
+                           "ports": detected_ports, "conflicts": conflicts})
+        # ────────────────────────────────────────────────────────────────
+
         # restaura o historico salvo deste projeto (abre/foca a aba no celular)
         broadcast({"type": "load", "key": key, "name": name, "path": cwd,
                    "busy": S.busy.get(key, False),
                    "weburl": S.weburls.get(key),
+                   "ports": S.project_ports.get(key, []),
                    "items": S.transcripts.get(key, [])})
     except Exception as e:
         log.exception("erro open_session")
-        broadcast({"type": "error", "key": norm(cwd),
+        broadcast({"type": "error", "key": key if 'key' in dir() else norm(cwd),
                    "text": f"Nao consegui abrir: {e!r}"})
 
 
-async def run_send(text, path, display_text=None):
-    key = norm(path)
+async def run_send(text, key, display_text=None):
+    path = S.paths.get(key, "")
     client = S.clients.get(key)
     if not client:
         broadcast({"type": "error", "key": key,
@@ -831,7 +994,7 @@ async def run_send(text, path, display_text=None):
             S.session_usd += cost
             S.tab_usd[key] = S.tab_usd.get(key, 0.0) + cost
             S.usage["total_usd"] = S.usage.get("total_usd", 0.0) + cost
-            pname = proj_name(S.paths.get(key, key))
+            pname = proj_name_for_key(key)
             S.usage.setdefault("by_project", {})[pname] = \
                 S.usage["by_project"].get(pname, 0.0) + cost
             today = datetime.date.today().isoformat()
@@ -848,7 +1011,7 @@ async def run_send(text, path, display_text=None):
             preview = last_text.strip().replace("\n", " ")
             if len(preview) > 180:
                 preview = preview[:180] + " ..."
-            pname = proj_name(S.paths.get(key, key))
+            pname = proj_name_for_key(key)
             asyncio.create_task(notify(
                 "Claude terminou de responder",
                 f"[{pname}] " + (preview or "Toque para abrir e ver a resposta."),
@@ -890,11 +1053,13 @@ async def api_open(request):
     path = (body.get("path") or "").strip()
     if not path or not os.path.isdir(path):
         return JSONResponse({"error": "pasta invalida"}, status_code=400)
+    session_id = secrets.token_hex(6)
+    key = f"{norm(path)}::{session_id}"
     if BACKEND == "antigravity":
-        asyncio.create_task(open_session_antigravity(path))
+        asyncio.create_task(open_session_antigravity(path, session_id))
     else:
-        asyncio.create_task(open_session(path))
-    return JSONResponse({"ok": True})
+        asyncio.create_task(open_session(path, session_id))
+    return JSONResponse({"ok": True, "key": key})
 
 
 async def api_open_folder(request):
@@ -909,30 +1074,31 @@ async def api_open_folder(request):
 
 
 async def api_rename(request):
-    """Renomeia um projeto (define label customizado)."""
+    """Renomeia uma aba (define label customizado por tab)."""
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     body = await request.json()
-    path = (body.get("path") or "").strip()
+    key = (body.get("key") or "").strip()
+    if not key and (body.get("path") or "").strip():
+        # compatibilidade legada — key por path
+        key = norm((body.get("path") or "").strip())
     label = (body.get("label") or "").strip()
-    if not path:
-        return JSONResponse({"error": "path obrigatorio"}, status_code=400)
-    key = norm(path)
-    if key not in S.paths:
-        return JSONResponse({"error": "projeto nao aberto"}, status_code=404)
+    if not key or key not in S.paths:
+        return JSONResponse({"error": "aba nao encontrada"}, status_code=404)
     if label:
         S.labels[key] = label
     else:
         S.labels.pop(key, None)  # remove label -> volta ao nome da pasta
     save_labels(S.labels)
-    # Notifica todos os clientes com o novo nome
-    broadcast({"type": "rename", "key": key, "name": proj_name(path)})
-    return JSONResponse({"ok": True, "name": proj_name(path)})
+    name = proj_name_for_key(key)
+    broadcast({"type": "rename", "key": key, "name": name})
+    return JSONResponse({"ok": True, "name": name})
 
 
-async def run_shell_cmd(cmd: str, path: str):
+async def run_shell_cmd(cmd: str, path: str, key: str = None):
     """Executa um comando shell e faz streaming da saída ao vivo via SSE."""
-    key = norm(path)
+    if key is None:
+        key = norm(path)
     emit(key, {"type": "user", "text": f"$ {cmd}"})
     emit(key, {"type": "busy", "busy": True, "key": key})
     try:
@@ -964,11 +1130,13 @@ async def api_send(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     body = await request.json()
     text = (body.get("text") or "").strip()
-    path = (body.get("path") or "").strip()
+    key = (body.get("key") or "").strip()
     file_path = (body.get("file_path") or "").strip()
 
-    if not path:
+    if not key or key not in S.paths:
         return JSONResponse({"ok": True})
+
+    path = S.paths[key]
 
     # Monta texto para o Claude e texto de exibicao (transcript)
     claude_parts = []
@@ -995,7 +1163,7 @@ async def api_send(request):
     if text.startswith("!"):
         cmd = text[1:].strip()
         if cmd:
-            asyncio.create_task(run_shell_cmd(cmd, path))
+            asyncio.create_task(run_shell_cmd(cmd, path, key=key))
         return JSONResponse({"ok": True})
 
     if text:
@@ -1003,9 +1171,9 @@ async def api_send(request):
 
     if claude_text:
         if BACKEND == "antigravity":
-            asyncio.create_task(run_send_antigravity(claude_text, path, display_text=display_text))
+            asyncio.create_task(run_send_antigravity(claude_text, key, display_text=display_text))
         else:
-            asyncio.create_task(run_send(claude_text, path, display_text=display_text))
+            asyncio.create_task(run_send(claude_text, key, display_text=display_text))
     return JSONResponse({"ok": True})
 
 
@@ -1085,25 +1253,38 @@ async def api_clear(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     body = await request.json()
-    cwd = (body.get("path") or "").strip()
-    if not cwd or norm(cwd) not in S.clients:
+    key = (body.get("key") or "").strip()
+    if not key:
+        cwd = (body.get("path") or "").strip()
+        key = norm(cwd) if cwd else ""
+    if not key or key not in S.clients:
         return JSONResponse({"error": "aba nao encontrada"}, status_code=400)
-    key = norm(cwd)
+    cwd = S.paths.get(key, "")
     # 1) Nega permissoes pendentes desta aba (sem mexer nas outras).
     _deny_pending(key)
-    # 2) Encerra a sessao atual: assim o Claude ESQUECE o historico (contexto zerado).
+    # 2) Encerra a sessao atual: assim o modelo ESQUECE o historico (contexto zerado).
     client = S.clients.pop(key, None)
     if client:
-        try:
-            await client.disconnect()
-        except Exception:
-            log.exception("erro ao desconectar no clear")
+        if isinstance(client, dict) and client.get("type") == "antigravity":
+            # Para sessão Gemini: envia sentinela para fechar o background task
+            q = client.get("queue")
+            if q:
+                await q.put(None)
+        else:
+            try:
+                await client.disconnect()
+            except Exception:
+                log.exception("erro ao desconectar no clear")
     S.busy[key] = False
     # 3) Zera o historico salvo deste projeto.
     S.transcripts[key] = [{"type": "sys",
                            "text": "🧹 Conversa limpa. Pode mandar sua mensagem."}]
-    # 4) Abre uma sessao nova (recria o client e recarrega a aba ja limpa).
-    await open_session(cwd)
+    # 4) Abre uma sessao nova reusando o mesmo key (session_id extraído do key composto).
+    session_id = key.split("::")[-1] if "::" in key else None
+    if BACKEND == "antigravity":
+        await open_session_antigravity(cwd, session_id=session_id, reset=True)
+    else:
+        await open_session(cwd, session_id=session_id, reset=True)
     broadcast({"type": "busy", "busy": False, "key": key})
     return JSONResponse({"ok": True})
 
@@ -1112,8 +1293,10 @@ async def api_interrupt(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     body = await request.json()
-    cwd = (body.get("path") or "").strip()
-    key = norm(cwd) if cwd else None
+    key = (body.get("key") or "").strip()
+    if not key:
+        cwd = (body.get("path") or "").strip()
+        key = norm(cwd) if cwd else None
     if not key or key not in S.clients:
         return JSONResponse({"error": "aba nao encontrada"}, status_code=400)
     # 1) Nega permissoes pendentes desta aba (destrava o interrupt).
@@ -1139,18 +1322,25 @@ async def api_close(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     body = await request.json()
-    cwd = (body.get("path") or "").strip()
-    key = norm(cwd) if cwd else None
+    key = (body.get("key") or "").strip()
+    if not key:
+        cwd = (body.get("path") or "").strip()
+        key = norm(cwd) if cwd else None
     if not key:
         return JSONResponse({"error": "aba invalida"}, status_code=400)
     # Nega permissoes pendentes e encerra a sessao desta aba.
     _deny_pending(key)
     client = S.clients.pop(key, None)
     if client:
-        try:
-            await client.disconnect()
-        except Exception:
-            log.exception("erro ao desconectar no close")
+        if isinstance(client, dict) and client.get("type") == "antigravity":
+            q = client.get("queue")
+            if q:
+                await q.put(None)
+        else:
+            try:
+                await client.disconnect()
+            except Exception:
+                log.exception("erro ao desconectar no close")
     S.busy.pop(key, None)
     S.paths.pop(key, None)
     S.weburls.pop(key, None)
@@ -1249,14 +1439,17 @@ async def api_events(request):
             for key, cwd in list(S.paths.items()):
                 tabs.append({
                     "key": key,
-                    "name": proj_name(cwd),
+                    "name": proj_name_for_key(key),
                     "path": cwd,
                     "busy": S.busy.get(key, False),
                     "weburl": S.weburls.get(key),
+                    "ports": S.project_ports.get(key, []),
                     "items": S.transcripts.get(key, []),
                 })
             yield {"data": json.dumps({"type": "hello", "tabs": tabs,
                                        "auto": S.auto_on,
+                                       "backend": BACKEND,
+                                       "gemini_model": GEMINI_MODEL,
                                        "session_usd": S.session_usd,
                                        "total_usd": S.usage.get("total_usd", 0.0),
                                        "by_project": S.usage.get("by_project", {}),
@@ -1284,11 +1477,13 @@ async def api_weburl_set(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     body = await request.json()
-    path = (body.get("path") or "").strip()
+    key = (body.get("key") or "").strip()
+    if not key:
+        path = (body.get("path") or "").strip()
+        key = norm(path) if path else ""
     url = (body.get("url") or "").strip()
-    if not path:
-        return JSONResponse({"error": "path obrigatorio"}, status_code=400)
-    key = norm(path)
+    if not key:
+        return JSONResponse({"error": "key obrigatorio"}, status_code=400)
     if url:
         S.weburls[key] = url
     else:
@@ -1311,7 +1506,8 @@ async def api_config_get(request):
         "project_folders": "\n".join(PROJECT_FOLDERS),
         "scan_roots": "\n".join(SCAN_ROOTS),
         "quick_prompts": "\n".join(QUICK_PROMPTS),
-        "gemini_api_key": GEMINI_API_KEY
+        "gemini_api_key": GEMINI_API_KEY,
+        "gemini_model": GEMINI_MODEL,
     })
 
 def _extract_file_content(file_path: str, filename: str, mime: str) -> str:
@@ -1406,6 +1602,55 @@ async def api_paste(request):
         return JSONResponse({"error": str(e)}, status_code=500)
 
 
+async def api_switch_model(request):
+    """Troca o modelo Gemini em tempo real e reinicia a sessão da aba."""
+    global GEMINI_MODEL
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    model = (body.get("model") or "").strip()
+    path  = (body.get("path")  or "").strip()
+    if not model:
+        return JSONResponse({"error": "model obrigatorio"}, status_code=400)
+
+    GEMINI_MODEL = model
+
+    # Persiste no config
+    cfg_path = os.path.join(_HERE, "claude_web_config.json")
+    try:
+        try:
+            with open(cfg_path, "r", encoding="utf-8") as f:
+                cfg = json.load(f)
+        except Exception:
+            cfg = {}
+        cfg["gemini_model"] = model
+        with open(cfg_path, "w", encoding="utf-8") as f:
+            json.dump(cfg, f, ensure_ascii=False, indent=2)
+    except Exception:
+        log.exception("erro ao salvar modelo gemini")
+
+    # Avisa todos os clientes SSE do novo modelo
+    broadcast({"type": "model_changed", "model": model})
+
+    # Reinicia a sessão Gemini da aba especificada
+    tab_key = (body.get("key") or "").strip()
+    if not tab_key and path and os.path.isdir(path):
+        # fallback legado
+        tab_key = norm(path)
+    if tab_key and tab_key in S.paths:
+        tab_path = S.paths[tab_key]
+        client_state = S.clients.pop(tab_key, None)
+        if isinstance(client_state, dict) and client_state.get("type") == "antigravity":
+            q = client_state.get("queue")
+            if q:
+                await q.put(None)   # sentinela — fecha o background task
+            await asyncio.sleep(0.2)
+        session_id = tab_key.split("::")[-1] if "::" in tab_key else None
+        asyncio.create_task(open_session_antigravity(tab_path, session_id=session_id, reset=True))
+
+    return JSONResponse({"ok": True, "model": model})
+
+
 async def api_config_post(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
@@ -1420,7 +1665,8 @@ async def api_config_post(request):
         "project_folders": [p.strip() for p in body.get("project_folders", "").split("\n") if p.strip()],
         "scan_roots": [p.strip() for p in body.get("scan_roots", "").split("\n") if p.strip()],
         "quick_prompts": [p.strip() for p in body.get("quick_prompts", "").split("\n") if p.strip()],
-        "gemini_api_key": body.get("gemini_api_key", GEMINI_API_KEY)
+        "gemini_api_key": body.get("gemini_api_key", GEMINI_API_KEY),
+        "gemini_model": body.get("gemini_model", GEMINI_MODEL),
     }
     save_config(cfg)
     return JSONResponse({"ok": True})
@@ -1660,6 +1906,28 @@ async def api_kill_many(request):
     return JSONResponse({"ok": not errors, "errors": errors})
 
 
+async def api_ports_project_set(request):
+    """Salva portas definidas manualmente pelo usuário para um projeto."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key  = body.get("key")
+    ports = body.get("ports")
+    if not key or not isinstance(ports, list):
+        return JSONResponse({"error": "key e ports obrigatorios"}, status_code=400)
+    # Valida e converte para inteiros
+    try:
+        ports = [int(p) for p in ports if str(p).strip().isdigit()]
+    except Exception:
+        return JSONResponse({"error": "portas invalidas"}, status_code=400)
+    ports = sorted(set(ports))
+    S.project_ports[key] = ports
+    save_project_ports(S.project_ports)
+    # Atualiza a aba no frontend via SSE
+    broadcast({"type": "ports_updated", "key": key, "ports": ports})
+    return JSONResponse({"ok": True, "ports": ports})
+
+
 routes = [
     Route("/", home),
     Route("/api/projects", api_projects),
@@ -1680,6 +1948,7 @@ routes = [
     Route("/api/events", api_events),
     Route("/api/config", api_config_get, methods=["GET"]),
     Route("/api/config", api_config_post, methods=["POST"]),
+    Route("/api/switch_model", api_switch_model, methods=["POST"]),
     Route("/api/rename", api_rename, methods=["POST"]),
     Route("/api/weburl", api_weburl_set, methods=["POST"]),
     Route("/api/prompt_history", api_prompt_history, methods=["GET"]),
@@ -1688,6 +1957,7 @@ routes = [
     Route("/api/ports/orphans", api_ports_orphans),
     Route("/api/ports/kill", api_kill_port, methods=["POST"]),
     Route("/api/ports/kill_many", api_kill_many, methods=["POST"]),
+    Route("/api/ports/project", api_ports_project_set, methods=["POST"]),
     Mount("/assets", StaticFiles(directory=os.path.join(_HERE, "static", "assets"))),
 ]
 
@@ -1701,7 +1971,11 @@ def save_open_tabs():
                 cfg = json.load(f)
         except Exception:
             cfg = {}
-        cfg["open_tabs"] = list(S.paths.values())
+        # Salva {path, key} para restaurar com mesmo session_id (e mesmo transcript)
+        cfg["open_tabs"] = [
+            {"path": path, "key": key}
+            for key, path in S.paths.items()
+        ]
         with open(cfg_path, "w", encoding="utf-8") as f:
             json.dump(cfg, f, ensure_ascii=False, indent=2)
     except Exception:
@@ -1714,13 +1988,20 @@ async def restore_open_tabs():
     try:
         with open(cfg_path, "r", encoding="utf-8") as f:
             cfg = json.load(f)
-        paths = cfg.get("open_tabs") or []
+        entries = cfg.get("open_tabs") or []
     except Exception:
-        paths = []
-    for path in paths:
+        entries = []
+    for entry in entries:
+        if isinstance(entry, str):
+            # formato antigo: só o path
+            path, session_id = entry, None
+        else:
+            path = entry.get("path", "")
+            saved_key = entry.get("key", "")
+            session_id = saved_key.split("::")[-1] if "::" in saved_key else None
         if path and os.path.isdir(path):
             try:
-                await open_session(path)
+                await open_session(path, session_id=session_id)
                 log.info(f"aba restaurada: {path}")
             except Exception:
                 log.exception(f"erro ao restaurar aba: {path}")

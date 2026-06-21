@@ -37,7 +37,7 @@ export default function TabBar() {
     const tb = tabs[k]
     if (!tb) { setEditingKey(null); return }
     const label = editingValue.trim()
-    api('/api/rename', { path: tb.path, label }).catch(() => {})
+    api('/api/rename', { key: k, label }).catch(() => {})
     setEditingKey(null)
   }
 
@@ -53,7 +53,22 @@ export default function TabBar() {
     const tb = tabs[key]
     if (!tb) return
     if (tb.busy && !confirm('Esta aba está ocupada (Claude trabalhando). Fechar mesmo assim?')) return
-    api('/api/close', { path: tb.path }).catch(() => {})
+    api('/api/close', { key }).catch(() => {})
+  }
+
+  // Calcula sufixo "(2)", "(3)" para abas do mesmo projeto
+  const pathKeys = {}
+  tabOrder.forEach(k => {
+    const p = tabs[k]?.path
+    if (p) (pathKeys[p] = pathKeys[p] || []).push(k)
+  })
+  function displayName(k) {
+    const tb = tabs[k]
+    if (!tb) return ''
+    const arr = pathKeys[tb.path] || []
+    if (arr.length <= 1) return tb.name
+    const idx = arr.indexOf(k)
+    return idx === 0 ? tb.name : `${tb.name} (${idx + 1})`
   }
 
   function newTab() {
@@ -187,7 +202,7 @@ export default function TabBar() {
                 className="tlabel"
                 onDoubleClick={e => { e.stopPropagation(); startRename(k) }}
                 title="Duplo clique para renomear"
-              >{pre + tb.name}</span>
+              >{pre + displayName(k)}</span>
             )}
             {tabCost > 0 && (
               <span className="tcost" title="Custo desta sessão">

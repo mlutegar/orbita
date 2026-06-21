@@ -6,13 +6,26 @@ import PermissionPanel from '../chat/PermissionPanel'
 import QuickPromptsBar from '../chat/QuickPromptsBar'
 import StagedFileChip from '../chat/StagedFileChip'
 import InputBar from '../chat/InputBar'
+import PortConflictBanner from '../chat/PortConflictBanner'
+import ProjectPortsBar from '../chat/ProjectPortsBar'
+
+const GEMINI_MODELS = [
+  { value: 'gemini-2.0-flash',          label: 'Gemini 2.0 Flash',         sub: 'rápido · $0,075/M' },
+  { value: 'gemini-2.0-flash-thinking', label: 'Gemini 2.0 Flash Thinking', sub: 'raciocínio · $0,075/M' },
+  { value: 'gemini-2.5-flash',          label: 'Gemini 2.5 Flash',          sub: '$0,15/M' },
+  { value: 'gemini-2.5-pro',            label: 'Gemini 2.5 Pro',            sub: 'mais capaz · $1,25/M' },
+  { value: 'gemini-1.5-pro',            label: 'Gemini 1.5 Pro',            sub: '$1,25/M' },
+  { value: 'gemini-1.5-flash',          label: 'Gemini 1.5 Flash',          sub: '$0,075/M' },
+]
 
 export default function ChatScreen({ active }) {
   const { state, dispatch } = useApp()
-  const { activeKey, tabs, tabOrder, autoOn } = state
+  const { activeKey, tabs, tabOrder, autoOn, backend, geminiModel } = state
   const [editingUrl, setEditingUrl] = useState(false)
   const [urlDraft, setUrlDraft] = useState('')
   const [menuOpen, setMenuOpen] = useState(false)
+  const [modelPickerOpen, setModelPickerOpen] = useState(false)
+  const [switchingModel, setSwitchingModel] = useState(false)
   const urlInputRef = useRef(null)
   const activeTab = activeKey ? tabs[activeKey] : null
 
@@ -20,7 +33,7 @@ export default function ChatScreen({ active }) {
   function closeTab() {
     if (!activeTab) return
     if (activeTab.busy && !confirm('O Claude ainda está trabalhando. Fechar mesmo assim?')) return
-    api('/api/close', { path: activeTab.path }).catch(() => {})
+    api('/api/close', { key: activeKey }).catch(() => {})
   }
 
   function newTab() {
@@ -43,7 +56,7 @@ export default function ChatScreen({ active }) {
     if (!confirm('Limpar a conversa desta aba? O Claude vai esquecer o histórico deste projeto.')) return
     const updated = { ...activeTab, permId: null, busy: false }
     dispatch({ type: 'UPSERT_TAB', tab: { ...updated, items: [{ type: 'sys', text: '🧹 limpando...' }] } })
-    api('/api/clear', { path: activeTab.path }).catch(() => {})
+    api('/api/clear', { key: activeKey }).catch(() => {})
   }
 
   function interrupt() {
@@ -53,7 +66,7 @@ export default function ChatScreen({ active }) {
     }
     const it = { type: 'sys', text: '⏹ parando...' }
     dispatch({ type: 'UPSERT_TAB', tab: { ...activeTab, items: [...(activeTab.items || []), it] } })
-    api('/api/interrupt', { path: activeTab.path }).catch(() => {})
+    api('/api/interrupt', { key: activeKey }).catch(() => {})
   }
 
   // Ctrl+V paste image
@@ -104,10 +117,24 @@ export default function ChatScreen({ active }) {
     if (!activeTab) return
     setEditingUrl(false)
     dispatch({ type: 'UPSERT_TAB', tab: { ...activeTab, weburl: url || null } })
-    await api('/api/weburl', { path: activeTab.path, url })
+    await api('/api/weburl', { key: activeKey, url })
   }
 
   function closeMenu() { setMenuOpen(false) }
+
+  async function switchModel(model) {
+    if (!activeTab || switchingModel) return
+    setSwitchingModel(true)
+    setModelPickerOpen(false)
+    try {
+      await api('/api/switch_model', { model, key: activeKey })
+      dispatch({ type: 'SET_GEMINI_MODEL', model })
+    } catch (e) {
+      console.error('Erro ao trocar modelo', e)
+    } finally {
+      setSwitchingModel(false)
+    }
+  }
 
   return (
     <div
@@ -132,6 +159,34 @@ export default function ChatScreen({ active }) {
         ) : (
           <>
             <div className="title">{title}</div>
+
+            {/* Badge de backend — mostra qual IA está ativa */}
+            {backend === 'antigravity' ? (
+              <button
+                onClick={() => setModelPickerOpen(true)}
+                title={`Gemini — toque para trocar modelo\nAtual: ${geminiModel}`}
+                style={{
+                  fontSize: '11px', fontWeight: 700, padding: '2px 7px',
+                  borderRadius: '10px', background: '#1a6b3c', color: '#5eead4',
+                  whiteSpace: 'nowrap', cursor: 'pointer', flexShrink: 0,
+                  border: 'none', lineHeight: 1.4,
+                  opacity: switchingModel ? 0.6 : 1,
+                }}
+              >
+                {switchingModel ? '⟳' : '✦'} {geminiModel?.replace('gemini-', 'G').replace(/-/g, ' ')}
+              </button>
+            ) : (
+              <span
+                title="Claude SDK"
+                style={{
+                  fontSize: '11px', fontWeight: 700, padding: '2px 7px',
+                  borderRadius: '10px', background: '#2d1f4e', color: '#c084fc',
+                  whiteSpace: 'nowrap', cursor: 'default', flexShrink: 0,
+                }}
+              >
+                ◆ Claude
+              </span>
+            )}
 
             {/* Link rápido para o front, quando definido */}
             {weburl && (
@@ -186,6 +241,15 @@ export default function ChatScreen({ active }) {
               {weburl ? '✏️ Editar URL do front' : '📌 Definir URL do front'}
             </button>
 
+            {backend === 'antigravity' && (
+              <>
+                <div className="menu-section-title">Gemini</div>
+                <button className="menu-item" onClick={() => { closeMenu(); setModelPickerOpen(true) }}>
+                  ✦ Trocar modelo ({geminiModel?.replace('gemini-', 'G').replace(/-/g, ' ')})
+                </button>
+              </>
+            )}
+
             <div className="menu-section-title">Aba</div>
             <button className="menu-item" onClick={() => { closeMenu(); newTab() }}>
               ＋ Nova aba
@@ -216,6 +280,41 @@ export default function ChatScreen({ active }) {
         </div>
       )}
 
+      {/* ── Model picker sheet (Gemini) ────────────────────────────────── */}
+      {modelPickerOpen && (
+        <div className="menu-overlay" onClick={() => setModelPickerOpen(false)}>
+          <div className="menu-sheet" onClick={e => e.stopPropagation()}>
+            <div className="menu-handle" />
+            <div className="menu-section-title" style={{ textAlign: 'center', fontSize: '14px', marginBottom: '4px' }}>
+              ✦ Trocar modelo Gemini
+            </div>
+            {GEMINI_MODELS.map(m => (
+              <button
+                key={m.value}
+                className={'menu-item' + (geminiModel === m.value ? ' menu-item--active' : '')}
+                onClick={() => switchModel(m.value)}
+                style={{
+                  display: 'flex', flexDirection: 'column', alignItems: 'flex-start',
+                  gap: '2px', paddingTop: '12px', paddingBottom: '12px',
+                  background: geminiModel === m.value ? 'rgba(94,234,212,0.08)' : undefined,
+                  borderLeft: geminiModel === m.value ? '3px solid #5eead4' : '3px solid transparent',
+                }}
+              >
+                <span style={{ fontWeight: geminiModel === m.value ? 700 : 400 }}>
+                  {geminiModel === m.value ? '✓ ' : ''}{m.label}
+                </span>
+                <span style={{ fontSize: '12px', color: 'var(--muted)', fontWeight: 400 }}>{m.sub}</span>
+              </button>
+            ))}
+            <div style={{ padding: '8px 16px', fontSize: '12px', color: 'var(--muted)', textAlign: 'center' }}>
+              Trocar modelo reinicia a sessão desta aba
+            </div>
+          </div>
+        </div>
+      )}
+
+      <ProjectPortsBar />
+      <PortConflictBanner />
       <MessageLog />
       <PermissionPanel />
       <QuickPromptsBar />

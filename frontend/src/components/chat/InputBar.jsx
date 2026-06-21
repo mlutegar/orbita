@@ -2,6 +2,16 @@ import React, { useRef, useState, useEffect, useCallback } from 'react'
 import { useApp } from '../../context/AppContext'
 import { api, T } from '../../api'
 
+// ── Helpers de fila por aba ────────────────────────────────────────────────
+function loadQueue(key) {
+  if (!key) return []
+  try { return JSON.parse(localStorage.getItem(`queue_${key}`) || '[]') } catch { return [] }
+}
+function saveQueue(key, arr) {
+  if (!key) return
+  try { localStorage.setItem(`queue_${key}`, JSON.stringify(arr)) } catch {}
+}
+
 export default function InputBar() {
   const { state, dispatch } = useApp()
   const { activeKey, tabs, stagedFile, prefillInput } = state
@@ -10,8 +20,35 @@ export default function InputBar() {
   const [text, setText] = useState('')
   const [uploadLabel, setUploadLabel] = useState('📎')
   const [uploadDisabled, setUploadDisabled] = useState(false)
+  const [queue, setQueue] = useState(() => loadQueue(activeKey))
   const fileInputRef = useRef(null)
   const textareaRef = useRef(null)
+
+  // ── Rascunho por aba ────────────────────────────────────────────────────────
+  const prevKeyRef = useRef(activeKey)
+
+  useEffect(() => {
+    const prevKey = prevKeyRef.current
+    if (prevKey === activeKey) return
+
+    // Salva rascunho da aba anterior
+    if (prevKey) {
+      if (text.trim()) {
+        try { localStorage.setItem(`draft_${prevKey}`, text) } catch {}
+      } else {
+        try { localStorage.removeItem(`draft_${prevKey}`) } catch {}
+      }
+    }
+
+    // Restaura rascunho e fila da nova aba
+    const saved = activeKey
+      ? (() => { try { return localStorage.getItem(`draft_${activeKey}`) || '' } catch { return '' } })()
+      : ''
+    setText(saved)
+    setQueue(loadQueue(activeKey))
+    prevKeyRef.current = activeKey
+    setTimeout(() => autoResize(), 0)
+  }, [activeKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Preenche o campo quando algo manda um texto pra reusar
   useEffect(() => {
@@ -31,6 +68,33 @@ export default function InputBar() {
 
   const busy = activeTab?.busy || false
 
+  // ── Fila de prompts ────────────────────────────────────────────────────────
+  function enqueue() {
+    const t = text.trim()
+    if (!t) return
+    const next = [...queue, t]
+    setQueue(next)
+    saveQueue(activeKey, next)
+    setText('')
+    setTimeout(() => autoResize(), 0)
+  }
+
+  function dequeue(idx) {
+    // Remove da fila e preenche o input com o item clicado
+    const item = queue[idx]
+    const next = queue.filter((_, i) => i !== idx)
+    setQueue(next)
+    saveQueue(activeKey, next)
+    setText(item)
+    setTimeout(() => { autoResize(); textareaRef.current?.focus() }, 0)
+  }
+
+  function removeFromQueue(idx) {
+    const next = queue.filter((_, i) => i !== idx)
+    setQueue(next)
+    saveQueue(activeKey, next)
+  }
+
   function addMsg(type, msgText) {
     if (!activeTab) return
     const it = { type, text: msgText }
@@ -42,20 +106,15 @@ export default function InputBar() {
     if (!t && !stagedFile) return
     if (!activeTab) return
     if (busy) { addMsg('sys', '(aguarde a resposta atual desta aba)'); return }
+    // Limpa rascunho salvo ao enviar
+    try { localStorage.removeItem(`draft_${activeKey}`) } catch {}
     setText('')
     setTimeout(() => autoResize(), 0)
-    const body = { path: activeTab.path }
+    const body = { key: activeKey }
     if (t) body.text = t
     if (stagedFile) body.file_path = stagedFile.path
     dispatch({ type: 'SET_STAGED_FILE', file: null })
     api('/api/send', body)
-  }
-
-  function handleKeyDown(e) {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault()
-      sendMsg()
-    }
   }
 
   async function uploadFile(e) {
@@ -89,8 +148,25 @@ export default function InputBar() {
   const estTokens = text.length > 0 ? Math.max(1, Math.round(text.length / 4)) : 0
   const estCost = estTokens > 0 ? (estTokens / 1_000_000 * 3) : 0
 
+  const canEnqueue = busy && text.trim().length > 0
+
   return (
     <div className="send-wrap">
+      {/* ── Fila de prompts ── */}
+      {queue.length > 0 && (
+        <div className="prompt-queue">
+          <span className="prompt-queue-label">Fila</span>
+          {queue.map((item, i) => (
+            <div key={i} className="prompt-queue-chip" title={item}>
+              <button className="prompt-queue-use" onClick={() => dequeue(i)}>
+                <span className="prompt-queue-text">{item}</span>
+              </button>
+              <button className="prompt-queue-remove" onClick={() => removeFromQueue(i)} title="Remover">×</button>
+            </div>
+          ))}
+        </div>
+      )}
+
       <div className="send">
         <button
           className="icon-btn"
@@ -113,12 +189,21 @@ export default function InputBar() {
           id="entry"
           className="txt"
           rows={1}
-          placeholder="mensagem... (Shift+Enter para nova linha)"
+          placeholder={busy ? 'escreva para enfileirar...' : 'mensagem...'}
           autoComplete="off"
           value={text}
           onChange={e => { setText(e.target.value); autoResize() }}
-          onKeyDown={handleKeyDown}
         />
+
+        {canEnqueue && (
+          <button
+            className="enqueue-btn"
+            onClick={enqueue}
+            title="Salvar na fila (enviar depois)"
+          >
+            +
+          </button>
+        )}
 
         <button
           className="send-btn"
