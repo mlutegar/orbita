@@ -1,5 +1,9 @@
 import React, { createContext, useContext, useReducer, useEffect } from 'react'
 
+function defaultPipeline() {
+  return { active: false, stage: null, suggestions: [], awaitingAdvance: false }
+}
+
 function initTheme() {
   try { return localStorage.getItem('theme') || 'dark' } catch { return 'dark' }
 }
@@ -33,6 +37,7 @@ const initialState = {
   tabDrafts: {},   // key -> bool: aba tem rascunho não enviado
   backend: 'claude',
   geminiModel: 'gemini-2.0-flash',
+  pipelinePending: false,  // true quando usuário escolheu "Linha de Produção" antes de abrir projeto
 }
 
 function reducer(state, action) {
@@ -155,10 +160,10 @@ function reducer(state, action) {
 
       ;(m.tabs || []).forEach(t => {
         if (!newTabs[t.key]) {
-          newTabs[t.key] = { key: t.key, path: '', name: '', items: [], busy: false, weburl: null, ports: [], permId: null, permName: '', permSummary: '', unread: false, currentTool: null, sessionFiles: [] }
+          newTabs[t.key] = { key: t.key, path: '', name: '', items: [], busy: false, weburl: null, ports: [], permId: null, permName: '', permSummary: '', unread: false, currentTool: null, sessionFiles: [], pipeline: defaultPipeline() }
           if (!newTabOrder.includes(t.key)) newTabOrder.push(t.key)
         }
-        newTabs[t.key] = { ...newTabs[t.key], path: t.path, name: t.name, items: t.items || [], busy: !!t.busy, weburl: t.weburl || null, ports: t.ports || [], planOn: !!t.plan }
+        newTabs[t.key] = { ...newTabs[t.key], path: t.path, name: t.name, items: t.items || [], busy: !!t.busy, weburl: t.weburl || null, ports: t.ports || [], planOn: !!t.plan, pipeline: newTabs[t.key].pipeline || defaultPipeline() }
         incoming[t.key] = true
       })
 
@@ -199,6 +204,46 @@ function reducer(state, action) {
     case 'SET_GEMINI_MODEL':
       return { ...state, geminiModel: action.model }
 
+    case 'SET_PIPELINE_PENDING':
+      return { ...state, pipelinePending: action.value }
+
+    case 'PIPELINE_SET_STAGE': {
+      const tab = state.tabs[action.key]
+      if (!tab) return state
+      const pipeline = { ...tab.pipeline, stage: action.stage, awaitingAdvance: false }
+      return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, pipeline } } }
+    }
+
+    case 'PIPELINE_SET_AWAITING': {
+      const tab = state.tabs[action.key]
+      if (!tab) return state
+      const pipeline = { ...tab.pipeline, awaitingAdvance: action.value }
+      return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, pipeline } } }
+    }
+
+    case 'PIPELINE_SET_SUGGESTIONS': {
+      const tab = state.tabs[action.key]
+      if (!tab) return state
+      const pipeline = { ...tab.pipeline, suggestions: action.suggestions }
+      return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, pipeline } } }
+    }
+
+    case 'PIPELINE_TOGGLE_SUGGESTION': {
+      const tab = state.tabs[action.key]
+      if (!tab) return state
+      const suggestions = (tab.pipeline?.suggestions || []).map(s =>
+        s.id === action.id ? { ...s, selected: !s.selected } : s
+      )
+      const pipeline = { ...tab.pipeline, suggestions }
+      return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, pipeline } } }
+    }
+
+    case 'PIPELINE_EXIT': {
+      const tab = state.tabs[action.key]
+      if (!tab) return state
+      return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, pipeline: defaultPipeline() } } }
+    }
+
     case 'HANDLE_EVENT': {
       const { m } = action
       if (m.type === 'auto') return { ...state, autoOn: !!m.on, ...(m.level ? { autoLevel: m.level } : {}) }
@@ -218,7 +263,7 @@ function reducer(state, action) {
       const key = m.key
       if (!key) return state
 
-      const existingTab = state.tabs[key] || { key, path: '', name: '', items: [], busy: false, weburl: null, ports: [], permId: null, permName: '', permSummary: '', unread: false, currentTool: null, sessionFiles: [] }
+      const existingTab = state.tabs[key] || { key, path: '', name: '', items: [], busy: false, weburl: null, ports: [], permId: null, permName: '', permSummary: '', unread: false, currentTool: null, sessionFiles: [], pipeline: defaultPipeline() }
       let newTabs = { ...state.tabs }
       let newTabOrder = [...state.tabOrder]
       if (!newTabs[key]) newTabOrder = [...newTabOrder, key]
@@ -236,7 +281,14 @@ function reducer(state, action) {
         case 'load': {
           // planOn: usa o valor vindo do servidor se presente, senão preserva o estado local
           const planOn = m.plan !== undefined ? !!m.plan : (existingTab.planOn ?? false)
-          const updated = { ...existingTab, path: m.path || existingTab.path, name: m.name || existingTab.name, items: m.items || [], busy: !!m.busy, weburl: m.weburl || null, ports: m.ports || existingTab.ports || [], planOn, sessionFiles: [], currentTool: null, projectQuickPrompts: m.project_quick_prompts || [] }
+          // pipeline: preserva estado client-side; se pipelinePending, inicializa pipeline ativo
+          let pipeline = existingTab.pipeline || defaultPipeline()
+          let pipelinePending = state.pipelinePending
+          if (state.pipelinePending) {
+            pipeline = { active: true, stage: 'criando_plano', suggestions: [], awaitingAdvance: false }
+            pipelinePending = false
+          }
+          const updated = { ...existingTab, path: m.path || existingTab.path, name: m.name || existingTab.name, items: m.items || [], busy: !!m.busy, weburl: m.weburl || null, ports: m.ports || existingTab.ports || [], planOn, sessionFiles: [], currentTool: null, projectQuickPrompts: m.project_quick_prompts || [], pipeline }
           newTabs[key] = updated
           let activeKey = state.activeKey
           let screen = state.screen
@@ -248,7 +300,7 @@ function reducer(state, action) {
             screen = 'chat'
             openingNew = false
           }
-          return { ...newState, tabs: newTabs, activeKey, screen, openingNew }
+          return { ...newState, tabs: newTabs, activeKey, screen, openingNew, pipelinePending }
         }
 
         case 'closed': {
@@ -291,7 +343,12 @@ function reducer(state, action) {
             const it = { type: 'sys', text: '(custo: $' + Number(m.cost || 0).toFixed(4) + ')' }
             items = [...items, it]
           }
-          const updated = { ...existingTab, busy: !!m.busy, items, currentTool: m.busy ? existingTab.currentTool : null }
+          let pipeline = existingTab.pipeline || defaultPipeline()
+          // Quando Claude termina e pipeline está ativo, sinalizar que pode avançar
+          if (!m.busy && pipeline.active && pipeline.stage !== 'finalizado' && !pipeline.awaitingAdvance) {
+            pipeline = { ...pipeline, awaitingAdvance: true }
+          }
+          const updated = { ...existingTab, busy: !!m.busy, items, currentTool: m.busy ? existingTab.currentTool : null, pipeline }
           newTabs[key] = updated
           return { ...newState, tabs: newTabs }
         }

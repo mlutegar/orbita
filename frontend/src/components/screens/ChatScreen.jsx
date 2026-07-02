@@ -10,6 +10,9 @@ import PortConflictBanner from '../chat/PortConflictBanner'
 import ProjectPortsBar from '../chat/ProjectPortsBar'
 import FilePreviewModal from '../chat/FilePreviewModal'
 import SessionFilesPanel from '../chat/SessionFilesPanel'
+import PipelineStatusBar from '../chat/PipelineStatusBar'
+import SuggestionsPanel from '../chat/SuggestionsPanel'
+import { parseSuggestions } from '../../utils/parseSuggestions'
 
 const GEMINI_MODELS = [
   { value: 'gemini-2.0-flash',          label: 'Gemini 2.0 Flash',         sub: 'rápido · $0,075/M' },
@@ -31,6 +34,7 @@ export default function ChatScreen({ active }) {
   const urlInputRef = useRef(null)
   const activeTab = activeKey ? tabs[activeKey] : null
   const planOn = activeTab?.planOn ?? false
+  const pipeline = activeTab?.pipeline
 
   // ── Fechar aba ──────────────────────────────────────────────────────────
   function closeTab() {
@@ -77,6 +81,76 @@ export default function ChatScreen({ active }) {
     const it = { type: 'sys', text: '⏹ parando...' }
     dispatch({ type: 'UPSERT_TAB', tab: { ...activeTab, items: [...(activeTab.items || []), it] } })
     api('/api/interrupt', { key: activeKey }).catch(() => {})
+  }
+
+  // ── Pipeline: ativar plan mode quando pipeline inicia ───────────────────
+  useEffect(() => {
+    if (!pipeline?.active || pipeline.stage !== 'criando_plano' || !activeKey) return
+    if (!activeTab?.planOn) {
+      dispatch({ type: 'SET_PLAN', key: activeKey, on: true })
+      api('/api/plan', { key: activeKey, on: true })
+    }
+  }, [pipeline?.active, activeKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Pipeline: auto-avançar stages automáticos quando Claude termina ─────
+  useEffect(() => {
+    if (!pipeline?.awaitingAdvance || !activeKey) return
+    const { stage } = pipeline
+    const key = activeKey
+
+    if (stage === 'implementando') {
+      // Auto: vai para sugerindo e envia prompt
+      dispatch({ type: 'PIPELINE_SET_STAGE', key, stage: 'sugerindo' })
+      api('/api/send', { key, text: 'Sugere melhorias?' })
+    }
+    if (stage === 'sugerindo') {
+      // Auto: parseia sugestões e vai para melhorias
+      const suggestions = parseSuggestions(activeTab?.items || [])
+      dispatch({ type: 'PIPELINE_SET_SUGGESTIONS', key, suggestions })
+      dispatch({ type: 'PIPELINE_SET_STAGE', key, stage: 'melhorias' })
+    }
+    if (stage === 'finalizado') {
+      dispatch({ type: 'PIPELINE_SET_AWAITING', key, value: false })
+    }
+    // 'criando_plano' e 'melhorias': aguardam ação do usuário
+  }, [pipeline?.awaitingAdvance, pipeline?.stage]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Pipeline: funções de controle ───────────────────────────────────────
+  function advanceToPipeline() {
+    if (!activeKey) return
+    dispatch({ type: 'PIPELINE_SET_STAGE', key: activeKey, stage: 'implementando' })
+    api('/api/plan', { key: activeKey, on: false })
+    api('/api/send', { key: activeKey, text: 'Implemente' })
+  }
+
+  function exitPipeline() {
+    if (!activeKey) return
+    if (activeTab?.planOn) {
+      dispatch({ type: 'SET_PLAN', key: activeKey, on: false })
+      api('/api/plan', { key: activeKey, on: false })
+    }
+    dispatch({ type: 'PIPELINE_EXIT', key: activeKey })
+  }
+
+  function pipelineImplementSelected() {
+    if (!pipeline || !activeKey) return
+    const selected = pipeline.suggestions.filter(s => s.selected)
+    if (!selected.length) return
+    const list = selected.map((s, i) => `${i + 1}. ${s.text}`).join('; ')
+    dispatch({ type: 'PIPELINE_SET_AWAITING', key: activeKey, value: false })
+    api('/api/send', { key: activeKey, text: `Implemente as melhorias: ${list}` })
+  }
+
+  function pipelineNextRound() {
+    if (!activeKey) return
+    dispatch({ type: 'PIPELINE_SET_STAGE', key: activeKey, stage: 'sugerindo' })
+    api('/api/send', { key: activeKey, text: 'Sugere mais melhorias ou otimizações?' })
+  }
+
+  function pipelineFinalize() {
+    if (!activeKey) return
+    dispatch({ type: 'PIPELINE_SET_STAGE', key: activeKey, stage: 'finalizado' })
+    api('/api/send', { key: activeKey, text: 'Finalizado, dê commit em tudo e dê push' })
   }
 
   // Ctrl+V paste image
@@ -374,11 +448,17 @@ export default function ChatScreen({ active }) {
       {state.sseDisconnected && (
         <div className="disconnected-banner">⚠️ Desconectado do servidor — reconectando…</div>
       )}
+      <PipelineStatusBar onAdvance={advanceToPipeline} onExit={exitPipeline} />
       <ProjectPortsBar />
       <PortConflictBanner />
       <SessionFilesPanel />
       <MessageLog />
       <PermissionPanel />
+      <SuggestionsPanel
+        onImplement={pipelineImplementSelected}
+        onNextRound={pipelineNextRound}
+        onFinalize={pipelineFinalize}
+      />
       <QuickPromptsBar />
       <StagedFileChip />
       <InputBar />

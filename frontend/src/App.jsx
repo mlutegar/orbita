@@ -4,6 +4,7 @@ import useSSE from './hooks/useSSE'
 import TabBar from './components/TabBar'
 import Toast from './components/Toast'
 import UsagePanel from './components/UsagePanel'
+import HomeScreen from './components/screens/HomeScreen'
 import PickerScreen from './components/screens/PickerScreen'
 import SettingsScreen from './components/screens/SettingsScreen'
 import ChatScreen from './components/screens/ChatScreen'
@@ -18,11 +19,18 @@ function SSEListener() {
 }
 
 function AppInner() {
-  const { state } = useApp()
+  const { state, dispatch } = useApp()
 
   useEffect(() => {
     document.body.classList.toggle('light', state.theme === 'light')
   }, [state.theme])
+
+  // Primeira abertura sem abas → mostrar HomeScreen
+  useEffect(() => {
+    if (state.tabOrder.length === 0) {
+      dispatch({ type: 'SET_SCREEN', screen: 'home' })
+    }
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Título dinâmico da aba do browser
   useEffect(() => {
@@ -42,6 +50,7 @@ function AppInner() {
       <TabBar />
       <Toast />
       <div id="screens">
+        <HomeScreen active={state.screen === 'home'} />
         <PickerScreen active={state.screen === 'picker'} />
         <SettingsScreen active={state.screen === 'settings'} />
         <PortsScreen active={state.screen === 'ports'} />
