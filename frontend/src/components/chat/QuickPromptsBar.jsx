@@ -5,24 +5,31 @@ import { api } from '../../api'
 export default function QuickPromptsBar() {
   const { state, dispatch } = useApp()
   const { quickPrompts, activeKey, tabs } = state
+  const activeTab = activeKey ? tabs[activeKey] : null
+
+  // Prompts específicos do projeto sobrescrevem os globais se definidos
+  const projectPrompts = activeTab?.projectQuickPrompts || []
+  const prompts = projectPrompts.length > 0 ? projectPrompts : quickPrompts
 
   function sendText(text) {
-    const activeTab = activeKey ? tabs[activeKey] : null
     if (!activeTab) return
     if (activeTab.busy) {
       const it = { type: 'sys', text: '(aguarde a resposta atual desta aba)' }
       dispatch({ type: 'UPSERT_TAB', tab: { ...activeTab, items: [...(activeTab.items || []), it] } })
       return
     }
-    api('/api/send', { text, path: activeTab.path })
+    api('/api/send', { key: activeKey, text })
   }
 
-  if (!quickPrompts.length) return <div className="quick" />
+  if (!prompts.length) return <div className="quick" />
 
   return (
     <div className="quick">
-      {quickPrompts.map((p, i) => (
-        <button key={i} onClick={() => sendText(p)}>
+      {projectPrompts.length > 0 && (
+        <span className="quick-project-badge" title="Prompts deste projeto">📌</span>
+      )}
+      {prompts.map((p, i) => (
+        <button key={i} onClick={() => sendText(p)} title={p}>
           {p.length > 22 ? p.slice(0, 21) + '…' : p}
         </button>
       ))}

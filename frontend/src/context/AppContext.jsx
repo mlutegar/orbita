@@ -1,16 +1,25 @@
-import React, { createContext, useContext, useReducer } from 'react'
+import React, { createContext, useContext, useReducer, useEffect } from 'react'
 
 function initTheme() {
   try { return localStorage.getItem('theme') || 'dark' } catch { return 'dark' }
 }
 
+function initTabOrder() {
+  try { return JSON.parse(localStorage.getItem('tabOrder') || '[]') } catch { return [] }
+}
+
+function initActiveKey() {
+  try { return localStorage.getItem('activeKey') || null } catch { return null }
+}
+
 const initialState = {
   screen: 'picker',
   tabs: {},
-  tabOrder: [],
-  activeKey: null,
+  tabOrder: initTabOrder(),
+  activeKey: initActiveKey(),
   openingNew: false,
   autoOn: false,
+  autoLevel: 'tudo',   // perguntar | edicoes | tudo
   usageData: { session_usd: 0, total_usd: 0, by_project: {}, by_day: {}, tab_usd: {} },
   folders: [],
   quickPrompts: [],
@@ -19,6 +28,11 @@ const initialState = {
   stagedFile: null,
   prefillInput: null,
   theme: initTheme(),
+  portConflicts: [],   // [{key, ports, conflicts}] — avisos de conflito de porta
+  sseDisconnected: false,
+  tabDrafts: {},   // key -> bool: aba tem rascunho não enviado
+  backend: 'claude',
+  geminiModel: 'gemini-2.0-flash',
 }
 
 function reducer(state, action) {
@@ -60,7 +74,14 @@ function reducer(state, action) {
     }
 
     case 'SET_AUTO':
-      return { ...state, autoOn: action.on }
+      return { ...state, autoOn: action.on, ...(action.level ? { autoLevel: action.level } : {}) }
+
+    case 'SET_PLAN': {
+      // Atualiza planOn dentro da aba específica
+      const tab = state.tabs[action.key]
+      if (!tab) return state
+      return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, planOn: action.on } } }
+    }
 
     case 'SET_USAGE':
       return { ...state, usageData: { ...state.usageData, ...action.data } }
@@ -79,6 +100,34 @@ function reducer(state, action) {
 
     case 'SET_PREFILL':
       return { ...state, prefillInput: action.text }
+
+    case 'ADD_PORT_CONFLICT':
+      // Substitui se já existia conflito para essa key, senão adiciona
+      return {
+        ...state,
+        portConflicts: [
+          ...state.portConflicts.filter(c => c.key !== action.conflict.key),
+          action.conflict,
+        ],
+      }
+
+    case 'DISMISS_PORT_CONFLICT':
+      return { ...state, portConflicts: state.portConflicts.filter(c => c.key !== action.key) }
+
+    case 'SET_DISCONNECTED':
+      return { ...state, sseDisconnected: action.value }
+
+    case 'SET_TAB_DRAFT': {
+      const tabDrafts = { ...state.tabDrafts, [action.key]: action.hasDraft }
+      if (!action.hasDraft) delete tabDrafts[action.key]
+      return { ...state, tabDrafts }
+    }
+
+    case 'UPDATE_TAB_PORTS': {
+      const tab = state.tabs[action.key]
+      if (!tab) return state
+      return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, ports: action.ports } } }
+    }
 
     case 'SET_THEME': {
       try { localStorage.setItem('theme', action.theme) } catch {}
@@ -106,10 +155,10 @@ function reducer(state, action) {
 
       ;(m.tabs || []).forEach(t => {
         if (!newTabs[t.key]) {
-          newTabs[t.key] = { key: t.key, path: '', name: '', items: [], busy: false, weburl: null, permId: null, permName: '', permSummary: '', unread: false }
+          newTabs[t.key] = { key: t.key, path: '', name: '', items: [], busy: false, weburl: null, ports: [], permId: null, permName: '', permSummary: '', unread: false, currentTool: null, sessionFiles: [] }
           if (!newTabOrder.includes(t.key)) newTabOrder.push(t.key)
         }
-        newTabs[t.key] = { ...newTabs[t.key], path: t.path, name: t.name, items: t.items || [], busy: !!t.busy, weburl: t.weburl || null }
+        newTabs[t.key] = { ...newTabs[t.key], path: t.path, name: t.name, items: t.items || [], busy: !!t.busy, weburl: t.weburl || null, ports: t.ports || [], planOn: !!t.plan }
         incoming[t.key] = true
       })
 
@@ -140,14 +189,26 @@ function reducer(state, action) {
         tabs: newTabs,
         tabOrder: newTabOrder,
         autoOn: !!m.auto,
+        autoLevel: m.auto_level || state.autoLevel,
+        backend: m.backend || state.backend,
+        geminiModel: m.gemini_model || state.geminiModel,
         usageData,
       }
     }
 
+    case 'SET_GEMINI_MODEL':
+      return { ...state, geminiModel: action.model }
+
     case 'HANDLE_EVENT': {
       const { m } = action
-      if (m.type === 'auto') return { ...state, autoOn: !!m.on }
+      if (m.type === 'auto') return { ...state, autoOn: !!m.on, ...(m.level ? { autoLevel: m.level } : {}) }
+      if (m.type === 'plan') {
+        const tab = state.tabs[m.key]
+        if (!tab) return state
+        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, planOn: !!m.on } } }
+      }
       if (m.type === 'usage') return { ...state, usageData: { ...state.usageData, ...m } }
+      if (m.type === 'model_changed') return { ...state, geminiModel: m.model }
       if (m.type === 'rename') {
         const tab = state.tabs[m.key]
         if (!tab) return state
@@ -157,7 +218,7 @@ function reducer(state, action) {
       const key = m.key
       if (!key) return state
 
-      const existingTab = state.tabs[key] || { key, path: '', name: '', items: [], busy: false, weburl: null, permId: null, permName: '', permSummary: '', unread: false }
+      const existingTab = state.tabs[key] || { key, path: '', name: '', items: [], busy: false, weburl: null, ports: [], permId: null, permName: '', permSummary: '', unread: false, currentTool: null, sessionFiles: [] }
       let newTabs = { ...state.tabs }
       let newTabOrder = [...state.tabOrder]
       if (!newTabs[key]) newTabOrder = [...newTabOrder, key]
@@ -165,9 +226,17 @@ function reducer(state, action) {
       let newState = { ...state, tabs: newTabs, tabOrder: newTabOrder }
       let toastKey = state.toastKey
 
+      if (m.type === 'ports_updated') {
+        const tab = state.tabs[key]
+        if (!tab) return state
+        return { ...state, tabs: { ...state.tabs, [key]: { ...tab, ports: m.ports || [] } } }
+      }
+
       switch (m.type) {
         case 'load': {
-          const updated = { ...existingTab, path: m.path || existingTab.path, name: m.name || existingTab.name, items: m.items || [], busy: !!m.busy, weburl: m.weburl || null }
+          // planOn: usa o valor vindo do servidor se presente, senão preserva o estado local
+          const planOn = m.plan !== undefined ? !!m.plan : (existingTab.planOn ?? false)
+          const updated = { ...existingTab, path: m.path || existingTab.path, name: m.name || existingTab.name, items: m.items || [], busy: !!m.busy, weburl: m.weburl || null, ports: m.ports || existingTab.ports || [], planOn, sessionFiles: [], currentTool: null, projectQuickPrompts: m.project_quick_prompts || [] }
           newTabs[key] = updated
           let activeKey = state.activeKey
           let screen = state.screen
@@ -183,6 +252,9 @@ function reducer(state, action) {
         }
 
         case 'closed': {
+          // Limpa draft e fila do localStorage ao fechar a aba
+          try { localStorage.removeItem(`draft_${key}`) } catch {}
+          try { localStorage.removeItem(`queue_${key}`) } catch {}
           const tabs2 = { ...newTabs }
           delete tabs2[key]
           const tabOrder2 = newTabOrder.filter(k => k !== key)
@@ -216,10 +288,10 @@ function reducer(state, action) {
         case 'busy': {
           let items = existingTab.items
           if (!m.busy && m.cost) {
-            const it = { type: 'sys', text: '(custo: $' + Number(m.cost).toFixed(4) + ')' }
+            const it = { type: 'sys', text: '(custo: $' + Number(m.cost || 0).toFixed(4) + ')' }
             items = [...items, it]
           }
-          const updated = { ...existingTab, busy: !!m.busy, items }
+          const updated = { ...existingTab, busy: !!m.busy, items, currentTool: m.busy ? existingTab.currentTool : null }
           newTabs[key] = updated
           return { ...newState, tabs: newTabs }
         }
@@ -234,7 +306,18 @@ function reducer(state, action) {
           const items = [...existingTab.items, m]
           let unread = existingTab.unread
           if (key !== state.activeKey && m.type !== 'sys') unread = true
-          const updated = { ...existingTab, items, unread }
+          // Rastreia ferramenta atual e arquivos criados na sessão
+          let currentTool = existingTab.currentTool
+          let sessionFiles = existingTab.sessionFiles || []
+          if (m.type === 'tool') {
+            currentTool = m.name
+            if (m.file_path) {
+              const fileName = m.file_path.replace(/\\/g, '/').split('/').pop()
+              const exists = sessionFiles.some(f => f.path === m.file_path)
+              if (!exists) sessionFiles = [...sessionFiles, { name: fileName, path: m.file_path, tool: m.name }]
+            }
+          }
+          const updated = { ...existingTab, items, unread, currentTool, sessionFiles }
           newTabs[key] = updated
           return { ...newState, tabs: newTabs }
         }
@@ -250,6 +333,16 @@ export const AppContext = createContext(null)
 
 export function AppProvider({ children }) {
   const [state, dispatch] = useReducer(reducer, initialState)
+
+  // Persiste activeKey e tabOrder no localStorage
+  useEffect(() => {
+    try { localStorage.setItem('activeKey', state.activeKey || '') } catch {}
+  }, [state.activeKey])
+
+  useEffect(() => {
+    try { localStorage.setItem('tabOrder', JSON.stringify(state.tabOrder)) } catch {}
+  }, [state.tabOrder])
+
   return (
     <AppContext.Provider value={{ state, dispatch }}>
       {children}

@@ -13,7 +13,17 @@ const defaultCfg = {
   scan_roots: '',
   quick_prompts: '',
   gemini_api_key: '',
+  gemini_model: 'gemini-2.0-flash',
 }
+
+const GEMINI_MODELS = [
+  { value: 'gemini-2.0-flash',         label: 'Gemini 2.0 Flash (rápido, recomendado)' },
+  { value: 'gemini-2.0-flash-thinking', label: 'Gemini 2.0 Flash Thinking (raciocínio)' },
+  { value: 'gemini-2.5-flash',          label: 'Gemini 2.5 Flash' },
+  { value: 'gemini-2.5-pro',            label: 'Gemini 2.5 Pro (mais capaz)' },
+  { value: 'gemini-1.5-pro',            label: 'Gemini 1.5 Pro' },
+  { value: 'gemini-1.5-flash',          label: 'Gemini 1.5 Flash' },
+]
 
 export default function SettingsScreen({ active }) {
   const { state, dispatch } = useApp()
@@ -71,17 +81,30 @@ export default function SettingsScreen({ active }) {
             <input type="radio" name="cfg_backend" value="antigravity" checked={cfg.backend === 'antigravity'} onChange={() => set('backend', 'antigravity')} />
             {' '}Antigravity SDK (Gemini)
           </label><br />
-          <div style={{ marginTop: '10px' }}>
-            <label style={{ fontSize: '14px', color: 'var(--muted)' }}>Gemini API Key (Para Antigravity):</label>
-            <input
-              className="txt"
-              type="password"
-              style={{ padding: '10px', fontSize: '15px' }}
-              placeholder="AIzaSy..."
-              value={cfg.gemini_api_key}
-              onChange={e => set('gemini_api_key', e.target.value)}
-            />
-          </div>
+          {cfg.backend === 'antigravity' && (
+            <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <label style={{ fontSize: '14px', color: 'var(--muted)' }}>Gemini API Key:</label>
+              <input
+                className="txt"
+                type="password"
+                style={{ padding: '10px', fontSize: '15px' }}
+                placeholder="AIzaSy..."
+                value={cfg.gemini_api_key}
+                onChange={e => set('gemini_api_key', e.target.value)}
+              />
+              <label style={{ fontSize: '14px', color: 'var(--muted)' }}>Modelo Gemini:</label>
+              <select
+                className="txt"
+                style={{ padding: '10px', fontSize: '15px' }}
+                value={cfg.gemini_model}
+                onChange={e => set('gemini_model', e.target.value)}
+              >
+                {GEMINI_MODELS.map(m => (
+                  <option key={m.value} value={m.value}>{m.label}</option>
+                ))}
+              </select>
+            </div>
+          )}
         </div>
 
         <div style={{ background: 'var(--card)', padding: '16px', borderRadius: '12px' }}>

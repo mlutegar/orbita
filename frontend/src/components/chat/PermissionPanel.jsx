@@ -1,6 +1,7 @@
 import React from 'react'
 import { useApp } from '../../context/AppContext'
 import { api } from '../../api'
+import PermissionButtons from './PermissionButtons'
 
 export default function PermissionPanel() {
   const { state, dispatch } = useApp()
@@ -18,13 +19,11 @@ export default function PermissionPanel() {
   }
 
   return (
-    <div className="perm on">
-      <div className="q">{'O Claude quer usar: ' + activeTab.permName}</div>
-      <div className="d">{activeTab.permSummary || ''}</div>
-      <div className="btns">
-        <button className="ok" onClick={() => answer(true)}>✓ APROVAR</button>
-        <button className="no" onClick={() => answer(false)}>✗ NEGAR</button>
-      </div>
-    </div>
+    <PermissionButtons
+      permId={activeTab.permId}
+      permName={activeTab.permName}
+      permSummary={activeTab.permSummary}
+      onAnswer={answer}
+    />
   )
 }

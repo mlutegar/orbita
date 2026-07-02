@@ -8,6 +8,8 @@ import StagedFileChip from '../chat/StagedFileChip'
 import InputBar from '../chat/InputBar'
 import PortConflictBanner from '../chat/PortConflictBanner'
 import ProjectPortsBar from '../chat/ProjectPortsBar'
+import FilePreviewModal from '../chat/FilePreviewModal'
+import SessionFilesPanel from '../chat/SessionFilesPanel'
 
 const GEMINI_MODELS = [
   { value: 'gemini-2.0-flash',          label: 'Gemini 2.0 Flash',         sub: 'rápido · $0,075/M' },
@@ -20,7 +22,7 @@ const GEMINI_MODELS = [
 
 export default function ChatScreen({ active }) {
   const { state, dispatch } = useApp()
-  const { activeKey, tabs, tabOrder, autoOn, backend, geminiModel } = state
+  const { activeKey, tabs, tabOrder, autoOn, autoLevel, backend, geminiModel } = state
   const [editingUrl, setEditingUrl] = useState(false)
   const [urlDraft, setUrlDraft] = useState('')
   const [menuOpen, setMenuOpen] = useState(false)
@@ -28,6 +30,7 @@ export default function ChatScreen({ active }) {
   const [switchingModel, setSwitchingModel] = useState(false)
   const urlInputRef = useRef(null)
   const activeTab = activeKey ? tabs[activeKey] : null
+  const planOn = activeTab?.planOn ?? false
 
   // ── Fechar aba ──────────────────────────────────────────────────────────
   function closeTab() {
@@ -45,10 +48,17 @@ export default function ChatScreen({ active }) {
     if (window.__openUsage) window.__openUsage()
   }
 
-  function toggleAuto() {
-    const v = !autoOn
-    dispatch({ type: 'SET_AUTO', on: v })
-    api('/api/auto', { on: v })
+  function togglePlan() {
+    if (!activeKey) return
+    const v = !planOn
+    dispatch({ type: 'SET_PLAN', key: activeKey, on: v })
+    api('/api/plan', { key: activeKey, on: v })
+  }
+
+  function setAutoLevel(level) {
+    const on = level !== 'perguntar'
+    dispatch({ type: 'SET_AUTO', on, level })
+    api('/api/auto', { level })
   }
 
   function clearChat() {
@@ -195,15 +205,47 @@ export default function ChatScreen({ active }) {
               </a>
             )}
 
-            {/* Auto toggle — permanece visível pois é frequente */}
+            {/* Plan mode toggle */}
             <button
-              className={'icon-btn ' + (autoOn ? 'autoon' : 'autooff')}
-              onClick={toggleAuto}
-              title={autoOn ? 'Auto-aprovar: ON' : 'Auto-aprovar: OFF'}
-              style={{ fontSize: '14px', fontWeight: 700, width: 'auto', padding: '0 10px' }}
+              onClick={togglePlan}
+              title={planOn ? 'Plan mode ON — Claude só lê/planeja' : 'Plan mode OFF'}
+              style={{
+                fontSize: '11px', fontWeight: 700, padding: '3px 8px',
+                borderRadius: '10px', cursor: 'pointer', flexShrink: 0,
+                border: 'none', lineHeight: 1.4,
+                background: planOn ? '#1e3a5f' : 'var(--card2)',
+                color: planOn ? '#60a5fa' : 'var(--muted)',
+                outline: planOn ? '1px solid #3b82f6' : '1px solid var(--border)',
+              }}
             >
-              {autoOn ? '🤖 ON' : '🤖'}
+              {planOn ? '📋 Plan ON' : '📋'}
             </button>
+
+            {/* Auto mode — 3 níveis em pill */}
+            {!planOn && (
+              <div style={{ display: 'flex', borderRadius: '10px', overflow: 'hidden', border: '1px solid var(--border)', flexShrink: 0 }}>
+                {[
+                  { level: 'perguntar', label: '🔒', title: 'Pedir permissão para tudo' },
+                  { level: 'edicoes',   label: '✏️', title: 'Auto-aprovar edições de arquivo' },
+                  { level: 'tudo',      label: '⚡', title: 'Auto-aprovar tudo' },
+                ].map(({ level, label, title }) => (
+                  <button
+                    key={level}
+                    onClick={() => setAutoLevel(level)}
+                    title={title}
+                    style={{
+                      fontSize: '13px', padding: '3px 8px', border: 'none',
+                      cursor: 'pointer', lineHeight: 1.4,
+                      background: autoLevel === level ? (level === 'tudo' ? '#14532d' : level === 'edicoes' ? '#1e3a5f' : '#3b1f1f') : 'var(--card2)',
+                      color: autoLevel === level ? (level === 'tudo' ? '#4ade80' : level === 'edicoes' ? '#60a5fa' : '#f87171') : 'var(--muted)',
+                      fontWeight: autoLevel === level ? 700 : 400,
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
 
             {/* Botão de parar — visível apenas quando ocupado */}
             {activeTab?.busy && (
@@ -256,6 +298,12 @@ export default function ChatScreen({ active }) {
             </button>
             <button
               className="menu-item"
+              onClick={() => { closeMenu(); dispatch({ type: 'SET_SCREEN', screen: 'session_history' }) }}
+            >
+              📚 Sessões anteriores
+            </button>
+            <button
+              className="menu-item"
               onClick={() => { closeMenu(); dispatch({ type: 'SET_SCREEN', screen: 'prompt_history' }) }}
             >
               📜 Histórico de prompts
@@ -271,6 +319,16 @@ export default function ChatScreen({ active }) {
             <button className="menu-item" onClick={() => { closeMenu(); clearChat() }}>
               🧹 Limpar conversa
             </button>
+            {activeKey && (
+              <a
+                className="menu-item"
+                href={`/api/export?key=${encodeURIComponent(activeKey)}&t=${encodeURIComponent(T)}`}
+                download
+                onClick={closeMenu}
+              >
+                📤 Exportar conversa (.md)
+              </a>
+            )}
             {activeTab && (
               <button className="menu-item menu-item--danger" onClick={() => { closeMenu(); closeTab() }}>
                 ✕ Fechar esta aba
@@ -313,13 +371,18 @@ export default function ChatScreen({ active }) {
         </div>
       )}
 
+      {state.sseDisconnected && (
+        <div className="disconnected-banner">⚠️ Desconectado do servidor — reconectando…</div>
+      )}
       <ProjectPortsBar />
       <PortConflictBanner />
+      <SessionFilesPanel />
       <MessageLog />
       <PermissionPanel />
       <QuickPromptsBar />
       <StagedFileChip />
       <InputBar />
+      <FilePreviewModal />
     </div>
   )
 }

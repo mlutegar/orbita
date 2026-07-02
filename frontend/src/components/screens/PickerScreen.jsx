@@ -8,6 +8,39 @@ export default function PickerScreen({ active }) {
   const [search, setSearch] = useState('')
   const [customPath, setCustomPath] = useState('')
   const [menuOpen, setMenuOpen] = useState(false)
+  const [lastSaved, setLastSaved] = useState('')
+  const [saving, setSaving] = useState(false)
+
+  // Carrega timestamp do último save ao abrir a tela
+  useEffect(() => {
+    if (active) fetchLastSaved()
+  }, [active])
+
+  async function fetchLastSaved() {
+    try {
+      const r = await apiFetch('/api/last_saved')
+      const d = await r.json()
+      if (d.saved_at) setLastSaved(d.saved_at)
+    } catch {}
+  }
+
+  async function saveStateNow() {
+    setSaving(true)
+    try {
+      const r = await api('/api/save_state', {})
+      const d = await r.json()
+      if (d.saved_at) setLastSaved(d.saved_at)
+    } catch {}
+    setSaving(false)
+  }
+
+  function formatSavedTime(iso) {
+    if (!iso) return ''
+    try {
+      const d = new Date(iso)
+      return d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit', second: '2-digit' })
+    } catch { return iso }
+  }
 
   useEffect(() => {
     if (active) loadProjects()
@@ -44,7 +77,12 @@ export default function PickerScreen({ active }) {
     if (!confirm('Reiniciar a aplicação? O servidor vai recarregar com as últimas alterações.')) return
     api('/api/restart', {}).catch(() => {})
     document.body.innerHTML = '<div id="restartmsg" style="padding:40px;text-align:center;font-size:22px;color:#e8eaf0">🔄 Reiniciando...<br><br><span style="font-size:16px;color:#8bc34a">Reconectando automaticamente...</span></div>'
+    const deadline = Date.now() + 120_000  // 2 minutos
     function pollRestart() {
+      if (Date.now() > deadline) {
+        document.body.innerHTML = '<div style="padding:40px;text-align:center;font-size:18px;color:#ef4444">❌ Não foi possível reconectar ao servidor.<br><br><button onclick="location.reload()" style="margin-top:16px;padding:10px 24px;font-size:16px;background:#3b82f6;color:#fff;border:none;border-radius:10px;cursor:pointer">Tentar novamente</button></div>'
+        return
+      }
       fetch('/api/projects?t=' + encodeURIComponent(T))
         .then(() => location.reload())
         .catch(() => setTimeout(pollRestart, 1500))
@@ -95,6 +133,12 @@ export default function PickerScreen({ active }) {
               🔌 Portas em uso
             </button>
             <button
+              className="menu-item"
+              onClick={() => { closeMenu(); saveStateNow() }}
+            >
+              💾 Salvar estado agora
+            </button>
+            <button
               className="menu-item menu-item--warn"
               onClick={() => { closeMenu(); restartApp() }}
             >
@@ -109,6 +153,15 @@ export default function PickerScreen({ active }) {
           </div>
         </div>
       )}
+
+      {/* Indicador de último save */}
+      <div style={{ textAlign: 'center', fontSize: '11px', color: 'var(--muted)', padding: '2px 0 4px' }}>
+        {saving
+          ? '💾 Salvando...'
+          : lastSaved
+            ? `✅ Estado salvo às ${formatSavedTime(lastSaved)}`
+            : '⚠️ Estado ainda não salvo nesta sessão'}
+      </div>
 
       <div className="pad">
         <input

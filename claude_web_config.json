@@ -12,17 +12,63 @@
     "C:\\Users\\mlute\\PycharmProjects"
   ],
   "quick_prompts": [
-    "📱 Rode pro celular: inicie o servidor de desenvolvimento deste projeto escutando em 0.0.0.0 (todas as interfaces de rede), nao apenas localhost, para eu acessar do celular pelo Tailscale. Detecte o framework e use a flag certa (Vite/npm: npm run dev -- --host 0.0.0.0; Next.js: next dev -H 0.0.0.0; Vue CLI: --host 0.0.0.0; Create React App: defina HOST=0.0.0.0; Python http.server: --bind 0.0.0.0; uvicorn/flask: host 0.0.0.0). Quando subir, me diga a URL.",
-    "💻 Rode no computador: inicie o servidor de desenvolvimento deste projeto no localhost normal (sem expor na rede), para eu acessar aqui no PC. Detecte o framework e use o comando padrao (Vite/npm: npm run dev; Next.js: next dev; Vue CLI: npm run serve; Create React App: npm start; Python http.server: python -m http.server; uvicorn/flask: host 127.0.0.1). Quando subir, me diga a URL (http://localhost:porta).",
+    "📱 Rode pro celular: Leia o projeto completo para entender sua estrutura antes de qualquer coisa. Identifique o framework usado (Vite, Next.js, Vue CLI, Create React App, Python http.server, Uvicorn, Flask, etc.), quais portas estão configuradas para frontend e backend, e como o CORS está configurado. Verifique as portas já em uso no sistema para evitar conflitos. Inicie o backend primeiro (se houver), depois o frontend com host 0.0.0.0 usando a flag correta: Vite/npm: npm run dev -- --host 0.0.0.0; Next.js: next dev -H 0.0.0.0; Vue CLI: npm run serve -- --host 0.0.0.0; Create React App: HOST=0.0.0.0 npm start; Python http.server: python -m http.server --bind 0.0.0.0 [PORTA]; Uvicorn/Flask: use --host 0.0.0.0. Após subir, verifique se o CORS do backend aceita requisições da origem do frontend (incluindo pelo IP Tailscale) e ajuste se necessário. Por fim, me diga as URLs de acesso de frontend e backend com o IP Tailscale.",
+    "💻 Analise este projeto e execute tudo o que for necessário para que a aplicação funcione completamente em ambiente local. Detecte automaticamente a stack utilizada (React, Next.js, Vue, Angular, Node.js, Express, NestJS, FastAPI, Flask, Laravel etc.), identifique se existe frontend e backend separados, instale dependências ausentes, valide arquivos .env e variáveis obrigatórias, configure e verifique banco de dados e serviços necessários, corrija possíveis problemas de CORS para ambiente local, confirme que todas as URLs de API do frontend apontam para o backend local correto, valide a comunicação frontend → backend sem erros de rede, proxy, autenticação ou CORS, inicialize todos os serviços necessários (frontend, backend, workers, websocket etc.), utilize os comandos padrão da stack detectada (npm run dev, npm start, next dev, npm run serve, uvicorn, flask run, etc.), execute tudo apenas em 127.0.0.1/localhost sem expor para a rede, aguarde a inicialização completa, teste a aplicação, verifique logs e erros críticos, confirme que as APIs estão respondendo corretamente e integradas ao frontend, corrija automaticamente problemas encontrados sempre que possível e ao final informe as URLs do frontend e backend (ex.: http://localhost:5173 e http://localhost:3000), as portas utilizadas, o status da comunicação entre os serviços e quaisquer ajustes realizados para que o sistema funcione corretamente em ambiente local.",
     "continue",
-    "explique o que voce acabou de fazer",
-    "rode os testes",
-    "faca commit das mudancas com uma boa mensagem",
+    "sugere melhorias?",
+    "faca commit das mudancas com uma boa mensagem e de push",
     "resuma o estado atual do projeto"
   ],
   "gemini_api_key": "",
+  "gemini_model": "gemini-2.0-flash",
   "open_tabs": [
-    "C:\\Users\\mlute\\PycharmProjects\\formulario_ibmec",
-    "C:/Users/mlute/gerenciar_claude_no_iphone"
+    {
+      "path": "C:\\Users\\mlute\\PycharmProjects\\mastersindico",
+      "key": "c:\\users\\mlute\\pycharmprojects\\mastersindico::5aae6fe1b419"
+    },
+    {
+      "path": "C:\\Users\\mlute\\PycharmProjects\\mastersindico",
+      "key": "c:\\users\\mlute\\pycharmprojects\\mastersindico::7e45f97a75f7"
+    },
+    {
+      "path": "C:\\Users\\mlute\\PycharmProjects\\mastersindico",
+      "key": "c:\\users\\mlute\\pycharmprojects\\mastersindico::2fa6eb5f995f"
+    },
+    {
+      "path": "C:\\Users\\mlute\\PycharmProjects\\mastersindico",
+      "key": "c:\\users\\mlute\\pycharmprojects\\mastersindico::0dd190e41f55"
+    },
+    {
+      "path": "C:\\Users\\mlute\\PycharmProjects\\mastersindico",
+      "key": "c:\\users\\mlute\\pycharmprojects\\mastersindico::93f473c7464b"
+    },
+    {
+      "path": "C:\\Users\\mlute\\PycharmProjects\\mastersindico",
+      "key": "c:\\users\\mlute\\pycharmprojects\\mastersindico::dcd2937637a7"
+    },
+    {
+      "path": "C:\\Users\\mlute\\PycharmProjects\\mastersindico",
+      "key": "c:\\users\\mlute\\pycharmprojects\\mastersindico::9aeca679ff65"
+    },
+    {
+      "path": "C:\\Users\\mlute\\PycharmProjects\\mastersindico",
+      "key": "c:\\users\\mlute\\pycharmprojects\\mastersindico::203fd8809b3a"
+    },
+    {
+      "path": "C:\\Users\\mlute\\PycharmProjects\\mastersindico",
+      "key": "c:\\users\\mlute\\pycharmprojects\\mastersindico::8781ec1389d7"
+    },
+    {
+      "path": "C:\\Users\\mlute\\PycharmProjects\\mastersindico",
+      "key": "c:\\users\\mlute\\pycharmprojects\\mastersindico::5b20402c5b74"
+    },
+    {
+      "path": "C:/Users/mlute/gerenciar_claude_no_iphone",
+      "key": "c:\\users\\mlute\\gerenciar_claude_no_iphone::ca3b430b4cd4"
+    },
+    {
+      "path": "C:\\Users\\mlute\\PycharmProjects\\mastersindico",
+      "key": "c:\\users\\mlute\\pycharmprojects\\mastersindico::70801ddc76c0"
+    }
   ]
 }

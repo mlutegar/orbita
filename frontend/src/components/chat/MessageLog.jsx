@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react'
+import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import Message from './Message'
 
@@ -11,8 +11,36 @@ export default function MessageLog() {
   const pinnedRef = useRef(true)
   const [showScrollBtn, setShowScrollBtn] = useState(false)
 
+  // Ref para throttle do scroll
+  const scrollThrottleRef = useRef(null)
+
   const activeTab = activeKey ? tabs[activeKey] : null
   const items = activeTab?.items || []
+
+  // Todos os índices de items que são mensagens do usuário
+  const userMsgIndices = useMemo(
+    () => items.reduce((acc, item, i) => {
+      if (item.type === 'user') acc.push(i)
+      return acc
+    }, []),
+    [items]
+  )
+
+  // Map inverso: itemIndex → posição em userMsgIndices (evita indexOf no render)
+  const itemIndexToUserPos = useMemo(() => {
+    const m = new Map()
+    userMsgIndices.forEach((itemIdx, pos) => m.set(itemIdx, pos))
+    return m
+  }, [userMsgIndices])
+
+  // Índice de navegação corrente (-1 = no fundo, sem mensagem selecionada)
+  const [navIndex, setNavIndex] = useState(-1)
+
+  // Array de refs, um por mensagem de usuário
+  const userMsgRefsRef = useRef([])
+  userMsgRefsRef.current = userMsgIndices.map(
+    (_, pos) => userMsgRefsRef.current[pos] ?? React.createRef()
+  )
 
   // Rola pro fundo se estiver pinned
   const scrollToBottom = useCallback((force = false) => {
@@ -23,20 +51,77 @@ export default function MessageLog() {
     }
   }, [])
 
-  // Detecta se o usuário rolou pra cima (desativa auto-scroll)
-  function handleScroll() {
-    const el = logRef.current
+  // Navega até a mensagem de usuário na posição `pos`
+  const navigateToUserMsg = useCallback((pos) => {
+    const el = userMsgRefsRef.current[pos]?.current
     if (!el) return
-    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
-    const atBottom = distanceFromBottom < 80
-    pinnedRef.current = atBottom
-    setShowScrollBtn(!atBottom)
-  }
+    el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+    pinnedRef.current = false
+    setNavIndex(pos)
+  }, [])
+
+  // Vai para a mensagem anterior
+  const goToPrevUserMsg = useCallback(() => {
+    const current = navIndex === -1 ? userMsgIndices.length : navIndex
+    const next = current - 1
+    if (next >= 0) navigateToUserMsg(next)
+  }, [navIndex, userMsgIndices.length, navigateToUserMsg])
+
+  // Vai para a próxima mensagem; se já está na última, vai para o fundo
+  const goToNextUserMsg = useCallback(() => {
+    const next = navIndex + 1
+    if (next < userMsgIndices.length) {
+      navigateToUserMsg(next)
+    } else {
+      pinnedRef.current = true
+      scrollToBottom(true)
+      setShowScrollBtn(false)
+      setNavIndex(-1)
+    }
+  }, [navIndex, userMsgIndices.length, navigateToUserMsg, scrollToBottom])
+
+  // Detecta se o usuário rolou pra cima (desativa auto-scroll) — throttled para 100ms
+  const handleScroll = useCallback((e) => {
+    if (scrollThrottleRef.current) return
+    const el = e.currentTarget
+    scrollThrottleRef.current = setTimeout(() => {
+      scrollThrottleRef.current = null
+      if (!el) return
+      const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight
+      const atBottom = distanceFromBottom < 80
+      pinnedRef.current = atBottom
+      setShowScrollBtn(!atBottom)
+      if (atBottom) setNavIndex(-1)
+    }, 100)
+  }, [])
 
   // Auto-scroll quando chegam novas mensagens
   useEffect(() => {
     scrollToBottom()
   }, [items, scrollToBottom])
+
+  // Persistência de scroll por aba (#11)
+  const scrollPositions = React.useRef({})
+
+  useEffect(() => {
+    // Salva posição da aba anterior
+    const prevKey = prevKeyRef.current
+    if (prevKey && prevKey !== activeKey && logRef.current) {
+      scrollPositions.current[prevKey] = logRef.current.scrollTop
+    }
+    prevKeyRef.current = activeKey
+
+    // Restaura posição da nova aba (só se não estiver no fundo)
+    if (activeKey && scrollPositions.current[activeKey] !== undefined) {
+      const saved = scrollPositions.current[activeKey]
+      requestAnimationFrame(() => {
+        if (logRef.current) logRef.current.scrollTop = saved
+      })
+    }
+    setNavIndex(-1)
+  }, [activeKey])
+
+  const prevKeyRef = React.useRef(activeKey)
 
   // Fix iOS: quando o teclado abre, o visualViewport encolhe.
   // Reposicionamos o scroll pra compensar.
@@ -68,20 +153,62 @@ export default function MessageLog() {
         ref={logRef}
         onScroll={handleScroll}
       >
+        {items.length === 0 && (
+          <div className="log-empty">
+            <span className="log-empty-icon">💬</span>
+            <span>Envie uma mensagem para começar</span>
+          </div>
+        )}
+
         {items.map((item, i) => (
-          <Message key={i} item={item} />
+          <Message
+            key={i}
+            item={item}
+            tabKey={activeKey}
+            ref={itemIndexToUserPos.has(i) ? userMsgRefsRef.current[itemIndexToUserPos.get(i)] : null}
+          />
         ))}
+
+        {/* Indicador "Claude digitando..." com ferramenta atual (#2) */}
+        {activeTab?.busy && (
+          <div className="typing-indicator-wrap">
+            <div className="typing-indicator">
+              <span /><span /><span />
+            </div>
+            {activeTab.currentTool && (
+              <span className="typing-tool-label">🔧 {activeTab.currentTool}</span>
+            )}
+          </div>
+        )}
       </div>
 
-      {/* Botão "↓ voltar ao fim" */}
+      {/* Botões de navegação: aparecem quando o usuário rola pra cima */}
       {showScrollBtn && (
-        <button
-          className="scroll-to-bottom"
-          onClick={() => { pinnedRef.current = true; scrollToBottom(true); setShowScrollBtn(false) }}
-          title="Ir para o fim"
-        >
-          ↓
-        </button>
+        <div className="scroll-nav-btns">
+          <button
+            className="scroll-to-bottom scroll-nav-up"
+            onClick={goToPrevUserMsg}
+            disabled={navIndex === 0 || userMsgIndices.length === 0}
+            title="Mensagem anterior"
+          >
+            ↑
+          </button>
+          <button
+            className="scroll-to-bottom scroll-nav-down"
+            onClick={goToNextUserMsg}
+            disabled={navIndex === -1 || userMsgIndices.length === 0}
+            title="Próxima mensagem"
+          >
+            ↓
+          </button>
+          <button
+            className="scroll-to-bottom scroll-nav-end"
+            onClick={() => { pinnedRef.current = true; scrollToBottom(true); setShowScrollBtn(false); setNavIndex(-1) }}
+            title="Ir para o fim"
+          >
+            ⤵
+          </button>
+        </div>
       )}
     </div>
   )

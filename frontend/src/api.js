@@ -14,3 +14,8 @@ export function apiFetch(path) {
   const sep = path.includes('?') ? '&' : '?'
   return fetch(path + sep + 't=' + encodeURIComponent(T))
 }
+
+/** Formata um valor monetário em dólares com 4 casas decimais. */
+export function formatCost(value) {
+  return '$' + Number(value || 0).toFixed(4)
+}

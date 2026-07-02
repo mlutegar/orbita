@@ -1,6 +1,6 @@
-import React, { useRef, useState } from 'react'
+import React, { useRef, useState, useEffect, useCallback } from 'react'
 import { useApp } from '../context/AppContext'
-import { api } from '../api'
+import { api, formatCost } from '../api'
 
 function ThemeToggle() {
   const { state, dispatch } = useApp()
@@ -18,7 +18,7 @@ function ThemeToggle() {
 
 export default function TabBar() {
   const { state, dispatch } = useApp()
-  const { tabs, tabOrder, activeKey, usageData } = state
+  const { tabs, tabOrder, activeKey, usageData, tabDrafts } = state
   const dragKey = useRef(null)
   const dragHoldTimer = useRef(null)
   const dragStartX = useRef(0)
@@ -26,6 +26,44 @@ export default function TabBar() {
   const [editingKey, setEditingKey] = useState(null)
   const [editingValue, setEditingValue] = useState('')
   const renameInputRef = useRef(null)
+  const tabbarRef = useRef(null)
+  const [canScrollLeft, setCanScrollLeft] = useState(false)
+  const [canScrollRight, setCanScrollRight] = useState(false)
+
+  const updateScrollState = useCallback(() => {
+    const el = tabbarRef.current
+    if (!el) return
+    setCanScrollLeft(el.scrollLeft > 4)
+    setCanScrollRight(el.scrollLeft + el.clientWidth < el.scrollWidth - 4)
+  }, [])
+
+  useEffect(() => {
+    const el = tabbarRef.current
+    if (!el) return
+    updateScrollState()
+    el.addEventListener('scroll', updateScrollState, { passive: true })
+    const ro = new ResizeObserver(updateScrollState)
+    ro.observe(el)
+    return () => {
+      el.removeEventListener('scroll', updateScrollState)
+      ro.disconnect()
+    }
+  }, [updateScrollState, tabOrder])
+
+  // Auto-scroll para aba ativa
+  useEffect(() => {
+    if (!activeKey) return
+    const el = tabbarRef.current
+    if (!el) return
+    const activeEl = el.querySelector(`.tab[data-key="${activeKey}"]`)
+    if (activeEl) activeEl.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' })
+  }, [activeKey])
+
+  function scrollTabs(dir) {
+    const el = tabbarRef.current
+    if (!el) return
+    el.scrollBy({ left: dir * 200, behavior: 'smooth' })
+  }
 
   function startRename(k) {
     setEditingKey(k)
@@ -147,7 +185,15 @@ export default function TabBar() {
   if (tabOrder.length === 0) return null
 
   return (
-    <div className="tabbar on">
+    <div className="tabbar-wrap on">
+      <button
+        className="tab-scroll-btn"
+        onClick={() => scrollTabs(-1)}
+        disabled={!canScrollLeft}
+        title="Scroll para esquerda"
+        aria-label="Scroll para esquerda"
+      >‹</button>
+      <div className="tabbar" ref={tabbarRef}>
       {tabOrder.map(k => {
         const tb = tabs[k]
         if (!tb) return null
@@ -160,10 +206,13 @@ export default function TabBar() {
         if (hasAlert) cls += ' alert'
         if (isDragging) cls += ' dragging'
 
+        const hasDraft = !isActive && tabDrafts?.[k]
+
         let pre = ''
         if (tb.busy) pre = '⏳ '
         else if (tb.unread && !isActive) pre = '🟢 '
         else if (tb.permId && !isActive) pre = '⚠ '
+        else if (hasDraft) pre = '✏️ '
 
         const tabCost = (usageData.tab_usd || {})[k]
 
@@ -206,7 +255,7 @@ export default function TabBar() {
             )}
             {tabCost > 0 && (
               <span className="tcost" title="Custo desta sessão">
-                {'$' + tabCost.toFixed(3)}
+                {formatCost(tabCost)}
               </span>
             )}
             <button
@@ -217,7 +266,26 @@ export default function TabBar() {
         )
       })}
       <button className="tadd" title="Nova aba" onClick={newTab}>＋</button>
+      <button
+        className="tadd"
+        title={state.screen === 'overview' ? 'Voltar ao chat' : 'Visão geral das abas'}
+        onClick={() => dispatch({
+          type: 'SET_SCREEN',
+          screen: state.screen === 'overview' ? 'chat' : 'overview'
+        })}
+        style={{ fontSize: '16px', padding: '9px 12px' }}
+      >
+        {state.screen === 'overview' ? '💬' : '⊞'}
+      </button>
       <ThemeToggle />
+      </div>
+      <button
+        className="tab-scroll-btn"
+        onClick={() => scrollTabs(1)}
+        disabled={!canScrollRight}
+        title="Scroll para direita"
+        aria-label="Scroll para direita"
+      >›</button>
     </div>
   )
 }

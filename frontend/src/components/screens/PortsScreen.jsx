@@ -66,6 +66,22 @@ export default function PortsScreen({ active }) {
     }
   }
 
+  async function killAll() {
+    const targets = ports.filter(p => !p.is_self)
+    if (!targets.length) {
+      alert('Nenhum processo para fechar (só o gerenciar_claude está rodando).')
+      return
+    }
+    const lines = targets.map(p => `• :${p.port} — ${p.process} (PID ${p.pid})`).join('\n')
+    if (!confirm(`Fechar ${targets.length} processo(s), mantendo apenas o gerenciar_claude?\n\n${lines}`)) return
+    const r = await api('/api/ports/kill_many', { pids: targets.map(p => p.pid) })
+    const d = await r.json()
+    if (!d.ok) {
+      alert('Alguns processos não puderam ser finalizados:\n' + JSON.stringify(d.errors, null, 2))
+    }
+    load()
+  }
+
   async function killOrphans() {
     if (!orphans.length) return
     const lines = orphans.map(o => `• ${o.name} (PID ${o.pid}) — ${shortCmd(o.cmdline)}`).join('\n')
@@ -120,6 +136,16 @@ export default function PortsScreen({ active }) {
             onChange={e => setSearch(e.target.value)}
           />
         </div>
+
+        {ports.filter(p => !p.is_self).length > 0 && (
+          <button
+            className="red"
+            onClick={killAll}
+            style={{ padding: '12px 16px', fontSize: '14px', fontWeight: '700', borderRadius: '12px' }}
+          >
+            ✕ Fechar todos os processos (manter gerenciar_claude)
+          </button>
+        )}
 
         {orphans.length > 0 && (
           <div style={{ background: 'var(--card)', padding: '16px', borderRadius: '12px', border: '1px solid #ff9800' }}>

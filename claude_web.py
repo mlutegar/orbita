@@ -168,6 +168,10 @@ QUICK_PROMPTS = [
     "faca commit das mudancas com uma boa mensagem",
     "resuma o estado atual do projeto",
 ]
+# Prompts rapidos por projeto: {"<caminho_do_projeto>": ["prompt1", "prompt2", ...]}
+# Ex: {"C:\\proj\\meu_app": ["rode os testes", "faca o build"]}
+PROJECT_QUICK_PROMPTS = {}
+
 AUTO_ALLOW_TOOLS = {"Read", "Glob", "Grep", "TodoWrite", "NotebookRead",
                     "BashOutput", "WebFetch", "WebSearch"}
 
@@ -218,7 +222,7 @@ import urllib.request
 
 from starlette.applications import Starlette
 from starlette.routing import Mount, Route
-from starlette.responses import FileResponse, HTMLResponse, JSONResponse
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.staticfiles import StaticFiles
 from starlette.datastructures import UploadFile
 from sse_starlette.sse import EventSourceResponse
@@ -260,6 +264,7 @@ USAGE_FILE = os.path.join(_HERE, "claude_web_usage.json")
 PROMPT_HISTORY_FILE = os.path.join(_HERE, "claude_web_prompt_history.json")
 WEBURLS_FILE = os.path.join(_HERE, "claude_web_weburls.json")
 PORTS_FILE   = os.path.join(_HERE, "claude_web_ports.json")
+SESSION_META_FILE = os.path.join(_HERE, "claude_web_session_meta.json")
 MAX_RECENTS = 30
 MAX_TRANSCRIPT_ITEMS = 200   # maximo de itens salvos por projeto
 MAX_PROMPT_HISTORY_ITEMS = 300  # maximo de prompts salvos por projeto
@@ -267,7 +272,8 @@ MAX_PROMPT_HISTORY_ITEMS = 300  # maximo de prompts salvos por projeto
 def load_config():
     global BACKEND, AUTO_APROVAR, NTFY_TOPIC, NTFY_SERVER
     global NOTIFY_ON_PERMISSION, NOTIFY_ON_DONE
-    global PROJECT_FOLDERS, SCAN_ROOTS, QUICK_PROMPTS, GEMINI_API_KEY, GEMINI_MODEL, GEMINI_PRICES
+    global PROJECT_FOLDERS, SCAN_ROOTS, QUICK_PROMPTS, PROJECT_QUICK_PROMPTS
+    global GEMINI_API_KEY, GEMINI_MODEL, GEMINI_PRICES
     cfg_path = os.path.join(_HERE, "claude_web_config.json")
     try:
         with open(cfg_path, "r", encoding="utf-8") as f:
@@ -281,6 +287,7 @@ def load_config():
         if "project_folders" in cfg: PROJECT_FOLDERS = cfg["project_folders"]
         if "scan_roots" in cfg: SCAN_ROOTS = cfg["scan_roots"]
         if "quick_prompts" in cfg: QUICK_PROMPTS = cfg["quick_prompts"]
+        if "project_quick_prompts" in cfg: PROJECT_QUICK_PROMPTS = cfg["project_quick_prompts"]
         if "gemini_api_key" in cfg: GEMINI_API_KEY = cfg["gemini_api_key"]
         if "gemini_model" in cfg: GEMINI_MODEL = cfg["gemini_model"]
         if GEMINI_API_KEY:
@@ -415,6 +422,24 @@ def save_transcripts(transcripts):
         pass
 
 
+def load_session_meta():
+    """Carrega metadados de sessoes (timestamps de criacao e ultima atividade)."""
+    try:
+        with open(SESSION_META_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def save_session_meta(meta):
+    """Persiste metadados de sessoes em disco."""
+    try:
+        with open(SESSION_META_FILE, "w", encoding="utf-8") as f:
+            json.dump(meta, f, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
 def load_prompt_history():
     """Carrega o historico de prompts enviados, por projeto."""
     try:
@@ -471,17 +496,22 @@ def save_weburls(weburls):
 # ── Portas detectadas por projeto ───────────────────────────────────────────
 
 def load_project_ports():
-    """Carrega mapa de portas detectadas por projeto (key -> [porta, ...])."""
+    """Carrega mapa de portas por projeto e conjunto de chaves com porta manual.
+    Retorna (dict[key -> [porta, ...]], set[key])."""
     try:
         with open(PORTS_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
+            raw = json.load(f)
+        manual_keys = set(raw.pop("_manual_keys", []))
+        return raw, manual_keys
     except Exception:
-        return {}
+        return {}, set()
 
-def save_project_ports(ports):
+def save_project_ports(ports, manual_keys):
     try:
+        data = dict(ports)
+        data["_manual_keys"] = sorted(manual_keys)
         with open(PORTS_FILE, "w", encoding="utf-8") as f:
-            json.dump(ports, f, ensure_ascii=False, indent=2)
+            json.dump(data, f, ensure_ascii=False, indent=2)
     except Exception:
         pass
 
@@ -597,6 +627,16 @@ def all_folders():
     return out
 
 
+WRITE_TOOLS = {"Write", "Edit", "MultiEdit", "NotebookEdit", "str_replace_editor"}
+
+
+def get_tool_file_path(name, data):
+    """Retorna o caminho do arquivo para ferramentas de escrita, ou None."""
+    if name not in WRITE_TOOLS:
+        return None
+    return data.get("file_path") or data.get("path") or data.get("notebook_path") or None
+
+
 def tool_summary(name, data):
     if name == "Bash":
         return data.get("command", "")
@@ -645,8 +685,9 @@ class State:
         self.pending_info = {}     # id -> {name, summary, key} p/ reenviar
         self.transcripts = load_transcripts()  # key(cwd) -> lista de eventos (restaurado do disco)
         self.prompt_history = load_prompt_history()  # key(cwd) -> lista de prompts enviados (restaurado do disco)
+        self.session_meta = load_session_meta()  # key -> {created_at, last_active, path, name}
         self.weburls = load_weburls()         # key(cwd) -> URL do front (persistida em disco)
-        self.project_ports = load_project_ports()  # key(cwd) -> [porta, ...] detectadas
+        self.project_ports, self.manual_port_keys = load_project_ports()  # key -> [porta, ...] ; set de chaves com porta manual
         self.labels = load_labels()           # key(cwd) -> nome customizado do projeto
         self.recents = load_recents()
         self.usage = load_usage()  # historico total em disco
@@ -656,10 +697,26 @@ class State:
         # Quando LIGADA, usa o modo configurado em AUTO_APROVAR.
         # Quando DESLIGADA, pergunta APROVAR/NEGAR para tudo (exceto leitura).
         self._auto_on = (AUTO_APROVAR != "perguntar")
+        # Modo de planejamento: quando ON, bloqueia automaticamente qualquer
+        # ferramenta que nao seja somente-leitura (sem popup de permissao).
+        self._plan_on = False        # DEPRECATED — mantido apenas como fallback
+        self.plan_tabs = set()       # keys das abas com plan mode ativo (por aba)
+        # Nivel de auto-aprovacao em tempo real (perguntar / edicoes / tudo).
+        # Substitui AUTO_APROVAR em runtime sem precisar reiniciar.
+        self._auto_level = AUTO_APROVAR  # herda o valor do arquivo de config
+        self.current_tool = {}   # key -> nome da ultima ferramenta em uso (limpo ao idle)
     @property
     def auto_on(self): return self._auto_on
     @auto_on.setter
     def auto_on(self, value): self._auto_on = value
+    @property
+    def plan_on(self): return self._plan_on
+    @plan_on.setter
+    def plan_on(self, value): self._plan_on = value
+    @property
+    def auto_level(self): return self._auto_level
+    @auto_level.setter
+    def auto_level(self, value): self._auto_level = value
 
 
 S = State()
@@ -689,6 +746,34 @@ def emit(key, ev):
     # Persiste em disco so para tipos que valem a pena guardar (nao tool/result intermediarios)
     if ev.get("type") in ("user", "assistant", "sys", "error"):
         save_transcripts(S.transcripts)
+
+
+def register_session_meta(key, cwd, name):
+    """Registra ou atualiza metadados de uma sessao (criacao e atividade)."""
+    now = time.time()
+    if key not in S.session_meta:
+        S.session_meta[key] = {"created_at": now, "last_active": now, "path": cwd, "name": name}
+    else:
+        S.session_meta[key]["last_active"] = now
+        S.session_meta[key]["path"] = cwd
+        S.session_meta[key]["name"] = name
+    save_session_meta(S.session_meta)
+
+
+def touch_session_meta(key):
+    """Atualiza last_active de uma sessao ao receber mensagem."""
+    if key in S.session_meta:
+        S.session_meta[key]["last_active"] = time.time()
+        save_session_meta(S.session_meta)
+
+
+def project_quick_prompts_for(cwd):
+    """Retorna prompts rapidos especificos deste projeto (ou lista vazia)."""
+    nc = norm(cwd)
+    for path, prompts in PROJECT_QUICK_PROMPTS.items():
+        if norm(path) == nc:
+            return prompts
+    return []
 
 
 def proj_name(cwd):
@@ -721,8 +806,12 @@ def make_can_use_tool(key):
     async def can_use_tool(tool_name, input_data, context):
         if tool_name in AUTO_ALLOW_TOOLS:
             return PermissionResultAllow()
+        # Plan mode: o SDK ja bloqueia via set_permission_mode('plan'),
+        # mas mantemos aqui como fallback de segurança extra (por aba).
+        if key in S.plan_tabs:
+            return PermissionResultDeny(message="Modo de planejamento ativo — ação bloqueada")
         # Modo atual: se o auto estiver DESLIGADO pelo botao, pergunta tudo.
-        modo = AUTO_APROVAR if S.auto_on else "perguntar"
+        modo = S.auto_level if S.auto_on else "perguntar"
         if modo == "tudo":
             return PermissionResultAllow()
         if modo == "edicoes" and tool_name in EDIT_TOOLS:
@@ -865,11 +954,14 @@ async def open_session_antigravity(cwd, session_id=None, reset=False):
         S.recents = [cwd] + [p for p in S.recents if norm(p) != norm_cwd]
         save_recents(S.recents)
         save_open_tabs()
+        register_session_meta(key, cwd, name)
         broadcast({"type": "load", "key": key, "name": name, "path": cwd,
                    "busy": S.busy.get(key, False),
                    "weburl": S.weburls.get(key),
                    "ports": S.project_ports.get(key, []),
-                   "items": S.transcripts.get(key, [])})
+                   "items": S.transcripts.get(key, []),
+                   "plan": key in S.plan_tabs,
+                   "project_quick_prompts": project_quick_prompts_for(cwd)})
     except Exception as e:
         log.exception("erro open_session_antigravity")
         broadcast({"type": "error", "key": key if 'key' in dir() else norm(cwd), "text": f"Nao consegui abrir: {e!r}"})
@@ -887,7 +979,7 @@ async def open_session(cwd, session_id=None, reset=False):
         if session_id is None:
             session_id = secrets.token_hex(6)
         key = f"{norm(cwd)}::{session_id}"
-        opts = ClaudeAgentOptions(cwd=cwd, permission_mode="default",
+        opts = ClaudeAgentOptions(cwd=cwd, permission_mode=_sdk_mode_for_state(key),
                                   can_use_tool=make_can_use_tool(key),
                                   disallowed_tools=["AskUserQuestion"])
         client = ClaudeSDKClient(options=opts)
@@ -908,19 +1000,23 @@ async def open_session(cwd, session_id=None, reset=False):
         S.recents = [cwd] + [p for p in S.recents if norm(p) != norm_cwd]
         save_recents(S.recents)
         save_open_tabs()
+        register_session_meta(key, cwd, name)
 
         # ── Detecção de portas e conflitos ──────────────────────────────
         detected_ports = scan_project_ports(cwd)
-        if detected_ports:
+        # Só sobrescreve com auto-detecção se o usuário NÃO definiu manualmente
+        if detected_ports and key not in S.manual_port_keys:
             S.project_ports[key] = detected_ports
-            save_project_ports(S.project_ports)
+            save_project_ports(S.project_ports, S.manual_port_keys)
+        # Verifica conflitos com as portas atuais (manual ou auto-detectada)
+        current_ports = S.project_ports.get(key, [])
+        if current_ports:
             conflicts = []
             for other_key, other_ports in S.project_ports.items():
                 if other_key == key or other_key not in S.clients:
                     continue
-                for port in detected_ports:
+                for port in current_ports:
                     if port in other_ports:
-                        other_path = S.paths.get(other_key, other_key)
                         conflicts.append({
                             "port": port,
                             "other_key": other_key,
@@ -928,7 +1024,7 @@ async def open_session(cwd, session_id=None, reset=False):
                         })
             if conflicts:
                 broadcast({"type": "port_conflict", "key": key,
-                           "ports": detected_ports, "conflicts": conflicts})
+                           "ports": current_ports, "conflicts": conflicts})
         # ────────────────────────────────────────────────────────────────
 
         # restaura o historico salvo deste projeto (abre/foca a aba no celular)
@@ -936,7 +1032,9 @@ async def open_session(cwd, session_id=None, reset=False):
                    "busy": S.busy.get(key, False),
                    "weburl": S.weburls.get(key),
                    "ports": S.project_ports.get(key, []),
-                   "items": S.transcripts.get(key, [])})
+                   "items": S.transcripts.get(key, []),
+                   "plan": key in S.plan_tabs,
+                   "project_quick_prompts": project_quick_prompts_for(cwd)})
     except Exception as e:
         log.exception("erro open_session")
         broadcast({"type": "error", "key": key if 'key' in dir() else norm(cwd),
@@ -951,6 +1049,7 @@ async def run_send(text, key, display_text=None):
                    "text": "Abra um projeto primeiro."})
         return
     emit(key, {"type": "user", "text": display_text or text})
+    touch_session_meta(key)
     S.busy[key] = True
     broadcast({"type": "busy", "busy": True, "key": key})
     cost = None
@@ -967,17 +1066,19 @@ async def run_send(text, key, display_text=None):
                             emit(key, {"type": "assistant", "text": block.text})
                             scan_url(block.text, key)
                     elif isinstance(block, ToolUseBlock):
+                        _inp = dict(block.input or {})
+                        S.current_tool[key] = block.name
                         emit(key, {"type": "tool", "name": block.name,
-                                   "summary": tool_summary(block.name,
-                                                           dict(block.input or {}))})
+                                   "summary": tool_summary(block.name, _inp),
+                                   "file_path": get_tool_file_path(block.name, _inp)})
                         scan_url(str(block.input), key)
             elif UserMessage and isinstance(msg, UserMessage):
                 for block in (getattr(msg, "content", None) or []):
                     if isinstance(block, ToolResultBlock):
                         txt = _result_text(block.content)
                         if txt.strip():
-                            short = txt if len(txt) <= 600 else txt[:600] + " …"
-                            emit(key, {"type": "result_out", "text": short})
+                            emit(key, {"type": "result_out", "text": txt,
+                                       "truncated": len(txt) > 600})
                             scan_url(txt, key)
             elif isinstance(msg, ResultMessage):
                 cost = getattr(msg, "total_cost_usd", None)
@@ -987,6 +1088,7 @@ async def run_send(text, key, display_text=None):
         emit(key, {"type": "error", "text": f"Erro: {e!r}"})
     finally:
         S.busy[key] = False
+        S.current_tool.pop(key, None)
         broadcast({"type": "busy", "busy": False, "cost": cost, "key": key})
         # Acumula custo no historico
         if cost:
@@ -1043,7 +1145,8 @@ async def api_projects(request):
             "name": os.path.basename(f.rstrip("\\/")) or f,
             "recent": os.path.normcase(os.path.abspath(f)) in recent_keys,
         })
-    return JSONResponse({"folders": out, "quick": QUICK_PROMPTS})
+    return JSONResponse({"folders": out, "quick": QUICK_PROMPTS,
+                         "project_quick_prompts": PROJECT_QUICK_PROMPTS})
 
 
 async def api_open(request):
@@ -1222,8 +1325,36 @@ async def api_permission(request):
     return JSONResponse({"ok": True})
 
 
+def _sdk_mode_for_state(key: str = None) -> str:
+    """Retorna o permission_mode do SDK baseado no estado atual (plan/auto).
+    Se key for fornecida, leva em conta o plan mode por aba."""
+    if key is not None and key in S.plan_tabs:
+        return "plan"
+    if key is None and S.plan_on:   # fallback legado
+        return "plan"
+    if not S.auto_on:
+        return "default"
+    return {"perguntar": "default", "edicoes": "acceptEdits", "tudo": "bypassPermissions"}.get(S.auto_level, "default")
+
+
+async def _apply_sdk_mode_to_all_clients(mode: str):
+    """Aplica set_permission_mode em todos os ClaudeSDKClient ativos.
+    Respeita o plan mode por aba: se a aba tiver plan mode ativo, usa 'plan'
+    independente do modo global passado."""
+    for key, client in list(S.clients.items()):
+        if isinstance(client, ClaudeSDKClient):
+            try:
+                effective_mode = "plan" if key in S.plan_tabs else mode
+                await client.set_permission_mode(effective_mode)
+                log.info("set_permission_mode(%s) → aba %s", effective_mode, key)
+            except Exception:
+                log.exception("erro set_permission_mode key=%s mode=%s", key, mode)
+
+
 async def api_auto(request):
-    """Liga/desliga a aprovacao automatica em tempo real (botao do celular)."""
+    """Liga/desliga a aprovacao automatica em tempo real (botao do celular).
+    Aceita opcionalmente 'level' (perguntar | edicoes | tudo) para mudar o nivel
+    sem precisar reiniciar o servidor."""
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     body = await request.json()
@@ -1231,8 +1362,45 @@ async def api_auto(request):
         S.auto_on = bool(body.get("on"))
     else:
         S.auto_on = not S.auto_on   # alterna se nao vier valor
-    broadcast({"type": "auto", "on": S.auto_on})
-    return JSONResponse({"ok": True, "on": S.auto_on})
+    if "level" in body and body["level"] in ("perguntar", "edicoes", "tudo"):
+        S.auto_level = body["level"]
+        S.auto_on = (S.auto_level != "perguntar")
+    await _apply_sdk_mode_to_all_clients(_sdk_mode_for_state())
+    broadcast({"type": "auto", "on": S.auto_on, "level": S.auto_level})
+    return JSONResponse({"ok": True, "on": S.auto_on, "level": S.auto_level})
+
+
+async def api_plan(request):
+    """Liga/desliga o modo de planejamento por aba.
+    Requer 'key' no body para identificar a aba. Afeta apenas aquela sessão."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = body.get("key")
+    if not key:
+        return JSONResponse({"error": "key obrigatória"}, status_code=400)
+
+    if "on" in body:
+        on = bool(body["on"])
+    else:
+        on = key not in S.plan_tabs   # alterna
+
+    if on:
+        S.plan_tabs.add(key)
+    else:
+        S.plan_tabs.discard(key)
+
+    # Aplica o modo apenas na sessão desta aba
+    client = S.clients.get(key)
+    if client and isinstance(client, ClaudeSDKClient):
+        try:
+            await client.set_permission_mode(_sdk_mode_for_state(key))
+        except Exception:
+            log.exception("erro set_permission_mode key=%s", key)
+
+    # Notifica o frontend com key para atualizar só a aba correta
+    broadcast({"type": "plan", "key": key, "on": on})
+    return JSONResponse({"ok": True, "key": key, "on": on})
 
 
 def _deny_pending(key=None):
@@ -1346,6 +1514,7 @@ async def api_close(request):
     S.weburls.pop(key, None)
     S.transcripts.pop(key, None)
     S.tab_usd.pop(key, None)
+    S.plan_tabs.discard(key)   # garante que plan mode não vaza ao fechar a aba
     broadcast({"type": "closed", "key": key})
     save_open_tabs()
     return JSONResponse({"ok": True})
@@ -1363,6 +1532,49 @@ async def api_shutdown(request):
 
     asyncio.create_task(_bye())
     return JSONResponse({"ok": True})
+
+
+_IMPROVE_SYSTEM = """\
+Você é um assistente especialista em reescrever prompts para o Claude.
+
+Sua tarefa é receber um texto — que pode ter vindo de gravação de voz (com erros, \
+frases incompletas ou coloquiais) ou digitação rápida — e devolver uma versão \
+melhorada, clara e objetiva, mantendo exatamente a intenção original do usuário.
+
+Regras:
+- Corrija erros de transcrição de voz, gramática e pontuação
+- Mantenha o mesmo idioma do texto original (português ou inglês)
+- Seja direto: não acrescente explicações, floreios ou contexto que não estava no original
+- Preserve termos técnicos, nomes de arquivos, variáveis e comandos exatamente como estão
+- Se o texto já estiver bem escrito, devolva-o com ajustes mínimos
+- Responda APENAS com o texto melhorado, sem aspas, sem prefixos como "Prompt:" ou qualquer comentário
+"""
+
+async def api_improve_prompt(request):
+    """Melhora um prompt usando Claude Haiku (rápido, baixo custo).
+    Útil para limpar transcrições de voz ou clarear mensagens rascunhadas."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    text = (body.get("text") or "").strip()
+    if not text:
+        return JSONResponse({"error": "texto vazio"}, status_code=400)
+    if len(text) > 4000:
+        return JSONResponse({"error": "texto muito longo (máx 4000 chars)"}, status_code=400)
+    try:
+        import anthropic as _anthropic
+        client = _anthropic.AsyncAnthropic()
+        msg = await client.messages.create(
+            model="claude-haiku-4-5",
+            max_tokens=1024,
+            system=_IMPROVE_SYSTEM,
+            messages=[{"role": "user", "content": text}],
+        )
+        improved = msg.content[0].text.strip()
+        return JSONResponse({"ok": True, "improved": improved})
+    except Exception as e:
+        log.exception("erro api_improve_prompt")
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
 
 
 async def api_usage(request):
@@ -1445,9 +1657,11 @@ async def api_events(request):
                     "weburl": S.weburls.get(key),
                     "ports": S.project_ports.get(key, []),
                     "items": S.transcripts.get(key, []),
+                    "plan": key in S.plan_tabs,
                 })
             yield {"data": json.dumps({"type": "hello", "tabs": tabs,
                                        "auto": S.auto_on,
+                                       "auto_level": S.auto_level,
                                        "backend": BACKEND,
                                        "gemini_model": GEMINI_MODEL,
                                        "session_usd": S.session_usd,
@@ -1485,6 +1699,10 @@ async def api_weburl_set(request):
     if not key:
         return JSONResponse({"error": "key obrigatorio"}, status_code=400)
     if url:
+        import urllib.parse as _up
+        _parsed = _up.urlparse(url)
+        if _parsed.scheme not in ('http', 'https') or not _parsed.netloc:
+            return JSONResponse({"error": "URL inválida — use http ou https"}, status_code=400)
         S.weburls[key] = url
     else:
         S.weburls.pop(key, None)
@@ -1573,6 +1791,53 @@ async def api_upload(request):
         return JSONResponse({"ok": True, "path": tmp_path, "name": filename})
     except Exception as e:
         log.exception("erro api_upload")
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+
+async def api_transcribe(request):
+    """Recebe áudio gravado pelo celular, transcreve com Whisper e devolve o texto."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    try:
+        import whisper as _whisper
+    except ImportError:
+        return JSONResponse(
+            {"error": "Whisper não instalado. Rode: pip install openai-whisper"},
+            status_code=500,
+        )
+    try:
+        form = await request.form()
+        audio_file: UploadFile = form.get("audio")
+        if not audio_file:
+            return JSONResponse({"error": "áudio ausente"}, status_code=400)
+
+        data = await audio_file.read()
+        suffix = ".webm"
+        fname = audio_file.filename or ""
+        if fname.endswith(".ogg"):
+            suffix = ".ogg"
+        elif fname.endswith(".mp4") or fname.endswith(".m4a"):
+            suffix = ".m4a"
+        elif fname.endswith(".wav"):
+            suffix = ".wav"
+
+        with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+            tmp.write(data)
+            tmp_path = tmp.name
+
+        try:
+            model = _whisper.load_model("base")
+            result = model.transcribe(tmp_path, language="pt")
+            text = result.get("text", "").strip()
+        finally:
+            try:
+                os.remove(tmp_path)
+            except Exception:
+                pass
+
+        return JSONResponse({"ok": True, "text": text})
+    except Exception as e:
+        log.exception("erro api_transcribe")
         return JSONResponse({"error": str(e)}, status_code=500)
 
 
@@ -1922,10 +2187,223 @@ async def api_ports_project_set(request):
         return JSONResponse({"error": "portas invalidas"}, status_code=400)
     ports = sorted(set(ports))
     S.project_ports[key] = ports
-    save_project_ports(S.project_ports)
+    # Marca como manual se há portas; remove flag se usuário zerou
+    if ports:
+        S.manual_port_keys.add(key)
+    else:
+        S.manual_port_keys.discard(key)
+    save_project_ports(S.project_ports, S.manual_port_keys)
     # Atualiza a aba no frontend via SSE
     broadcast({"type": "ports_updated", "key": key, "ports": ports})
     return JSONResponse({"ok": True, "ports": ports})
+
+
+async def api_file_content(request):
+    """Retorna o conteúdo de um arquivo para pré-visualização no app."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    key = request.query_params.get("key", "").strip()
+    rel = request.query_params.get("path", "").strip()
+    if not key or not rel:
+        return JSONResponse({"error": "parametros ausentes"}, status_code=400)
+    project_dir_raw = S.paths.get(key)
+    if not project_dir_raw:
+        return JSONResponse({"error": "aba nao encontrada"}, status_code=404)
+    from pathlib import Path as _Path
+    project_dir = _Path(project_dir_raw).resolve()
+    candidate = _Path(rel)
+    target = candidate.resolve() if candidate.is_absolute() else (project_dir / rel).resolve()
+    try:
+        target.relative_to(project_dir)
+    except ValueError:
+        return JSONResponse({"error": "acesso negado"}, status_code=403)
+    if not target.is_file():
+        return JSONResponse({"error": "arquivo nao encontrado"}, status_code=404)
+    MAX = 200_000
+    try:
+        content = target.read_text(encoding="utf-8", errors="replace")
+    except Exception as e:
+        return JSONResponse({"error": f"erro ao ler: {e}"}, status_code=500)
+    truncated = len(content) > MAX
+    if truncated:
+        content = content[:MAX] + "\n\n[... arquivo muito grande, truncado ...]"
+    return JSONResponse({"ok": True, "content": content, "name": target.name,
+                         "ext": target.suffix.lstrip("."), "truncated": truncated})
+
+
+async def api_export(request):
+    """Exporta a conversa ativa como arquivo Markdown para download."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    key = request.query_params.get("key", "").strip()
+    if not key:
+        return JSONResponse({"error": "key ausente"}, status_code=400)
+    items = S.transcripts.get(key, [])
+    cwd = S.paths.get(key, key)
+    proj = os.path.basename(cwd.rstrip("\\/")) or cwd
+    import datetime
+    date_str = datetime.datetime.now().strftime("%Y-%m-%d %H:%M")
+    lines = [f"# Conversa — {proj}", f"*Exportado em {date_str}*\n"]
+    for it in items:
+        t = it.get("type", "")
+        txt = it.get("text", "") or it.get("summary", "")
+        if t == "user":
+            lines.append(f"\n**Você:** {txt}\n")
+        elif t == "assistant":
+            lines.append(f"\n**Claude:**\n\n{txt}\n")
+        elif t == "tool":
+            name = it.get("name", "")
+            fp = it.get("file_path", "")
+            lines.append(f"\n> 🔧 `{name}` {fp or txt}\n")
+        elif t == "result_out":
+            short = txt if len(txt) <= 300 else txt[:300] + " …"
+            lines.append(f"\n> ```\n> {short}\n> ```\n")
+        elif t in ("sys", "error"):
+            lines.append(f"\n*{txt}*\n")
+    md = "\n".join(lines)
+    filename = f"conversa-{proj}-{datetime.datetime.now().strftime('%Y%m%d%H%M')}.md"
+    return Response(
+        content=md.encode("utf-8"),
+        media_type="text/markdown; charset=utf-8",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
+
+
+async def api_download(request):
+    """Serve um arquivo gerado pelo Claude para download seguro."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    key = request.query_params.get("key", "").strip()
+    rel = request.query_params.get("path", "").strip()
+    if not key or not rel:
+        return JSONResponse({"error": "parametros ausentes"}, status_code=400)
+    project_dir_raw = S.paths.get(key)
+    if not project_dir_raw:
+        return JSONResponse({"error": "aba nao encontrada"}, status_code=404)
+    from pathlib import Path as _Path
+    project_dir = _Path(project_dir_raw).resolve()
+    # Suporte a caminhos absolutos gerados pelo Claude (ex: C:\...\file.md)
+    candidate = _Path(rel)
+    if candidate.is_absolute():
+        target = candidate.resolve()
+    else:
+        target = (project_dir / rel).resolve()
+    # Segurança: o arquivo deve estar dentro do diretório do projeto
+    try:
+        target.relative_to(project_dir)
+    except ValueError:
+        return JSONResponse({"error": "acesso negado"}, status_code=403)
+    if not target.is_file():
+        return JSONResponse({"error": "arquivo nao encontrado"}, status_code=404)
+    return FileResponse(
+        path=str(target),
+        filename=target.name,
+        headers={"Content-Disposition": f'attachment; filename="{target.name}"'},
+    )
+
+
+import datetime as _dt
+
+# Timestamp do último save_open_tabs bem-sucedido (ISO 8601)
+_last_saved_at: str = ""
+
+
+async def api_save_state(request):
+    """Força o save do estado atual e retorna o timestamp."""
+    save_open_tabs()
+    return JSONResponse({"ok": True, "saved_at": _last_saved_at})
+
+
+async def api_last_saved(request):
+    """Retorna o timestamp do último save bem-sucedido."""
+    return JSONResponse({"saved_at": _last_saved_at})
+
+
+async def api_sessions(request):
+    """Lista sessões anteriores de um projeto, ordenadas por última atividade."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    path = request.query_params.get("path", "").strip()
+    if not path:
+        return JSONResponse({"error": "path obrigatorio"}, status_code=400)
+    prefix = norm(path) + "::"
+    sessions = []
+    for key, items in S.transcripts.items():
+        if not key.startswith(prefix):
+            continue
+        session_id = key[len(prefix):]
+        meta = S.session_meta.get(key, {})
+        # Pega preview: última mensagem de usuário ou assistente
+        last_msg = ""
+        last_type = ""
+        msg_count = 0
+        for it in items:
+            t = it.get("type", "")
+            if t in ("user", "assistant"):
+                msg_count += 1
+                last_msg = (it.get("text") or "")[:200]
+                last_type = t
+        sessions.append({
+            "key": key,
+            "session_id": session_id,
+            "created_at": meta.get("created_at"),
+            "last_active": meta.get("last_active"),
+            "msg_count": msg_count,
+            "last_msg": last_msg,
+            "last_type": last_type,
+            "is_open": key in S.clients,
+        })
+    # Ordena: abertas primeiro, depois por última atividade (mais recente primeiro)
+    sessions.sort(key=lambda s: (not s["is_open"], -(s["last_active"] or 0)))
+    return JSONResponse({"sessions": sessions})
+
+
+async def api_sessions_open(request):
+    """Reabre uma sessão anterior pelo key (path + session_id)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    if not key or "::" not in key:
+        return JSONResponse({"error": "key invalido"}, status_code=400)
+    path_norm, session_id = key.rsplit("::", 1)
+    # Encontra o path real (pode ter case diferente no Windows)
+    path = S.session_meta.get(key, {}).get("path") or path_norm
+    # Se já está aberta, só manda o broadcast de load
+    if key in S.clients:
+        broadcast({"type": "load", "key": key,
+                   "name": proj_name_for_key(key), "path": path,
+                   "busy": S.busy.get(key, False),
+                   "weburl": S.weburls.get(key),
+                   "ports": S.project_ports.get(key, []),
+                   "items": S.transcripts.get(key, []),
+                   "plan": key in S.plan_tabs,
+                   "project_quick_prompts": project_quick_prompts_for(path)})
+        return JSONResponse({"ok": True, "already_open": True})
+    import asyncio
+    if BACKEND == "antigravity":
+        asyncio.create_task(open_session_antigravity(path, session_id=session_id))
+    else:
+        asyncio.create_task(open_session(path, session_id=session_id))
+    return JSONResponse({"ok": True})
+
+
+async def api_sessions_delete(request):
+    """Remove uma sessão do histórico (transcripts + meta)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    if not key:
+        return JSONResponse({"error": "key obrigatorio"}, status_code=400)
+    # Não permite deletar sessão aberta
+    if key in S.clients:
+        return JSONResponse({"error": "Feche a aba antes de apagar a sessão."}, status_code=400)
+    S.transcripts.pop(key, None)
+    S.session_meta.pop(key, None)
+    save_transcripts(S.transcripts)
+    save_session_meta(S.session_meta)
+    return JSONResponse({"ok": True})
 
 
 routes = [
@@ -1935,15 +2413,18 @@ routes = [
     Route("/api/open_folder", api_open_folder, methods=["POST"]),
     Route("/api/send", api_send, methods=["POST"]),
     Route("/api/upload", api_upload, methods=["POST"]),
+    Route("/api/transcribe", api_transcribe, methods=["POST"]),
     Route("/api/paste", api_paste, methods=["POST"]),
     Route("/api/permission", api_permission, methods=["POST"]),
     Route("/api/auto", api_auto, methods=["POST"]),
+    Route("/api/plan", api_plan, methods=["POST"]),
     Route("/api/clear", api_clear, methods=["POST"]),
     Route("/api/close", api_close, methods=["POST"]),
     Route("/api/interrupt", api_interrupt, methods=["POST"]),
     Route("/api/usage", api_usage),
     Route("/api/usage_plan", api_usage_plan),
     Route("/api/shutdown", api_shutdown, methods=["POST"]),
+    Route("/api/improve_prompt", api_improve_prompt, methods=["POST"]),
     Route("/api/restart", api_restart, methods=["POST"]),
     Route("/api/events", api_events),
     Route("/api/config", api_config_get, methods=["GET"]),
@@ -1958,12 +2439,21 @@ routes = [
     Route("/api/ports/kill", api_kill_port, methods=["POST"]),
     Route("/api/ports/kill_many", api_kill_many, methods=["POST"]),
     Route("/api/ports/project", api_ports_project_set, methods=["POST"]),
+    Route("/api/file_content", api_file_content),
+    Route("/api/export", api_export),
+    Route("/api/download", api_download),
+    Route("/api/save_state", api_save_state, methods=["POST"]),
+    Route("/api/last_saved", api_last_saved, methods=["GET"]),
+    Route("/api/sessions", api_sessions, methods=["GET"]),
+    Route("/api/sessions/open", api_sessions_open, methods=["POST"]),
+    Route("/api/sessions/delete", api_sessions_delete, methods=["POST"]),
     Mount("/assets", StaticFiles(directory=os.path.join(_HERE, "static", "assets"))),
 ]
 
 
 def save_open_tabs():
     """Persiste a lista de abas abertas no config para restaurar apos reinicio."""
+    global _last_saved_at
     cfg_path = os.path.join(_HERE, "claude_web_config.json")
     try:
         try:
@@ -1978,6 +2468,8 @@ def save_open_tabs():
         ]
         with open(cfg_path, "w", encoding="utf-8") as f:
             json.dump(cfg, f, ensure_ascii=False, indent=2)
+        _last_saved_at = _dt.datetime.now().isoformat(timespec="seconds")
+        log.debug(f"estado salvo: {len(S.paths)} abas")
     except Exception:
         log.exception("erro save_open_tabs")
 
@@ -2009,15 +2501,70 @@ async def restore_open_tabs():
 
 from contextlib import asynccontextmanager
 
+async def _autosave_loop():
+    """Salva o estado a cada 30 segundos em background."""
+    import asyncio
+    while True:
+        await asyncio.sleep(30)
+        try:
+            save_open_tabs()
+        except Exception:
+            log.exception("erro no autosave")
+
+
 @asynccontextmanager
 async def lifespan(app):
+    import asyncio
     await restore_open_tabs()
-    yield
+    task = asyncio.create_task(_autosave_loop())
+    try:
+        yield
+    finally:
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
 
 app = Starlette(routes=routes, lifespan=lifespan)
 
 
+def _maybe_build_frontend():
+    """Faz build automatico do frontend se o src for mais novo que o bundle."""
+    src_dir = os.path.join(_HERE, "frontend", "src")
+    static_dir = os.path.join(_HERE, "static", "assets")
+    if not os.path.isdir(src_dir):
+        return
+    def latest_mtime(d):
+        m = 0.0
+        for root, _dirs, files in os.walk(d):
+            for f in files:
+                try:
+                    m = max(m, os.path.getmtime(os.path.join(root, f)))
+                except Exception:
+                    pass
+        return m
+    src_mtime = latest_mtime(src_dir)
+    static_mtime = latest_mtime(static_dir) if os.path.isdir(static_dir) else 0.0
+    if src_mtime <= static_mtime:
+        return
+    print("\n⚡ Frontend desatualizado — fazendo build automático...")
+    import subprocess
+    npm = "npm.cmd" if os.name == "nt" else "npm"
+    result = subprocess.run(
+        [npm, "run", "build"],
+        cwd=os.path.join(_HERE, "frontend"),
+        capture_output=True, text=True, encoding="utf-8", errors="replace"
+    )
+    if result.returncode == 0:
+        print("✓ Build do frontend concluído.\n")
+    else:
+        tail = (result.stderr or result.stdout or "")[-600:]
+        print(f"⚠️  Erro no build do frontend:\n{tail}\n")
+
+
 def main():
+    _maybe_build_frontend()
     lan = f"http://{LAN_IP}:{PORT}/?t={TOKEN}"
     local = f"http://127.0.0.1:{PORT}/?t={TOKEN}"
     ts = f"http://{TS_IP}:{PORT}/?t={TOKEN}" if TS_IP else None

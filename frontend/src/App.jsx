@@ -9,6 +9,8 @@ import SettingsScreen from './components/screens/SettingsScreen'
 import ChatScreen from './components/screens/ChatScreen'
 import PortsScreen from './components/screens/PortsScreen'
 import PromptHistoryScreen from './components/screens/PromptHistoryScreen'
+import OverviewScreen from './components/screens/OverviewScreen'
+import SessionHistoryScreen from './components/screens/SessionHistoryScreen'
 
 function SSEListener() {
   useSSE()
@@ -45,6 +47,8 @@ function AppInner() {
         <PortsScreen active={state.screen === 'ports'} />
         <PromptHistoryScreen active={state.screen === 'prompt_history'} />
         <ChatScreen active={state.screen === 'chat'} />
+        <OverviewScreen active={state.screen === 'overview'} />
+        <SessionHistoryScreen active={state.screen === 'session_history'} />
       </div>
       <UsagePanel />
     </>
