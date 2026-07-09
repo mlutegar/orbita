@@ -152,10 +152,28 @@ const Message = forwardRef(function Message({ item, tabKey }, ref) {
       )
 
     case 'tool': {
+      const hasDiff = Array.isArray(item.diff) && item.diff.length > 0
       return (
         <div ref={ref} className="msg tool">
           <span>{'🔧 ' + item.name + '\n' + (item.summary || '')}</span>
           <FileActions filePath={item.file_path} tabKey={tabKey} toolName={item.name} />
+          {hasDiff && (
+            <>
+              <button className="expand-btn" onClick={() => setExpanded(e => !e)}>
+                {expanded ? '▲ ocultar alterações' : '▼ ver alterações'}
+              </button>
+              {expanded && (
+                <pre className="tool-diff">
+                  {item.diff.map((ln, i) => {
+                    const cls = ln.startsWith('+') ? 'diff-add'
+                      : ln.startsWith('-') ? 'diff-del'
+                      : ln.startsWith('@@') ? 'diff-hunk' : 'diff-ctx'
+                    return <div key={i} className={cls}>{ln || ' '}</div>
+                  })}
+                </pre>
+              )}
+            </>
+          )}
         </div>
       )
     }

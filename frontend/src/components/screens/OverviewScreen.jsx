@@ -26,7 +26,7 @@ function getPreviewText(item) {
 
 export default function OverviewScreen({ active }) {
   const { state, dispatch } = useApp()
-  const { tabs, tabOrder, usageData } = state
+  const { tabs, tabOrder, usageData, tabGroups = {}, tabGroupAssign = {}, tabGroupOrder = [] } = state
 
   const [quickSendTarget, setQuickSendTarget] = useState(null)
   const [quickSendText, setQuickSendText] = useState('')
@@ -92,65 +92,102 @@ export default function OverviewScreen({ active }) {
         {tabOrder.length === 0 && (
           <div className="ov-empty">Nenhuma aba aberta</div>
         )}
-        {tabOrder.map(k => {
-          const tab = tabs[k]
-          if (!tab) return null
-          const status = getStatus(tab)
-          const cost = (usageData.tab_usd || {})[k]
-          const lastItem = tab.items[tab.items.length - 1]
-          const preview = getPreviewText(lastItem)
 
-          return (
-            <div
-              key={k}
-              className={
-                'ov-card' +
-                (tab.permId ? ' ov-card--perm' : tab.busy ? ' ov-card--busy' : '')
-              }
-              onClick={() => handleCardClick(k)}
-              onTouchStart={() => handlePressStart(k)}
-              onTouchEnd={handlePressEnd}
-              onTouchMove={handlePressMove}
-              onMouseDown={() => handlePressStart(k)}
-              onMouseUp={handlePressEnd}
-              onMouseLeave={handlePressEnd}
-            >
-              <div className="ov-card-header">
-                <span className="ov-card-name">{tab.name}</span>
-                <span className={`ov-status ov-status--${status.color}`}>
-                  {status.icon} {status.label}
-                </span>
-              </div>
+        {(() => {
+          const ungroupedKeys = tabOrder.filter(k => {
+            const gid = tabGroupAssign[k]
+            return !gid || !tabGroups[gid]
+          })
+          const groupedSegments = tabGroupOrder
+            .filter(gid => tabGroups[gid])
+            .map(gid => ({
+              gid,
+              group: tabGroups[gid],
+              keys: tabOrder.filter(k => tabGroupAssign[k] === gid),
+            }))
+            .filter(seg => seg.keys.length > 0)
 
-              <div className="ov-card-meta">
-                {tab.planOn && <span className="ov-badge-plan">📋 Plano</span>}
-                {cost > 0 && (
-                  <span className="ov-badge-cost">{formatCost(cost)}</span>
+          const hasGroups = groupedSegments.length > 0
+
+          function renderCard(k) {
+            const tab = tabs[k]
+            if (!tab) return null
+            const status = getStatus(tab)
+            const cost = (usageData.tab_usd || {})[k]
+            const lastItem = tab.items[tab.items.length - 1]
+            const preview = getPreviewText(lastItem)
+            return (
+              <div
+                key={k}
+                className={
+                  'ov-card' +
+                  (tab.permId ? ' ov-card--perm' : tab.busy ? ' ov-card--busy' : '')
+                }
+                onClick={() => handleCardClick(k)}
+                onTouchStart={() => handlePressStart(k)}
+                onTouchEnd={handlePressEnd}
+                onTouchMove={handlePressMove}
+                onMouseDown={() => handlePressStart(k)}
+                onMouseUp={handlePressEnd}
+                onMouseLeave={handlePressEnd}
+              >
+                <div className="ov-card-header">
+                  <span className="ov-card-name">{tab.name}</span>
+                  <span className={`ov-status ov-status--${status.color}`}>
+                    {status.icon} {status.label}
+                  </span>
+                </div>
+                <div className="ov-card-meta">
+                  {tab.planOn && <span className="ov-badge-plan">📋 Plano</span>}
+                  {cost > 0 && (
+                    <span className="ov-badge-cost">{formatCost(cost)}</span>
+                  )}
+                </div>
+                {preview && (
+                  <div className="ov-preview">{preview}</div>
+                )}
+                {tab.permId && (
+                  <div
+                    onClick={e => e.stopPropagation()}
+                    onMouseDown={e => e.stopPropagation()}
+                    onTouchStart={e => e.stopPropagation()}
+                  >
+                    <PermissionButtons
+                      permId={tab.permId}
+                      permName={tab.permName}
+                      permSummary={tab.permSummary}
+                      onAnswer={allow => handlePermission({ stopPropagation: () => {} }, tab.permId, allow)}
+                      compact
+                    />
+                  </div>
                 )}
               </div>
+            )
+          }
 
-              {preview && (
-                <div className="ov-preview">{preview}</div>
+          return (
+            <>
+              {ungroupedKeys.length > 0 && (
+                <>
+                  {hasGroups && (
+                    <div className="ov-ungrouped-header">Sem grupo</div>
+                  )}
+                  {ungroupedKeys.map(k => renderCard(k))}
+                </>
               )}
-
-              {tab.permId && (
-                <div
-                  onClick={e => e.stopPropagation()}
-                  onMouseDown={e => e.stopPropagation()}
-                  onTouchStart={e => e.stopPropagation()}
-                >
-                  <PermissionButtons
-                    permId={tab.permId}
-                    permName={tab.permName}
-                    permSummary={tab.permSummary}
-                    onAnswer={allow => handlePermission({ stopPropagation: () => {} }, tab.permId, allow)}
-                    compact
-                  />
-                </div>
-              )}
-            </div>
+              {groupedSegments.map(({ gid, group, keys }) => (
+                <React.Fragment key={gid}>
+                  <div className="ov-section-header" style={{ '--group-color': group.color }}>
+                    <span className="ov-section-dot" />
+                    {group.name}
+                    <span className="ov-section-count">{keys.length} aba{keys.length !== 1 ? 's' : ''}</span>
+                  </div>
+                  {keys.map(k => renderCard(k))}
+                </React.Fragment>
+              ))}
+            </>
           )
-        })}
+        })()}
       </div>
 
       {/* Modal de envio rápido (long-press) */}

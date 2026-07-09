@@ -1,6 +1,43 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react'
 import { useApp } from '../context/AppContext'
+import { GROUP_COLORS } from '../context/AppContext'
 import { api, formatCost } from '../api'
+
+// ── Badge de modelo ────────────────────────────────────────────────────────
+const MODEL_META = {
+  // Claude
+  'haiku':  { label: 'Haiku',  color: '#22c55e', bg: '#14532d' },
+  'sonnet': { label: 'Sonnet', color: '#60a5fa', bg: '#1e3a5f' },
+  'opus':   { label: 'Opus',   color: '#c084fc', bg: '#3b1a6b' },
+  // Gemini
+  'flash':  { label: 'Flash',  color: '#fbbf24', bg: '#451a03' },
+  'pro':    { label: 'Pro',    color: '#fb923c', bg: '#431407' },
+  'ultra':  { label: 'Ultra',  color: '#f472b6', bg: '#500724' },
+}
+
+function resolveModelMeta(model = '') {
+  const lower = model.toLowerCase()
+  for (const [key, meta] of Object.entries(MODEL_META)) {
+    if (lower.includes(key)) return meta
+  }
+  // fallback genérico
+  const short = model.replace(/^(claude|gemini)[^a-z0-9]*/i, '').replace(/-\d+(\.\d+)?(-\d+)?$/, '') || model
+  return { label: short.slice(0, 8), color: '#94a3b8', bg: '#1e293b' }
+}
+
+function ModelBadge({ model }) {
+  if (!model) return null
+  const { label, color, bg } = resolveModelMeta(model)
+  return (
+    <span
+      className="model-badge"
+      title={model}
+      style={{ color, background: bg }}
+    >
+      {label}
+    </span>
+  )
+}
 
 function ThemeToggle() {
   const { state, dispatch } = useApp()
@@ -18,18 +55,37 @@ function ThemeToggle() {
 
 export default function TabBar() {
   const { state, dispatch } = useApp()
-  const { tabs, tabOrder, activeKey, usageData, tabDrafts } = state
+  const {
+    tabs, tabOrder, activeKey, usageData, tabDrafts,
+    tabGroups = {}, tabGroupAssign = {}, tabGroupOrder = [], collapsedGroups = [],
+  } = state
+
   const dragKey = useRef(null)
+  const dragGroupKey = useRef(null)
   const dragHoldTimer = useRef(null)
   const dragStartX = useRef(0)
   const dragStartY = useRef(0)
+
+  const [dragOverGroupId, setDragOverGroupId] = useState(null)
+
+  // Tab rename
   const [editingKey, setEditingKey] = useState(null)
   const [editingValue, setEditingValue] = useState('')
   const renameInputRef = useRef(null)
+
+  // Group rename
+  const [editingGroupId, setEditingGroupId] = useState(null)
+  const [editingGroupValue, setEditingGroupValue] = useState('')
+  const groupRenameInputRef = useRef(null)
+
   const tabbarRef = useRef(null)
   const [canScrollLeft, setCanScrollLeft] = useState(false)
   const [canScrollRight, setCanScrollRight] = useState(false)
 
+  // Context menu: { x, y, tabKey? } ou { x, y, groupId? }
+  const [ctxMenu, setCtxMenu] = useState(null)
+
+  // ── Scroll indicators ──────────────────────────────────────────────────
   const updateScrollState = useCallback(() => {
     const el = tabbarRef.current
     if (!el) return
@@ -50,7 +106,6 @@ export default function TabBar() {
     }
   }, [updateScrollState, tabOrder])
 
-  // Auto-scroll para aba ativa
   useEffect(() => {
     if (!activeKey) return
     const el = tabbarRef.current
@@ -59,12 +114,26 @@ export default function TabBar() {
     if (activeEl) activeEl.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' })
   }, [activeKey])
 
+  // ── Fechar context menu ao clicar fora ─────────────────────────────────
+  useEffect(() => {
+    if (!ctxMenu) return
+    const close = () => setCtxMenu(null)
+    document.addEventListener('mousedown', close)
+    document.addEventListener('touchstart', close)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('touchstart', close)
+    }
+  }, [!!ctxMenu])
+
+  // ── Funções de scroll ──────────────────────────────────────────────────
   function scrollTabs(dir) {
     const el = tabbarRef.current
     if (!el) return
     el.scrollBy({ left: dir * 200, behavior: 'smooth' })
   }
 
+  // ── Tab rename ──────────────────────────────────────────────────────────
   function startRename(k) {
     setEditingKey(k)
     setEditingValue(tabs[k]?.name || '')
@@ -79,10 +148,22 @@ export default function TabBar() {
     setEditingKey(null)
   }
 
-  function cancelRename() {
-    setEditingKey(null)
+  // ── Group rename ────────────────────────────────────────────────────────
+  function startGroupRename(gid) {
+    const group = tabGroups[gid]
+    if (!group) return
+    setEditingGroupId(gid)
+    setEditingGroupValue(group.name)
+    setTimeout(() => { groupRenameInputRef.current?.select() }, 50)
   }
 
+  function commitGroupRename(gid) {
+    const name = editingGroupValue.trim()
+    if (name) dispatch({ type: 'GROUP_RENAME', groupId: gid, name })
+    setEditingGroupId(null)
+  }
+
+  // ── Tab actions ─────────────────────────────────────────────────────────
   function switchTab(key) {
     dispatch({ type: 'SWITCH_TAB', key })
   }
@@ -94,7 +175,12 @@ export default function TabBar() {
     api('/api/close', { key }).catch(() => {})
   }
 
-  // Calcula sufixo "(2)", "(3)" para abas do mesmo projeto
+  function newTab() {
+    dispatch({ type: 'SET_OPENING_NEW', value: true })
+    dispatch({ type: 'SET_SCREEN', screen: 'picker' })
+  }
+
+  // ── Sufixo "(2)" para abas do mesmo projeto ─────────────────────────────
   const pathKeys = {}
   tabOrder.forEach(k => {
     const p = tabs[k]?.path
@@ -109,11 +195,7 @@ export default function TabBar() {
     return idx === 0 ? tb.name : `${tb.name} (${idx + 1})`
   }
 
-  function newTab() {
-    dispatch({ type: 'SET_OPENING_NEW', value: true })
-    dispatch({ type: 'SET_SCREEN', screen: 'picker' })
-  }
-
+  // ── Drag & drop ─────────────────────────────────────────────────────────
   function onDragOver(overKey) {
     if (!dragKey.current || dragKey.current === overKey) return
     const newOrder = tabOrder.filter(k => k !== dragKey.current)
@@ -130,13 +212,12 @@ export default function TabBar() {
     dragStartY.current = t.clientY
     dragHoldTimer.current = setTimeout(() => {
       dragKey.current = key
-      // force re-render via a no-op dispatch — the component will re-render
       dispatch({ type: 'TAB_REORDER', tabOrder: [...tabOrder] })
       try { navigator.vibrate && navigator.vibrate(30) } catch (_) {}
     }, 250)
   }
 
-  React.useEffect(() => {
+  useEffect(() => {
     function handleTouchMove(e) {
       if (!dragKey.current) {
         if (dragHoldTimer.current && e.touches.length) {
@@ -182,6 +263,290 @@ export default function TabBar() {
     }
   }, [tabOrder, dispatch])
 
+  // ── Context menu helpers ────────────────────────────────────────────────
+  function openTabCtx(e, tabKey) {
+    e.preventDefault()
+    e.stopPropagation()
+    setCtxMenu({ x: e.clientX, y: e.clientY, tabKey })
+  }
+
+  function openGroupCtx(e, groupId) {
+    e.preventDefault()
+    e.stopPropagation()
+    setCtxMenu({ x: e.clientX, y: e.clientY, groupId })
+  }
+
+  function createGroupWithTab(tabKey) {
+    const groupId = 'grp_' + Math.random().toString(36).slice(2, 8)
+    dispatch({ type: 'GROUP_CREATE', groupId, name: 'Novo grupo', tabKey })
+    setCtxMenu(null)
+    setTimeout(() => startGroupRename(groupId), 80)
+  }
+
+  // ── Segmentos visuais ───────────────────────────────────────────────────
+  const ungroupedKeys = tabOrder.filter(k => {
+    const gid = tabGroupAssign[k]
+    return !gid || !tabGroups[gid]
+  })
+
+  const groupSegments = tabGroupOrder
+    .filter(gid => tabGroups[gid])
+    .map(gid => {
+      const groupTabs = tabOrder.filter(k => tabGroupAssign[k] === gid)
+      return { gid, group: tabGroups[gid], groupTabs, collapsed: collapsedGroups.includes(gid) }
+    })
+
+  // ── Render de uma aba ───────────────────────────────────────────────────
+  function renderTab(k, groupColor) {
+    const tb = tabs[k]
+    if (!tb) return null
+    const isActive = k === activeKey
+    const isDragging = k === dragKey.current
+    const hasAlert = tb.permId && !isActive
+
+    let cls = 'tab'
+    if (isActive) cls += ' active'
+    if (hasAlert) cls += ' alert'
+    if (isDragging) cls += ' dragging'
+    if (groupColor) cls += ' in-group'
+
+    const hasDraft = !isActive && tabDrafts?.[k]
+
+    let pre = ''
+    if (tb.busy) pre = '⏳ '
+    else if (tb.unread && !isActive) pre = '🟢 '
+    else if (tb.permId && !isActive) pre = '⚠ '
+    else if (hasDraft) pre = '✏️ '
+
+    const tabCost = (usageData.tab_usd || {})[k]
+
+    return (
+      <div
+        key={k}
+        className={cls}
+        data-key={k}
+        draggable
+        style={groupColor ? { '--group-color': groupColor } : undefined}
+        onClick={() => { if (!dragKey.current) switchTab(k) }}
+        onContextMenu={e => openTabCtx(e, k)}
+        onDragStart={e => {
+          dragKey.current = k
+          e.dataTransfer.effectAllowed = 'move'
+          setTimeout(() => dispatch({ type: 'TAB_REORDER', tabOrder: [...tabOrder] }), 0)
+        }}
+        onDragOver={e => { e.preventDefault(); onDragOver(k) }}
+        onDrop={e => e.preventDefault()}
+        onDragEnd={() => { dragKey.current = null; dispatch({ type: 'TAB_REORDER', tabOrder: [...tabOrder] }) }}
+        onTouchStart={e => startTouchDrag(e, k)}
+      >
+        {editingKey === k ? (
+          <input
+            ref={renameInputRef}
+            className="trename-input"
+            value={editingValue}
+            onChange={e => setEditingValue(e.target.value)}
+            onBlur={() => commitRename(k)}
+            onKeyDown={e => {
+              if (e.key === 'Enter') { e.preventDefault(); commitRename(k) }
+              if (e.key === 'Escape') setEditingKey(null)
+            }}
+            onClick={e => e.stopPropagation()}
+          />
+        ) : (
+          <span
+            className="tlabel"
+            onDoubleClick={e => { e.stopPropagation(); startRename(k) }}
+            title="Duplo clique para renomear"
+          >{pre + displayName(k)}</span>
+        )}
+        {tabCost > 0 && (
+          <span className="tcost" title="Custo desta sessão">
+            {formatCost(tabCost)}
+          </span>
+        )}
+        <ModelBadge model={tb.model} />
+        <button
+          className="tclose"
+          onClick={e => { e.stopPropagation(); if (!dragKey.current) closeTab(k) }}
+        >✕</button>
+      </div>
+    )
+  }
+
+  // ── Render do chip de grupo ─────────────────────────────────────────────
+  function renderGroupChip(gid, group, tabCount, collapsed) {
+    return (
+      <div
+        key={`chip-${gid}`}
+        className={`tab-group-chip${collapsed ? ' collapsed' : ''}${dragOverGroupId === gid ? ' drag-over' : ''}`}
+        style={{ '--group-color': group.color }}
+        title={collapsed ? `${group.name} — clique para expandir` : `${group.name} — clique para recolher`}
+        draggable
+        onClick={() => dispatch({ type: 'GROUP_TOGGLE_COLLAPSE', groupId: gid })}
+        onContextMenu={e => openGroupCtx(e, gid)}
+        onDragStart={e => { e.stopPropagation(); dragGroupKey.current = gid; e.dataTransfer.effectAllowed = 'move' }}
+        onDragOver={e => {
+          e.preventDefault()
+          if (dragGroupKey.current && dragGroupKey.current !== gid) {
+            const newOrder = tabGroupOrder.filter(g => g !== dragGroupKey.current)
+            const idx = newOrder.indexOf(gid)
+            newOrder.splice(idx, 0, dragGroupKey.current)
+            dispatch({ type: 'GROUP_REORDER', tabGroupOrder: newOrder })
+          } else if (dragKey.current) {
+            setDragOverGroupId(gid)
+          }
+        }}
+        onDragLeave={() => setDragOverGroupId(null)}
+        onDrop={e => {
+          e.preventDefault()
+          dragGroupKey.current = null
+          if (dragKey.current) {
+            dispatch({ type: 'GROUP_ASSIGN_TAB', tabKey: dragKey.current, groupId: gid })
+            dragKey.current = null
+          }
+          setDragOverGroupId(null)
+        }}
+        onDragEnd={() => {
+          dragGroupKey.current = null
+          dispatch({ type: 'GROUP_REORDER', tabGroupOrder: [...tabGroupOrder] })
+        }}
+      >
+        <span className="tgchip-dot" />
+        {editingGroupId === gid ? (
+          <input
+            ref={groupRenameInputRef}
+            className="tgchip-rename"
+            value={editingGroupValue}
+            onChange={e => setEditingGroupValue(e.target.value)}
+            onBlur={() => commitGroupRename(gid)}
+            onKeyDown={e => {
+              if (e.key === 'Enter') { e.preventDefault(); commitGroupRename(gid) }
+              if (e.key === 'Escape') setEditingGroupId(null)
+            }}
+            onClick={e => e.stopPropagation()}
+          />
+        ) : (
+          <span
+            className="tgchip-name"
+            onDoubleClick={e => { e.stopPropagation(); startGroupRename(gid) }}
+          >
+            {group.name}
+          </span>
+        )}
+        {collapsed && <span className="tgchip-count">({tabCount})</span>}
+        <span className="tgchip-arrow">{collapsed ? '▸' : '▾'}</span>
+      </div>
+    )
+  }
+
+  // ── Context menu ────────────────────────────────────────────────────────
+  function renderCtxMenu() {
+    if (!ctxMenu) return null
+    const menuW = 200
+    const menuH = 240
+    const x = Math.min(ctxMenu.x, window.innerWidth - menuW - 8)
+    const y = ctxMenu.y + menuH > window.innerHeight ? ctxMenu.y - menuH : ctxMenu.y
+
+    return (
+      <div
+        className="ctx-menu"
+        style={{ left: x, top: y }}
+        onMouseDown={e => e.stopPropagation()}
+        onTouchStart={e => e.stopPropagation()}
+      >
+        {ctxMenu.tabKey && (() => {
+          const k = ctxMenu.tabKey
+          const currentGroupId = tabGroupAssign[k]
+          const currentGroup = currentGroupId && tabGroups[currentGroupId]
+          const otherGroups = tabGroupOrder.filter(gid => tabGroups[gid] && gid !== currentGroupId)
+          return (
+            <>
+              <div className="ctx-header">
+                {currentGroup
+                  ? <><span className="ctx-dot" style={{ background: currentGroup.color }} />{currentGroup.name}</>
+                  : 'Sem grupo'
+                }
+              </div>
+              {otherGroups.length > 0 && (
+                <>
+                  <div className="ctx-label">Mover para</div>
+                  {otherGroups.map(gid => (
+                    <button key={gid} className="ctx-item" onClick={() => {
+                      dispatch({ type: 'GROUP_ASSIGN_TAB', tabKey: k, groupId: gid })
+                      setCtxMenu(null)
+                    }}>
+                      <span className="ctx-dot" style={{ background: tabGroups[gid].color }} />
+                      {tabGroups[gid].name}
+                    </button>
+                  ))}
+                </>
+              )}
+              <button className="ctx-item ctx-new" onClick={() => createGroupWithTab(k)}>
+                ＋ Criar novo grupo
+              </button>
+              {currentGroup && (
+                <button className="ctx-item ctx-muted" onClick={() => {
+                  dispatch({ type: 'GROUP_ASSIGN_TAB', tabKey: k, groupId: null })
+                  setCtxMenu(null)
+                }}>
+                  Remover do grupo
+                </button>
+              )}
+              <div className="ctx-sep" />
+              <button className="ctx-item" onClick={() => { startRename(k); setCtxMenu(null) }}>
+                ✏️ Renomear aba
+              </button>
+            </>
+          )
+        })()}
+
+        {ctxMenu.groupId && (() => {
+          const gid = ctxMenu.groupId
+          const group = tabGroups[gid]
+          if (!group) return null
+          return (
+            <>
+              <div className="ctx-header">
+                <span className="ctx-dot" style={{ background: group.color }} />
+                {group.name}
+              </div>
+              <div className="ctx-colors">
+                {GROUP_COLORS.map(c => (
+                  <button
+                    key={c}
+                    className={'ctx-color-dot' + (group.color === c ? ' active' : '')}
+                    style={{ background: c }}
+                    onClick={() => { dispatch({ type: 'GROUP_SET_COLOR', groupId: gid, color: c }); setCtxMenu(null) }}
+                    title={c}
+                  />
+                ))}
+              </div>
+              <button className="ctx-item ctx-new" onClick={() => {
+                dispatch({ type: 'SET_PENDING_NEW_GROUP', groupId: gid })
+                dispatch({ type: 'SET_OPENING_NEW', value: true })
+                dispatch({ type: 'SET_SCREEN', screen: 'picker' })
+                setCtxMenu(null)
+              }}>
+                ＋ Nova aba neste grupo
+              </button>
+              <button className="ctx-item" onClick={() => { startGroupRename(gid); setCtxMenu(null) }}>
+                ✏️ Renomear grupo
+              </button>
+              <button className="ctx-item ctx-danger" onClick={() => {
+                if (confirm(`Excluir grupo "${group.name}"? As abas permanecem abertas.`)) {
+                  dispatch({ type: 'GROUP_DELETE', groupId: gid })
+                }
+                setCtxMenu(null)
+              }}>
+                🗑 Excluir grupo
+              </button>
+            </>
+          )
+        })()}
+      </div>
+    )
+  }
+
   if (tabOrder.length === 0) return null
 
   return (
@@ -193,92 +558,34 @@ export default function TabBar() {
         title="Scroll para esquerda"
         aria-label="Scroll para esquerda"
       >‹</button>
+
       <div className="tabbar" ref={tabbarRef}>
-      {tabOrder.map(k => {
-        const tb = tabs[k]
-        if (!tb) return null
-        const isActive = k === activeKey
-        const isDragging = k === dragKey.current
-        const hasAlert = tb.permId && !isActive
+        {/* Abas sem grupo */}
+        {ungroupedKeys.map(k => renderTab(k, null))}
 
-        let cls = 'tab'
-        if (isActive) cls += ' active'
-        if (hasAlert) cls += ' alert'
-        if (isDragging) cls += ' dragging'
+        {/* Grupos com suas abas */}
+        {groupSegments.map(({ gid, group, groupTabs, collapsed }) => (
+          <React.Fragment key={gid}>
+            {renderGroupChip(gid, group, groupTabs.length, collapsed)}
+            {!collapsed && groupTabs.map(k => renderTab(k, group.color))}
+          </React.Fragment>
+        ))}
 
-        const hasDraft = !isActive && tabDrafts?.[k]
-
-        let pre = ''
-        if (tb.busy) pre = '⏳ '
-        else if (tb.unread && !isActive) pre = '🟢 '
-        else if (tb.permId && !isActive) pre = '⚠ '
-        else if (hasDraft) pre = '✏️ '
-
-        const tabCost = (usageData.tab_usd || {})[k]
-
-        return (
-          <div
-            key={k}
-            className={cls}
-            data-key={k}
-            draggable
-            onClick={() => { if (!dragKey.current) switchTab(k) }}
-            onDragStart={e => {
-              dragKey.current = k
-              e.dataTransfer.effectAllowed = 'move'
-              setTimeout(() => dispatch({ type: 'TAB_REORDER', tabOrder: [...tabOrder] }), 0)
-            }}
-            onDragOver={e => { e.preventDefault(); onDragOver(k) }}
-            onDrop={e => e.preventDefault()}
-            onDragEnd={() => { dragKey.current = null; dispatch({ type: 'TAB_REORDER', tabOrder: [...tabOrder] }) }}
-            onTouchStart={e => startTouchDrag(e, k)}
-          >
-            {editingKey === k ? (
-              <input
-                ref={renameInputRef}
-                className="trename-input"
-                value={editingValue}
-                onChange={e => setEditingValue(e.target.value)}
-                onBlur={() => commitRename(k)}
-                onKeyDown={e => {
-                  if (e.key === 'Enter') { e.preventDefault(); commitRename(k) }
-                  if (e.key === 'Escape') cancelRename()
-                }}
-                onClick={e => e.stopPropagation()}
-              />
-            ) : (
-              <span
-                className="tlabel"
-                onDoubleClick={e => { e.stopPropagation(); startRename(k) }}
-                title="Duplo clique para renomear"
-              >{pre + displayName(k)}</span>
-            )}
-            {tabCost > 0 && (
-              <span className="tcost" title="Custo desta sessão">
-                {formatCost(tabCost)}
-              </span>
-            )}
-            <button
-              className="tclose"
-              onClick={e => { e.stopPropagation(); if (!dragKey.current) closeTab(k) }}
-            >✕</button>
-          </div>
-        )
-      })}
-      <button className="tadd" title="Nova aba" onClick={newTab}>＋</button>
-      <button
-        className="tadd"
-        title={state.screen === 'overview' ? 'Voltar ao chat' : 'Visão geral das abas'}
-        onClick={() => dispatch({
-          type: 'SET_SCREEN',
-          screen: state.screen === 'overview' ? 'chat' : 'overview'
-        })}
-        style={{ fontSize: '16px', padding: '9px 12px' }}
-      >
-        {state.screen === 'overview' ? '💬' : '⊞'}
-      </button>
-      <ThemeToggle />
+        <button className="tadd" title="Nova aba" onClick={newTab}>＋</button>
+        <button
+          className="tadd"
+          title={state.screen === 'overview' ? 'Voltar ao chat' : 'Visão geral das abas'}
+          onClick={() => dispatch({
+            type: 'SET_SCREEN',
+            screen: state.screen === 'overview' ? 'chat' : 'overview'
+          })}
+          style={{ fontSize: '16px', padding: '9px 12px' }}
+        >
+          {state.screen === 'overview' ? '💬' : '⊞'}
+        </button>
+        <ThemeToggle />
       </div>
+
       <button
         className="tab-scroll-btn"
         onClick={() => scrollTabs(1)}
@@ -286,6 +593,8 @@ export default function TabBar() {
         title="Scroll para direita"
         aria-label="Scroll para direita"
       >›</button>
+
+      {renderCtxMenu()}
     </div>
   )
 }

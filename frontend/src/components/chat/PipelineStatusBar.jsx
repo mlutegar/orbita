@@ -1,13 +1,13 @@
 import React from 'react'
 import { useApp } from '../../context/AppContext'
 
-const STAGES = {
-  criando_plano: { label: '📋 Criando Plano',          bg: '#1e3a5f', color: '#93c5fd', border: '#3b82f6' },
-  implementando: { label: '⚙️ Implementando',           bg: '#431407', color: '#fdba74', border: '#ea580c' },
-  sugerindo:     { label: '💡 Sugerindo Melhorias',     bg: '#422006', color: '#fde68a', border: '#d97706' },
-  melhorias:     { label: '✅ Implementando Melhorias', bg: '#2e1065', color: '#d8b4fe', border: '#7c3aed' },
-  finalizado:    { label: '🎉 Finalizado',              bg: '#052e16', color: '#86efac', border: '#16a34a' },
-}
+const STAGES = [
+  { key: 'criando_plano', label: 'Criar Plano',          icon: '📋', bg: '#1e3a5f', color: '#93c5fd', border: '#3b82f6' },
+  { key: 'implementando', label: 'Implementar',           icon: '⚙️', bg: '#431407', color: '#fdba74', border: '#ea580c' },
+  { key: 'sugerindo',     label: 'Sugerir Melhorias',     icon: '💡', bg: '#422006', color: '#fde68a', border: '#d97706' },
+  { key: 'melhorias',     label: 'Impl. Melhorias',       icon: '✅', bg: '#2e1065', color: '#d8b4fe', border: '#7c3aed' },
+  { key: 'finalizado',    label: 'Finalizar',             icon: '🎉', bg: '#052e16', color: '#86efac', border: '#16a34a' },
+]
 
 export default function PipelineStatusBar({ onAdvance, onExit }) {
   const { state } = useApp()
@@ -17,69 +17,88 @@ export default function PipelineStatusBar({ onAdvance, onExit }) {
 
   if (!pipeline?.active) return null
 
-  const info = STAGES[pipeline.stage] || { label: pipeline.stage, bg: '#1a1a1a', color: '#fff', border: '#444' }
+  const currentIdx = STAGES.findIndex(s => s.key === pipeline.stage)
+  const current = STAGES[currentIdx] || { label: pipeline.stage, icon: '▶', bg: '#1a1a1a', color: '#fff', border: '#444' }
 
   return (
     <div style={{
-      background: info.bg,
-      borderBottom: `1px solid ${info.border}`,
-      padding: '6px 12px',
-      display: 'flex', alignItems: 'center', gap: '8px',
+      background: current.bg,
+      borderBottom: `2px solid ${current.border}`,
+      padding: '10px 14px',
+      display: 'flex', flexDirection: 'column', gap: '8px',
       flexShrink: 0,
     }}>
-      {/* Indicador de estágio */}
-      <span style={{ fontSize: '12px', fontWeight: 700, color: info.color, flex: 1 }}>
-        {info.label}
-      </span>
+      {/* Linha superior: ícone + título + etapa X/N + botão cancelar */}
+      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <span style={{ fontSize: '18px' }}>{current.icon}</span>
+        <div style={{ flex: 1 }}>
+          <div style={{ fontSize: '13px', fontWeight: 800, color: current.color, lineHeight: 1.2 }}>
+            🏭 Linha de Produção
+          </div>
+          <div style={{ fontSize: '11px', color: current.color, opacity: 0.75, marginTop: '1px' }}>
+            Etapa {currentIdx + 1} de {STAGES.length} — {current.label}
+          </div>
+        </div>
 
-      {/* Progresso visual */}
-      <div style={{ display: 'flex', gap: '3px', alignItems: 'center' }}>
-        {Object.keys(STAGES).map(s => (
-          <div
-            key={s}
+        {/* Botão "Próxima Etapa" — só em criando_plano aguardando */}
+        {pipeline.awaitingAdvance && pipeline.stage === 'criando_plano' && (
+          <button
+            onClick={onAdvance}
             style={{
-              width: s === pipeline.stage ? '20px' : '6px',
-              height: '6px',
-              borderRadius: '3px',
-              background: s === pipeline.stage ? info.color : (
-                Object.keys(STAGES).indexOf(s) < Object.keys(STAGES).indexOf(pipeline.stage)
-                  ? 'rgba(255,255,255,0.3)'
-                  : 'rgba(255,255,255,0.1)'
-              ),
-              transition: 'width 0.2s',
+              fontSize: '12px', fontWeight: 700,
+              padding: '6px 12px', borderRadius: '8px',
+              background: '#14532d', color: '#4ade80',
+              border: '1px solid #16a34a', cursor: 'pointer',
+              whiteSpace: 'nowrap',
             }}
-          />
-        ))}
-      </div>
+          >
+            Implementar →
+          </button>
+        )}
 
-      {/* Botão "Próxima Etapa" — só aparece em criando_plano quando Claude terminou */}
-      {pipeline.awaitingAdvance && pipeline.stage === 'criando_plano' && (
+        {/* Botão cancelar pipeline */}
         <button
-          onClick={onAdvance}
+          onClick={onExit}
+          title="Cancelar Linha de Produção"
           style={{
-            fontSize: '12px', fontWeight: 700,
-            padding: '4px 10px', borderRadius: '8px',
-            background: '#14532d', color: '#4ade80',
-            border: '1px solid #16a34a', cursor: 'pointer',
+            fontSize: '12px', padding: '6px 10px',
+            borderRadius: '8px', cursor: 'pointer',
+            background: 'rgba(255,255,255,0.08)',
+            color: 'rgba(255,255,255,0.6)',
+            border: '1px solid rgba(255,255,255,0.15)',
+            fontWeight: 600,
             whiteSpace: 'nowrap',
           }}
-        >
-          Próxima Etapa →
-        </button>
-      )}
+        >✕ Cancelar</button>
+      </div>
 
-      {/* Botão sair do pipeline */}
-      <button
-        onClick={onExit}
-        title="Sair do modo Linha de Produção"
-        style={{
-          fontSize: '12px', padding: '2px 6px',
-          borderRadius: '6px', cursor: 'pointer',
-          background: 'rgba(255,255,255,0.08)',
-          color: 'rgba(255,255,255,0.5)',
-          border: '1px solid rgba(255,255,255,0.1)',
-        }}
-      >✕</button>
+      {/* Barra de progresso por etapas */}
+      <div style={{ display: 'flex', gap: '4px', alignItems: 'center' }}>
+        {STAGES.map((s, i) => {
+          const done = i < currentIdx
+          const active = i === currentIdx
+          return (
+            <div key={s.key} style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '2px', alignItems: 'center' }}>
+              <div style={{
+                height: active ? '5px' : '3px',
+                borderRadius: '3px',
+                width: '100%',
+                background: active
+                  ? current.color
+                  : done
+                  ? 'rgba(255,255,255,0.35)'
+                  : 'rgba(255,255,255,0.1)',
+                transition: 'all 0.3s',
+              }} />
+              {active && (
+                <div style={{ fontSize: '9px', color: current.color, fontWeight: 700, opacity: 0.9, whiteSpace: 'nowrap' }}>
+                  {s.label}
+                </div>
+              )}
+            </div>
+          )
+        })}
+      </div>
     </div>
   )
 }

@@ -49,7 +49,28 @@ function AppInner() {
       <SSEListener />
       <TabBar />
       <Toast />
-      <div id="screens">
+      {state.sseDisconnected && (
+        <div style={{
+          position: 'fixed', top: 0, left: 0, right: 0, zIndex: 9999,
+          background: '#7f1d1d', color: '#fca5a5',
+          borderBottom: '1px solid #ef4444',
+          padding: '8px 16px',
+          display: 'flex', alignItems: 'center', gap: '10px',
+          fontSize: '13px', fontWeight: 600,
+          animation: 'pulse 1.5s ease-in-out infinite',
+        }}>
+          <span style={{ flex: 1 }}>⚠️ Desconectado do servidor — reconectando…</span>
+          <button
+            onClick={() => location.reload()}
+            style={{
+              fontSize: '12px', padding: '4px 12px', borderRadius: '8px',
+              background: '#991b1b', border: '1px solid #ef4444',
+              color: '#fca5a5', cursor: 'pointer', fontWeight: 700,
+            }}
+          >↺ Recarregar</button>
+        </div>
+      )}
+      <div id="screens" style={state.sseDisconnected ? { paddingTop: '37px' } : {}}>
         <HomeScreen active={state.screen === 'home'} />
         <PickerScreen active={state.screen === 'picker'} />
         <SettingsScreen active={state.screen === 'settings'} />

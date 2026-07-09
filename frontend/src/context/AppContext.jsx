@@ -4,6 +4,8 @@ function defaultPipeline() {
   return { active: false, stage: null, suggestions: [], awaitingAdvance: false }
 }
 
+export const GROUP_COLORS = ['#e85d5d','#e8965d','#d4c94a','#5de87a','#4ab8e8','#a87de8','#e85db8','#5de8d1']
+
 function initTheme() {
   try { return localStorage.getItem('theme') || 'dark' } catch { return 'dark' }
 }
@@ -14,6 +16,22 @@ function initTabOrder() {
 
 function initActiveKey() {
   try { return localStorage.getItem('activeKey') || null } catch { return null }
+}
+
+function initTabGroups() {
+  try { return JSON.parse(localStorage.getItem('tabGroups') || '{}') } catch { return {} }
+}
+
+function initTabGroupAssign() {
+  try { return JSON.parse(localStorage.getItem('tabGroupAssign') || '{}') } catch { return {} }
+}
+
+function initTabGroupOrder() {
+  try { return JSON.parse(localStorage.getItem('tabGroupOrder') || '[]') } catch { return [] }
+}
+
+function initCollapsedGroups() {
+  try { return JSON.parse(localStorage.getItem('collapsedGroups') || '[]') } catch { return [] }
 }
 
 const initialState = {
@@ -36,8 +54,15 @@ const initialState = {
   sseDisconnected: false,
   tabDrafts: {},   // key -> bool: aba tem rascunho não enviado
   backend: 'claude',
+  claudeModel: 'claude-sonnet-4-5',
   geminiModel: 'gemini-2.0-flash',
   pipelinePending: false,  // true quando usuário escolheu "Linha de Produção" antes de abrir projeto
+  // ── Grupos de abas (client-side, persistidos no localStorage) ──────────
+  tabGroups: initTabGroups(),         // { [groupId]: { id, name, color } }
+  tabGroupAssign: initTabGroupAssign(), // { [tabKey]: groupId }
+  tabGroupOrder: initTabGroupOrder(),   // [groupId, ...]
+  collapsedGroups: initCollapsedGroups(), // [groupId, ...]
+  pendingNewGroupId: null,
 }
 
 function reducer(state, action) {
@@ -75,7 +100,9 @@ function reducer(state, action) {
       const tabs = { ...state.tabs }
       delete tabs[action.key]
       const tabOrder = state.tabOrder.filter(k => k !== action.key)
-      return { ...state, tabs, tabOrder }
+      const tabGroupAssign = { ...state.tabGroupAssign }
+      delete tabGroupAssign[action.key]
+      return { ...state, tabs, tabOrder, tabGroupAssign }
     }
 
     case 'SET_AUTO':
@@ -149,7 +176,78 @@ function reducer(state, action) {
       const updatedTab = { ...tb, unread: false }
       const tabs = { ...state.tabs, [key]: updatedTab }
       const toastKey = state.toastKey === key ? null : state.toastKey
-      return { ...state, tabs, activeKey: key, openingNew: false, toastKey, screen: 'chat' }
+      // Auto-expandir grupo se aba ativa estava recolhida
+      const assignedGroup = state.tabGroupAssign?.[key]
+      const collapsedGroups = assignedGroup
+        ? (state.collapsedGroups || []).filter(g => g !== assignedGroup)
+        : (state.collapsedGroups || [])
+      return { ...state, tabs, activeKey: key, openingNew: false, toastKey, screen: 'chat', collapsedGroups }
+    }
+
+    // ── Grupos de abas ───────────────────────────────────────────────────
+    case 'GROUP_CREATE': {
+      const { groupId, name, tabKey } = action
+      const color = GROUP_COLORS[Object.keys(state.tabGroups || {}).length % GROUP_COLORS.length]
+      const tabGroups = { ...(state.tabGroups || {}), [groupId]: { id: groupId, name: name || 'Novo grupo', color } }
+      const tabGroupOrder = [...(state.tabGroupOrder || []), groupId]
+      const tabGroupAssign = tabKey
+        ? { ...(state.tabGroupAssign || {}), [tabKey]: groupId }
+        : { ...(state.tabGroupAssign || {}) }
+      return { ...state, tabGroups, tabGroupOrder, tabGroupAssign }
+    }
+
+    case 'GROUP_RENAME': {
+      const group = state.tabGroups?.[action.groupId]
+      if (!group) return state
+      return { ...state, tabGroups: { ...state.tabGroups, [action.groupId]: { ...group, name: action.name } } }
+    }
+
+    case 'GROUP_DELETE': {
+      const tabGroups = { ...(state.tabGroups || {}) }
+      delete tabGroups[action.groupId]
+      const tabGroupOrder = (state.tabGroupOrder || []).filter(g => g !== action.groupId)
+      const tabGroupAssign = { ...(state.tabGroupAssign || {}) }
+      Object.keys(tabGroupAssign).forEach(k => {
+        if (tabGroupAssign[k] === action.groupId) delete tabGroupAssign[k]
+      })
+      const collapsedGroups = (state.collapsedGroups || []).filter(g => g !== action.groupId)
+      return { ...state, tabGroups, tabGroupOrder, tabGroupAssign, collapsedGroups }
+    }
+
+    case 'SET_PENDING_NEW_GROUP':
+      return { ...state, pendingNewGroupId: action.groupId }
+
+    case 'GROUP_SET_COLOR': {
+      const group = state.tabGroups?.[action.groupId]
+      if (!group) return state
+      return { ...state, tabGroups: { ...state.tabGroups, [action.groupId]: { ...group, color: action.color } } }
+    }
+
+    case 'GROUP_REORDER':
+      return { ...state, tabGroupOrder: action.tabGroupOrder }
+
+    case 'GROUP_ASSIGN_TAB': {
+      const tabGroupAssign = { ...(state.tabGroupAssign || {}) }
+      if (action.groupId) {
+        tabGroupAssign[action.tabKey] = action.groupId
+      } else {
+        delete tabGroupAssign[action.tabKey]
+      }
+      return { ...state, tabGroupAssign }
+    }
+
+    case 'GROUP_TOGGLE_COLLAPSE': {
+      const isCollapsed = (state.collapsedGroups || []).includes(action.groupId)
+      // Não recolher se a aba ativa pertence ao grupo
+      if (!isCollapsed) {
+        const hasActive = Object.entries(state.tabGroupAssign || {})
+          .some(([k, g]) => g === action.groupId && k === state.activeKey)
+        if (hasActive) return state
+      }
+      const collapsedGroups = isCollapsed
+        ? (state.collapsedGroups || []).filter(g => g !== action.groupId)
+        : [...(state.collapsedGroups || []), action.groupId]
+      return { ...state, collapsedGroups }
     }
 
     case 'HANDLE_HELLO': {
@@ -163,7 +261,11 @@ function reducer(state, action) {
           newTabs[t.key] = { key: t.key, path: '', name: '', items: [], busy: false, weburl: null, ports: [], permId: null, permName: '', permSummary: '', unread: false, currentTool: null, sessionFiles: [], pipeline: defaultPipeline() }
           if (!newTabOrder.includes(t.key)) newTabOrder.push(t.key)
         }
-        newTabs[t.key] = { ...newTabs[t.key], path: t.path, name: t.name, items: t.items || [], busy: !!t.busy, weburl: t.weburl || null, ports: t.ports || [], planOn: !!t.plan, pipeline: newTabs[t.key].pipeline || defaultPipeline() }
+        const resolvedBackend = t.backend || m.backend || state.backend || 'claude'
+        const resolvedModel = resolvedBackend === 'antigravity'
+          ? (t.gemini_model || m.gemini_model || state.geminiModel)
+          : (t.claude_model || m.claude_model || state.claudeModel)
+        newTabs[t.key] = { ...newTabs[t.key], path: t.path, name: t.name, items: t.items || [], busy: !!t.busy, weburl: t.weburl || null, ports: t.ports || [], planOn: !!t.plan, pipeline: newTabs[t.key].pipeline || defaultPipeline(), model: resolvedModel, backend: resolvedBackend }
         incoming[t.key] = true
       })
 
@@ -189,6 +291,13 @@ function reducer(state, action) {
         by_day: m.by_day || {},
       }
 
+      // Limpar assigns de tabs que foram removidas
+      const validKeys = new Set(Object.keys(newTabs))
+      const cleanAssign = {}
+      Object.entries(state.tabGroupAssign || {}).forEach(([k, g]) => {
+        if (validKeys.has(k)) cleanAssign[k] = g
+      })
+
       return {
         ...state,
         tabs: newTabs,
@@ -196,8 +305,10 @@ function reducer(state, action) {
         autoOn: !!m.auto,
         autoLevel: m.auto_level || state.autoLevel,
         backend: m.backend || state.backend,
+        claudeModel: m.claude_model || state.claudeModel,
         geminiModel: m.gemini_model || state.geminiModel,
         usageData,
+        tabGroupAssign: cleanAssign,
       }
     }
 
@@ -300,7 +411,13 @@ function reducer(state, action) {
             screen = 'chat'
             openingNew = false
           }
-          return { ...newState, tabs: newTabs, activeKey, screen, openingNew, pipelinePending }
+          let pendingNewGroupId = state.pendingNewGroupId || null
+          let tabGroupAssign2 = state.tabGroupAssign || {}
+          if (state.openingNew && state.pendingNewGroupId && key) {
+            tabGroupAssign2 = { ...tabGroupAssign2, [key]: state.pendingNewGroupId }
+            pendingNewGroupId = null
+          }
+          return { ...newState, tabs: newTabs, activeKey, screen, openingNew, pipelinePending, pendingNewGroupId, tabGroupAssign: tabGroupAssign2 }
         }
 
         case 'closed': {
@@ -310,6 +427,9 @@ function reducer(state, action) {
           const tabs2 = { ...newTabs }
           delete tabs2[key]
           const tabOrder2 = newTabOrder.filter(k => k !== key)
+          // Limpa assign de grupo da aba fechada
+          const tabGroupAssign2 = { ...(state.tabGroupAssign || {}) }
+          delete tabGroupAssign2[key]
           let activeKey = state.activeKey
           let screen = state.screen
           if (toastKey === key) toastKey = null
@@ -324,7 +444,7 @@ function reducer(state, action) {
               screen = 'picker'
             }
           }
-          return { ...newState, tabs: tabs2, tabOrder: tabOrder2, activeKey, screen, toastKey }
+          return { ...newState, tabs: tabs2, tabOrder: tabOrder2, activeKey, screen, toastKey, tabGroupAssign: tabGroupAssign2 }
         }
 
         case 'permission': {
@@ -369,9 +489,11 @@ function reducer(state, action) {
           if (m.type === 'tool') {
             currentTool = m.name
             if (m.file_path) {
-              const fileName = m.file_path.replace(/\\/g, '/').split('/').pop()
+              const norm = m.file_path.replace(/\\/g, '/')
+              const fileName = norm.split('/').pop()
+              const isPlan = /\/\.claude\/plans\//i.test(norm)
               const exists = sessionFiles.some(f => f.path === m.file_path)
-              if (!exists) sessionFiles = [...sessionFiles, { name: fileName, path: m.file_path, tool: m.name }]
+              if (!exists) sessionFiles = [...sessionFiles, { name: fileName, path: m.file_path, tool: m.name, isPlan }]
             }
           }
           const updated = { ...existingTab, items, unread, currentTool, sessionFiles }
@@ -391,7 +513,7 @@ export const AppContext = createContext(null)
 export function AppProvider({ children }) {
   const [state, dispatch] = useReducer(reducer, initialState)
 
-  // Persiste activeKey e tabOrder no localStorage
+  // Persiste activeKey, tabOrder e grupos no localStorage
   useEffect(() => {
     try { localStorage.setItem('activeKey', state.activeKey || '') } catch {}
   }, [state.activeKey])
@@ -399,6 +521,22 @@ export function AppProvider({ children }) {
   useEffect(() => {
     try { localStorage.setItem('tabOrder', JSON.stringify(state.tabOrder)) } catch {}
   }, [state.tabOrder])
+
+  useEffect(() => {
+    try { localStorage.setItem('tabGroups', JSON.stringify(state.tabGroups)) } catch {}
+  }, [state.tabGroups])
+
+  useEffect(() => {
+    try { localStorage.setItem('tabGroupAssign', JSON.stringify(state.tabGroupAssign)) } catch {}
+  }, [state.tabGroupAssign])
+
+  useEffect(() => {
+    try { localStorage.setItem('tabGroupOrder', JSON.stringify(state.tabGroupOrder)) } catch {}
+  }, [state.tabGroupOrder])
+
+  useEffect(() => {
+    try { localStorage.setItem('collapsedGroups', JSON.stringify(state.collapsedGroups)) } catch {}
+  }, [state.collapsedGroups])
 
   return (
     <AppContext.Provider value={{ state, dispatch }}>

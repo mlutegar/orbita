@@ -15,6 +15,7 @@ Como usar:
 """
 
 BACKEND = "claude"
+CLAUDE_MODEL = "claude-sonnet-4-5"   # modelo padrão para o backend claude
 GEMINI_API_KEY = ""
 GEMINI_MODEL = "gemini-2.0-flash"
 
@@ -249,6 +250,11 @@ try:
     from claude_agent_sdk import UserMessage
 except Exception:
     UserMessage = None
+try:
+    from claude_agent_sdk import CLIConnectionError
+except Exception:
+    class CLIConnectionError(Exception):
+        pass
 
 try:
     _HERE = os.path.dirname(os.path.abspath(__file__))
@@ -310,6 +316,30 @@ logging.basicConfig(
     filename=os.path.join(_HERE, "claude_web.log"), level=logging.INFO,
     format="%(asctime)s %(levelname)s %(message)s", encoding="utf-8")
 log = logging.getLogger("claudeweb")
+
+# Log dedicado para crashes do processo do CLI Claude (ex.: exit 3221226505).
+crash_log = logging.getLogger("claudeweb.crash")
+crash_log.propagate = False
+try:
+    _crash_h = logging.FileHandler(
+        os.path.join(_HERE, "claude_web_crashes.log"), encoding="utf-8")
+    _crash_h.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
+    crash_log.addHandler(_crash_h)
+    crash_log.setLevel(logging.INFO)
+except Exception:
+    pass
+
+
+def log_crash(key, err, phase):
+    """Registra um crash do CLI num arquivo separado, com contexto util."""
+    try:
+        cwd = S.paths.get(key, "?")
+        n = len(S.transcripts.get(key, []))
+        crash_log.info(
+            "CRASH phase=%s key=%s cwd=%s msgs=%d err=%r",
+            phase, key, cwd, n, err)
+    except Exception:
+        pass
 
 if not TOKEN:
     TOKEN = secrets.token_urlsafe(6)
@@ -635,6 +665,42 @@ def get_tool_file_path(name, data):
     if name not in WRITE_TOOLS:
         return None
     return data.get("file_path") or data.get("path") or data.get("notebook_path") or None
+
+
+def compute_edit_diff(name, data):
+    """Gera um diff unificado (lista de linhas) para Edit/MultiEdit/Write.
+    Retorna None se não houver info suficiente."""
+    import difflib
+    edits = []
+    if name in ("Edit", "str_replace_editor"):
+        old = data.get("old_string")
+        new = data.get("new_string")
+        if old is not None and new is not None:
+            edits.append((old, new))
+    elif name == "MultiEdit":
+        for e in (data.get("edits") or []):
+            if isinstance(e, dict) and "old_string" in e and "new_string" in e:
+                edits.append((e.get("old_string", ""), e.get("new_string", "")))
+    elif name == "Write":
+        content = data.get("content")
+        if content is not None:
+            edits.append(("", content))
+    if not edits:
+        return None
+    lines = []
+    for old, new in edits:
+        diff = difflib.unified_diff(
+            (old or "").splitlines(), (new or "").splitlines(),
+            lineterm="", n=2,
+        )
+        for ln in diff:
+            if ln.startswith("---") or ln.startswith("+++"):
+                continue
+            lines.append(ln)
+        if len(lines) > 400:  # limita para não estourar no celular
+            lines = lines[:400] + ["… (diff truncado)"]
+            break
+    return lines or None
 
 
 def tool_summary(name, data):
@@ -1041,6 +1107,41 @@ async def open_session(cwd, session_id=None, reset=False):
                    "text": f"Nao consegui abrir: {e!r}"})
 
 
+def _is_dead_process_error(e):
+    """Detecta quando o processo do CLI Claude morreu/crashou."""
+    if isinstance(e, CLIConnectionError):
+        return True
+    s = str(e).lower()
+    return ("terminated process" in s or "cannot write to" in s
+            or "exit code" in s and "write" in s)
+
+
+async def _reconnect_client(key):
+    """Recria o ClaudeSDKClient de uma sessao cujo processo morreu,
+    preservando o historico. Retorna o novo client ou None."""
+    cwd = S.paths.get(key)
+    if not cwd:
+        return None
+    # Encerra o client morto (best-effort).
+    old = S.clients.get(key)
+    if old is not None and isinstance(old, ClaudeSDKClient):
+        try:
+            await old.disconnect()
+        except Exception:
+            pass
+    try:
+        opts = ClaudeAgentOptions(cwd=cwd, permission_mode=_sdk_mode_for_state(key),
+                                  can_use_tool=make_can_use_tool(key),
+                                  disallowed_tools=["AskUserQuestion"])
+        client = ClaudeSDKClient(options=opts)
+        await client.connect()
+        S.clients[key] = client
+        return client
+    except Exception:
+        log.exception("erro ao reconectar sessao")
+        return None
+
+
 async def run_send(text, key, display_text=None):
     path = S.paths.get(key, "")
     client = S.clients.get(key)
@@ -1055,33 +1156,62 @@ async def run_send(text, key, display_text=None):
     cost = None
     last_text = ""
     completed = False
+    async def _drive(cli):
+        nonlocal last_text, cost
+        await cli.query(text)
+        async for msg in cli.receive_response():
+            _handle_msg(msg)
+
+    def _handle_msg(msg):
+        nonlocal last_text, cost
+        if isinstance(msg, AssistantMessage):
+            for block in msg.content:
+                if isinstance(block, TextBlock):
+                    if block.text.strip():
+                        last_text = block.text
+                        emit(key, {"type": "assistant", "text": block.text})
+                        scan_url(block.text, key)
+                elif isinstance(block, ToolUseBlock):
+                    _inp = dict(block.input or {})
+                    S.current_tool[key] = block.name
+                    emit(key, {"type": "tool", "name": block.name,
+                               "summary": tool_summary(block.name, _inp),
+                               "file_path": get_tool_file_path(block.name, _inp),
+                               "diff": compute_edit_diff(block.name, _inp)})
+                    scan_url(str(block.input), key)
+        elif UserMessage and isinstance(msg, UserMessage):
+            for block in (getattr(msg, "content", None) or []):
+                if isinstance(block, ToolResultBlock):
+                    txt = _result_text(block.content)
+                    if txt.strip():
+                        emit(key, {"type": "result_out", "text": txt,
+                                   "truncated": len(txt) > 600})
+                        scan_url(txt, key)
+        elif isinstance(msg, ResultMessage):
+            cost = getattr(msg, "total_cost_usd", None)
+
     try:
-        await client.query(text)
-        async for msg in client.receive_response():
-            if isinstance(msg, AssistantMessage):
-                for block in msg.content:
-                    if isinstance(block, TextBlock):
-                        if block.text.strip():
-                            last_text = block.text
-                            emit(key, {"type": "assistant", "text": block.text})
-                            scan_url(block.text, key)
-                    elif isinstance(block, ToolUseBlock):
-                        _inp = dict(block.input or {})
-                        S.current_tool[key] = block.name
-                        emit(key, {"type": "tool", "name": block.name,
-                                   "summary": tool_summary(block.name, _inp),
-                                   "file_path": get_tool_file_path(block.name, _inp)})
-                        scan_url(str(block.input), key)
-            elif UserMessage and isinstance(msg, UserMessage):
-                for block in (getattr(msg, "content", None) or []):
-                    if isinstance(block, ToolResultBlock):
-                        txt = _result_text(block.content)
-                        if txt.strip():
-                            emit(key, {"type": "result_out", "text": txt,
-                                       "truncated": len(txt) > 600})
-                            scan_url(txt, key)
-            elif isinstance(msg, ResultMessage):
-                cost = getattr(msg, "total_cost_usd", None)
+        try:
+            await _drive(client)
+        except Exception as e:
+            if _is_dead_process_error(e) and not last_text:
+                # Processo do CLI morreu antes de responder — reconecta e tenta 1x.
+                log.warning("sessao morreu (%r); reconectando...", e)
+                log_crash(key, e, "query")
+                emit(key, {"type": "sys", "text": "⚠️ Sessão caiu — reconectando..."})
+                new_client = await _reconnect_client(key)
+                if new_client is None:
+                    raise
+                try:
+                    await _drive(new_client)
+                except Exception as e2:
+                    if _is_dead_process_error(e2):
+                        log_crash(key, e2, "retry")
+                    raise
+            else:
+                if _is_dead_process_error(e):
+                    log_crash(key, e, "mid-response")
+                raise
         completed = True
     except Exception as e:
         log.exception("erro run_send")
@@ -1663,6 +1793,7 @@ async def api_events(request):
                                        "auto": S.auto_on,
                                        "auto_level": S.auto_level,
                                        "backend": BACKEND,
+                                       "claude_model": CLAUDE_MODEL,
                                        "gemini_model": GEMINI_MODEL,
                                        "session_usd": S.session_usd,
                                        "total_usd": S.usage.get("total_usd", 0.0),
@@ -1716,6 +1847,7 @@ async def api_config_get(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     return JSONResponse({
         "backend": BACKEND,
+        "claude_model": CLAUDE_MODEL,
         "auto_aprovar": AUTO_APROVAR,
         "ntfy_topic": NTFY_TOPIC,
         "ntfy_server": NTFY_SERVER,
@@ -2198,6 +2330,48 @@ async def api_ports_project_set(request):
     return JSONResponse({"ok": True, "ports": ports})
 
 
+def _is_allowed_target(target, project_dir):
+    """Permite arquivos dentro do projeto OU dentro das pastas de planos/projetos
+    que o Claude gera em ~/.claude (planos do plan mode, transcrições).
+    NÃO libera ~/.claude inteira, para não expor settings.json/tokens."""
+    from pathlib import Path as _Path
+    allowed_roots = [project_dir]
+    try:
+        claude_home = _Path.home() / ".claude"
+        allowed_roots.append((claude_home / "plans").resolve())
+        allowed_roots.append((claude_home / "projects").resolve())
+    except Exception:
+        pass
+    for root in allowed_roots:
+        try:
+            target.relative_to(root)
+            return True
+        except ValueError:
+            continue
+    return False
+
+
+# Extensões binárias que não fazem sentido pré-visualizar como texto
+_BINARY_EXTS = {
+    ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".pdf",
+    ".zip", ".gz", ".tar", ".7z", ".rar", ".exe", ".dll", ".bin", ".so",
+    ".mp3", ".mp4", ".mov", ".avi", ".wav", ".ogg", ".woff", ".woff2",
+    ".ttf", ".otf", ".eot", ".pyc", ".class", ".jar", ".db", ".sqlite",
+}
+
+
+def _looks_binary(target) -> bool:
+    """Heurística: extensão binária conhecida OU byte nulo nos primeiros 4 KB."""
+    if target.suffix.lower() in _BINARY_EXTS:
+        return True
+    try:
+        with open(target, "rb") as f:
+            chunk = f.read(4096)
+        return b"\x00" in chunk
+    except Exception:
+        return False
+
+
 async def api_file_content(request):
     """Retorna o conteúdo de um arquivo para pré-visualização no app."""
     if not authed(request):
@@ -2213,22 +2387,32 @@ async def api_file_content(request):
     project_dir = _Path(project_dir_raw).resolve()
     candidate = _Path(rel)
     target = candidate.resolve() if candidate.is_absolute() else (project_dir / rel).resolve()
-    try:
-        target.relative_to(project_dir)
-    except ValueError:
+    if not _is_allowed_target(target, project_dir):
         return JSONResponse({"error": "acesso negado"}, status_code=403)
     if not target.is_file():
         return JSONResponse({"error": "arquivo nao encontrado"}, status_code=404)
+    if _looks_binary(target):
+        size = target.stat().st_size
+        return JSONResponse({
+            "ok": True, "binary": True, "name": target.name,
+            "ext": target.suffix.lstrip("."), "size": size,
+            "content": (f"[Arquivo binário: {target.name} — {size:,} bytes]\n\n"
+                        "Pré-visualização não disponível. Use o botão ⬇ Baixar."),
+        })
     MAX = 200_000
     try:
         content = target.read_text(encoding="utf-8", errors="replace")
     except Exception as e:
         return JSONResponse({"error": f"erro ao ler: {e}"}, status_code=500)
-    truncated = len(content) > MAX
+    full_len = len(content)
+    truncated = full_len > MAX
     if truncated:
-        content = content[:MAX] + "\n\n[... arquivo muito grande, truncado ...]"
+        content = (content[:MAX] +
+                   f"\n\n[... truncado: mostrando {MAX:,} de {full_len:,} caracteres. "
+                   "Baixe o arquivo para ver tudo. ...]")
     return JSONResponse({"ok": True, "content": content, "name": target.name,
-                         "ext": target.suffix.lstrip("."), "truncated": truncated})
+                         "ext": target.suffix.lstrip("."), "truncated": truncated,
+                         "size": full_len})
 
 
 async def api_export(request):
@@ -2288,10 +2472,8 @@ async def api_download(request):
         target = candidate.resolve()
     else:
         target = (project_dir / rel).resolve()
-    # Segurança: o arquivo deve estar dentro do diretório do projeto
-    try:
-        target.relative_to(project_dir)
-    except ValueError:
+    # Segurança: o arquivo deve estar dentro do projeto ou da pasta .claude do usuário
+    if not _is_allowed_target(target, project_dir):
         return JSONResponse({"error": "acesso negado"}, status_code=403)
     if not target.is_file():
         return JSONResponse({"error": "arquivo nao encontrado"}, status_code=404)
@@ -2563,7 +2745,55 @@ def _maybe_build_frontend():
         print(f"⚠️  Erro no build do frontend:\n{tail}\n")
 
 
+def _free_port(port):
+    """Mata qualquer processo (instancia antiga) que ainda segura a porta,
+    evitando o erro WinError 10048 (endereco ja em uso)."""
+    import socket
+    # Porta livre? nada a fazer.
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        try:
+            s.bind(("0.0.0.0", port))
+            return
+        except OSError:
+            pass
+    if os.name != "nt":
+        return
+    my_pid = os.getpid()
+    try:
+        out = subprocess.run(
+            ["netstat", "-ano", "-p", "TCP"],
+            capture_output=True, text=True, encoding="utf-8", errors="replace",
+        ).stdout or ""
+    except Exception:
+        return
+    pids = set()
+    needle = f":{port}"
+    for line in out.splitlines():
+        parts = line.split()
+        # Ex.: TCP  0.0.0.0:8765  0.0.0.0:0  LISTENING  12345
+        if len(parts) >= 5 and parts[0].upper() == "TCP" \
+                and parts[1].endswith(needle) and parts[3].upper() == "LISTENING":
+            try:
+                pid = int(parts[-1])
+                if pid and pid != my_pid:
+                    pids.add(pid)
+            except ValueError:
+                pass
+    for pid in pids:
+        print(f"⚠️  Porta {port} ocupada por instancia antiga (PID {pid}) — encerrando...")
+        try:
+            subprocess.run(["taskkill", "/PID", str(pid), "/F"],
+                           capture_output=True, check=False)
+        except Exception:
+            pass
+    if pids:
+        import time
+        time.sleep(1.0)
+
+
 def main():
+    _free_port(PORT)
     _maybe_build_frontend()
     lan = f"http://{LAN_IP}:{PORT}/?t={TOKEN}"
     local = f"http://127.0.0.1:{PORT}/?t={TOKEN}"

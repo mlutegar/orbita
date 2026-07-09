@@ -11,11 +11,16 @@ static/assets/
 # Config local (pode conter chaves de API)
 claude_web_config.json
 
-# Dados locais
+# Dados locais / estado de runtime (não versionar)
 claude_web_recents.json
 claude_web_transcripts.json
 claude_web_usage.json
 claude_web_prompt_history.json
 claude_web_url.txt
+claude_web_session_meta.json
+claude_web_ports.json
+claude_web_labels.json
+claude_web_weburls.json
+claude_web_crashes.log
 claude_chat_recents.json
 claude_chat.log

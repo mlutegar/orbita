@@ -185,6 +185,30 @@ export default function SettingsScreen({ active }) {
           />
         </div>
 
+        <div style={{ background: 'var(--card)', padding: '16px', borderRadius: '12px' }}>
+          <h3 style={{ margin: '0 0 12px 0' }}>Aplicação</h3>
+          <div style={{ display: 'flex', gap: '10px' }}>
+            <button
+              onClick={async () => {
+                if (!window.confirm('Reiniciar o servidor?')) return
+                await api('/api/restart')
+              }}
+              style={{ flex: 1, padding: '14px', fontSize: '15px', background: '#1e3a5f', border: '1px solid #3b82f6', color: '#93c5fd', borderRadius: '10px', cursor: 'pointer' }}
+            >
+              🔄 Reiniciar
+            </button>
+            <button
+              onClick={async () => {
+                if (!window.confirm('Desligar o servidor?')) return
+                await api('/api/shutdown')
+              }}
+              style={{ flex: 1, padding: '14px', fontSize: '15px', background: '#3b0f0f', border: '1px solid #ef4444', color: '#fca5a5', borderRadius: '10px', cursor: 'pointer' }}
+            >
+              ⛔ Desligar
+            </button>
+          </div>
+        </div>
+
         <button
           onClick={saveSettings}
           style={{ background: 'var(--green)', padding: '16px', fontSize: '18px', width: '100%' }}

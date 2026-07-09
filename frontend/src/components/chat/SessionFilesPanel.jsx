@@ -26,9 +26,10 @@ export default function SessionFilesPanel() {
           {files.map((f, i) => {
             const downloadUrl = `/api/download?key=${encodeURIComponent(activeKey)}&path=${encodeURIComponent(f.path)}&t=${encodeURIComponent(T)}`
             const isEdit = f.tool === 'Edit' || f.tool === 'MultiEdit' || f.tool === 'str_replace_editor'
+            const icon = f.isPlan ? '📋' : (isEdit ? '✏️' : '📄')
             return (
-              <div key={i} className="session-file-row">
-                <span className="session-file-icon">{isEdit ? '✏️' : '📄'}</span>
+              <div key={i} className={'session-file-row' + (f.isPlan ? ' session-file-plan' : '')}>
+                <span className="session-file-icon">{icon}</span>
                 <span
                   className="session-file-name"
                   title={f.path}

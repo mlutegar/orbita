@@ -242,6 +242,17 @@ export default function ChatScreen({ active }) {
           </div>
         ) : (
           <>
+            {(() => {
+              const { tabGroupAssign = {}, tabGroups = {} } = state
+              const activeGroup = tabGroupAssign?.[activeKey] && tabGroups?.[tabGroupAssign[activeKey]]
+              return activeGroup ? (
+                <span
+                  className="chat-group-indicator"
+                  style={{ background: activeGroup.color }}
+                  title={`Grupo: ${activeGroup.name}`}
+                />
+              ) : null
+            })()}
             <div className="title">{title}</div>
 
             {/* Badge de backend — mostra qual IA está ativa */}
@@ -445,9 +456,6 @@ export default function ChatScreen({ active }) {
         </div>
       )}
 
-      {state.sseDisconnected && (
-        <div className="disconnected-banner">⚠️ Desconectado do servidor — reconectando…</div>
-      )}
       <PipelineStatusBar onAdvance={advanceToPipeline} onExit={exitPipeline} />
       <ProjectPortsBar />
       <PortConflictBanner />
