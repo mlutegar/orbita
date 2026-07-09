@@ -22,5 +22,3 @@ claude_web_ports.json
 claude_web_labels.json
 claude_web_weburls.json
 claude_web_crashes.log
-claude_chat_recents.json
-claude_chat.log
