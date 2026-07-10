@@ -12,6 +12,12 @@ import PortsScreen from './components/screens/PortsScreen'
 import PromptHistoryScreen from './components/screens/PromptHistoryScreen'
 import OverviewScreen from './components/screens/OverviewScreen'
 import SessionHistoryScreen from './components/screens/SessionHistoryScreen'
+import TerminalScreen from './components/screens/TerminalScreen'
+import BottomNav from './components/chat/BottomNav'
+import GlobalMenu from './components/GlobalMenu'
+import Sidebar from './components/Sidebar'
+import useViewportHeight from './hooks/useViewportHeight'
+import useKeyboardShortcuts from './hooks/useKeyboardShortcuts'
 
 function SSEListener() {
   useSSE()
@@ -20,6 +26,9 @@ function SSEListener() {
 
 function AppInner() {
   const { state, dispatch } = useApp()
+
+  useViewportHeight()
+  useKeyboardShortcuts()
 
   useEffect(() => {
     document.body.classList.toggle('light', state.theme === 'light')
@@ -47,6 +56,8 @@ function AppInner() {
   return (
     <>
       <SSEListener />
+      <Sidebar />
+      <div className="main-col">
       <TabBar />
       <Toast />
       {state.sseDisconnected && (
@@ -79,7 +90,11 @@ function AppInner() {
         <ChatScreen active={state.screen === 'chat'} />
         <OverviewScreen active={state.screen === 'overview'} />
         <SessionHistoryScreen active={state.screen === 'session_history'} />
+        <TerminalScreen active={state.screen === 'terminal'} />
       </div>
+      <BottomNav />
+      </div>
+      <GlobalMenu />
       <UsagePanel />
     </>
   )

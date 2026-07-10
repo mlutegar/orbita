@@ -1,15 +1,17 @@
-import React, { useState, forwardRef, memo } from 'react'
+import React, { useState, forwardRef, memo, lazy, Suspense } from 'react'
 import ReactMarkdown from 'react-markdown'
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter'
-import { vscDarkPlus, vs } from 'react-syntax-highlighter/dist/esm/styles/prism'
+import remarkGfm from 'remark-gfm'
 import { useApp } from '../../context/AppContext'
 import { T } from '../../api'
+
+// Carregado sob demanda: a lib de syntax highlighting é o maior peso do bundle.
+const Highlighter = lazy(() => import('./Highlighter'))
 
 // ── Bloco de código com syntax highlighting e botão de cópia ────────────────
 function CodeBlock({ lang, code }) {
   const { state } = useApp()
   const [copied, setCopied] = useState(false)
-  const hlStyle = state.theme === 'dark' ? vscDarkPlus : vs
+  const isDark = state.theme === 'dark'
 
   function copyCode() {
     navigator.clipboard.writeText(code).then(() => {
@@ -34,15 +36,17 @@ function CodeBlock({ lang, code }) {
         </button>
       </div>
       {lang ? (
-        <SyntaxHighlighter
-          language={lang}
-          style={hlStyle}
-          PreTag="div"
-          customStyle={{ margin: 0, padding: '10px 12px', borderRadius: '0 0 6px 6px', fontSize: '13px' }}
-          codeTagProps={{ style: { fontFamily: 'monospace' } }}
-        >
-          {code}
-        </SyntaxHighlighter>
+        <Suspense fallback={<pre style={{ padding: '10px 12px', margin: 0 }}><code>{code}</code></pre>}>
+          <Highlighter
+            dark={isDark}
+            language={lang}
+            PreTag="div"
+            customStyle={{ margin: 0, padding: '10px 12px', borderRadius: '0 0 6px 6px', fontSize: '13px' }}
+            codeTagProps={{ style: { fontFamily: 'monospace' } }}
+          >
+            {code}
+          </Highlighter>
+        </Suspense>
       ) : (
         <pre style={{ padding: '10px 12px', margin: 0 }}><code>{code}</code></pre>
       )}
@@ -52,12 +56,17 @@ function CodeBlock({ lang, code }) {
 
 // ── Componentes customizados para o markdown do Claude ──────────────────────
 const mdComponents = {
-  code({ node, inline, className, children, ...props }) {
-    const code = String(children).replace(/\n$/, '')
-    if (inline) {
-      return <code className="md-code-inline" {...props}>{code}</code>
-    }
-    const lang = (className || '').replace('language-', '')
+  // react-markdown v10 removeu o prop `inline`. Código inline chega como <code>
+  // (sem <pre> ao redor); blocos cercados chegam como <pre><code>. Por isso
+  // separamos: `code` = sempre inline; `pre` = bloco (CodeBlock).
+  code({ node, className, children, ...props }) {
+    return <code className="md-code-inline" {...props}>{String(children).replace(/\n$/, '')}</code>
+  },
+  pre({ children }) {
+    const codeEl = Array.isArray(children) ? children[0] : children
+    const cls = codeEl?.props?.className || ''
+    const lang = cls.replace('language-', '')
+    const code = String(codeEl?.props?.children ?? '').replace(/\n$/, '')
     return <CodeBlock lang={lang} code={code} />
   },
   // Links abrem em nova aba
@@ -138,7 +147,7 @@ const Message = forwardRef(function Message({ item, tabKey }, ref) {
     case 'assistant':
       return (
         <div ref={ref} className="msg claude">
-          <ReactMarkdown components={mdComponents}>
+          <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>
             {item.text}
           </ReactMarkdown>
           <button

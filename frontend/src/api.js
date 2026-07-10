@@ -1,4 +1,19 @@
-const T = new URLSearchParams(location.search).get('t') || ''
+// Token: vem da query (?t=) e é persistido no localStorage para que o app
+// aberto pela tela inicial (PWA / standalone, sem query) continue autenticado.
+function resolveToken() {
+  const fromQuery = new URLSearchParams(location.search).get('t')
+  try {
+    if (fromQuery) {
+      localStorage.setItem('cw_token', fromQuery)
+      return fromQuery
+    }
+    return localStorage.getItem('cw_token') || ''
+  } catch {
+    return fromQuery || ''
+  }
+}
+
+const T = resolveToken()
 
 export { T }
 

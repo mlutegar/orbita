@@ -7,7 +7,13 @@ function defaultPipeline() {
 export const GROUP_COLORS = ['#e85d5d','#e8965d','#d4c94a','#5de87a','#4ab8e8','#a87de8','#e85db8','#5de8d1']
 
 function initTheme() {
-  try { return localStorage.getItem('theme') || 'dark' } catch { return 'dark' }
+  try {
+    const saved = localStorage.getItem('theme')
+    if (saved) return saved
+    // Sem tema salvo → seguir a preferência do sistema na 1ª abertura.
+    if (window.matchMedia?.('(prefers-color-scheme: light)').matches) return 'light'
+    return 'dark'
+  } catch { return 'dark' }
 }
 
 function initTabOrder() {
@@ -34,6 +40,14 @@ function initCollapsedGroups() {
   try { return JSON.parse(localStorage.getItem('collapsedGroups') || '[]') } catch { return [] }
 }
 
+function initSidebarCollapsed() {
+  try { return localStorage.getItem('sidebarCollapsed') === '1' } catch { return false }
+}
+
+function initSidebarWidth() {
+  try { return Number(localStorage.getItem('sidebarWidth')) || 230 } catch { return 230 }
+}
+
 const initialState = {
   screen: 'picker',
   tabs: {},
@@ -47,10 +61,14 @@ const initialState = {
   quickPrompts: [],
   toastKey: null,
   showUsage: false,
+  menuOpen: false,   // menu global (☰) aberto
+  sidebarCollapsed: initSidebarCollapsed(),  // sidebar desktop colapsada
+  sidebarWidth: initSidebarWidth(),          // largura expandida (px)
   stagedFile: null,
   prefillInput: null,
   theme: initTheme(),
   portConflicts: [],   // [{key, ports, conflicts}] — avisos de conflito de porta
+  projectNotes: {},    // norm(path) -> { notes, shortcuts:[{name,cmd}] }
   sseDisconnected: false,
   tabDrafts: {},   // key -> bool: aba tem rascunho não enviado
   backend: 'claude',
@@ -68,7 +86,22 @@ const initialState = {
 function reducer(state, action) {
   switch (action.type) {
     case 'SET_SCREEN':
-      return { ...state, screen: action.screen }
+      return { ...state, screen: action.screen, menuOpen: false }
+
+    case 'SET_MENU':
+      return { ...state, menuOpen: action.open }
+
+    case 'SET_SIDEBAR': {
+      const sidebarCollapsed = action.collapsed != null ? action.collapsed : !state.sidebarCollapsed
+      try { localStorage.setItem('sidebarCollapsed', sidebarCollapsed ? '1' : '0') } catch {}
+      return { ...state, sidebarCollapsed }
+    }
+
+    case 'SET_SIDEBAR_WIDTH': {
+      const sidebarWidth = Math.max(180, Math.min(420, action.width))
+      try { localStorage.setItem('sidebarWidth', String(sidebarWidth)) } catch {}
+      return { ...state, sidebarWidth }
+    }
 
     case 'SET_FOLDERS':
       return { ...state, folders: action.folders }
@@ -113,6 +146,23 @@ function reducer(state, action) {
       const tab = state.tabs[action.key]
       if (!tab) return state
       return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, planOn: action.on } } }
+    }
+
+    case 'TERM_SET': {
+      const tab = state.tabs[action.key]
+      if (!tab) return state
+      return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, term: action.output || [], termRunning: !!action.running } } }
+    }
+
+    case 'PROJECT_NOTES_SET': {
+      if (!action.npath) return state
+      return {
+        ...state,
+        projectNotes: {
+          ...state.projectNotes,
+          [action.npath]: { notes: action.notes || '', shortcuts: action.shortcuts || [] },
+        },
+      }
     }
 
     case 'SET_USAGE':
@@ -258,14 +308,14 @@ function reducer(state, action) {
 
       ;(m.tabs || []).forEach(t => {
         if (!newTabs[t.key]) {
-          newTabs[t.key] = { key: t.key, path: '', name: '', items: [], busy: false, weburl: null, ports: [], permId: null, permName: '', permSummary: '', unread: false, currentTool: null, sessionFiles: [], pipeline: defaultPipeline() }
+          newTabs[t.key] = { key: t.key, path: '', name: '', items: [], busy: false, weburl: null, ports: [], permId: null, permName: '', permSummary: '', unread: false, currentTool: null, sessionFiles: [], pipeline: defaultPipeline(), term: [], termRunning: false }
           if (!newTabOrder.includes(t.key)) newTabOrder.push(t.key)
         }
         const resolvedBackend = t.backend || m.backend || state.backend || 'claude'
         const resolvedModel = resolvedBackend === 'antigravity'
           ? (t.gemini_model || m.gemini_model || state.geminiModel)
           : (t.claude_model || m.claude_model || state.claudeModel)
-        newTabs[t.key] = { ...newTabs[t.key], path: t.path, name: t.name, items: t.items || [], busy: !!t.busy, weburl: t.weburl || null, ports: t.ports || [], planOn: !!t.plan, pipeline: newTabs[t.key].pipeline || defaultPipeline(), model: resolvedModel, backend: resolvedBackend }
+        newTabs[t.key] = { ...newTabs[t.key], path: t.path, name: t.name, items: t.items || [], busy: !!t.busy, weburl: t.weburl || null, ports: t.ports || [], planOn: !!t.plan, pipeline: newTabs[t.key].pipeline || defaultPipeline(), model: resolvedModel, backend: resolvedBackend, term: t.term || newTabs[t.key].term || [], termRunning: !!t.term_running }
         incoming[t.key] = true
       })
 
@@ -371,10 +421,38 @@ function reducer(state, action) {
         return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, name: m.name } } }
       }
 
+      if (m.type === 'term') {
+        const tab = state.tabs[m.key]
+        if (!tab) return state
+        const term = [...(tab.term || []), { stream: m.stream, text: m.text }]
+        if (term.length > 500) term.splice(0, term.length - 500)
+        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, term } } }
+      }
+      if (m.type === 'term_running') {
+        const tab = state.tabs[m.key]
+        if (!tab) return state
+        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, termRunning: !!m.running } } }
+      }
+      if (m.type === 'term_clear') {
+        const tab = state.tabs[m.key]
+        if (!tab) return state
+        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, term: [] } } }
+      }
+      if (m.type === 'project_notes') {
+        if (!m.path) return state
+        return {
+          ...state,
+          projectNotes: {
+            ...state.projectNotes,
+            [m.path]: { notes: m.notes || '', shortcuts: m.shortcuts || [] },
+          },
+        }
+      }
+
       const key = m.key
       if (!key) return state
 
-      const existingTab = state.tabs[key] || { key, path: '', name: '', items: [], busy: false, weburl: null, ports: [], permId: null, permName: '', permSummary: '', unread: false, currentTool: null, sessionFiles: [], pipeline: defaultPipeline() }
+      const existingTab = state.tabs[key] || { key, path: '', name: '', items: [], busy: false, weburl: null, ports: [], permId: null, permName: '', permSummary: '', unread: false, currentTool: null, sessionFiles: [], pipeline: defaultPipeline(), term: [], termRunning: false }
       let newTabs = { ...state.tabs }
       let newTabOrder = [...state.tabOrder]
       if (!newTabs[key]) newTabOrder = [...newTabOrder, key]
@@ -399,7 +477,7 @@ function reducer(state, action) {
             pipeline = { active: true, stage: 'criando_plano', suggestions: [], awaitingAdvance: false }
             pipelinePending = false
           }
-          const updated = { ...existingTab, path: m.path || existingTab.path, name: m.name || existingTab.name, items: m.items || [], busy: !!m.busy, weburl: m.weburl || null, ports: m.ports || existingTab.ports || [], planOn, sessionFiles: [], currentTool: null, projectQuickPrompts: m.project_quick_prompts || [], pipeline }
+          const updated = { ...existingTab, path: m.path || existingTab.path, name: m.name || existingTab.name, items: m.items || [], busy: !!m.busy, weburl: m.weburl || null, ports: m.ports || existingTab.ports || [], planOn, sessionFiles: [], currentTool: null, projectQuickPrompts: m.project_quick_prompts || [], pipeline, term: m.term || existingTab.term || [], termRunning: m.term_running !== undefined ? !!m.term_running : (existingTab.termRunning || false) }
           newTabs[key] = updated
           let activeKey = state.activeKey
           let screen = state.screen

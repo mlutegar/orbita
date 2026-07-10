@@ -1,6 +1,6 @@
 /* ── Reset & Tokens ─────────────────────────────────────────────────────── */
 #root {
-  height: 100%;
+  height: var(--app-height, 100%);
   display: flex;
   flex-direction: column;
 }
@@ -130,18 +130,323 @@ button:disabled { opacity: .4; cursor: default; }
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   background: var(--gray);
   border-radius: 12px;
-  font-size: 17px;
+  font-size: 18px;
   flex-shrink: 0;
 }
 
 .top .icon-btn.autoon { background: var(--green-dim); color: var(--green); }
 .top .icon-btn.autooff { background: var(--gray); color: var(--muted); }
 .top .icon-btn.amber-btn { background: var(--amber-dim); color: var(--amber); }
+
+/* Hambúrguer sempre encostado à direita da top bar */
+.top .icon-btn.hamburger { margin-left: auto; }
+
+/* ── Bottom navigation (mobile) ─────────────────────────────────────────── */
+.bottom-nav {
+  display: flex;
+  gap: 6px;
+  padding: 10px 10px 0;
+  /* respiro: não colar no home indicator do iPhone */
+  padding-bottom: calc(env(safe-area-inset-bottom, 0px) + 14px);
+  background: var(--card);
+  border-top: 1px solid var(--border);
+  flex-shrink: 0;
+}
+
+/* Botão de Modo (Plan/Auto) na top bar do chat */
+.mode-chip {
+  flex-shrink: 0;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 7px 12px;
+  border-radius: 12px;
+  background: var(--card2);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+/* Badge de notificação no botão Abas da bottom-nav */
+.bottom-nav .bn-btn { position: relative; }
+.bn-badge {
+  position: absolute;
+  top: 4px;
+  right: calc(50% - 22px);
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+  color: #fff;
+}
+.bn-badge--warn { background: var(--amber); color: #1a1206; }
+.bn-badge--done { background: var(--green); color: #04210f; }
+
+/* Esconder a bottom-nav quando o teclado do iOS está aberto */
+body.kb-open .bottom-nav { display: none; }
+
+/* Reforçar alvo de toque do botão Voltar nas telas secundárias */
+.top button { min-height: 40px; }
+
+/* Transição suave ao trocar de tela */
+.scr.on { animation: scrIn .18s ease; }
+@keyframes scrIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+/* ── Layout: coluna principal + sidebar (desktop) ──────────────────────── */
+.main-col {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+}
+
+/* Sidebar escondida por padrão (mobile usa a bottom-nav) */
+.sidebar { display: none; }
+
+.sidebar .sb-toggle {
+  align-self: flex-end;
+  width: 32px;
+  height: 32px;
+  margin-bottom: 6px;
+  border-radius: 8px;
+  background: var(--card2);
+  color: var(--muted);
+  border: 1px solid var(--border);
+  font-size: 16px;
+  line-height: 1;
+}
+
+.sidebar .sb-items { display: flex; flex-direction: column; gap: 6px; }
+.sidebar .sb-spacer { flex: 1; }
+
+.sidebar .sb-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  padding: 10px 12px;
+  margin-top: 6px;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--fg);
+  border: 1px solid transparent;
+  font-size: 15px;
+  font-weight: 600;
+  text-align: left;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.sidebar .sb-btn:hover { background: var(--card2); }
+.sidebar .sb-btn.active {
+  background: var(--blue-dim);
+  border-color: var(--blue);
+  color: var(--blue);
+}
+.sidebar .sb-btn:disabled { opacity: .4; }
+.sidebar .sb-icon { font-size: 20px; flex-shrink: 0; width: 24px; text-align: center; }
+
+/* Colapsada: some os rótulos, centraliza ícones */
+.sidebar.collapsed .sb-label { display: none; }
+.sidebar.collapsed .sb-btn { justify-content: center; gap: 0; padding: 10px 0; }
+
+.sidebar .sb-badge {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  font-size: 11px;
+  font-weight: 800;
+  line-height: 18px;
+  text-align: center;
+  margin-left: auto;
+}
+.sidebar.collapsed .sb-badge {
+  position: absolute;
+  top: 4px;
+  right: 6px;
+  margin-left: 0;
+}
+.sb-badge--warn { background: var(--amber); color: #1a1206; }
+.sb-badge--done { background: var(--green); color: #04210f; }
+
+/* Cabeçalho da sidebar: logo + marca + conexão + toggle */
+.sidebar .sb-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 2px 4px 8px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 8px;
+}
+.sidebar .sb-logo { font-size: 18px; color: var(--purple); }
+.sidebar .sb-brand { font-weight: 800; font-size: 16px; }
+.sidebar .sb-conn {
+  width: 9px; height: 9px; border-radius: 50%;
+}
+.sidebar .sb-conn.on  { background: var(--green); box-shadow: 0 0 6px var(--green); }
+.sidebar .sb-conn.off { background: var(--red); box-shadow: 0 0 6px var(--red); }
+.sidebar.collapsed .sb-header { justify-content: center; padding: 2px 0 8px; }
+.sidebar.collapsed .sb-toggle { margin-bottom: 0; }
+.sidebar:not(.collapsed) .sb-toggle { margin-left: auto; }
+
+/* Aba ativa em destaque */
+.sidebar .sb-active {
+  display: flex; align-items: center; gap: 8px;
+  padding: 8px 10px; margin-bottom: 4px;
+  background: var(--card2); border-radius: 10px;
+  font-size: 13px; font-weight: 700;
+}
+.sidebar .sb-active-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--blue); flex-shrink: 0; }
+.sidebar .sb-active-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Lista de abas abertas */
+.sidebar .sb-tablist { margin-top: 10px; overflow-y: auto; }
+.sidebar .sb-tablist-title {
+  font-size: 11px; text-transform: uppercase; letter-spacing: .5px;
+  color: var(--muted); padding: 4px 8px; font-weight: 700;
+}
+.sidebar .sb-tab {
+  display: flex; align-items: center; gap: 6px;
+  width: 100%; padding: 8px 10px; margin-top: 2px;
+  border-radius: 8px; background: transparent; color: var(--fg);
+  font-size: 13px; font-weight: 500; text-align: left;
+  border: 1px solid transparent;
+}
+.sidebar .sb-tab:hover { background: var(--card2); }
+.sidebar .sb-tab.active { background: var(--card2); border-color: var(--blue); }
+.sidebar .sb-tab-pre { flex-shrink: 0; }
+.sidebar .sb-tab-name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sidebar .sb-tab-cost { font-size: 10px; color: #6fcf6f; flex-shrink: 0; }
+
+/* Tooltip próprio quando colapsada */
+.sidebar.collapsed .sb-btn::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  background: var(--card2);
+  color: var(--fg);
+  border: 1px solid var(--border);
+  padding: 5px 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .12s;
+  z-index: 50;
+}
+.sidebar.collapsed .sb-btn:hover::after { opacity: 1; }
+
+/* Handle de resize na borda direita */
+.sidebar .sb-resize {
+  position: absolute;
+  top: 0; right: -3px; width: 6px; height: 100%;
+  cursor: col-resize;
+  z-index: 20;
+}
+.sidebar .sb-resize:hover { background: var(--blue); opacity: .4; }
+
+/* Desktop: sidebar visível, layout em linha, bottom-nav escondida */
+@media (min-width: 900px) {
+  #root { flex-direction: row; }
+  .sidebar {
+    display: flex;
+    flex-direction: column;
+    position: relative;
+    width: 230px;
+    flex-shrink: 0;
+    padding: 12px 10px;
+    background: var(--card);
+    border-right: 1px solid var(--border);
+    transition: width .18s ease;
+  }
+  .sidebar.collapsed { width: 62px; overflow: visible; }
+  .bottom-nav { display: none; }
+
+  /* Largura de leitura confortável no chat */
+  .log { max-width: 900px; width: 100%; margin: 0 auto; }
+  #chat .send-wrap > .send { max-width: 900px; margin: 0 auto; }
+
+  /* Sheets viram modais centrados (não deslizam de baixo) */
+  .menu-overlay, .modal-overlay { align-items: center; justify-content: center; }
+  .menu-sheet {
+    border-radius: 16px;
+    max-width: 440px;
+    padding-bottom: 12px;
+    animation: fadeIn .15s ease;
+  }
+  .modal-sheet {
+    border-radius: 16px;
+    max-width: 760px;
+    max-height: 80vh;
+    animation: fadeIn .15s ease;
+  }
+  .menu-handle { display: none; }
+
+  #usagepanel { align-items: center; }
+  #usagebox {
+    border-radius: 16px;
+    border-top: none;
+    padding-bottom: 20px;
+    max-height: 80vh;
+  }
+}
+
+.bottom-nav .bn-btn {
+  flex: 1;
+  min-height: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  padding: 6px 4px;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--card2);
+  color: var(--fg);
+  cursor: pointer;
+}
+
+.bottom-nav .bn-btn:disabled { opacity: .4; cursor: default; }
+.bottom-nav .bn-icon { font-size: 20px; line-height: 1; }
+.bottom-nav .bn-label { font-size: 11px; color: var(--muted); }
+
+.bottom-nav .bn-btn.bn-active {
+  background: var(--blue-dim);
+  border-color: var(--blue);
+}
+.bottom-nav .bn-btn.bn-active .bn-label { color: var(--blue); }
+
+.bottom-nav .bn-btn.bn-warn {
+  background: var(--amber-dim);
+  border-color: var(--amber);
+  color: var(--amber);
+}
+.bottom-nav .bn-btn.bn-warn .bn-label { color: var(--amber); }
+
+/* Item de menu marcado como ativo (mini-sheet de modo) */
+.menu-item.menu-item--active {
+  background: var(--blue-dim);
+  color: var(--blue);
+  border-color: var(--blue);
+}
 
 /* URL edit inline */
 .url-edit-row {
@@ -913,8 +1218,9 @@ body.light .md-codeblock { background: #f3f4f6; }
 .quick button {
   background: var(--card2);
   color: var(--fg);
-  padding: 9px 13px;
-  font-size: 13px;
+  padding: 11px 15px;
+  min-height: 40px;
+  font-size: 15px;
   font-weight: 500;
   white-space: nowrap;
   border-radius: var(--radius-sm);
@@ -2269,3 +2575,128 @@ a.menu-item {
 /* ── Arquivo de plano na lista da sessão ─────────────────────────────── */
 .session-file-plan .session-file-name { font-style: italic; opacity: 0.9; }
 .session-file-plan { border-left: 2px solid #a78bfa; padding-left: 4px; }
+
+/* ── Terminal por projeto ────────────────────────────────────────────── */
+/* ── Observações & atalhos do terminal ─────────────────────────── */
+.term-info {
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.term-info-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  background: transparent;
+  border: none;
+  color: var(--fg, #d1d5db);
+  font-size: 12.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.term-info-count {
+  background: var(--border);
+  border-radius: 10px;
+  padding: 1px 8px;
+  font-size: 11px;
+}
+.term-info-body {
+  padding: 4px 12px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.term-notes {
+  font-size: 12.5px;
+  line-height: 1.4;
+  padding: 8px 10px;
+  background: #0a0c12;
+  border: 1px dashed var(--border);
+  border-radius: 8px;
+  cursor: text;
+  color: #fbbf24;
+}
+.term-notes-edit .txt { width: 100%; box-sizing: border-box; }
+.term-info-actions { display: flex; gap: 6px; margin-top: 6px; }
+.term-info-actions button {
+  border: none; border-radius: 8px; padding: 6px 12px;
+  color: #fff; font-weight: 700; cursor: pointer; background: var(--border);
+}
+.term-sc-group { display: flex; flex-direction: column; gap: 5px; }
+.term-sc-label { font-size: 11px; font-weight: 700; opacity: 0.6; text-transform: uppercase; letter-spacing: 0.03em; }
+.term-shortcuts { display: flex; flex-wrap: wrap; gap: 6px; }
+.term-chip {
+  display: inline-flex; align-items: stretch;
+  border-radius: 8px; overflow: hidden; border: 1px solid var(--border);
+}
+.term-chip-run {
+  border: none; background: #14532d; color: #4ade80;
+  font-weight: 700; font-size: 12px; padding: 6px 10px; cursor: pointer;
+}
+.term-chip-run:disabled { opacity: 0.5; cursor: default; }
+.term-chip-mv, .term-chip-ed {
+  border: none; background: #1f2430; color: #9ca3af;
+  padding: 0 7px; cursor: pointer; font-size: 12px; font-weight: 700;
+  border-left: 1px solid var(--border);
+}
+.term-chip-mv:disabled { opacity: 0.3; cursor: default; }
+.term-chip-x {
+  border: none; background: #1f2430; color: #f87171;
+  padding: 0 8px; cursor: pointer; font-size: 14px; font-weight: 700;
+  border-left: 1px solid var(--border);
+}
+.term-chip-add {
+  border: 1px dashed var(--border); background: transparent; color: var(--fg, #9ca3af);
+  border-radius: 8px; padding: 6px 10px; font-size: 12px; cursor: pointer;
+}
+.term-sc-add { display: flex; flex-direction: column; gap: 6px; }
+.term-sc-add .txt { width: 100%; box-sizing: border-box; font-family: ui-monospace, monospace; }
+.term-sc-confirm {
+  display: flex; align-items: center; gap: 6px;
+  font-size: 12px; opacity: 0.85; cursor: pointer;
+}
+.term-sc-confirm input { width: auto; }
+
+.term-log {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 12px;
+  background: #0a0c12;
+  color: #d1d5db;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.term-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 10px;
+  padding-bottom: max(8px, env(safe-area-inset-bottom));
+  background: var(--card);
+  border-top: 1px solid var(--border);
+}
+.term-input-row .term-prompt {
+  font-family: ui-monospace, monospace;
+  font-weight: 700;
+  color: #4ade80;
+}
+.term-input-row .txt {
+  flex: 1;
+  font-family: ui-monospace, monospace;
+}
+.term-input-row button {
+  flex-shrink: 0;
+  border: none;
+  border-radius: 8px;
+  padding: 8px 12px;
+  color: #fff;
+  font-weight: 700;
+  cursor: pointer;
+}

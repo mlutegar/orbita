@@ -1,6 +1,7 @@
 import React, { useRef, useState, useEffect, useLayoutEffect, useCallback } from 'react'
 import { useApp } from '../../context/AppContext'
 import { api, T } from '../../api'
+import { haptic } from '../../utils/haptics'
 
 // ── Helpers de fila por aba ────────────────────────────────────────────────
 function loadQueue(key) {
@@ -280,6 +281,7 @@ export default function InputBar() {
     if (t) body.text = t
     if (stagedFile) body.file_path = stagedFile.path
     dispatch({ type: 'SET_STAGED_FILE', file: null })
+    haptic()
     api('/api/send', body)
   }
 

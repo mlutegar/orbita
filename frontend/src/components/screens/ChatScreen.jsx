@@ -6,6 +6,7 @@ import PermissionPanel from '../chat/PermissionPanel'
 import QuickPromptsBar from '../chat/QuickPromptsBar'
 import StagedFileChip from '../chat/StagedFileChip'
 import InputBar from '../chat/InputBar'
+import useSwipeClose from '../../hooks/useSwipeClose'
 import PortConflictBanner from '../chat/PortConflictBanner'
 import ProjectPortsBar from '../chat/ProjectPortsBar'
 import FilePreviewModal from '../chat/FilePreviewModal'
@@ -28,7 +29,10 @@ export default function ChatScreen({ active }) {
   const { activeKey, tabs, tabOrder, autoOn, autoLevel, backend, geminiModel } = state
   const [editingUrl, setEditingUrl] = useState(false)
   const [urlDraft, setUrlDraft] = useState('')
-  const [menuOpen, setMenuOpen] = useState(false)
+  const menuOpen = state.menuOpen
+  const [modeOpen, setModeOpen] = useState(false)
+  const menuSwipe = useSwipeClose(() => dispatch({ type: 'SET_MENU', open: false }))
+  const modeSwipe = useSwipeClose(() => setModeOpen(false))
   const [modelPickerOpen, setModelPickerOpen] = useState(false)
   const [switchingModel, setSwitchingModel] = useState(false)
   const urlInputRef = useRef(null)
@@ -204,7 +208,7 @@ export default function ChatScreen({ active }) {
     await api('/api/weburl', { key: activeKey, url })
   }
 
-  function closeMenu() { setMenuOpen(false) }
+  function closeMenu() { dispatch({ type: 'SET_MENU', open: false }) }
 
   async function switchModel(model) {
     if (!activeTab || switchingModel) return
@@ -290,47 +294,21 @@ export default function ChatScreen({ active }) {
               </a>
             )}
 
-            {/* Plan mode toggle */}
+            {/* Botão de Modo (Plan/Auto) — compacto, abre mini-sheet */}
             <button
-              onClick={togglePlan}
-              title={planOn ? 'Plan mode ON — Claude só lê/planeja' : 'Plan mode OFF'}
-              style={{
-                fontSize: '11px', fontWeight: 700, padding: '3px 8px',
-                borderRadius: '10px', cursor: 'pointer', flexShrink: 0,
-                border: 'none', lineHeight: 1.4,
-                background: planOn ? '#1e3a5f' : 'var(--card2)',
-                color: planOn ? '#60a5fa' : 'var(--muted)',
-                outline: planOn ? '1px solid #3b82f6' : '1px solid var(--border)',
-              }}
+              className="mode-chip"
+              onClick={() => setModeOpen(true)}
+              title="Modo de permissão / Plan"
+              style={{ marginLeft: 'auto' }}
             >
-              {planOn ? '📋 Plan ON' : '📋'}
+              {planOn
+                ? '📋 Plan'
+                : autoLevel === 'tudo'
+                  ? '⚡ Auto'
+                  : autoLevel === 'edicoes'
+                    ? '✏️ Edições'
+                    : '🔒 Perguntar'}
             </button>
-
-            {/* Auto mode — 3 níveis em pill */}
-            {!planOn && (
-              <div style={{ display: 'flex', borderRadius: '10px', overflow: 'hidden', border: '1px solid var(--border)', flexShrink: 0 }}>
-                {[
-                  { level: 'perguntar', label: '🔒', title: 'Pedir permissão para tudo' },
-                  { level: 'edicoes',   label: '✏️', title: 'Auto-aprovar edições de arquivo' },
-                  { level: 'tudo',      label: '⚡', title: 'Auto-aprovar tudo' },
-                ].map(({ level, label, title }) => (
-                  <button
-                    key={level}
-                    onClick={() => setAutoLevel(level)}
-                    title={title}
-                    style={{
-                      fontSize: '13px', padding: '3px 8px', border: 'none',
-                      cursor: 'pointer', lineHeight: 1.4,
-                      background: autoLevel === level ? (level === 'tudo' ? '#14532d' : level === 'edicoes' ? '#1e3a5f' : '#3b1f1f') : 'var(--card2)',
-                      color: autoLevel === level ? (level === 'tudo' ? '#4ade80' : level === 'edicoes' ? '#60a5fa' : '#f87171') : 'var(--muted)',
-                      fontWeight: autoLevel === level ? 700 : 400,
-                    }}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-            )}
 
             {/* Botão de parar — visível apenas quando ocupado */}
             {activeTab?.busy && (
@@ -341,22 +319,49 @@ export default function ChatScreen({ active }) {
                 style={{ fontSize: '16px' }}
               >■</button>
             )}
-
-            {/* Menu overflow ⋮ */}
-            <button
-              className="icon-btn"
-              onClick={() => setMenuOpen(true)}
-              title="Mais opções"
-              style={{ fontWeight: 700, fontSize: '20px', letterSpacing: '-.5px' }}
-            >⋮</button>
           </>
         )}
       </div>
 
+      {/* ── Mini-sheet de Modo (Plan / Auto) ───────────────────────────── */}
+      {modeOpen && (
+        <div className="menu-overlay" onClick={() => setModeOpen(false)}>
+          <div className="menu-sheet" onClick={e => e.stopPropagation()} {...modeSwipe}>
+            <div className="menu-handle" />
+            <div className="menu-section-title">Plan</div>
+            <button
+              className="menu-item"
+              onClick={() => { togglePlan(); setModeOpen(false) }}
+            >
+              📋 {planOn ? 'Desligar Plan mode' : 'Ligar Plan mode (só ler/planejar)'}
+            </button>
+
+            {!planOn && (
+              <>
+                <div className="menu-section-title">Aprovação automática</div>
+                {[
+                  { level: 'perguntar', icon: '🔒', label: 'Pedir permissão para tudo' },
+                  { level: 'edicoes',   icon: '✏️', label: 'Auto-aprovar edições de arquivo' },
+                  { level: 'tudo',      icon: '⚡', label: 'Auto-aprovar tudo' },
+                ].map(({ level, icon, label }) => (
+                  <button
+                    key={level}
+                    className={'menu-item' + (autoLevel === level ? ' menu-item--active' : '')}
+                    onClick={() => { setAutoLevel(level); setModeOpen(false) }}
+                  >
+                    {icon} {label} {autoLevel === level ? '✓' : ''}
+                  </button>
+                ))}
+              </>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* ── Bottom-sheet de opções ─────────────────────────────────────── */}
       {menuOpen && (
         <div className="menu-overlay" onClick={closeMenu}>
-          <div className="menu-sheet" onClick={e => e.stopPropagation()}>
+          <div className="menu-sheet" onClick={e => e.stopPropagation()} {...menuSwipe}>
             <div className="menu-handle" />
 
             {weburl ? (
@@ -378,6 +383,12 @@ export default function ChatScreen({ active }) {
             )}
 
             <div className="menu-section-title">Aba</div>
+            <button
+              className="menu-item"
+              onClick={() => { closeMenu(); dispatch({ type: 'SET_SCREEN', screen: 'terminal' }) }}
+            >
+              🖥 Terminal do projeto {activeTab?.termRunning ? '● ' : ''}
+            </button>
             <button className="menu-item" onClick={() => { closeMenu(); newTab() }}>
               ＋ Nova aba
             </button>

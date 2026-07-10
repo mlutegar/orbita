@@ -10,6 +10,7 @@ export default function PickerScreen({ active }) {
   const [menuOpen, setMenuOpen] = useState(false)
   const [lastSaved, setLastSaved] = useState('')
   const [saving, setSaving] = useState(false)
+  const [defaultParent, setDefaultParent] = useState('')
 
   // Carrega timestamp do último save ao abrir a tela
   useEffect(() => {
@@ -51,6 +52,7 @@ export default function PickerScreen({ active }) {
     const d = await r.json()
     dispatch({ type: 'SET_FOLDERS', folders: d.folders })
     dispatch({ type: 'SET_QUICK_PROMPTS', quickPrompts: d.quick || [] })
+    if (d.default_parent) setDefaultParent(d.default_parent)
   }
 
   function openPath(p) {
@@ -61,6 +63,27 @@ export default function PickerScreen({ active }) {
   function openCustom() {
     const p = customPath.trim()
     if (p) { setCustomPath(''); openPath(p) }
+  }
+
+  async function createFolder() {
+    const parent = (customPath.trim() || defaultParent).trim()
+    if (!parent) { alert('Não foi possível determinar a pasta onde criar.'); return }
+    const name = prompt('Nome da nova pasta:')
+    if (!name || !name.trim()) return
+    if (!confirm(`Criar a pasta "${name.trim()}" em:\n${parent}?`)) return
+    try {
+      const r = await api('/api/create_folder', { parent_path: parent, name: name.trim() })
+      const d = await r.json()
+      if (d.ok) {
+        setCustomPath('')
+        await loadProjects()
+        openPath(d.path)
+      } else {
+        alert('Erro: ' + (d.error || 'não foi possível criar a pasta'))
+      }
+    } catch {
+      alert('Erro ao criar a pasta.')
+    }
   }
 
   function back() {
@@ -190,6 +213,7 @@ export default function PickerScreen({ active }) {
           onKeyDown={e => e.key === 'Enter' && openCustom()}
         />
         <button onClick={openCustom} style={{ background: 'var(--purple)', padding: '0 18px' }}>Abrir</button>
+        <button onClick={createFolder} title="Criar nova pasta" style={{ background: 'var(--green, #22c55e)', padding: '0 16px' }}>➕ Nova pasta</button>
       </div>
     </div>
   )

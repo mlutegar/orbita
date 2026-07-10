@@ -1,9 +1,9 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react'
 import ReactMarkdown from 'react-markdown'
-import { Prism as SyntaxHighlighter } from 'react-syntax-highlighter'
-import { vscDarkPlus, vs } from 'react-syntax-highlighter/dist/esm/styles/prism'
 import { useApp } from '../../context/AppContext'
 import { T } from '../../api'
+
+const Highlighter = lazy(() => import('./Highlighter'))
 
 const CODE_EXTS = new Set(['js','jsx','ts','tsx','py','json','html','css','md','txt','sh','bat','yaml','yml','toml','ini','env','csv','xml','java','c','cpp','h','rs','go','rb','php'])
 
@@ -56,7 +56,7 @@ export default function FilePreviewModal() {
   const downloadUrl = filePath && tabKey
     ? `/api/download?key=${encodeURIComponent(tabKey)}&path=${encodeURIComponent(filePath)}&t=${encodeURIComponent(T)}`
     : null
-  const hlStyle = state.theme === 'dark' ? vscDarkPlus : vs
+  const isDark = state.theme === 'dark'
 
   return (
     <div className="modal-overlay" onClick={close}>
@@ -81,14 +81,16 @@ export default function FilePreviewModal() {
                 <ReactMarkdown>{content}</ReactMarkdown>
               </div>
             ) : isCode ? (
-              <SyntaxHighlighter
-                language={ext}
-                style={hlStyle}
-                PreTag="div"
-                customStyle={{ margin: 0, borderRadius: '8px', fontSize: '12px', maxHeight: '60vh', overflow: 'auto' }}
-              >
-                {content}
-              </SyntaxHighlighter>
+              <Suspense fallback={<pre className="modal-plaintext">{content}</pre>}>
+                <Highlighter
+                  dark={isDark}
+                  language={ext}
+                  PreTag="div"
+                  customStyle={{ margin: 0, borderRadius: '8px', fontSize: '12px', maxHeight: '60vh', overflow: 'auto' }}
+                >
+                  {content}
+                </Highlighter>
+              </Suspense>
             ) : (
               <pre className="modal-plaintext">{content}</pre>
             )

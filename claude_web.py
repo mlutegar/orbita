@@ -274,6 +274,7 @@ USAGE_FILE = os.path.join(_HERE, "claude_web_usage.json")
 PROMPT_HISTORY_FILE = os.path.join(_HERE, "claude_web_prompt_history.json")
 WEBURLS_FILE = os.path.join(_HERE, "claude_web_weburls.json")
 PORTS_FILE   = os.path.join(_HERE, "claude_web_ports.json")
+PROJECT_NOTES_FILE = os.path.join(_HERE, "claude_web_project_notes.json")
 SESSION_META_FILE = os.path.join(_HERE, "claude_web_session_meta.json")
 MAX_RECENTS = 30
 MAX_TRANSCRIPT_ITEMS = 200   # maximo de itens salvos por projeto
@@ -553,6 +554,44 @@ def save_project_ports(ports, manual_keys):
     except Exception:
         pass
 
+
+# ── Observações + atalhos por projeto (chave = caminho normalizado) ─────────
+
+def load_project_notes():
+    """Carrega mapa {norm(path) -> {notes, shortcuts}}."""
+    try:
+        with open(PROJECT_NOTES_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+def save_project_notes(data):
+    try:
+        _atomic_write_json(PROJECT_NOTES_FILE, data)
+    except Exception:
+        pass
+
+def _sanitize_shortcuts(raw):
+    """Normaliza lista de atalhos: [{name, cmd, confirm}, ...], descartando inválidos."""
+    out = []
+    if isinstance(raw, list):
+        for it in raw[:50]:
+            if not isinstance(it, dict):
+                continue
+            name = str(it.get("name") or "").strip()[:60]
+            cmd = str(it.get("cmd") or "").strip()[:2000]
+            if name and cmd:
+                out.append({"name": name, "cmd": cmd, "confirm": bool(it.get("confirm"))})
+    return out
+
+
+# Chave reservada para atalhos globais (aparecem em todos os projetos).
+GLOBAL_NOTES_KEY = "__global__"
+
+def _notes_key(path):
+    """Resolve a chave de armazenamento: literal p/ globais, senão norm(path)."""
+    return GLOBAL_NOTES_KEY if path == GLOBAL_NOTES_KEY else norm(path)
+
 _PORT_RE_ENV  = re.compile(r'^(PORT|VITE_PORT|BACKEND_PORT|API_PORT|SERVER_PORT|APP_PORT|HTTP_PORT|REACT_APP_PORT)\s*=\s*["\']?(\d+)["\']?', re.IGNORECASE)
 _PORT_RE_JS   = re.compile(r'\bport\s*:\s*(\d{2,5})\b')
 _PORT_RE_FLAG = re.compile(r'(?:--port|-p)\s+(\d{2,5})')
@@ -760,6 +799,7 @@ class State:
         self.session_meta = load_session_meta()  # key -> {created_at, last_active, path, name}
         self.weburls = load_weburls()         # key(cwd) -> URL do front (persistida em disco)
         self.project_ports, self.manual_port_keys = load_project_ports()  # key -> [porta, ...] ; set de chaves com porta manual
+        self.project_notes = load_project_notes()  # norm(path) -> {notes, shortcuts}
         self.labels = load_labels()           # key(cwd) -> nome customizado do projeto
         self.recents = load_recents()
         self.usage = load_usage()  # historico total em disco
@@ -777,6 +817,9 @@ class State:
         # Substitui AUTO_APROVAR em runtime sem precisar reiniciar.
         self._auto_level = AUTO_APROVAR  # herda o valor do arquivo de config
         self.current_tool = {}   # key -> nome da ultima ferramenta em uso (limpo ao idle)
+        # Terminal por projeto (independente do chat/Claude).
+        self.term_procs = {}     # key -> asyncio subprocess (processo ativo do terminal)
+        self.term_output = {}    # key -> lista de linhas (buffer p/ reidratar a tela)
     @property
     def auto_on(self): return self._auto_on
     @auto_on.setter
@@ -1345,6 +1388,31 @@ async def home(request):
     return FileResponse(os.path.join(_HERE, "static", "index.html"))
 
 
+# ── PWA: manifest, service worker e ícones (servidos SEM token) ────────────
+_PWA_FILES = {
+    "manifest.webmanifest": "application/manifest+json",
+    "sw.js": "application/javascript",
+    "icon-192.png": "image/png",
+    "icon-512.png": "image/png",
+    "apple-touch-icon.png": "image/png",
+}
+
+
+async def pwa_file(request):
+    name = request.path_params.get("name", "")
+    media = _PWA_FILES.get(name)
+    if not media:
+        return Response("not found", status_code=404)
+    path = os.path.join(_HERE, "static", name)
+    if not os.path.isfile(path):
+        return Response("not found", status_code=404)
+    headers = {}
+    if name == "sw.js":
+        headers["Service-Worker-Allowed"] = "/"
+        headers["Cache-Control"] = "no-cache"
+    return FileResponse(path, media_type=media, headers=headers)
+
+
 async def api_projects(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
@@ -1356,8 +1424,10 @@ async def api_projects(request):
             "name": os.path.basename(f.rstrip("\\/")) or f,
             "recent": os.path.normcase(os.path.abspath(f)) in recent_keys,
         })
+    default_parent = SCAN_ROOTS[0] if SCAN_ROOTS else (PROJECT_FOLDERS[0] if PROJECT_FOLDERS else "")
     return JSONResponse({"folders": out, "quick": QUICK_PROMPTS,
-                         "project_quick_prompts": PROJECT_QUICK_PROMPTS})
+                         "project_quick_prompts": PROJECT_QUICK_PROMPTS,
+                         "default_parent": default_parent})
 
 
 async def api_open(request):
@@ -1374,6 +1444,31 @@ async def api_open(request):
     else:
         asyncio.create_task(open_session(path, session_id))
     return JSONResponse({"ok": True, "key": key})
+
+
+async def api_create_folder(request):
+    """Cria uma pasta nova dentro de um diretorio pai."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    parent = (body.get("parent_path") or "").strip()
+    if not parent:
+        parent = SCAN_ROOTS[0] if SCAN_ROOTS else (PROJECT_FOLDERS[0] if PROJECT_FOLDERS else "")
+    name = (body.get("name") or "").strip()
+    if not parent or not os.path.isdir(parent):
+        return JSONResponse({"error": "pasta pai invalida"}, status_code=400)
+    if not name:
+        return JSONResponse({"error": "informe o nome da pasta"}, status_code=400)
+    if any(sep in name for sep in ("/", "\\")) or name in (".", "..") or ".." in name:
+        return JSONResponse({"error": "nome de pasta invalido"}, status_code=400)
+    new_path = os.path.join(parent, name)
+    if os.path.exists(new_path):
+        return JSONResponse({"error": "ja existe uma pasta com esse nome"}, status_code=400)
+    try:
+        os.makedirs(new_path)
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=500)
+    return JSONResponse({"ok": True, "path": new_path})
 
 
 async def api_open_folder(request):
@@ -1437,6 +1532,163 @@ async def run_shell_cmd(cmd: str, path: str, key: str = None):
         emit(key, {"type": "error", "text": f"Erro ao executar: {e}"})
     finally:
         broadcast({"type": "busy", "busy": False, "key": key})
+
+
+# ── Terminal por projeto ────────────────────────────────────────────────────
+TERM_MAX_LINES = 500  # linhas mantidas no buffer de reidratacao por aba
+
+
+def term_push(key, stream, text):
+    """Registra uma linha do terminal no buffer e transmite via SSE (nao mexe no chat)."""
+    line = {"stream": stream, "text": text}
+    buf = S.term_output.setdefault(key, [])
+    buf.append(line)
+    if len(buf) > TERM_MAX_LINES:
+        del buf[:-TERM_MAX_LINES]
+    broadcast({"type": "term", "key": key, "stream": stream, "text": text})
+
+
+async def run_terminal_cmd(cmd: str, path: str, key: str):
+    """Roda um comando no terminal do projeto, streamando a saida ao vivo.
+    Diferente de run_shell_cmd: registra o processo (permite parar) e usa o
+    canal 'term' (nao polui o chat nem marca a aba como busy do Claude)."""
+    term_push(key, "in", f"$ {cmd}")
+    try:
+        proc = await asyncio.create_subprocess_shell(
+            cmd,
+            cwd=path if os.path.isdir(path) else None,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.STDOUT,
+        )
+    except Exception as e:
+        term_push(key, "exit", f"⚠️ Erro ao iniciar: {e}")
+        broadcast({"type": "term_running", "key": key, "running": False})
+        return
+    S.term_procs[key] = proc
+    broadcast({"type": "term_running", "key": key, "running": True})
+    try:
+        async for raw in proc.stdout:
+            line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
+            term_push(key, "out", line)
+        await proc.wait()
+        rc = proc.returncode
+        term_push(key, "exit", f"[processo encerrado — código {rc}]")
+    except Exception as e:
+        term_push(key, "exit", f"⚠️ Erro: {e}")
+    finally:
+        if S.term_procs.get(key) is proc:
+            S.term_procs.pop(key, None)
+        broadcast({"type": "term_running", "key": key, "running": False})
+
+
+def term_kill(key):
+    """Mata o processo do terminal de uma aba (incluindo a arvore de filhos)."""
+    proc = S.term_procs.pop(key, None)
+    if not proc:
+        return False
+    try:
+        if os.name == "nt":
+            # dev servers criam filhos; taskkill /T mata a arvore toda
+            subprocess.run(["taskkill", "/PID", str(proc.pid), "/F", "/T"],
+                           capture_output=True, check=False)
+        else:
+            proc.kill()
+    except Exception:
+        log.exception("erro ao matar processo do terminal")
+    return True
+
+
+async def api_term_run(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    cmd = (body.get("cmd") or "").strip()
+    if not key or key not in S.paths:
+        return JSONResponse({"error": "aba nao encontrada"}, status_code=400)
+    if not cmd:
+        return JSONResponse({"error": "comando vazio"}, status_code=400)
+    if key in S.term_procs:
+        return JSONResponse({"error": "ja ha um processo rodando", "running": True}, status_code=409)
+    path = S.paths[key]
+    asyncio.create_task(run_terminal_cmd(cmd, path, key))
+    return JSONResponse({"ok": True})
+
+
+async def api_term_stop(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    if not key:
+        return JSONResponse({"error": "aba invalida"}, status_code=400)
+    killed = term_kill(key)
+    if killed:
+        term_push(key, "exit", "⏹ Processo interrompido.")
+    broadcast({"type": "term_running", "key": key, "running": False})
+    return JSONResponse({"ok": True, "killed": killed})
+
+
+async def api_term_clear(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    if key:
+        S.term_output.pop(key, None)
+        broadcast({"type": "term_clear", "key": key})
+    return JSONResponse({"ok": True})
+
+
+async def api_term_output(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    key = (request.query_params.get("key") or "").strip()
+    return JSONResponse({
+        "output": S.term_output.get(key, []),
+        "running": key in S.term_procs,
+    })
+
+
+def _resolve_project_path(body_or_params):
+    """Extrai o caminho do projeto a partir de 'path' direto ou da 'key' (path::session)."""
+    path = (body_or_params.get("path") or "").strip()
+    if not path:
+        key = (body_or_params.get("key") or "").strip()
+        if key:
+            path = key.split("::", 1)[0]
+    return path
+
+
+async def api_project_notes_get(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    path = _resolve_project_path(request.query_params)
+    if not path:
+        return JSONResponse({"error": "path ausente"}, status_code=400)
+    nkey = _notes_key(path)
+    data = S.project_notes.get(nkey, {})
+    return JSONResponse({
+        "npath": nkey,
+        "notes": data.get("notes", ""),
+        "shortcuts": data.get("shortcuts", []),
+    })
+
+
+async def api_project_notes_set(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    path = _resolve_project_path(body)
+    if not path:
+        return JSONResponse({"error": "path ausente"}, status_code=400)
+    npath = _notes_key(path)
+    notes = str(body.get("notes") or "")[:20000]
+    shortcuts = _sanitize_shortcuts(body.get("shortcuts"))
+    S.project_notes[npath] = {"notes": notes, "shortcuts": shortcuts}
+    save_project_notes(S.project_notes)
+    broadcast({"type": "project_notes", "path": npath, "notes": notes, "shortcuts": shortcuts})
+    return JSONResponse({"ok": True, "npath": npath, "notes": notes, "shortcuts": shortcuts})
 
 
 async def api_send(request):
@@ -1726,6 +1978,8 @@ async def api_close(request):
     S.transcripts.pop(key, None)
     S.tab_usd.pop(key, None)
     S.plan_tabs.discard(key)   # garante que plan mode não vaza ao fechar a aba
+    term_kill(key)             # mata processo do terminal (dev server) ao fechar a aba
+    S.term_output.pop(key, None)
     broadcast({"type": "closed", "key": key})
     save_open_tabs()
     return JSONResponse({"ok": True})
@@ -1869,6 +2123,8 @@ async def api_events(request):
                     "ports": S.project_ports.get(key, []),
                     "items": S.transcripts.get(key, []),
                     "plan": key in S.plan_tabs,
+                    "term": S.term_output.get(key, []),
+                    "term_running": key in S.term_procs,
                 })
             yield {"data": json.dumps({"type": "hello", "tabs": tabs,
                                        "auto": S.auto_on,
@@ -2696,10 +2952,18 @@ async def api_sessions_delete(request):
 
 routes = [
     Route("/", home),
+    Route("/{name:str}", pwa_file),
     Route("/api/projects", api_projects),
     Route("/api/open", api_open, methods=["POST"]),
     Route("/api/open_folder", api_open_folder, methods=["POST"]),
+    Route("/api/create_folder", api_create_folder, methods=["POST"]),
     Route("/api/send", api_send, methods=["POST"]),
+    Route("/api/term/run", api_term_run, methods=["POST"]),
+    Route("/api/term/stop", api_term_stop, methods=["POST"]),
+    Route("/api/term/clear", api_term_clear, methods=["POST"]),
+    Route("/api/term/output", api_term_output, methods=["GET"]),
+    Route("/api/project-notes", api_project_notes_get, methods=["GET"]),
+    Route("/api/project-notes", api_project_notes_set, methods=["POST"]),
     Route("/api/upload", api_upload, methods=["POST"]),
     Route("/api/transcribe", api_transcribe, methods=["POST"]),
     Route("/api/paste", api_paste, methods=["POST"]),
