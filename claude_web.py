@@ -251,6 +251,10 @@ try:
 except Exception:
     UserMessage = None
 try:
+    from claude_agent_sdk import SystemMessage
+except Exception:
+    SystemMessage = None
+try:
     from claude_agent_sdk import CLIConnectionError
 except Exception:
     class CLIConnectionError(Exception):
@@ -301,11 +305,21 @@ def load_config():
     except Exception:
         pass
 
+def _atomic_write_json(path, data):
+    """Grava JSON de forma atomica: escreve em .tmp e faz os.replace().
+    Evita corromper o arquivo se o processo morrer no meio da escrita."""
+    tmp = f"{path}.{os.getpid()}.tmp"
+    with open(tmp, "w", encoding="utf-8") as f:
+        json.dump(data, f, ensure_ascii=False, indent=2)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
 def save_config(cfg):
     cfg_path = os.path.join(_HERE, "claude_web_config.json")
     try:
-        with open(cfg_path, "w", encoding="utf-8") as f:
-            json.dump(cfg, f, ensure_ascii=False, indent=2)
+        _atomic_write_json(cfg_path, cfg)
         load_config()
     except Exception:
         pass
@@ -423,8 +437,7 @@ def load_recents():
 
 def save_recents(paths):
     try:
-        with open(RECENTS_FILE, "w", encoding="utf-8") as f:
-            json.dump(paths[:MAX_RECENTS], f, ensure_ascii=False, indent=2)
+        _atomic_write_json(RECENTS_FILE, paths[:MAX_RECENTS])
     except Exception:
         pass
 
@@ -446,8 +459,7 @@ def save_transcripts(transcripts):
             # Nao salva itens de ferramenta/resultado — so o essencial pra leitura
             keep = [i for i in items if i.get("type") in ("user", "assistant", "sys", "error")]
             out[key] = keep[-MAX_TRANSCRIPT_ITEMS:]
-        with open(TRANSCRIPTS_FILE, "w", encoding="utf-8") as f:
-            json.dump(out, f, ensure_ascii=False, indent=2)
+        _atomic_write_json(TRANSCRIPTS_FILE, out)
     except Exception:
         pass
 
@@ -464,8 +476,7 @@ def load_session_meta():
 def save_session_meta(meta):
     """Persiste metadados de sessoes em disco."""
     try:
-        with open(SESSION_META_FILE, "w", encoding="utf-8") as f:
-            json.dump(meta, f, ensure_ascii=False, indent=2)
+        _atomic_write_json(SESSION_META_FILE, meta)
     except Exception:
         pass
 
@@ -485,8 +496,7 @@ def save_prompt_history(history):
         out = {}
         for key, items in history.items():
             out[key] = items[-MAX_PROMPT_HISTORY_ITEMS:]
-        with open(PROMPT_HISTORY_FILE, "w", encoding="utf-8") as f:
-            json.dump(out, f, ensure_ascii=False, indent=2)
+        _atomic_write_json(PROMPT_HISTORY_FILE, out)
     except Exception:
         pass
 
@@ -517,8 +527,7 @@ def load_weburls():
 
 def save_weburls(weburls):
     try:
-        with open(WEBURLS_FILE, "w", encoding="utf-8") as f:
-            json.dump(weburls, f, ensure_ascii=False, indent=2)
+        _atomic_write_json(WEBURLS_FILE, weburls)
     except Exception:
         pass
 
@@ -540,8 +549,7 @@ def save_project_ports(ports, manual_keys):
     try:
         data = dict(ports)
         data["_manual_keys"] = sorted(manual_keys)
-        with open(PORTS_FILE, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        _atomic_write_json(PORTS_FILE, data)
     except Exception:
         pass
 
@@ -618,8 +626,7 @@ def load_labels():
 
 def save_labels(labels):
     try:
-        with open(LABELS_FILE, "w", encoding="utf-8") as f:
-            json.dump(labels, f, ensure_ascii=False, indent=2)
+        _atomic_write_json(LABELS_FILE, labels)
     except Exception:
         pass
 
@@ -634,8 +641,7 @@ def load_usage():
 
 def save_usage(data):
     try:
-        with open(USAGE_FILE, "w", encoding="utf-8") as f:
-            json.dump(data, f, ensure_ascii=False, indent=2)
+        _atomic_write_json(USAGE_FILE, data)
     except Exception:
         pass
 
@@ -804,6 +810,24 @@ def record(key, ev):
     S.transcripts.setdefault(key, []).append(ev)
 
 
+_transcripts_dirty = False
+
+
+def mark_transcripts_dirty():
+    """Sinaliza que os transcripts mudaram; a escrita real e feita em lote
+    pelo _flush_transcripts_loop (debounce) — reduz I/O e risco de corrupcao."""
+    global _transcripts_dirty
+    _transcripts_dirty = True
+
+
+def flush_transcripts(force=False):
+    """Grava os transcripts em disco se houver mudanca pendente."""
+    global _transcripts_dirty
+    if _transcripts_dirty or force:
+        _transcripts_dirty = False
+        save_transcripts(S.transcripts)
+
+
 def emit(key, ev):
     """Guarda no historico do projeto E manda pra tela (marcando a aba)."""
     ev.setdefault("key", key)
@@ -811,7 +835,7 @@ def emit(key, ev):
     broadcast(ev)
     # Persiste em disco so para tipos que valem a pena guardar (nao tool/result intermediarios)
     if ev.get("type") in ("user", "assistant", "sys", "error"):
-        save_transcripts(S.transcripts)
+        mark_transcripts_dirty()
 
 
 def register_session_meta(key, cwd, name):
@@ -830,6 +854,19 @@ def touch_session_meta(key):
     """Atualiza last_active de uma sessao ao receber mensagem."""
     if key in S.session_meta:
         S.session_meta[key]["last_active"] = time.time()
+        save_session_meta(S.session_meta)
+
+
+def set_claude_session_id(key, uuid):
+    """Guarda o UUID real da sessao do Claude (CLI) para permitir `resume`
+    depois de reinicio do servidor/PC ou queda de conexao."""
+    if not uuid:
+        return
+    meta = S.session_meta.get(key)
+    if meta is None:
+        return
+    if meta.get("claude_session_id") != uuid:
+        meta["claude_session_id"] = uuid
         save_session_meta(S.session_meta)
 
 
@@ -1040,16 +1077,34 @@ async def run_send_antigravity(text, key, display_text=None):
     queue = client_state.get("queue")
     if queue:
         await queue.put((text, display_text))
-async def open_session(cwd, session_id=None, reset=False):
+async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
     try:
         if session_id is None:
             session_id = secrets.token_hex(6)
         key = f"{norm(cwd)}::{session_id}"
+        forking = bool(fork_claude_id)
+        # Fork: nova aba que herda o contexto de outra sessao sem alterar a original.
+        resume_id = fork_claude_id or S.session_meta.get(key, {}).get("claude_session_id")
+        resumed = bool(resume_id)
         opts = ClaudeAgentOptions(cwd=cwd, permission_mode=_sdk_mode_for_state(key),
                                   can_use_tool=make_can_use_tool(key),
-                                  disallowed_tools=["AskUserQuestion"])
+                                  disallowed_tools=["AskUserQuestion"],
+                                  resume=resume_id, fork_session=forking)
         client = ClaudeSDKClient(options=opts)
-        await client.connect()
+        try:
+            await client.connect()
+        except Exception as e:
+            if resume_id:
+                # jsonl da sessao pode ter sido apagado — tenta sem resume.
+                log.warning("resume falhou (%r); abrindo sessao nova", e)
+                resumed = False
+                opts = ClaudeAgentOptions(cwd=cwd, permission_mode=_sdk_mode_for_state(key),
+                                          can_use_tool=make_can_use_tool(key),
+                                          disallowed_tools=["AskUserQuestion"])
+                client = ClaudeSDKClient(options=opts)
+                await client.connect()
+            else:
+                raise
         S.clients[key] = client
         S.paths[key] = cwd
         S.busy[key] = False
@@ -1057,9 +1112,15 @@ async def open_session(cwd, session_id=None, reset=False):
             existing = S.transcripts.get(key)
             if not existing:
                 S.transcripts[key] = [{"type": "sys", "text": "Pronto. Pode mandar sua mensagem."}]
+            elif resumed:
+                # Sessao do Claude retomada de verdade — contexto preservado.
+                S.transcripts[key].append({"type": "sys", "text": "── sessão retomada (contexto preservado) ──"})
+                if len(existing) >= MAX_TRANSCRIPT_ITEMS:
+                    S.transcripts[key].append({"type": "sys",
+                        "text": f"(histórico visual limitado às últimas {MAX_TRANSCRIPT_ITEMS} mensagens — o Claude ainda tem o contexto completo)"})
             else:
-                # Historico restaurado do disco — adiciona separador de sessao
-                S.transcripts[key].append({"type": "sys", "text": "── sessão reiniciada ──"})
+                # Historico visual restaurado, mas o Claude comeca sem memoria da conversa.
+                S.transcripts[key].append({"type": "sys", "text": "── sessão reiniciada (novo contexto — Claude não lembra do anterior) ──"})
         name = proj_name_for_key(key)
         # atualiza recentes
         norm_cwd = norm(cwd)
@@ -1130,11 +1191,24 @@ async def _reconnect_client(key):
         except Exception:
             pass
     try:
+        resume_id = S.session_meta.get(key, {}).get("claude_session_id")
         opts = ClaudeAgentOptions(cwd=cwd, permission_mode=_sdk_mode_for_state(key),
                                   can_use_tool=make_can_use_tool(key),
-                                  disallowed_tools=["AskUserQuestion"])
+                                  disallowed_tools=["AskUserQuestion"],
+                                  resume=resume_id)
         client = ClaudeSDKClient(options=opts)
-        await client.connect()
+        try:
+            await client.connect()
+        except Exception as e:
+            if resume_id:
+                log.warning("resume falhou no reconnect (%r); sessao nova", e)
+                opts = ClaudeAgentOptions(cwd=cwd, permission_mode=_sdk_mode_for_state(key),
+                                          can_use_tool=make_can_use_tool(key),
+                                          disallowed_tools=["AskUserQuestion"])
+                client = ClaudeSDKClient(options=opts)
+                await client.connect()
+            else:
+                raise
         S.clients[key] = client
         return client
     except Exception:
@@ -1189,6 +1263,11 @@ async def run_send(text, key, display_text=None):
                         scan_url(txt, key)
         elif isinstance(msg, ResultMessage):
             cost = getattr(msg, "total_cost_usd", None)
+            set_claude_session_id(key, getattr(msg, "session_id", None))
+        elif SystemMessage and isinstance(msg, SystemMessage):
+            # init do CLI traz o session_id cedo (protege contra crash na 1a resposta)
+            if getattr(msg, "subtype", None) == "init":
+                set_claude_session_id(key, (getattr(msg, "data", None) or {}).get("session_id"))
 
     try:
         try:
@@ -1219,6 +1298,8 @@ async def run_send(text, key, display_text=None):
     finally:
         S.busy[key] = False
         S.current_tool.pop(key, None)
+        # Fim do turno — garante durabilidade do historico agora (nao espera o debounce)
+        flush_transcripts(force=True)
         broadcast({"type": "busy", "busy": False, "cost": cost, "key": key})
         # Acumula custo no historico
         if cost:
@@ -2021,8 +2102,7 @@ async def api_switch_model(request):
         except Exception:
             cfg = {}
         cfg["gemini_model"] = model
-        with open(cfg_path, "w", encoding="utf-8") as f:
-            json.dump(cfg, f, ensure_ascii=False, indent=2)
+        _atomic_write_json(cfg_path, cfg)
     except Exception:
         log.exception("erro ao salvar modelo gemini")
 
@@ -2570,6 +2650,32 @@ async def api_sessions_open(request):
     return JSONResponse({"ok": True})
 
 
+async def api_sessions_fork(request):
+    """Cria uma NOVA aba que herda o contexto de uma sessao existente (fork),
+    sem alterar a original. Util para testar um caminho diferente da conversa."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    if not key or "::" not in key:
+        return JSONResponse({"error": "key invalido"}, status_code=400)
+    src_claude_id = S.session_meta.get(key, {}).get("claude_session_id")
+    if not src_claude_id:
+        return JSONResponse({"error": "Esta sessão ainda não tem contexto do Claude para ramificar."}, status_code=400)
+    path_norm, _ = key.rsplit("::", 1)
+    path = S.session_meta.get(key, {}).get("path") or path_norm
+    # Nova aba com session_id proprio; copia o transcript visual pra continuidade.
+    new_session_id = secrets.token_hex(6)
+    new_key = f"{norm(path)}::{new_session_id}"
+    src_items = S.transcripts.get(key, [])
+    S.transcripts[new_key] = list(src_items) + [
+        {"type": "sys", "text": "── ramificação (fork) desta conversa ──"}]
+    import asyncio
+    asyncio.create_task(open_session(path, session_id=new_session_id,
+                                     reset=True, fork_claude_id=src_claude_id))
+    return JSONResponse({"ok": True, "key": new_key})
+
+
 async def api_sessions_delete(request):
     """Remove uma sessão do histórico (transcripts + meta)."""
     if not authed(request):
@@ -2628,6 +2734,7 @@ routes = [
     Route("/api/last_saved", api_last_saved, methods=["GET"]),
     Route("/api/sessions", api_sessions, methods=["GET"]),
     Route("/api/sessions/open", api_sessions_open, methods=["POST"]),
+    Route("/api/sessions/fork", api_sessions_fork, methods=["POST"]),
     Route("/api/sessions/delete", api_sessions_delete, methods=["POST"]),
     Mount("/assets", StaticFiles(directory=os.path.join(_HERE, "static", "assets"))),
 ]
@@ -2648,8 +2755,7 @@ def save_open_tabs():
             {"path": path, "key": key}
             for key, path in S.paths.items()
         ]
-        with open(cfg_path, "w", encoding="utf-8") as f:
-            json.dump(cfg, f, ensure_ascii=False, indent=2)
+        _atomic_write_json(cfg_path, cfg)
         _last_saved_at = _dt.datetime.now().isoformat(timespec="seconds")
         log.debug(f"estado salvo: {len(S.paths)} abas")
     except Exception:
@@ -2694,19 +2800,40 @@ async def _autosave_loop():
             log.exception("erro no autosave")
 
 
+async def _flush_transcripts_loop():
+    """Grava transcripts pendentes a cada 2s (debounce) — agrupa varias mensagens
+    numa unica escrita em disco em vez de salvar a cada evento."""
+    import asyncio
+    while True:
+        await asyncio.sleep(2)
+        try:
+            flush_transcripts()
+        except Exception:
+            log.exception("erro no flush de transcripts")
+
+
 @asynccontextmanager
 async def lifespan(app):
     import asyncio
     await restore_open_tabs()
     task = asyncio.create_task(_autosave_loop())
+    flush_task = asyncio.create_task(_flush_transcripts_loop())
     try:
         yield
     finally:
         task.cancel()
+        flush_task.cancel()
+        for t in (task, flush_task):
+            try:
+                await t
+            except asyncio.CancelledError:
+                pass
+        # Garante que nenhum transcript pendente se perca no shutdown
         try:
-            await task
-        except asyncio.CancelledError:
-            pass
+            flush_transcripts(force=True)
+            save_open_tabs()
+        except Exception:
+            log.exception("erro no flush final")
 
 app = Starlette(routes=routes, lifespan=lifespan)
 
@@ -2825,7 +2952,15 @@ def main():
         webbrowser.open(local)
     except Exception:
         pass
-    uvicorn.run(app, host="0.0.0.0", port=PORT, log_level="warning")
+    # Modo dev: `python claude_web.py --reload` (ou env CLAUDE_WEB_RELOAD=1)
+    # recarrega o servidor sozinho ao salvar o .py — sem fechar/reabrir o .bat.
+    reload = ("--reload" in sys.argv) or bool(os.environ.get("CLAUDE_WEB_RELOAD"))
+    if reload:
+        print(" [modo dev: --reload ligado — o servidor reinicia ao salvar]\n")
+        uvicorn.run("claude_web:app", host="0.0.0.0", port=PORT,
+                    log_level="warning", reload=True)
+    else:
+        uvicorn.run(app, host="0.0.0.0", port=PORT, log_level="warning")
 
 
 if __name__ == "__main__":

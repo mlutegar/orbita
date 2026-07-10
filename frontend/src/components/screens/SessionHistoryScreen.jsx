@@ -71,6 +71,19 @@ export default function SessionHistoryScreen({ active }) {
     setOpeningKey(null)
   }
 
+  async function forkSession(key) {
+    setOpeningKey(key)
+    try {
+      const r = await api('/api/sessions/fork', { key })
+      const d = await r.json()
+      if (d.error) { alert(d.error); setOpeningKey(null); return }
+      dispatch({ type: 'SET_SCREEN', screen: 'chat' })
+    } catch (e) {
+      setError('Erro ao ramificar: ' + e.message)
+    }
+    setOpeningKey(null)
+  }
+
   async function deleteSession(key) {
     const s = sessions.find(s => s.key === key)
     if (!confirm(`Apagar esta sessão?\n\n"${s?.last_msg?.slice(0, 80) || 'sessão sem mensagens'}"\n\nEsta ação não pode ser desfeita.`)) return
@@ -200,6 +213,14 @@ export default function SessionHistoryScreen({ active }) {
                   {openingKey === s.key ? '⏳ Abrindo...' : '↩ Reabrir sessão'}
                 </button>
               )}
+              <button
+                onClick={() => forkSession(s.key)}
+                disabled={openingKey === s.key}
+                style={{ background: 'var(--card2)', padding: '8px 12px', fontSize: '13px' }}
+                title="Ramificar (fork): abre uma nova aba herdando o contexto, sem mexer nesta"
+              >
+                ⑂
+              </button>
               {!s.is_open && (
                 <button
                   onClick={() => deleteSession(s.key)}
