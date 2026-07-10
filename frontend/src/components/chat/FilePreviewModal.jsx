@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react'
 import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import { useApp } from '../../context/AppContext'
 import { T } from '../../api'
 
@@ -78,7 +79,7 @@ export default function FilePreviewModal() {
           {!loading && !error && content && (
             isMarkdown ? (
               <div className="modal-markdown">
-                <ReactMarkdown>{content}</ReactMarkdown>
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
               </div>
             ) : isCode ? (
               <Suspense fallback={<pre className="modal-plaintext">{content}</pre>}>
