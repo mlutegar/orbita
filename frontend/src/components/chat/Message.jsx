@@ -2,6 +2,7 @@ import React, { useState, forwardRef, memo, lazy, Suspense } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useApp } from '../../context/AppContext'
+import { useUiActions } from '../../context/UiActionsContext'
 import { T } from '../../api'
 
 // Carregado sob demanda: a lib de syntax highlighting é o maior peso do bundle.
@@ -81,6 +82,7 @@ const mdComponents = {
 
 // ── Botões de ação para arquivos (download + preview) ────────────────────────
 function FileActions({ filePath, tabKey, toolName }) {
+  const { invoke } = useUiActions()
   if (!filePath || !tabKey) return null
   const fileName = filePath.replace(/\\/g, '/').split('/').pop()
   const downloadUrl = `/api/download?key=${encodeURIComponent(tabKey)}&path=${encodeURIComponent(filePath)}&t=${encodeURIComponent(T)}`
@@ -92,7 +94,7 @@ function FileActions({ filePath, tabKey, toolName }) {
       <span className="file-action-name">{icon} {fileName}</span>
       <button
         className="file-action-btn preview-btn"
-        onClick={() => window.__openFilePreview && window.__openFilePreview(filePath, tabKey, fileName)}
+        onClick={() => invoke('openFilePreview', filePath, tabKey, fileName)}
         title="Visualizar arquivo"
       >
         👁

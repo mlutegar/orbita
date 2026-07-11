@@ -1,6 +1,7 @@
 import React, { useRef } from 'react'
 import { useApp } from '../context/AppContext'
 import useNav from '../hooks/useNav'
+import { withShortcut } from '../hooks/shortcuts'
 
 /**
  * Sidebar vertical (desktop) — substitui a bottom-nav em telas ≥900px.
@@ -64,7 +65,7 @@ export default function Sidebar() {
             title={sseDisconnected ? 'Desconectado' : 'Conectado'}
           />
         )}
-        <button className="sb-toggle" onClick={toggle} title={collapsed ? 'Expandir (Ctrl+B)' : 'Recolher (Ctrl+B)'}>
+        <button className="sb-toggle" onClick={toggle} title={withShortcut(collapsed ? 'Expandir' : 'Recolher', 'toggleSidebar')}>
           {collapsed ? '»' : '«'}
         </button>
       </div>
@@ -100,9 +101,20 @@ export default function Sidebar() {
           {badge > 0 && <span className={badgeClass}>{badge}</span>}
         </button>
 
-        <button className="sb-btn" onClick={newTab} data-tip="Nova aba" title="Nova aba (Ctrl+T)">
+        <button className="sb-btn" onClick={newTab} data-tip="Nova aba" title={withShortcut('Nova aba', 'newTab')}>
           <span className="sb-icon">＋</span>
           <span className="sb-label">Nova</span>
+        </button>
+
+        <button
+          className={'sb-btn' + (screen === 'terminal' ? ' active' : '')}
+          onClick={() => dispatch({ type: 'SET_SCREEN', screen: 'terminal' })}
+          disabled={!activeKey}
+          data-tip="Terminal"
+          title="Terminal do projeto"
+        >
+          <span className="sb-icon">🖥{activeTab?.termRunning ? '●' : ''}</span>
+          <span className="sb-label">Terminal</span>
         </button>
       </div>
 

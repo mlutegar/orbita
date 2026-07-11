@@ -1,8 +1,8 @@
-import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react'
+import React, { useEffect, useRef, useState, useCallback, useMemo, forwardRef, useImperativeHandle } from 'react'
 import { useApp } from '../../context/AppContext'
 import Message from './Message'
 
-export default function MessageLog() {
+const MessageLog = forwardRef(function MessageLog(props, apiRef) {
   const { state } = useApp()
   const { activeKey, tabs } = state
   const logRef = useRef(null)
@@ -59,6 +59,12 @@ export default function MessageLog() {
     pinnedRef.current = false
     setNavIndex(pos)
   }, [])
+
+  // Expõe navegação para componentes externos (ex.: PromptJumpPanel)
+  useImperativeHandle(apiRef, () => ({
+    jumpToUserMsg: (pos) => navigateToUserMsg(pos),
+    userMsgCount: () => userMsgIndices.length,
+  }), [navigateToUserMsg, userMsgIndices.length])
 
   // Vai para a mensagem anterior
   const goToPrevUserMsg = useCallback(() => {
@@ -212,4 +218,6 @@ export default function MessageLog() {
       )}
     </div>
   )
-}
+})
+
+export default MessageLog

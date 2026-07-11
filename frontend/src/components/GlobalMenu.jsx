@@ -1,48 +1,149 @@
-import React from 'react'
+import React, { useEffect, useRef } from 'react'
 import { useApp } from '../context/AppContext'
+import { useUiActions } from '../context/UiActionsContext'
+import { T } from '../api'
 import useSwipeClose from '../hooks/useSwipeClose'
 import useInstallPrompt from '../hooks/useInstallPrompt'
+import useChatActions from '../hooks/useChatActions'
 
 /**
- * Menu global (☰) para as telas fora do chat.
- * Na tela de chat, quem renderiza o menu (rico, com ações da aba) é a própria
- * ChatScreen — por isso aqui só mostramos quando screen !== 'chat'.
+ * Menu único do app (☰) — vale para todas as telas (desktop e mobile).
+ * Reúne, num só lugar:
+ *  - Ações da aba ativa (Terminal, URL do front, modelo, interromper, limpar,
+ *    exportar, fechar) — antes viviam num bottom-sheet da ChatScreen.
+ *  - Navegação (Projetos, Sessões, Prompts).
+ *  - Sistema (Uso/custo, Portas, Configurações, Instalar).
+ *
+ * Itens que já existem de forma persistente na Sidebar (desktop) e na BottomNav
+ * (mobile) — "Todas as abas", "Nova aba" — NÃO se repetem aqui. "Tema" só aparece
+ * no mobile (no desktop ele já fica na Sidebar).
+ *
+ * Acessibilidade: role="menu", Esc fecha, foco inicial no 1º item e navegação
+ * com ↑/↓ (com wrap) entre os itens.
  */
 export default function GlobalMenu() {
   const { state, dispatch } = useApp()
-  const { menuOpen, screen, theme } = state
+  const { menuOpen, screen, theme, backend, geminiModel } = state
   const { canInstall, promptInstall } = useInstallPrompt()
+  const { invoke } = useUiActions()
+  const { activeKey, activeTab, closeTab, clearChat, interrupt } = useChatActions()
 
   const close = () => dispatch({ type: 'SET_MENU', open: false })
   const swipe = useSwipeClose(close)
+  const sheetRef = useRef(null)
 
-  if (!menuOpen || screen === 'chat') return null
+  // Esc fecha + foco inicial no primeiro item ao abrir.
+  useEffect(() => {
+    if (!menuOpen) return
+    const onKey = e => {
+      if (e.key === 'Escape') { e.preventDefault(); close() }
+    }
+    window.addEventListener('keydown', onKey)
+    const t = setTimeout(() => {
+      sheetRef.current?.querySelector('.menu-item')?.focus()
+    }, 20)
+    return () => { window.removeEventListener('keydown', onKey); clearTimeout(t) }
+  }, [menuOpen]) // eslint-disable-line react-hooks/exhaustive-deps
 
-  const go = screen => { close(); dispatch({ type: 'SET_SCREEN', screen }) }
-  const openUsage = () => { close(); window.__openUsage?.() }
+  if (!menuOpen) return null
+
+  // Navegação por teclado entre os itens do menu (setas, com wrap).
+  const onMenuKeyDown = e => {
+    if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp') return
+    e.preventDefault()
+    const items = [...(sheetRef.current?.querySelectorAll('.menu-item') || [])]
+    if (!items.length) return
+    const i = items.indexOf(document.activeElement)
+    const dir = e.key === 'ArrowDown' ? 1 : -1
+    const next = (i + dir + items.length) % items.length
+    items[next].focus()
+  }
+
+  const go = target => { close(); dispatch({ type: 'SET_SCREEN', screen: target }) }
+  const openUsage = () => { close(); invoke('openUsage') }
   const toggleTheme = () => dispatch({ type: 'SET_THEME', theme: theme === 'light' ? 'dark' : 'light' })
   const install = () => { close(); promptInstall() }
+  // A UI de edição de URL e o model-picker vivem na ChatScreen — garanta que ela
+  // esteja visível antes de disparar o handler.
+  const editFrontUrl = () => { close(); dispatch({ type: 'SET_SCREEN', screen: 'chat' }); invoke('openFrontUrlEdit') }
+  const openModelPicker = () => { close(); dispatch({ type: 'SET_SCREEN', screen: 'chat' }); invoke('openModelPicker') }
+
+  const weburl = activeTab?.weburl || null
+  const hasTab = !!activeKey && !!activeTab
+  // Marca o item da tela atual como ativo.
+  const cls = target => 'menu-item' + (screen === target ? ' menu-item--active' : '')
 
   return (
     <div className="menu-overlay" onClick={close}>
-      <div className="menu-sheet" onClick={e => e.stopPropagation()} {...swipe}>
+      <div
+        className="menu-sheet"
+        ref={sheetRef}
+        role="menu"
+        aria-label="Menu do aplicativo"
+        onKeyDown={onMenuKeyDown}
+        onClick={e => e.stopPropagation()}
+        {...swipe}
+      >
         <div className="menu-handle" />
 
-        <div className="menu-section-title">Ir para</div>
-        <button className="menu-item" onClick={() => go('picker')}>📂 Projetos</button>
-        <button className="menu-item" onClick={() => go('overview')}>⊞ Todas as abas</button>
-        <button className="menu-item" onClick={() => go('session_history')}>📚 Sessões anteriores</button>
-        <button className="menu-item" onClick={() => go('prompt_history')}>📜 Histórico de prompts</button>
+        {/* ── Ações da aba ativa ──────────────────────────────── */}
+        {hasTab && (
+          <>
+            <div className="menu-section-title">Aba</div>
+            <button className={cls('terminal')} role="menuitem" onClick={() => go('terminal')}>
+              🖥 Terminal do projeto {activeTab?.termRunning ? '● ' : ''}
+            </button>
+            {weburl && (
+              <a className="menu-item" role="menuitem" href={weburl} target="_blank" rel="noopener" onClick={close}>
+                🌐 Abrir front-end
+              </a>
+            )}
+            <button className="menu-item" role="menuitem" onClick={editFrontUrl}>
+              {weburl ? '✏️ Editar URL do front' : '📌 Definir URL do front'}
+            </button>
+            {backend === 'antigravity' && (
+              <button className="menu-item" role="menuitem" onClick={openModelPicker}>
+                ✦ Trocar modelo ({geminiModel?.replace('gemini-', 'G').replace(/-/g, ' ')})
+              </button>
+            )}
+            <button className="menu-item menu-item--warn" role="menuitem" onClick={() => { close(); interrupt() }}>
+              ■ Interromper Claude
+            </button>
+            <button className="menu-item" role="menuitem" onClick={() => { close(); clearChat() }}>
+              🧹 Limpar conversa
+            </button>
+            <a
+              className="menu-item"
+              role="menuitem"
+              href={`/api/export?key=${encodeURIComponent(activeKey)}&t=${encodeURIComponent(T)}`}
+              download
+              onClick={close}
+            >
+              📤 Exportar conversa (.md)
+            </a>
+            <button className="menu-item menu-item--danger" role="menuitem" onClick={() => { close(); closeTab() }}>
+              ✕ Fechar esta aba
+            </button>
+          </>
+        )}
 
+        {/* ── Navegação ───────────────────────────────────────── */}
+        <div className="menu-section-title">Ir para</div>
+        <button className={cls('picker')} role="menuitem" onClick={() => go('picker')}>📂 Projetos</button>
+        <button className={cls('session_history')} role="menuitem" onClick={() => go('session_history')}>📚 Sessões anteriores</button>
+        <button className={cls('prompt_history')} role="menuitem" onClick={() => go('prompt_history')}>📜 Histórico de prompts</button>
+
+        {/* ── Sistema ─────────────────────────────────────────── */}
         <div className="menu-section-title">Sistema</div>
-        <button className="menu-item" onClick={openUsage}>💰 Ver uso / custo</button>
-        <button className="menu-item" onClick={() => go('ports')}>🔌 Portas</button>
-        <button className="menu-item" onClick={() => go('settings')}>⚙️ Configurações</button>
-        <button className="menu-item" onClick={toggleTheme}>
+        <button className="menu-item" role="menuitem" onClick={openUsage}>💰 Ver uso / custo</button>
+        <button className={cls('ports')} role="menuitem" onClick={() => go('ports')}>🔌 Portas</button>
+        <button className={cls('settings')} role="menuitem" onClick={() => go('settings')}>⚙️ Configurações</button>
+        {/* Tema: só no mobile (no desktop já está na Sidebar). */}
+        <button className="menu-item menu-item--mobile-only" role="menuitem" onClick={toggleTheme}>
           {theme === 'light' ? '🌙 Tema escuro' : '☀️ Tema claro'}
         </button>
         {canInstall && (
-          <button className="menu-item" onClick={install}>📲 Instalar app</button>
+          <button className="menu-item" role="menuitem" onClick={install}>📲 Instalar app</button>
         )}
       </div>
     </div>

@@ -1,24 +1,75 @@
 import { useEffect } from 'react'
 import { useApp } from '../context/AppContext'
+import { api } from '../api'
 
 /**
  * Atalhos de teclado (desktop):
- *   Ctrl/Cmd+B      → colapsar/expandir a sidebar
- *   Ctrl/Cmd+T      → nova aba
- *   Ctrl/Cmd+1..9   → trocar para a N-ésima aba
+ *   Ctrl/Cmd+B          → colapsar/expandir a sidebar
+ *   Ctrl/Cmd+T          → nova aba
+ *   Ctrl/Cmd+1..9       → trocar para a N-ésima aba
+ *   Ctrl+Tab            → próxima aba   |  Ctrl+Shift+Tab → aba anterior
+ *   Alt+P               → ligar/desligar Plan mode
+ *   Esc                 → interromper (quando a aba está ocupada)
+ *
+ * As definições/labels dos atalhos ficam em ./shortcuts.js.
  */
 export default function useKeyboardShortcuts() {
   const { state, dispatch } = useApp()
 
   useEffect(() => {
     function onKey(e) {
+      const k = e.key.toLowerCase()
+      const activeKey = state.activeKey
+
+      // ── Esc → interromper (sem modificador) ────────────────────────────
+      // (o menu, quando aberto, trata o Esc por conta própria — não interrompe)
+      if (e.key === 'Escape') {
+        if (state.menuOpen) return
+        if (activeKey && state.tabs[activeKey]?.busy) {
+          e.preventDefault()
+          api('/api/interrupt', { key: activeKey }).catch(() => {})
+        }
+        return
+      }
+
+      // ── Alt+P → toggle Plan mode ───────────────────────────────────────
+      if (e.altKey && !e.ctrlKey && !e.metaKey && k === 'p') {
+        if (!activeKey) return
+        e.preventDefault()
+        const on = !(state.tabs[activeKey]?.planOn)
+        dispatch({ type: 'SET_PLAN', key: activeKey, on })
+        api('/api/plan', { key: activeKey, on }).catch(() => {})
+        return
+      }
+
+      // ── Ctrl/Cmd+Tab → próxima/anterior aba ────────────────────────────
+      if ((e.ctrlKey || e.metaKey) && e.key === 'Tab') {
+        const order = state.tabOrder
+        const n = order.length
+        if (n < 2) return
+        e.preventDefault()
+        const i = Math.max(0, order.indexOf(activeKey))
+        const next = e.shiftKey ? (i - 1 + n) % n : (i + 1) % n
+        dispatch({ type: 'SWITCH_TAB', key: order[next] })
+        return
+      }
+
       const mod = e.ctrlKey || e.metaKey
       if (!mod) return
-      const k = e.key.toLowerCase()
 
       if (k === 'b') {
         e.preventDefault()
         dispatch({ type: 'SET_SIDEBAR' })
+        return
+      }
+      if (k === 'k') {
+        e.preventDefault()
+        dispatch({ type: 'SET_MENU', open: !state.menuOpen })
+        return
+      }
+      if (e.key === ',') {
+        e.preventDefault()
+        dispatch({ type: 'SET_SCREEN', screen: 'settings' })
         return
       }
       if (k === 't') {
@@ -38,5 +89,5 @@ export default function useKeyboardShortcuts() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [state.tabOrder]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [state.tabOrder, state.activeKey, state.tabs, state.menuOpen]) // eslint-disable-line react-hooks/exhaustive-deps
 }

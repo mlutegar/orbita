@@ -7,13 +7,17 @@ import QuickPromptsBar from '../chat/QuickPromptsBar'
 import StagedFileChip from '../chat/StagedFileChip'
 import InputBar from '../chat/InputBar'
 import useSwipeClose from '../../hooks/useSwipeClose'
+import { withShortcut } from '../../hooks/shortcuts'
 import PortConflictBanner from '../chat/PortConflictBanner'
 import ProjectPortsBar from '../chat/ProjectPortsBar'
 import FilePreviewModal from '../chat/FilePreviewModal'
 import SessionFilesPanel from '../chat/SessionFilesPanel'
 import PipelineStatusBar from '../chat/PipelineStatusBar'
 import SuggestionsPanel from '../chat/SuggestionsPanel'
+import PromptJumpPanel from '../chat/PromptJumpPanel'
 import { parseSuggestions } from '../../utils/parseSuggestions'
+import useChatActions from '../../hooks/useChatActions'
+import { useUiActions } from '../../context/UiActionsContext'
 
 const GEMINI_MODELS = [
   { value: 'gemini-2.0-flash',          label: 'Gemini 2.0 Flash',         sub: 'rápido · $0,075/M' },
@@ -29,32 +33,31 @@ export default function ChatScreen({ active }) {
   const { activeKey, tabs, tabOrder, autoOn, autoLevel, backend, geminiModel } = state
   const [editingUrl, setEditingUrl] = useState(false)
   const [urlDraft, setUrlDraft] = useState('')
-  const menuOpen = state.menuOpen
   const [modeOpen, setModeOpen] = useState(false)
-  const menuSwipe = useSwipeClose(() => dispatch({ type: 'SET_MENU', open: false }))
   const modeSwipe = useSwipeClose(() => setModeOpen(false))
   const [modelPickerOpen, setModelPickerOpen] = useState(false)
   const [switchingModel, setSwitchingModel] = useState(false)
+  const [promptsOpen, setPromptsOpen] = useState(false)
+  const logRef = useRef(null)
   const urlInputRef = useRef(null)
   const activeTab = activeKey ? tabs[activeKey] : null
+
+  // Lista dos prompts enviados pelo usuário nesta conversa (para o painel de pulo).
+  // `pos` acompanha a ordem dos itens type==='user', igual ao userMsgIndices do MessageLog.
+  const userPrompts = React.useMemo(() => {
+    const out = []
+    let pos = 0
+    for (const it of (activeTab?.items || [])) {
+      if (it.type === 'user') { out.push({ pos, text: it.text || '' }); pos++ }
+    }
+    return out
+  }, [activeTab?.items])
   const planOn = activeTab?.planOn ?? false
   const pipeline = activeTab?.pipeline
 
-  // ── Fechar aba ──────────────────────────────────────────────────────────
-  function closeTab() {
-    if (!activeTab) return
-    if (activeTab.busy && !confirm('O Claude ainda está trabalhando. Fechar mesmo assim?')) return
-    api('/api/close', { key: activeKey }).catch(() => {})
-  }
-
-  function newTab() {
-    dispatch({ type: 'SET_OPENING_NEW', value: true })
-    dispatch({ type: 'SET_SCREEN', screen: 'picker' })
-  }
-
-  function openUsage() {
-    if (window.__openUsage) window.__openUsage()
-  }
+  // Ações da aba compartilhadas com o menu global unificado.
+  const { interrupt } = useChatActions()
+  const { register } = useUiActions()
 
   function togglePlan() {
     if (!activeKey) return
@@ -67,24 +70,6 @@ export default function ChatScreen({ active }) {
     const on = level !== 'perguntar'
     dispatch({ type: 'SET_AUTO', on, level })
     api('/api/auto', { level })
-  }
-
-  function clearChat() {
-    if (!activeTab) return
-    if (!confirm('Limpar a conversa desta aba? O Claude vai esquecer o histórico deste projeto.')) return
-    const updated = { ...activeTab, permId: null, busy: false }
-    dispatch({ type: 'UPSERT_TAB', tab: { ...updated, items: [{ type: 'sys', text: '🧹 limpando...' }] } })
-    api('/api/clear', { key: activeKey }).catch(() => {})
-  }
-
-  function interrupt() {
-    if (!activeTab) return
-    if (activeTab.permId) {
-      dispatch({ type: 'UPSERT_TAB', tab: { ...activeTab, permId: null } })
-    }
-    const it = { type: 'sys', text: '⏹ parando...' }
-    dispatch({ type: 'UPSERT_TAB', tab: { ...activeTab, items: [...(activeTab.items || []), it] } })
-    api('/api/interrupt', { key: activeKey }).catch(() => {})
   }
 
   // ── Pipeline: ativar plan mode quando pipeline inicia ───────────────────
@@ -200,6 +185,11 @@ export default function ChatScreen({ active }) {
     setTimeout(() => urlInputRef.current?.focus(), 50)
   }
 
+  // Expõe ações com UI local (edição de URL e troca de modelo) para o menu
+  // global unificado, via registro explícito (useUiActions).
+  useEffect(() => register('openFrontUrlEdit', openUrlEdit), [register, weburl]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => register('openModelPicker', () => setModelPickerOpen(true)), [register])
+
   async function saveUrl() {
     const url = urlDraft.trim()
     if (!activeTab) return
@@ -207,8 +197,6 @@ export default function ChatScreen({ active }) {
     dispatch({ type: 'UPSERT_TAB', tab: { ...activeTab, weburl: url || null } })
     await api('/api/weburl', { key: activeKey, url })
   }
-
-  function closeMenu() { dispatch({ type: 'SET_MENU', open: false }) }
 
   async function switchModel(model) {
     if (!activeTab || switchingModel) return
@@ -294,12 +282,22 @@ export default function ChatScreen({ active }) {
               </a>
             )}
 
+            {/* Botão "Meus prompts" — lista/pesquisa dos prompts desta conversa */}
+            <button
+              className="mode-chip"
+              onClick={() => setPromptsOpen(true)}
+              title="Meus prompts nesta conversa"
+              disabled={userPrompts.length === 0}
+              style={{ marginLeft: 'auto', opacity: userPrompts.length === 0 ? 0.45 : 1 }}
+            >
+              📝{userPrompts.length > 0 ? ` ${userPrompts.length}` : ''}
+            </button>
+
             {/* Botão de Modo (Plan/Auto) — compacto, abre mini-sheet */}
             <button
               className="mode-chip"
               onClick={() => setModeOpen(true)}
-              title="Modo de permissão / Plan"
-              style={{ marginLeft: 'auto' }}
+              title={withShortcut('Modo de permissão / Plan', 'togglePlan')}
             >
               {planOn
                 ? '📋 Plan'
@@ -315,7 +313,7 @@ export default function ChatScreen({ active }) {
               <button
                 className="icon-btn amber-btn"
                 onClick={interrupt}
-                title="Interromper"
+                title={withShortcut('Interromper', 'interrupt')}
                 style={{ fontSize: '16px' }}
               >■</button>
             )}
@@ -332,6 +330,7 @@ export default function ChatScreen({ active }) {
             <button
               className="menu-item"
               onClick={() => { togglePlan(); setModeOpen(false) }}
+              title={withShortcut('Plan mode', 'togglePlan')}
             >
               📋 {planOn ? 'Desligar Plan mode' : 'Ligar Plan mode (só ler/planejar)'}
             </button>
@@ -358,81 +357,16 @@ export default function ChatScreen({ active }) {
         </div>
       )}
 
-      {/* ── Bottom-sheet de opções ─────────────────────────────────────── */}
-      {menuOpen && (
-        <div className="menu-overlay" onClick={closeMenu}>
-          <div className="menu-sheet" onClick={e => e.stopPropagation()} {...menuSwipe}>
-            <div className="menu-handle" />
-
-            {weburl ? (
-              <a className="menu-item" href={weburl} target="_blank" rel="noopener">
-                🌐 Abrir front-end
-              </a>
-            ) : null}
-            <button className="menu-item" onClick={() => { closeMenu(); openUrlEdit() }}>
-              {weburl ? '✏️ Editar URL do front' : '📌 Definir URL do front'}
-            </button>
-
-            {backend === 'antigravity' && (
-              <>
-                <div className="menu-section-title">Gemini</div>
-                <button className="menu-item" onClick={() => { closeMenu(); setModelPickerOpen(true) }}>
-                  ✦ Trocar modelo ({geminiModel?.replace('gemini-', 'G').replace(/-/g, ' ')})
-                </button>
-              </>
-            )}
-
-            <div className="menu-section-title">Aba</div>
-            <button
-              className="menu-item"
-              onClick={() => { closeMenu(); dispatch({ type: 'SET_SCREEN', screen: 'terminal' }) }}
-            >
-              🖥 Terminal do projeto {activeTab?.termRunning ? '● ' : ''}
-            </button>
-            <button className="menu-item" onClick={() => { closeMenu(); newTab() }}>
-              ＋ Nova aba
-            </button>
-            <button
-              className="menu-item"
-              onClick={() => { closeMenu(); dispatch({ type: 'SET_SCREEN', screen: 'session_history' }) }}
-            >
-              📚 Sessões anteriores
-            </button>
-            <button
-              className="menu-item"
-              onClick={() => { closeMenu(); dispatch({ type: 'SET_SCREEN', screen: 'prompt_history' }) }}
-            >
-              📜 Histórico de prompts
-            </button>
-            <button className="menu-item" onClick={() => { closeMenu(); openUsage() }}>
-              💰 Ver uso / custo
-            </button>
-
-            <div className="menu-section-title">Ações</div>
-            <button className="menu-item menu-item--warn" onClick={() => { closeMenu(); interrupt() }}>
-              ■ Interromper Claude
-            </button>
-            <button className="menu-item" onClick={() => { closeMenu(); clearChat() }}>
-              🧹 Limpar conversa
-            </button>
-            {activeKey && (
-              <a
-                className="menu-item"
-                href={`/api/export?key=${encodeURIComponent(activeKey)}&t=${encodeURIComponent(T)}`}
-                download
-                onClick={closeMenu}
-              >
-                📤 Exportar conversa (.md)
-              </a>
-            )}
-            {activeTab && (
-              <button className="menu-item menu-item--danger" onClick={() => { closeMenu(); closeTab() }}>
-                ✕ Fechar esta aba
-              </button>
-            )}
-          </div>
-        </div>
+      {/* ── Painel "Meus prompts" (lista/pesquisa da conversa atual) ────── */}
+      {promptsOpen && (
+        <PromptJumpPanel
+          prompts={userPrompts}
+          onJump={(pos) => logRef.current?.jumpToUserMsg(pos)}
+          onClose={() => setPromptsOpen(false)}
+        />
       )}
+
+      {/* Menu unificado (☰) agora vive em GlobalMenu.jsx — inclui as ações da aba. */}
 
       {/* ── Model picker sheet (Gemini) ────────────────────────────────── */}
       {modelPickerOpen && (
@@ -471,7 +405,7 @@ export default function ChatScreen({ active }) {
       <ProjectPortsBar />
       <PortConflictBanner />
       <SessionFilesPanel />
-      <MessageLog />
+      <MessageLog ref={logRef} />
       <PermissionPanel />
       <SuggestionsPanel
         onImplement={pipelineImplementSelected}
