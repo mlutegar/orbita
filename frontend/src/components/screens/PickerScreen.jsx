@@ -1,9 +1,11 @@
 import React, { useState, useEffect } from 'react'
 import { useApp } from '../../context/AppContext'
+import { useUiActions } from '../../context/UiActionsContext'
 import { api, apiFetch, T } from '../../api'
 
 export default function PickerScreen({ active }) {
   const { state, dispatch } = useApp()
+  const { invoke } = useUiActions()
   const { folders, activeKey, tabs, openingNew } = state
   const [search, setSearch] = useState('')
   const [customPath, setCustomPath] = useState('')
@@ -114,7 +116,7 @@ export default function PickerScreen({ active }) {
   }
 
   function openUsage() {
-    if (window.__openUsage) window.__openUsage()
+    invoke('openUsage')
   }
 
   const hasActive = activeKey && tabs[activeKey]
