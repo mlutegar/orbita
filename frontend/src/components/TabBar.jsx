@@ -4,6 +4,7 @@ import { GROUP_COLORS } from '../context/AppContext'
 import { api, formatCost } from '../api'
 import { haptic } from '../utils/haptics'
 import useSwipeClose from '../hooks/useSwipeClose'
+import useTabActions from '../hooks/useTabActions'
 
 // ── Badge de modelo ────────────────────────────────────────────────────────
 const MODEL_META = {
@@ -72,6 +73,11 @@ export default function TabBar() {
   // Action sheet mobile (long-press numa aba): key da aba alvo, ou null
   const [actionKey, setActionKey] = useState(null)
   const actionSwipe = useSwipeClose(() => setActionKey(null))
+  // Aba "armada" pelo long-press (feedback visual antes de soltar/arrastar)
+  const [armedKey, setArmedKey] = useState(null)
+
+  // Ações de aba unificadas (fecha/limpa/terminal/duplica/exporta) por key.
+  const { closeTab, clearChat: clearTab, openTerminal, duplicateTab, exportUrl } = useTabActions()
 
   const [dragOverGroupId, setDragOverGroupId] = useState(null)
 
@@ -175,31 +181,9 @@ export default function TabBar() {
     dispatch({ type: 'SWITCH_TAB', key })
   }
 
-  function closeTab(key) {
-    const tb = tabs[key]
-    if (!tb) return
-    if (tb.busy && !confirm('Esta aba está ocupada (Claude trabalhando). Fechar mesmo assim?')) return
-    api('/api/close', { key }).catch(() => {})
-  }
-
   function newTab() {
     dispatch({ type: 'SET_OPENING_NEW', value: true })
     dispatch({ type: 'SET_SCREEN', screen: 'picker' })
-  }
-
-  // Limpa o histórico de uma aba arbitrária (espelha useChatActions.clearChat).
-  function clearTab(key) {
-    const tb = tabs[key]
-    if (!tb) return
-    if (!confirm('Limpar a conversa desta aba? O Claude vai esquecer o histórico deste projeto.')) return
-    dispatch({ type: 'UPSERT_TAB', tab: { ...tb, permId: null, busy: false, items: [{ type: 'sys', text: '🧹 limpando...' }] } })
-    api('/api/clear', { key }).catch(() => {})
-  }
-
-  // Abre a tela de terminal já na aba escolhida.
-  function openTerminal(key) {
-    dispatch({ type: 'SWITCH_TAB', key })
-    dispatch({ type: 'SET_SCREEN', screen: 'terminal' })
   }
 
   // ── Sufixo "(2)" para abas do mesmo projeto ─────────────────────────────
@@ -235,9 +219,10 @@ export default function TabBar() {
     dragMoved.current = false
     dragHoldTimer.current = setTimeout(() => {
       dragKey.current = key
+      setArmedKey(key)
       dispatch({ type: 'TAB_REORDER', tabOrder: [...tabOrder] })
       haptic(30)
-    }, 250)
+    }, 300)
   }
 
   useEffect(() => {
@@ -248,6 +233,7 @@ export default function TabBar() {
           if (Math.abs(t.clientX - dragStartX.current) > 8 || Math.abs(t.clientY - dragStartY.current) > 8) {
             clearTimeout(dragHoldTimer.current)
             dragHoldTimer.current = null
+            setArmedKey(null)
           }
         }
         return
@@ -273,6 +259,7 @@ export default function TabBar() {
     function handleTouchEnd() {
       clearTimeout(dragHoldTimer.current)
       dragHoldTimer.current = null
+      setArmedKey(null)
       if (dragKey.current) {
         const key = dragKey.current
         dragKey.current = null
@@ -338,6 +325,7 @@ export default function TabBar() {
     if (isActive) cls += ' active'
     if (hasAlert) cls += ' alert'
     if (isDragging) cls += ' dragging'
+    if (k === armedKey) cls += ' armed'
     if (groupColor) cls += ' in-group'
 
     const hasDraft = !isActive && tabDrafts?.[k]
@@ -523,8 +511,24 @@ export default function TabBar() {
                 </button>
               )}
               <div className="ctx-sep" />
+              <button className="ctx-item" onClick={() => { openTerminal(k); setCtxMenu(null) }}>
+                🖥 Abrir terminal
+              </button>
               <button className="ctx-item" onClick={() => { startRename(k); setCtxMenu(null) }}>
                 ✏️ Renomear aba
+              </button>
+              <button className="ctx-item" onClick={() => { duplicateTab(k); setCtxMenu(null) }}>
+                ⧉ Duplicar aba
+              </button>
+              <a className="ctx-item" href={exportUrl(k)} download onClick={() => setCtxMenu(null)}>
+                📤 Exportar (.md)
+              </a>
+              <div className="ctx-sep" />
+              <button className="ctx-item" onClick={() => { setCtxMenu(null); clearTab(k) }}>
+                🧹 Limpar mensagens
+              </button>
+              <button className="ctx-item ctx-danger" onClick={() => { setCtxMenu(null); closeTab(k) }}>
+                ✕ Fechar aba
               </button>
             </>
           )
@@ -595,6 +599,12 @@ export default function TabBar() {
           <button className="menu-item" onClick={() => { startRename(k); close() }}>
             ✏️ Renomear aba
           </button>
+          <button className="menu-item" onClick={() => { duplicateTab(k); close() }}>
+            ⧉ Duplicar aba
+          </button>
+          <a className="menu-item" href={exportUrl(k)} download onClick={close}>
+            📤 Exportar (.md)
+          </a>
           <button className="menu-item menu-item--warn" onClick={() => { close(); clearTab(k) }}>
             🧹 Limpar mensagens
           </button>

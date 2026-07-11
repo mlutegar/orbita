@@ -2,6 +2,7 @@ import React, { useRef, useState, useEffect, useLayoutEffect, useCallback } from
 import { useApp } from '../../context/AppContext'
 import { api, T } from '../../api'
 import { haptic } from '../../utils/haptics'
+import { withShortcut } from '../../hooks/shortcuts'
 
 // ── Helpers de fila por aba ────────────────────────────────────────────────
 function loadQueue(key) {
@@ -359,6 +360,14 @@ export default function InputBar() {
               setText(e.target.value)
               autoResize()
             }}
+            onKeyDown={e => {
+              // Ctrl+Enter / Cmd+Enter envia; Enter sozinho continua quebrando linha
+              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                e.preventDefault()
+                if (voiceActive) stopVoice()
+                sendMsg()
+              }
+            }}
           />
           {!text && (
             <div className="send-placeholder" aria-hidden="true">
@@ -423,7 +432,7 @@ export default function InputBar() {
               className="send-btn"
               onClick={() => { if (voiceActive) stopVoice(); sendMsg() }}
               disabled={busy}
-              title="Enviar"
+              title={withShortcut('Enviar', 'send')}
             >
               {busy ? '…' : '↑'}
             </button>

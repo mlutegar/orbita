@@ -12,6 +12,7 @@ export const SHORTCUTS = {
   openMenu:      { combo: 'Ctrl+K',     label: 'Abrir/fechar menu' },
   settings:      { combo: 'Ctrl+,',     label: 'Configurações' },
   interrupt:     { combo: 'Esc',        label: 'Interromper' },
+  send:          { combo: 'Ctrl+Enter', label: 'Enviar prompt' },
 }
 
 /** Monta um texto de tooltip anexando o atalho, ex.: "Interromper (Esc)". */

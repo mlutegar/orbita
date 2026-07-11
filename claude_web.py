@@ -208,6 +208,7 @@ NOTIFY_ON_DONE = True         # quando o Claude termina de responder e te espera
 import os
 import sys
 import time
+import codecs
 import shutil
 import re
 import json
@@ -273,6 +274,7 @@ TRANSCRIPTS_FILE = os.path.join(_HERE, "claude_web_transcripts.json")
 USAGE_FILE = os.path.join(_HERE, "claude_web_usage.json")
 PROMPT_HISTORY_FILE = os.path.join(_HERE, "claude_web_prompt_history.json")
 WEBURLS_FILE = os.path.join(_HERE, "claude_web_weburls.json")
+GROUPS_FILE  = os.path.join(_HERE, "claude_web_groups.json")
 PORTS_FILE   = os.path.join(_HERE, "claude_web_ports.json")
 PROJECT_NOTES_FILE = os.path.join(_HERE, "claude_web_project_notes.json")
 SESSION_META_FILE = os.path.join(_HERE, "claude_web_session_meta.json")
@@ -501,6 +503,30 @@ def load_weburls():
 def save_weburls(weburls):
     try:
         _atomic_write_json(WEBURLS_FILE, weburls)
+    except Exception:
+        pass
+
+
+def _default_groups():
+    return {"groups": {}, "assign": {}, "order": [], "collapsed": []}
+
+
+def load_groups():
+    """Carrega os grupos de abas (organizacao compartilhada entre dispositivos)."""
+    try:
+        with open(GROUPS_FILE, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        base = _default_groups()
+        if isinstance(raw, dict):
+            base.update({k: raw[k] for k in base if k in raw})
+        return base
+    except Exception:
+        return _default_groups()
+
+
+def save_groups(groups):
+    try:
+        _atomic_write_json(GROUPS_FILE, groups)
     except Exception:
         pass
 
@@ -770,6 +796,7 @@ class State:
         self.prompt_history = load_prompt_history()  # key(cwd) -> lista de prompts enviados (restaurado do disco)
         self.session_meta = load_session_meta()  # key -> {created_at, last_active, path, name}
         self.weburls = load_weburls()         # key(cwd) -> URL do front (persistida em disco)
+        self.groups = load_groups()           # grupos de abas (compartilhado entre dispositivos)
         self.project_ports, self.manual_port_keys = load_project_ports()  # key -> [porta, ...] ; set de chaves com porta manual
         self.project_notes = load_project_notes()  # norm(path) -> {notes, shortcuts}
         self.labels = load_labels()           # key(cwd) -> nome customizado do projeto
@@ -1499,6 +1526,10 @@ async def api_rename(request):
     return JSONResponse({"ok": True, "name": name})
 
 
+# Remove sequências ANSI (cores/controle) — usado no caminho do chat.
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+
+
 async def run_shell_cmd(cmd: str, path: str, key: str = None):
     """Executa um comando shell e faz streaming da saída ao vivo via SSE."""
     if key is None:
@@ -1514,7 +1545,8 @@ async def run_shell_cmd(cmd: str, path: str, key: str = None):
         )
         buffer = ""
         async for raw in proc.stdout:
-            line = raw.decode("utf-8", errors="replace").rstrip()
+            # chat renderiza via markdown → remove códigos ANSI (fica texto limpo)
+            line = _ANSI_RE.sub("", raw.decode("utf-8", errors="replace")).rstrip()
             buffer += line + "\n"
             emit(key, {"type": "assistant", "text": buffer.strip()})
         await proc.wait()
@@ -1533,52 +1565,96 @@ async def run_shell_cmd(cmd: str, path: str, key: str = None):
 TERM_MAX_LINES = 500  # linhas mantidas no buffer de reidratacao por aba
 
 
-def term_push(key, stream, text):
-    """Registra uma linha do terminal no buffer e transmite via SSE (nao mexe no chat)."""
+def _tkey(key, slot):
+    """Chave interna do terminal: aba + slot (varios terminais por aba)."""
+    slot = (slot or "main").strip() or "main"
+    return key if slot == "main" else f"{key}##{slot}"
+
+
+def _term_env():
+    """Env que forca cor mesmo sem TTY (dev servers desligam cor sem terminal)."""
+    env = dict(os.environ)
+    env["FORCE_COLOR"] = "1"
+    env["CLICOLOR_FORCE"] = "1"
+    env["CLICOLOR"] = "1"
+    env.pop("NO_COLOR", None)
+    return env
+
+
+def term_push(key, slot, stream, text, replace=False):
+    """Registra uma linha do terminal no buffer e transmite via SSE (nao mexe no chat).
+    replace=True sobrescreve a ultima linha (barras de progresso com \\r)."""
+    tk = _tkey(key, slot)
     line = {"stream": stream, "text": text}
-    buf = S.term_output.setdefault(key, [])
-    buf.append(line)
-    if len(buf) > TERM_MAX_LINES:
-        del buf[:-TERM_MAX_LINES]
-    broadcast({"type": "term", "key": key, "stream": stream, "text": text})
+    buf = S.term_output.setdefault(tk, [])
+    if replace and buf:
+        buf[-1] = line
+    else:
+        buf.append(line)
+        if len(buf) > TERM_MAX_LINES:
+            del buf[:-TERM_MAX_LINES]
+    broadcast({"type": "term", "key": key, "slot": slot or "main",
+               "stream": stream, "text": text, "replace": bool(replace)})
 
 
-async def run_terminal_cmd(cmd: str, path: str, key: str):
+async def run_terminal_cmd(cmd: str, path: str, key: str, slot: str = "main"):
     """Roda um comando no terminal do projeto, streamando a saida ao vivo.
     Diferente de run_shell_cmd: registra o processo (permite parar) e usa o
-    canal 'term' (nao polui o chat nem marca a aba como busy do Claude)."""
-    term_push(key, "in", f"$ {cmd}")
+    canal 'term' (nao polui o chat nem marca a aba como busy do Claude).
+    Trata \\r (barras de progresso) reescrevendo a linha corrente ao vivo."""
+    tk = _tkey(key, slot)
+    term_push(key, slot, "in", f"$ {cmd}")
     try:
         proc = await asyncio.create_subprocess_shell(
             cmd,
             cwd=path if os.path.isdir(path) else None,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
+            env=_term_env(),
         )
     except Exception as e:
-        term_push(key, "exit", f"⚠️ Erro ao iniciar: {e}")
-        broadcast({"type": "term_running", "key": key, "running": False})
+        term_push(key, slot, "exit", f"⚠️ Erro ao iniciar: {e}")
+        broadcast({"type": "term_running", "key": key, "slot": slot or "main", "running": False})
         return
-    S.term_procs[key] = proc
-    broadcast({"type": "term_running", "key": key, "running": True})
+    S.term_procs[tk] = proc
+    broadcast({"type": "term_running", "key": key, "slot": slot or "main", "running": True})
     try:
-        async for raw in proc.stdout:
-            line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
-            term_push(key, "out", line)
+        dec = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        cur = ""       # linha corrente ainda sem \n
+        live = False   # ha uma linha "ao vivo" (sem \n) ja emitida
+        while True:
+            chunk = await proc.stdout.read(4096)
+            if not chunk:
+                break
+            for ch in dec.decode(chunk):
+                if ch == "\n":
+                    term_push(key, slot, "out", cur, replace=live)
+                    cur, live = "", False
+                elif ch == "\r":
+                    cur = ""   # cursor volta ao inicio: sobrescreve a linha
+                else:
+                    cur += ch
+            if cur:
+                term_push(key, slot, "out", cur, replace=live)
+                live = True
+        cur += dec.decode(b"", final=True)
+        if cur:
+            term_push(key, slot, "out", cur, replace=live)
         await proc.wait()
         rc = proc.returncode
-        term_push(key, "exit", f"[processo encerrado — código {rc}]")
+        st = "ok" if rc == 0 else "err"
+        term_push(key, slot, st, f"[processo encerrado — código {rc}]")
     except Exception as e:
-        term_push(key, "exit", f"⚠️ Erro: {e}")
+        term_push(key, slot, "exit", f"⚠️ Erro: {e}")
     finally:
-        if S.term_procs.get(key) is proc:
-            S.term_procs.pop(key, None)
-        broadcast({"type": "term_running", "key": key, "running": False})
+        if S.term_procs.get(tk) is proc:
+            S.term_procs.pop(tk, None)
+        broadcast({"type": "term_running", "key": key, "slot": slot or "main", "running": False})
 
 
-def term_kill(key):
-    """Mata o processo do terminal de uma aba (incluindo a arvore de filhos)."""
-    proc = S.term_procs.pop(key, None)
+def term_kill(key, slot="main"):
+    """Mata o processo do terminal de uma aba/slot (incluindo a arvore de filhos)."""
+    proc = S.term_procs.pop(_tkey(key, slot), None)
     if not proc:
         return False
     try:
@@ -1599,14 +1675,15 @@ async def api_term_run(request):
     body = await request.json()
     key = (body.get("key") or "").strip()
     cmd = (body.get("cmd") or "").strip()
+    slot = (body.get("slot") or "main").strip() or "main"
     if not key or key not in S.paths:
         return JSONResponse({"error": "aba nao encontrada"}, status_code=400)
     if not cmd:
         return JSONResponse({"error": "comando vazio"}, status_code=400)
-    if key in S.term_procs:
+    if _tkey(key, slot) in S.term_procs:
         return JSONResponse({"error": "ja ha um processo rodando", "running": True}, status_code=409)
     path = S.paths[key]
-    asyncio.create_task(run_terminal_cmd(cmd, path, key))
+    asyncio.create_task(run_terminal_cmd(cmd, path, key, slot))
     return JSONResponse({"ok": True})
 
 
@@ -1615,12 +1692,13 @@ async def api_term_stop(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     body = await request.json()
     key = (body.get("key") or "").strip()
+    slot = (body.get("slot") or "main").strip() or "main"
     if not key:
         return JSONResponse({"error": "aba invalida"}, status_code=400)
-    killed = term_kill(key)
+    killed = term_kill(key, slot)
     if killed:
-        term_push(key, "exit", "⏹ Processo interrompido.")
-    broadcast({"type": "term_running", "key": key, "running": False})
+        term_push(key, slot, "exit", "⏹ Processo interrompido.")
+    broadcast({"type": "term_running", "key": key, "slot": slot, "running": False})
     return JSONResponse({"ok": True, "killed": killed})
 
 
@@ -1629,9 +1707,10 @@ async def api_term_clear(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     body = await request.json()
     key = (body.get("key") or "").strip()
+    slot = (body.get("slot") or "main").strip() or "main"
     if key:
-        S.term_output.pop(key, None)
-        broadcast({"type": "term_clear", "key": key})
+        S.term_output.pop(_tkey(key, slot), None)
+        broadcast({"type": "term_clear", "key": key, "slot": slot})
     return JSONResponse({"ok": True})
 
 
@@ -1639,9 +1718,11 @@ async def api_term_output(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     key = (request.query_params.get("key") or "").strip()
+    slot = (request.query_params.get("slot") or "main").strip() or "main"
+    tk = _tkey(key, slot)
     return JSONResponse({
-        "output": S.term_output.get(key, []),
-        "running": key in S.term_procs,
+        "output": S.term_output.get(tk, []),
+        "running": tk in S.term_procs,
     })
 
 
@@ -2131,7 +2212,8 @@ async def api_events(request):
                                        "total_usd": S.usage.get("total_usd", 0.0),
                                        "by_project": S.usage.get("by_project", {}),
                                        "by_day": S.usage.get("by_day", {}),
-                                       "tab_usd": S.tab_usd})}
+                                       "tab_usd": S.tab_usd,
+                                       "groups": S.groups})}
             # Reenvia permissoes que ficaram pendentes (ex.: o celular estava
             # com a tela bloqueada e perdeu o evento). Assim o botao reaparece.
             for rid, info in list(S.pending_info.items()):
@@ -2171,6 +2253,24 @@ async def api_weburl_set(request):
         S.weburls.pop(key, None)
     save_weburls(S.weburls)
     broadcast({"type": "weburl", "url": url or None, "key": key})
+    return JSONResponse({"ok": True})
+
+
+async def api_groups_set(request):
+    """Salva a organizacao de grupos de abas (compartilhada entre dispositivos) e
+    transmite aos demais dispositivos conectados."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    groups = {
+        "groups": body.get("groups") if isinstance(body.get("groups"), dict) else {},
+        "assign": body.get("assign") if isinstance(body.get("assign"), dict) else {},
+        "order": body.get("order") if isinstance(body.get("order"), list) else [],
+        "collapsed": body.get("collapsed") if isinstance(body.get("collapsed"), list) else [],
+    }
+    S.groups = groups
+    save_groups(groups)
+    broadcast({"type": "groups", "groups": groups})
     return JSONResponse({"ok": True})
 
 
@@ -2806,6 +2906,7 @@ routes = [
     Route("/api/switch_model", api_switch_model, methods=["POST"]),
     Route("/api/rename", api_rename, methods=["POST"]),
     Route("/api/weburl", api_weburl_set, methods=["POST"]),
+    Route("/api/groups", api_groups_set, methods=["POST"]),
     Route("/api/prompt_history", api_prompt_history, methods=["GET"]),
     Route("/api/prompt_history/clear", api_prompt_history_clear, methods=["POST"]),
     Route("/api/ports", api_ports),

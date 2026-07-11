@@ -2,6 +2,9 @@ import React, { useState, useRef, useEffect } from 'react'
 import { useApp } from '../../context/AppContext'
 import { api, formatCost } from '../../api'
 import PermissionButtons from '../chat/PermissionButtons'
+import useTabActions from '../../hooks/useTabActions'
+import useSwipeClose from '../../hooks/useSwipeClose'
+import { haptic } from '../../utils/haptics'
 
 // planOn agora é por aba — lido de tab.planOn em cada card.
 
@@ -32,6 +35,11 @@ export default function OverviewScreen({ active }) {
   const [quickSendText, setQuickSendText] = useState('')
   const textareaRef = useRef(null)
 
+  // Action sheet do long-press (fecha/limpa/terminal/duplica/exporta/envio)
+  const [actionKey, setActionKey] = useState(null)
+  const actionSwipe = useSwipeClose(() => setActionKey(null))
+  const { closeTab, clearChat, openTerminal, duplicateTab, exportUrl } = useTabActions()
+
   // Timer para long-press
   const lpTimer = useRef(null)
   const lpMoved = useRef(false)
@@ -46,9 +54,8 @@ export default function OverviewScreen({ active }) {
     lpMoved.current = false
     lpTimer.current = setTimeout(() => {
       if (!lpMoved.current) {
-        try { navigator.vibrate && navigator.vibrate(30) } catch (_) {}
-        setQuickSendTarget(k)
-        setQuickSendText('')
+        haptic(30)
+        setActionKey(k)
       }
     }, 500)
   }
@@ -189,6 +196,38 @@ export default function OverviewScreen({ active }) {
           )
         })()}
       </div>
+
+      {/* Action sheet do long-press */}
+      {actionKey && tabs[actionKey] && (() => {
+        const k = actionKey
+        const close = () => setActionKey(null)
+        return (
+          <div className="menu-overlay" onClick={close}>
+            <div className="menu-sheet" onClick={e => e.stopPropagation()} {...actionSwipe}>
+              <div className="menu-handle" />
+              <div className="menu-section-title">{tabs[k].name}</div>
+              <button className="menu-item" onClick={() => { close(); setQuickSendTarget(k); setQuickSendText('') }}>
+                ✍️ Envio rápido
+              </button>
+              <button className="menu-item" onClick={() => { openTerminal(k); close() }}>
+                🖥 Abrir terminal {tabs[k].termRunning ? '●' : ''}
+              </button>
+              <button className="menu-item" onClick={() => { duplicateTab(k); close() }}>
+                ⧉ Duplicar aba
+              </button>
+              <a className="menu-item" href={exportUrl(k)} download onClick={close}>
+                📤 Exportar (.md)
+              </a>
+              <button className="menu-item menu-item--warn" onClick={() => { close(); clearChat(k) }}>
+                🧹 Limpar mensagens
+              </button>
+              <button className="menu-item menu-item--danger" onClick={() => { close(); closeTab(k) }}>
+                ✕ Fechar aba
+              </button>
+            </div>
+          </div>
+        )
+      })()}
 
       {/* Modal de envio rápido (long-press) */}
       {quickSendTarget && (
