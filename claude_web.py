@@ -327,17 +327,21 @@ def save_config(cfg):
 
 load_config()
 
-logging.basicConfig(
-    filename=os.path.join(_HERE, "claude_web.log"), level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(message)s", encoding="utf-8")
+from logging.handlers import RotatingFileHandler
+_log_handler = RotatingFileHandler(
+    os.path.join(_HERE, "claude_web.log"),
+    maxBytes=5 * 1024 * 1024, backupCount=3, encoding="utf-8")
+_log_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+logging.basicConfig(level=logging.INFO, handlers=[_log_handler])
 log = logging.getLogger("claudeweb")
 
 # Log dedicado para crashes do processo do CLI Claude (ex.: exit 3221226505).
 crash_log = logging.getLogger("claudeweb.crash")
 crash_log.propagate = False
 try:
-    _crash_h = logging.FileHandler(
-        os.path.join(_HERE, "claude_web_crashes.log"), encoding="utf-8")
+    _crash_h = RotatingFileHandler(
+        os.path.join(_HERE, "claude_web_crashes.log"),
+        maxBytes=2 * 1024 * 1024, backupCount=2, encoding="utf-8")
     _crash_h.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
     crash_log.addHandler(_crash_h)
     crash_log.setLevel(logging.INFO)
@@ -364,39 +368,7 @@ URL_RE = re.compile(
     re.I)
 
 
-def lan_ip():
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        s.connect(("8.8.8.8", 80))
-        ip = s.getsockname()[0]
-    except Exception:
-        ip = "127.0.0.1"
-    finally:
-        s.close()
-    return ip
-
-
-def tailscale_ip():
-    """IP do Tailscale (100.x) - o que funciona pra acessar de fora de casa."""
-    try:
-        out = subprocess.run(["tailscale", "ip", "-4"], capture_output=True,
-                             text=True, timeout=4)
-        for line in out.stdout.splitlines():
-            line = line.strip()
-            if line.startswith("100."):
-                return line
-    except Exception:
-        pass
-    try:
-        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
-            ip = info[4][0]
-            o = ip.split(".")
-            if o[0] == "100" and 64 <= int(o[1]) <= 127:
-                return ip
-    except Exception:
-        pass
-    return None
-
+from cw.netutils import lan_ip, tailscale_ip
 
 LAN_IP = lan_ip()
 TS_IP = tailscale_ip()
@@ -1446,6 +1418,24 @@ async def api_open(request):
     return JSONResponse({"ok": True, "key": key})
 
 
+def _folder_creation_allowed(parent: str) -> bool:
+    """Permite criar pasta apenas dentro (ou igual) de roots de projetos conhecidos:
+    SCAN_ROOTS, PROJECT_FOLDERS e pastas recentes."""
+    try:
+        p = os.path.normcase(os.path.abspath(parent))
+    except Exception:
+        return False
+    bases = list(SCAN_ROOTS) + list(PROJECT_FOLDERS) + list(S.recents)
+    for base in bases:
+        try:
+            b = os.path.normcase(os.path.abspath(base))
+        except Exception:
+            continue
+        if p == b or p.startswith(b + os.sep):
+            return True
+    return False
+
+
 async def api_create_folder(request):
     """Cria uma pasta nova dentro de um diretorio pai."""
     if not authed(request):
@@ -1459,8 +1449,13 @@ async def api_create_folder(request):
         return JSONResponse({"error": "pasta pai invalida"}, status_code=400)
     if not name:
         return JSONResponse({"error": "informe o nome da pasta"}, status_code=400)
-    if any(sep in name for sep in ("/", "\\")) or name in (".", "..") or ".." in name:
+    # Nome invalido: separadores, '..' ou caracteres proibidos no Windows.
+    if (any(sep in name for sep in ("/", "\\")) or name in (".", "..") or ".." in name
+            or any(c in name for c in ':*?"<>|')):
         return JSONResponse({"error": "nome de pasta invalido"}, status_code=400)
+    # Seguranca: so permite criar dentro dos diretorios de projetos conhecidos.
+    if not _folder_creation_allowed(parent):
+        return JSONResponse({"error": "criacao nao permitida neste local"}, status_code=403)
     new_path = os.path.join(parent, name)
     if os.path.exists(new_path):
         return JSONResponse({"error": "ja existe uma pasta com esse nome"}, status_code=400)
@@ -2407,182 +2402,17 @@ async def api_config_post(request):
 
 # ================ PORTAS ABERTAS (Python/Node) ================
 
-DEV_PROCESS_NAMES = (
-    "python", "python3", "python.exe",
-    "node", "node.exe",
-    "nodejs",
+from cw.procutils import (
+    DEV_PROCESS_NAMES, list_open_ports, list_orphan_dev_processes,
+    kill_pid as _kill_pid,
 )
-
-
-def _windows_process_list():
-    """Lista todos os processos do Windows com PID, nome e linha de comando via PowerShell."""
-    try:
-        ps_cmd = (
-            "Get-CimInstance Win32_Process | "
-            "Select-Object ProcessId,Name,CommandLine | ConvertTo-Json -Compress"
-        )
-        out = subprocess.check_output(
-            ["powershell", "-NoProfile", "-Command", ps_cmd],
-            text=True, errors="ignore", stderr=subprocess.DEVNULL, timeout=20,
-        )
-        data = json.loads(out)
-        if isinstance(data, dict):
-            data = [data]
-        result = []
-        for item in data:
-            pid = item.get("ProcessId")
-            if pid is None:
-                continue
-            result.append({
-                "pid": int(pid),
-                "name": item.get("Name") or "?",
-                "cmdline": item.get("CommandLine") or "",
-            })
-        return result
-    except Exception:
-        log.exception("erro ao listar processos (powershell)")
-        return []
-
-
-def _unix_process_list():
-    """Lista todos os processos lendo /proc (Linux/Mac)."""
-    result = []
-    try:
-        for entry in os.listdir("/proc"):
-            if not entry.isdigit():
-                continue
-            pid = int(entry)
-            try:
-                with open(f"/proc/{pid}/comm") as f:
-                    name = f.read().strip()
-            except Exception:
-                continue
-            cmdline = ""
-            try:
-                with open(f"/proc/{pid}/cmdline", "rb") as f:
-                    cmdline = f.read().replace(b"\x00", b" ").strip().decode(errors="ignore")
-            except Exception:
-                pass
-            result.append({"pid": pid, "name": name, "cmdline": cmdline})
-    except Exception:
-        log.exception("erro ao listar /proc")
-    return result
-
-
-def _all_processes():
-    return _windows_process_list() if os.name == "nt" else _unix_process_list()
-
-
-def _is_dev_name(name):
-    name_lower = (name or "").lower()
-    base = name_lower[:-4] if name_lower.endswith(".exe") else name_lower
-    return base in DEV_PROCESS_NAMES or name_lower in DEV_PROCESS_NAMES
-
-
-def list_open_ports():
-    """Lista portas TCP em LISTENING com PID, nome do processo e linha de comando."""
-    entries = []
-
-    if os.name == "nt":
-        out = subprocess.check_output(
-            ["netstat", "-ano", "-p", "TCP"],
-            text=True, errors="ignore", stderr=subprocess.DEVNULL,
-        )
-        for line in out.splitlines():
-            line = line.strip()
-            if not line.startswith("TCP"):
-                continue
-            parts = line.split()
-            if len(parts) < 4:
-                continue
-            local, state, pid_str = parts[1], parts[3], parts[-1]
-            if state != "LISTENING" or not pid_str.isdigit():
-                continue
-            addr, _, port_str = local.rpartition(":")
-            if not port_str.isdigit():
-                continue
-            pid = int(pid_str)
-            entries.append({"proto": "tcp", "addr": addr, "port": int(port_str), "pid": pid})
-    else:
-        try:
-            out = subprocess.check_output(
-                ["ss", "-tlnp"], text=True, errors="ignore", stderr=subprocess.DEVNULL,
-            )
-            lines = out.splitlines()[1:]
-        except Exception:
-            out = subprocess.check_output(
-                ["netstat", "-tlnp"], text=True, errors="ignore", stderr=subprocess.DEVNULL,
-            )
-            lines = [l for l in out.splitlines() if "LISTEN" in l]
-        for line in lines:
-            m = re.search(r":(\d+)\s+.*?(?:pid=|,pid=)(\d+)", line)
-            if not m:
-                continue
-            port_str, pid_str = m.group(1), m.group(2)
-            addr_m = re.search(r"(\S*):" + port_str, line)
-            addr = addr_m.group(1) if addr_m else ""
-            pid = int(pid_str)
-            entries.append({"proto": "tcp", "addr": addr, "port": int(port_str), "pid": pid})
-
-    procs = {p["pid"]: p for p in _all_processes()}
-
-    seen = set()
-    result = []
-    for e in entries:
-        key = (e["port"], e["pid"])
-        if key in seen:
-            continue
-        seen.add(key)
-        info = procs.get(e["pid"], {})
-        name = info.get("name") or "?"
-        e["process"] = name
-        e["cmdline"] = info.get("cmdline", "")
-        e["is_dev"] = _is_dev_name(name)
-        e["is_self"] = (e["pid"] == os.getpid()) or (e["port"] == PORT)
-        e["conflict_group"] = False
-        result.append(e)
-
-    result.sort(key=lambda x: x["port"])
-
-    # marca grupos de portas consecutivas usadas por processos dev (ex.: vite
-    # tentando 5173, 5174, 5175... porque a porta anterior já estava ocupada)
-    dev_entries = sorted((e for e in result if e["is_dev"]), key=lambda x: x["port"])
-    group = []
-
-    def flush():
-        if len(group) >= 2:
-            for g in group:
-                g["conflict_group"] = True
-
-    for e in dev_entries:
-        if group and e["port"] - group[-1]["port"] <= 1:
-            group.append(e)
-        else:
-            flush()
-            group = [e]
-    flush()
-
-    return result
-
-
-def list_orphan_dev_processes():
-    """Processos Python/Node que não estão escutando em nenhuma porta TCP."""
-    listening_pids = {e["pid"] for e in list_open_ports()}
-    orphans = []
-    for p in _all_processes():
-        if not _is_dev_name(p["name"]):
-            continue
-        if p["pid"] in listening_pids or p["pid"] == os.getpid():
-            continue
-        orphans.append(p)
-    return orphans
 
 
 async def api_ports(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     try:
-        return JSONResponse({"ports": list_open_ports(), "self_port": PORT})
+        return JSONResponse({"ports": list_open_ports(PORT), "self_port": PORT})
     except Exception as e:
         log.exception("erro api_ports")
         return JSONResponse({"error": str(e)}, status_code=500)
@@ -2596,14 +2426,6 @@ async def api_ports_orphans(request):
     except Exception as e:
         log.exception("erro api_ports_orphans")
         return JSONResponse({"error": str(e)}, status_code=500)
-
-
-def _kill_pid(pid):
-    if os.name == "nt":
-        subprocess.run(["taskkill", "/PID", str(pid), "/F"], check=True,
-                        capture_output=True, text=True)
-    else:
-        os.kill(int(pid), 9)
 
 
 async def api_kill_port(request):
