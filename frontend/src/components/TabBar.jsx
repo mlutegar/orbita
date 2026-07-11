@@ -28,6 +28,16 @@ function resolveModelMeta(model = '') {
   return { label: short.slice(0, 8), color: '#94a3b8', bg: '#1e293b' }
 }
 
+// ── Tags de status por aba ──────────────────────────────────────────────────
+// Vocabulário fixo (deve casar com TAG_VALUES no backend).
+const TAG_META = {
+  'planejando':    { label: 'Planejando',    color: '#a78bfa' }, // roxo
+  'implementando': { label: 'Implementando', color: '#fbbf24' }, // amarelo
+  'melhorando':    { label: 'Melhorando',    color: '#38bdf8' }, // azul
+  'finalizado':    { label: 'Finalizado',    color: '#22c55e' }, // verde
+}
+const TAG_ORDER = ['planejando', 'implementando', 'melhorando', 'finalizado']
+
 function ModelBadge({ model }) {
   if (!model) return null
   const { label, color, bg } = resolveModelMeta(model)
@@ -61,7 +71,15 @@ export default function TabBar() {
   const {
     tabs, tabOrder, activeKey, usageData, tabDrafts,
     tabGroups = {}, tabGroupAssign = {}, tabGroupOrder = [], collapsedGroups = [],
+    tabTags = {},
   } = state
+
+  // Define/limpa o status de uma aba (persistido no servidor, sincronizado).
+  function setTag(k, tag) {
+    haptic(8)
+    api('/api/tag', { key: k, tag: tag || '' }).catch(() => {})
+    setCtxMenu(null)
+  }
 
   const dragKey = useRef(null)
   const dragGroupKey = useRef(null)
@@ -357,6 +375,13 @@ export default function TabBar() {
         onDragEnd={() => { dragKey.current = null; dispatch({ type: 'TAB_REORDER', tabOrder: [...tabOrder] }) }}
         onTouchStart={e => startTouchDrag(e, k)}
       >
+        {tabTags[k] && TAG_META[tabTags[k]] && (
+          <span
+            className="tstatus-dot"
+            title={`Status: ${TAG_META[tabTags[k]].label}`}
+            style={{ background: TAG_META[tabTags[k]].color }}
+          />
+        )}
         {editingKey === k ? (
           <input
             ref={renameInputRef}
@@ -511,6 +536,24 @@ export default function TabBar() {
                 </button>
               )}
               <div className="ctx-sep" />
+              <div className="ctx-label">Status</div>
+              {TAG_ORDER.map(t => (
+                <button
+                  key={t}
+                  className={`ctx-item${tabTags[k] === t ? ' ctx-active' : ''}`}
+                  onClick={() => setTag(k, tabTags[k] === t ? '' : t)}
+                >
+                  <span className="ctx-dot" style={{ background: TAG_META[t].color }} />
+                  {TAG_META[t].label}
+                  {tabTags[k] === t && <span className="ctx-check">✓</span>}
+                </button>
+              ))}
+              {tabTags[k] && (
+                <button className="ctx-item ctx-muted" onClick={() => setTag(k, '')}>
+                  Remover status
+                </button>
+              )}
+              <div className="ctx-sep" />
               <button className="ctx-item" onClick={() => { openTerminal(k); setCtxMenu(null) }}>
                 🖥 Abrir terminal
               </button>
@@ -593,6 +636,21 @@ export default function TabBar() {
         <div className="menu-sheet" onClick={e => e.stopPropagation()} {...actionSwipe}>
           <div className="menu-handle" />
           <div className="menu-section-title">{tb.name}</div>
+          <div className="menu-status-row">
+            {TAG_ORDER.map(t => {
+              const on = tabTags[k] === t
+              return (
+                <button
+                  key={t}
+                  className={`menu-status-chip${on ? ' on' : ''}`}
+                  style={on ? { background: TAG_META[t].color, borderColor: TAG_META[t].color } : { borderColor: TAG_META[t].color }}
+                  onClick={() => { api('/api/tag', { key: k, tag: on ? '' : t }).catch(() => {}); haptic(8) }}
+                >
+                  {TAG_META[t].label}
+                </button>
+              )
+            })}
+          </div>
           <button className="menu-item" onClick={() => { openTerminal(k); close() }}>
             🖥 Abrir terminal {tb.termRunning ? '●' : ''}
           </button>
