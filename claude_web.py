@@ -208,6 +208,7 @@ NOTIFY_ON_DONE = True         # quando o Claude termina de responder e te espera
 import os
 import sys
 import time
+import codecs
 import shutil
 import re
 import json
@@ -273,6 +274,7 @@ TRANSCRIPTS_FILE = os.path.join(_HERE, "claude_web_transcripts.json")
 USAGE_FILE = os.path.join(_HERE, "claude_web_usage.json")
 PROMPT_HISTORY_FILE = os.path.join(_HERE, "claude_web_prompt_history.json")
 WEBURLS_FILE = os.path.join(_HERE, "claude_web_weburls.json")
+GROUPS_FILE  = os.path.join(_HERE, "claude_web_groups.json")
 PORTS_FILE   = os.path.join(_HERE, "claude_web_ports.json")
 PROJECT_NOTES_FILE = os.path.join(_HERE, "claude_web_project_notes.json")
 SESSION_META_FILE = os.path.join(_HERE, "claude_web_session_meta.json")
@@ -327,17 +329,21 @@ def save_config(cfg):
 
 load_config()
 
-logging.basicConfig(
-    filename=os.path.join(_HERE, "claude_web.log"), level=logging.INFO,
-    format="%(asctime)s %(levelname)s %(message)s", encoding="utf-8")
+from logging.handlers import RotatingFileHandler
+_log_handler = RotatingFileHandler(
+    os.path.join(_HERE, "claude_web.log"),
+    maxBytes=5 * 1024 * 1024, backupCount=3, encoding="utf-8")
+_log_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+logging.basicConfig(level=logging.INFO, handlers=[_log_handler])
 log = logging.getLogger("claudeweb")
 
 # Log dedicado para crashes do processo do CLI Claude (ex.: exit 3221226505).
 crash_log = logging.getLogger("claudeweb.crash")
 crash_log.propagate = False
 try:
-    _crash_h = logging.FileHandler(
-        os.path.join(_HERE, "claude_web_crashes.log"), encoding="utf-8")
+    _crash_h = RotatingFileHandler(
+        os.path.join(_HERE, "claude_web_crashes.log"),
+        maxBytes=2 * 1024 * 1024, backupCount=2, encoding="utf-8")
     _crash_h.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
     crash_log.addHandler(_crash_h)
     crash_log.setLevel(logging.INFO)
@@ -364,39 +370,7 @@ URL_RE = re.compile(
     re.I)
 
 
-def lan_ip():
-    s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-    try:
-        s.connect(("8.8.8.8", 80))
-        ip = s.getsockname()[0]
-    except Exception:
-        ip = "127.0.0.1"
-    finally:
-        s.close()
-    return ip
-
-
-def tailscale_ip():
-    """IP do Tailscale (100.x) - o que funciona pra acessar de fora de casa."""
-    try:
-        out = subprocess.run(["tailscale", "ip", "-4"], capture_output=True,
-                             text=True, timeout=4)
-        for line in out.stdout.splitlines():
-            line = line.strip()
-            if line.startswith("100."):
-                return line
-    except Exception:
-        pass
-    try:
-        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
-            ip = info[4][0]
-            o = ip.split(".")
-            if o[0] == "100" and 64 <= int(o[1]) <= 127:
-                return ip
-    except Exception:
-        pass
-    return None
-
+from cw.netutils import lan_ip, tailscale_ip
 
 LAN_IP = lan_ip()
 TS_IP = tailscale_ip()
@@ -529,6 +503,30 @@ def load_weburls():
 def save_weburls(weburls):
     try:
         _atomic_write_json(WEBURLS_FILE, weburls)
+    except Exception:
+        pass
+
+
+def _default_groups():
+    return {"groups": {}, "assign": {}, "order": [], "collapsed": []}
+
+
+def load_groups():
+    """Carrega os grupos de abas (organizacao compartilhada entre dispositivos)."""
+    try:
+        with open(GROUPS_FILE, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        base = _default_groups()
+        if isinstance(raw, dict):
+            base.update({k: raw[k] for k in base if k in raw})
+        return base
+    except Exception:
+        return _default_groups()
+
+
+def save_groups(groups):
+    try:
+        _atomic_write_json(GROUPS_FILE, groups)
     except Exception:
         pass
 
@@ -798,6 +796,7 @@ class State:
         self.prompt_history = load_prompt_history()  # key(cwd) -> lista de prompts enviados (restaurado do disco)
         self.session_meta = load_session_meta()  # key -> {created_at, last_active, path, name}
         self.weburls = load_weburls()         # key(cwd) -> URL do front (persistida em disco)
+        self.groups = load_groups()           # grupos de abas (compartilhado entre dispositivos)
         self.project_ports, self.manual_port_keys = load_project_ports()  # key -> [porta, ...] ; set de chaves com porta manual
         self.project_notes = load_project_notes()  # norm(path) -> {notes, shortcuts}
         self.labels = load_labels()           # key(cwd) -> nome customizado do projeto
@@ -1446,6 +1445,24 @@ async def api_open(request):
     return JSONResponse({"ok": True, "key": key})
 
 
+def _folder_creation_allowed(parent: str) -> bool:
+    """Permite criar pasta apenas dentro (ou igual) de roots de projetos conhecidos:
+    SCAN_ROOTS, PROJECT_FOLDERS e pastas recentes."""
+    try:
+        p = os.path.normcase(os.path.abspath(parent))
+    except Exception:
+        return False
+    bases = list(SCAN_ROOTS) + list(PROJECT_FOLDERS) + list(S.recents)
+    for base in bases:
+        try:
+            b = os.path.normcase(os.path.abspath(base))
+        except Exception:
+            continue
+        if p == b or p.startswith(b + os.sep):
+            return True
+    return False
+
+
 async def api_create_folder(request):
     """Cria uma pasta nova dentro de um diretorio pai."""
     if not authed(request):
@@ -1459,8 +1476,13 @@ async def api_create_folder(request):
         return JSONResponse({"error": "pasta pai invalida"}, status_code=400)
     if not name:
         return JSONResponse({"error": "informe o nome da pasta"}, status_code=400)
-    if any(sep in name for sep in ("/", "\\")) or name in (".", "..") or ".." in name:
+    # Nome invalido: separadores, '..' ou caracteres proibidos no Windows.
+    if (any(sep in name for sep in ("/", "\\")) or name in (".", "..") or ".." in name
+            or any(c in name for c in ':*?"<>|')):
         return JSONResponse({"error": "nome de pasta invalido"}, status_code=400)
+    # Seguranca: so permite criar dentro dos diretorios de projetos conhecidos.
+    if not _folder_creation_allowed(parent):
+        return JSONResponse({"error": "criacao nao permitida neste local"}, status_code=403)
     new_path = os.path.join(parent, name)
     if os.path.exists(new_path):
         return JSONResponse({"error": "ja existe uma pasta com esse nome"}, status_code=400)
@@ -1504,6 +1526,10 @@ async def api_rename(request):
     return JSONResponse({"ok": True, "name": name})
 
 
+# Remove sequências ANSI (cores/controle) — usado no caminho do chat.
+_ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)")
+
+
 async def run_shell_cmd(cmd: str, path: str, key: str = None):
     """Executa um comando shell e faz streaming da saída ao vivo via SSE."""
     if key is None:
@@ -1519,7 +1545,8 @@ async def run_shell_cmd(cmd: str, path: str, key: str = None):
         )
         buffer = ""
         async for raw in proc.stdout:
-            line = raw.decode("utf-8", errors="replace").rstrip()
+            # chat renderiza via markdown → remove códigos ANSI (fica texto limpo)
+            line = _ANSI_RE.sub("", raw.decode("utf-8", errors="replace")).rstrip()
             buffer += line + "\n"
             emit(key, {"type": "assistant", "text": buffer.strip()})
         await proc.wait()
@@ -1538,52 +1565,96 @@ async def run_shell_cmd(cmd: str, path: str, key: str = None):
 TERM_MAX_LINES = 500  # linhas mantidas no buffer de reidratacao por aba
 
 
-def term_push(key, stream, text):
-    """Registra uma linha do terminal no buffer e transmite via SSE (nao mexe no chat)."""
+def _tkey(key, slot):
+    """Chave interna do terminal: aba + slot (varios terminais por aba)."""
+    slot = (slot or "main").strip() or "main"
+    return key if slot == "main" else f"{key}##{slot}"
+
+
+def _term_env():
+    """Env que forca cor mesmo sem TTY (dev servers desligam cor sem terminal)."""
+    env = dict(os.environ)
+    env["FORCE_COLOR"] = "1"
+    env["CLICOLOR_FORCE"] = "1"
+    env["CLICOLOR"] = "1"
+    env.pop("NO_COLOR", None)
+    return env
+
+
+def term_push(key, slot, stream, text, replace=False):
+    """Registra uma linha do terminal no buffer e transmite via SSE (nao mexe no chat).
+    replace=True sobrescreve a ultima linha (barras de progresso com \\r)."""
+    tk = _tkey(key, slot)
     line = {"stream": stream, "text": text}
-    buf = S.term_output.setdefault(key, [])
-    buf.append(line)
-    if len(buf) > TERM_MAX_LINES:
-        del buf[:-TERM_MAX_LINES]
-    broadcast({"type": "term", "key": key, "stream": stream, "text": text})
+    buf = S.term_output.setdefault(tk, [])
+    if replace and buf:
+        buf[-1] = line
+    else:
+        buf.append(line)
+        if len(buf) > TERM_MAX_LINES:
+            del buf[:-TERM_MAX_LINES]
+    broadcast({"type": "term", "key": key, "slot": slot or "main",
+               "stream": stream, "text": text, "replace": bool(replace)})
 
 
-async def run_terminal_cmd(cmd: str, path: str, key: str):
+async def run_terminal_cmd(cmd: str, path: str, key: str, slot: str = "main"):
     """Roda um comando no terminal do projeto, streamando a saida ao vivo.
     Diferente de run_shell_cmd: registra o processo (permite parar) e usa o
-    canal 'term' (nao polui o chat nem marca a aba como busy do Claude)."""
-    term_push(key, "in", f"$ {cmd}")
+    canal 'term' (nao polui o chat nem marca a aba como busy do Claude).
+    Trata \\r (barras de progresso) reescrevendo a linha corrente ao vivo."""
+    tk = _tkey(key, slot)
+    term_push(key, slot, "in", f"$ {cmd}")
     try:
         proc = await asyncio.create_subprocess_shell(
             cmd,
             cwd=path if os.path.isdir(path) else None,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
+            env=_term_env(),
         )
     except Exception as e:
-        term_push(key, "exit", f"⚠️ Erro ao iniciar: {e}")
-        broadcast({"type": "term_running", "key": key, "running": False})
+        term_push(key, slot, "exit", f"⚠️ Erro ao iniciar: {e}")
+        broadcast({"type": "term_running", "key": key, "slot": slot or "main", "running": False})
         return
-    S.term_procs[key] = proc
-    broadcast({"type": "term_running", "key": key, "running": True})
+    S.term_procs[tk] = proc
+    broadcast({"type": "term_running", "key": key, "slot": slot or "main", "running": True})
     try:
-        async for raw in proc.stdout:
-            line = raw.decode("utf-8", errors="replace").rstrip("\r\n")
-            term_push(key, "out", line)
+        dec = codecs.getincrementaldecoder("utf-8")(errors="replace")
+        cur = ""       # linha corrente ainda sem \n
+        live = False   # ha uma linha "ao vivo" (sem \n) ja emitida
+        while True:
+            chunk = await proc.stdout.read(4096)
+            if not chunk:
+                break
+            for ch in dec.decode(chunk):
+                if ch == "\n":
+                    term_push(key, slot, "out", cur, replace=live)
+                    cur, live = "", False
+                elif ch == "\r":
+                    cur = ""   # cursor volta ao inicio: sobrescreve a linha
+                else:
+                    cur += ch
+            if cur:
+                term_push(key, slot, "out", cur, replace=live)
+                live = True
+        cur += dec.decode(b"", final=True)
+        if cur:
+            term_push(key, slot, "out", cur, replace=live)
         await proc.wait()
         rc = proc.returncode
-        term_push(key, "exit", f"[processo encerrado — código {rc}]")
+        st = "ok" if rc == 0 else "err"
+        term_push(key, slot, st, f"[processo encerrado — código {rc}]")
     except Exception as e:
-        term_push(key, "exit", f"⚠️ Erro: {e}")
+        term_push(key, slot, "exit", f"⚠️ Erro: {e}")
     finally:
-        if S.term_procs.get(key) is proc:
-            S.term_procs.pop(key, None)
-        broadcast({"type": "term_running", "key": key, "running": False})
+        if S.term_procs.get(tk) is proc:
+            S.term_procs.pop(tk, None)
+        broadcast({"type": "term_running", "key": key, "slot": slot or "main", "running": False})
 
 
-def term_kill(key):
-    """Mata o processo do terminal de uma aba (incluindo a arvore de filhos)."""
-    proc = S.term_procs.pop(key, None)
+def term_kill(key, slot="main"):
+    """Mata o processo do terminal de uma aba/slot (incluindo a arvore de filhos)."""
+    proc = S.term_procs.pop(_tkey(key, slot), None)
     if not proc:
         return False
     try:
@@ -1604,14 +1675,15 @@ async def api_term_run(request):
     body = await request.json()
     key = (body.get("key") or "").strip()
     cmd = (body.get("cmd") or "").strip()
+    slot = (body.get("slot") or "main").strip() or "main"
     if not key or key not in S.paths:
         return JSONResponse({"error": "aba nao encontrada"}, status_code=400)
     if not cmd:
         return JSONResponse({"error": "comando vazio"}, status_code=400)
-    if key in S.term_procs:
+    if _tkey(key, slot) in S.term_procs:
         return JSONResponse({"error": "ja ha um processo rodando", "running": True}, status_code=409)
     path = S.paths[key]
-    asyncio.create_task(run_terminal_cmd(cmd, path, key))
+    asyncio.create_task(run_terminal_cmd(cmd, path, key, slot))
     return JSONResponse({"ok": True})
 
 
@@ -1620,12 +1692,13 @@ async def api_term_stop(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     body = await request.json()
     key = (body.get("key") or "").strip()
+    slot = (body.get("slot") or "main").strip() or "main"
     if not key:
         return JSONResponse({"error": "aba invalida"}, status_code=400)
-    killed = term_kill(key)
+    killed = term_kill(key, slot)
     if killed:
-        term_push(key, "exit", "⏹ Processo interrompido.")
-    broadcast({"type": "term_running", "key": key, "running": False})
+        term_push(key, slot, "exit", "⏹ Processo interrompido.")
+    broadcast({"type": "term_running", "key": key, "slot": slot, "running": False})
     return JSONResponse({"ok": True, "killed": killed})
 
 
@@ -1634,9 +1707,10 @@ async def api_term_clear(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     body = await request.json()
     key = (body.get("key") or "").strip()
+    slot = (body.get("slot") or "main").strip() or "main"
     if key:
-        S.term_output.pop(key, None)
-        broadcast({"type": "term_clear", "key": key})
+        S.term_output.pop(_tkey(key, slot), None)
+        broadcast({"type": "term_clear", "key": key, "slot": slot})
     return JSONResponse({"ok": True})
 
 
@@ -1644,9 +1718,11 @@ async def api_term_output(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     key = (request.query_params.get("key") or "").strip()
+    slot = (request.query_params.get("slot") or "main").strip() or "main"
+    tk = _tkey(key, slot)
     return JSONResponse({
-        "output": S.term_output.get(key, []),
-        "running": key in S.term_procs,
+        "output": S.term_output.get(tk, []),
+        "running": tk in S.term_procs,
     })
 
 
@@ -2136,7 +2212,8 @@ async def api_events(request):
                                        "total_usd": S.usage.get("total_usd", 0.0),
                                        "by_project": S.usage.get("by_project", {}),
                                        "by_day": S.usage.get("by_day", {}),
-                                       "tab_usd": S.tab_usd})}
+                                       "tab_usd": S.tab_usd,
+                                       "groups": S.groups})}
             # Reenvia permissoes que ficaram pendentes (ex.: o celular estava
             # com a tela bloqueada e perdeu o evento). Assim o botao reaparece.
             for rid, info in list(S.pending_info.items()):
@@ -2176,6 +2253,24 @@ async def api_weburl_set(request):
         S.weburls.pop(key, None)
     save_weburls(S.weburls)
     broadcast({"type": "weburl", "url": url or None, "key": key})
+    return JSONResponse({"ok": True})
+
+
+async def api_groups_set(request):
+    """Salva a organizacao de grupos de abas (compartilhada entre dispositivos) e
+    transmite aos demais dispositivos conectados."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    groups = {
+        "groups": body.get("groups") if isinstance(body.get("groups"), dict) else {},
+        "assign": body.get("assign") if isinstance(body.get("assign"), dict) else {},
+        "order": body.get("order") if isinstance(body.get("order"), list) else [],
+        "collapsed": body.get("collapsed") if isinstance(body.get("collapsed"), list) else [],
+    }
+    S.groups = groups
+    save_groups(groups)
+    broadcast({"type": "groups", "groups": groups})
     return JSONResponse({"ok": True})
 
 
@@ -2407,182 +2502,17 @@ async def api_config_post(request):
 
 # ================ PORTAS ABERTAS (Python/Node) ================
 
-DEV_PROCESS_NAMES = (
-    "python", "python3", "python.exe",
-    "node", "node.exe",
-    "nodejs",
+from cw.procutils import (
+    DEV_PROCESS_NAMES, list_open_ports, list_orphan_dev_processes,
+    kill_pid as _kill_pid,
 )
-
-
-def _windows_process_list():
-    """Lista todos os processos do Windows com PID, nome e linha de comando via PowerShell."""
-    try:
-        ps_cmd = (
-            "Get-CimInstance Win32_Process | "
-            "Select-Object ProcessId,Name,CommandLine | ConvertTo-Json -Compress"
-        )
-        out = subprocess.check_output(
-            ["powershell", "-NoProfile", "-Command", ps_cmd],
-            text=True, errors="ignore", stderr=subprocess.DEVNULL, timeout=20,
-        )
-        data = json.loads(out)
-        if isinstance(data, dict):
-            data = [data]
-        result = []
-        for item in data:
-            pid = item.get("ProcessId")
-            if pid is None:
-                continue
-            result.append({
-                "pid": int(pid),
-                "name": item.get("Name") or "?",
-                "cmdline": item.get("CommandLine") or "",
-            })
-        return result
-    except Exception:
-        log.exception("erro ao listar processos (powershell)")
-        return []
-
-
-def _unix_process_list():
-    """Lista todos os processos lendo /proc (Linux/Mac)."""
-    result = []
-    try:
-        for entry in os.listdir("/proc"):
-            if not entry.isdigit():
-                continue
-            pid = int(entry)
-            try:
-                with open(f"/proc/{pid}/comm") as f:
-                    name = f.read().strip()
-            except Exception:
-                continue
-            cmdline = ""
-            try:
-                with open(f"/proc/{pid}/cmdline", "rb") as f:
-                    cmdline = f.read().replace(b"\x00", b" ").strip().decode(errors="ignore")
-            except Exception:
-                pass
-            result.append({"pid": pid, "name": name, "cmdline": cmdline})
-    except Exception:
-        log.exception("erro ao listar /proc")
-    return result
-
-
-def _all_processes():
-    return _windows_process_list() if os.name == "nt" else _unix_process_list()
-
-
-def _is_dev_name(name):
-    name_lower = (name or "").lower()
-    base = name_lower[:-4] if name_lower.endswith(".exe") else name_lower
-    return base in DEV_PROCESS_NAMES or name_lower in DEV_PROCESS_NAMES
-
-
-def list_open_ports():
-    """Lista portas TCP em LISTENING com PID, nome do processo e linha de comando."""
-    entries = []
-
-    if os.name == "nt":
-        out = subprocess.check_output(
-            ["netstat", "-ano", "-p", "TCP"],
-            text=True, errors="ignore", stderr=subprocess.DEVNULL,
-        )
-        for line in out.splitlines():
-            line = line.strip()
-            if not line.startswith("TCP"):
-                continue
-            parts = line.split()
-            if len(parts) < 4:
-                continue
-            local, state, pid_str = parts[1], parts[3], parts[-1]
-            if state != "LISTENING" or not pid_str.isdigit():
-                continue
-            addr, _, port_str = local.rpartition(":")
-            if not port_str.isdigit():
-                continue
-            pid = int(pid_str)
-            entries.append({"proto": "tcp", "addr": addr, "port": int(port_str), "pid": pid})
-    else:
-        try:
-            out = subprocess.check_output(
-                ["ss", "-tlnp"], text=True, errors="ignore", stderr=subprocess.DEVNULL,
-            )
-            lines = out.splitlines()[1:]
-        except Exception:
-            out = subprocess.check_output(
-                ["netstat", "-tlnp"], text=True, errors="ignore", stderr=subprocess.DEVNULL,
-            )
-            lines = [l for l in out.splitlines() if "LISTEN" in l]
-        for line in lines:
-            m = re.search(r":(\d+)\s+.*?(?:pid=|,pid=)(\d+)", line)
-            if not m:
-                continue
-            port_str, pid_str = m.group(1), m.group(2)
-            addr_m = re.search(r"(\S*):" + port_str, line)
-            addr = addr_m.group(1) if addr_m else ""
-            pid = int(pid_str)
-            entries.append({"proto": "tcp", "addr": addr, "port": int(port_str), "pid": pid})
-
-    procs = {p["pid"]: p for p in _all_processes()}
-
-    seen = set()
-    result = []
-    for e in entries:
-        key = (e["port"], e["pid"])
-        if key in seen:
-            continue
-        seen.add(key)
-        info = procs.get(e["pid"], {})
-        name = info.get("name") or "?"
-        e["process"] = name
-        e["cmdline"] = info.get("cmdline", "")
-        e["is_dev"] = _is_dev_name(name)
-        e["is_self"] = (e["pid"] == os.getpid()) or (e["port"] == PORT)
-        e["conflict_group"] = False
-        result.append(e)
-
-    result.sort(key=lambda x: x["port"])
-
-    # marca grupos de portas consecutivas usadas por processos dev (ex.: vite
-    # tentando 5173, 5174, 5175... porque a porta anterior já estava ocupada)
-    dev_entries = sorted((e for e in result if e["is_dev"]), key=lambda x: x["port"])
-    group = []
-
-    def flush():
-        if len(group) >= 2:
-            for g in group:
-                g["conflict_group"] = True
-
-    for e in dev_entries:
-        if group and e["port"] - group[-1]["port"] <= 1:
-            group.append(e)
-        else:
-            flush()
-            group = [e]
-    flush()
-
-    return result
-
-
-def list_orphan_dev_processes():
-    """Processos Python/Node que não estão escutando em nenhuma porta TCP."""
-    listening_pids = {e["pid"] for e in list_open_ports()}
-    orphans = []
-    for p in _all_processes():
-        if not _is_dev_name(p["name"]):
-            continue
-        if p["pid"] in listening_pids or p["pid"] == os.getpid():
-            continue
-        orphans.append(p)
-    return orphans
 
 
 async def api_ports(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     try:
-        return JSONResponse({"ports": list_open_ports(), "self_port": PORT})
+        return JSONResponse({"ports": list_open_ports(PORT), "self_port": PORT})
     except Exception as e:
         log.exception("erro api_ports")
         return JSONResponse({"error": str(e)}, status_code=500)
@@ -2596,14 +2526,6 @@ async def api_ports_orphans(request):
     except Exception as e:
         log.exception("erro api_ports_orphans")
         return JSONResponse({"error": str(e)}, status_code=500)
-
-
-def _kill_pid(pid):
-    if os.name == "nt":
-        subprocess.run(["taskkill", "/PID", str(pid), "/F"], check=True,
-                        capture_output=True, text=True)
-    else:
-        os.kill(int(pid), 9)
 
 
 async def api_kill_port(request):
@@ -2984,6 +2906,7 @@ routes = [
     Route("/api/switch_model", api_switch_model, methods=["POST"]),
     Route("/api/rename", api_rename, methods=["POST"]),
     Route("/api/weburl", api_weburl_set, methods=["POST"]),
+    Route("/api/groups", api_groups_set, methods=["POST"]),
     Route("/api/prompt_history", api_prompt_history, methods=["GET"]),
     Route("/api/prompt_history/clear", api_prompt_history_clear, methods=["POST"]),
     Route("/api/ports", api_ports),

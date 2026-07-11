@@ -2,6 +2,9 @@ import React, { useRef, useState, useEffect, useCallback } from 'react'
 import { useApp } from '../context/AppContext'
 import { GROUP_COLORS } from '../context/AppContext'
 import { api, formatCost } from '../api'
+import { haptic } from '../utils/haptics'
+import useSwipeClose from '../hooks/useSwipeClose'
+import useTabActions from '../hooks/useTabActions'
 
 // ── Badge de modelo ────────────────────────────────────────────────────────
 const MODEL_META = {
@@ -65,6 +68,16 @@ export default function TabBar() {
   const dragHoldTimer = useRef(null)
   const dragStartX = useRef(0)
   const dragStartY = useRef(0)
+  const dragMoved = useRef(false)
+
+  // Action sheet mobile (long-press numa aba): key da aba alvo, ou null
+  const [actionKey, setActionKey] = useState(null)
+  const actionSwipe = useSwipeClose(() => setActionKey(null))
+  // Aba "armada" pelo long-press (feedback visual antes de soltar/arrastar)
+  const [armedKey, setArmedKey] = useState(null)
+
+  // Ações de aba unificadas (fecha/limpa/terminal/duplica/exporta) por key.
+  const { closeTab, clearChat: clearTab, openTerminal, duplicateTab, exportUrl } = useTabActions()
 
   const [dragOverGroupId, setDragOverGroupId] = useState(null)
 
@@ -168,13 +181,6 @@ export default function TabBar() {
     dispatch({ type: 'SWITCH_TAB', key })
   }
 
-  function closeTab(key) {
-    const tb = tabs[key]
-    if (!tb) return
-    if (tb.busy && !confirm('Esta aba está ocupada (Claude trabalhando). Fechar mesmo assim?')) return
-    api('/api/close', { key }).catch(() => {})
-  }
-
   function newTab() {
     dispatch({ type: 'SET_OPENING_NEW', value: true })
     dispatch({ type: 'SET_SCREEN', screen: 'picker' })
@@ -210,11 +216,13 @@ export default function TabBar() {
     const t = e.touches[0]
     dragStartX.current = t.clientX
     dragStartY.current = t.clientY
+    dragMoved.current = false
     dragHoldTimer.current = setTimeout(() => {
       dragKey.current = key
+      setArmedKey(key)
       dispatch({ type: 'TAB_REORDER', tabOrder: [...tabOrder] })
-      try { navigator.vibrate && navigator.vibrate(30) } catch (_) {}
-    }, 250)
+      haptic(30)
+    }, 300)
   }
 
   useEffect(() => {
@@ -225,6 +233,7 @@ export default function TabBar() {
           if (Math.abs(t.clientX - dragStartX.current) > 8 || Math.abs(t.clientY - dragStartY.current) > 8) {
             clearTimeout(dragHoldTimer.current)
             dragHoldTimer.current = null
+            setArmedKey(null)
           }
         }
         return
@@ -242,6 +251,7 @@ export default function TabBar() {
       if (insertBefore) { newOrder.splice(newOrder.indexOf(insertBefore), 0, dragKey.current) }
       else { newOrder.push(dragKey.current) }
       if (newOrder.join() !== tabOrder.join()) {
+        dragMoved.current = true
         dispatch({ type: 'TAB_REORDER', tabOrder: newOrder })
       }
     }
@@ -249,9 +259,16 @@ export default function TabBar() {
     function handleTouchEnd() {
       clearTimeout(dragHoldTimer.current)
       dragHoldTimer.current = null
+      setArmedKey(null)
       if (dragKey.current) {
+        const key = dragKey.current
         dragKey.current = null
         dispatch({ type: 'TAB_REORDER', tabOrder: [...tabOrder] })
+        // Segurou (armou) mas NÃO arrastou → abre o menu de ações rápidas.
+        if (!dragMoved.current) {
+          haptic(15)
+          setActionKey(key)
+        }
       }
     }
 
@@ -308,6 +325,7 @@ export default function TabBar() {
     if (isActive) cls += ' active'
     if (hasAlert) cls += ' alert'
     if (isDragging) cls += ' dragging'
+    if (k === armedKey) cls += ' armed'
     if (groupColor) cls += ' in-group'
 
     const hasDraft = !isActive && tabDrafts?.[k]
@@ -493,8 +511,24 @@ export default function TabBar() {
                 </button>
               )}
               <div className="ctx-sep" />
+              <button className="ctx-item" onClick={() => { openTerminal(k); setCtxMenu(null) }}>
+                🖥 Abrir terminal
+              </button>
               <button className="ctx-item" onClick={() => { startRename(k); setCtxMenu(null) }}>
                 ✏️ Renomear aba
+              </button>
+              <button className="ctx-item" onClick={() => { duplicateTab(k); setCtxMenu(null) }}>
+                ⧉ Duplicar aba
+              </button>
+              <a className="ctx-item" href={exportUrl(k)} download onClick={() => setCtxMenu(null)}>
+                📤 Exportar (.md)
+              </a>
+              <div className="ctx-sep" />
+              <button className="ctx-item" onClick={() => { setCtxMenu(null); clearTab(k) }}>
+                🧹 Limpar mensagens
+              </button>
+              <button className="ctx-item ctx-danger" onClick={() => { setCtxMenu(null); closeTab(k) }}>
+                ✕ Fechar aba
               </button>
             </>
           )
@@ -547,6 +581,41 @@ export default function TabBar() {
     )
   }
 
+  // ── Action sheet de long-press (mobile) ─────────────────────────────────
+  function renderActionSheet() {
+    if (!actionKey) return null
+    const tb = tabs[actionKey]
+    if (!tb) return null
+    const k = actionKey
+    const close = () => setActionKey(null)
+    return (
+      <div className="menu-overlay" onClick={close}>
+        <div className="menu-sheet" onClick={e => e.stopPropagation()} {...actionSwipe}>
+          <div className="menu-handle" />
+          <div className="menu-section-title">{tb.name}</div>
+          <button className="menu-item" onClick={() => { openTerminal(k); close() }}>
+            🖥 Abrir terminal {tb.termRunning ? '●' : ''}
+          </button>
+          <button className="menu-item" onClick={() => { startRename(k); close() }}>
+            ✏️ Renomear aba
+          </button>
+          <button className="menu-item" onClick={() => { duplicateTab(k); close() }}>
+            ⧉ Duplicar aba
+          </button>
+          <a className="menu-item" href={exportUrl(k)} download onClick={close}>
+            📤 Exportar (.md)
+          </a>
+          <button className="menu-item menu-item--warn" onClick={() => { close(); clearTab(k) }}>
+            🧹 Limpar mensagens
+          </button>
+          <button className="menu-item menu-item--danger" onClick={() => { close(); closeTab(k) }}>
+            ✕ Fechar aba
+          </button>
+        </div>
+      </div>
+    )
+  }
+
   if (tabOrder.length === 0) return null
 
   return (
@@ -595,6 +664,7 @@ export default function TabBar() {
       >›</button>
 
       {renderCtxMenu()}
+      {renderActionSheet()}
     </div>
   )
 }

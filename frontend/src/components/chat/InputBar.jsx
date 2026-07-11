@@ -2,6 +2,7 @@ import React, { useRef, useState, useEffect, useLayoutEffect, useCallback } from
 import { useApp } from '../../context/AppContext'
 import { api, T } from '../../api'
 import { haptic } from '../../utils/haptics'
+import { withShortcut } from '../../hooks/shortcuts'
 
 // ── Helpers de fila por aba ────────────────────────────────────────────────
 function loadQueue(key) {
@@ -71,6 +72,14 @@ export default function InputBar() {
     if (!el) return
     el.style.height = 'auto'
     el.style.height = Math.min(el.scrollHeight, 160) + 'px'
+  }, [])
+
+  // Ao focar (teclado abrindo no celular), garante que o campo suba pra logo
+  // acima do teclado depois da animação do teclado.
+  const onInputFocus = useCallback(() => {
+    setTimeout(() => {
+      textareaRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' })
+    }, 300)
   }, [])
 
   // Preenche o campo quando algo manda um texto pra reusar
@@ -336,80 +345,99 @@ export default function InputBar() {
       )}
 
       <div className="send">
-        <button
-          className="icon-btn"
-          title="Anexar arquivo (ou Ctrl+V para colar imagem)"
-          disabled={uploadDisabled}
-          onClick={() => fileInputRef.current && fileInputRef.current.click()}
-        >
-          {uploadLabel}
-        </button>
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.bmp,.md,.txt,.csv,.json,.py,.js,.ts,.html,.css"
-          style={{ display: 'none' }}
-          onChange={uploadFile}
-        />
+        <div className="send-input-row">
+          <textarea
+            ref={textareaRef}
+            id="entry"
+            className="txt"
+            rows={1}
+            autoComplete="off"
+            value={text}
+            onFocus={onInputFocus}
+            onChange={e => {
+              // Se mudar manualmente durante a gravação, cancela o contexto de voz
+              if (voiceActive) textBeforeVoice.current = e.target.value
+              setText(e.target.value)
+              autoResize()
+            }}
+            onKeyDown={e => {
+              // Ctrl+Enter / Cmd+Enter envia; Enter sozinho continua quebrando linha
+              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                e.preventDefault()
+                if (voiceActive) stopVoice()
+                sendMsg()
+              }
+            }}
+          />
+          {!text && (
+            <div className="send-placeholder" aria-hidden="true">
+              {voiceActive ? '🎤 gravando...' : voiceTranscribing ? '⏳ transcrevendo...' : busy ? 'escreva para enfileirar...' : 'mensagem...'}
+            </div>
+          )}
+        </div>
 
-        <textarea
-          ref={textareaRef}
-          id="entry"
-          className="txt"
-          rows={1}
-          placeholder={voiceActive ? '🎤 gravando...' : voiceTranscribing ? '⏳ transcrevendo...' : busy ? 'escreva para enfileirar...' : 'mensagem...'}
-          autoComplete="off"
-          value={text}
-          onChange={e => {
-            // Se mudar manualmente durante a gravação, cancela o contexto de voz
-            if (voiceActive) textBeforeVoice.current = e.target.value
-            setText(e.target.value)
-            autoResize()
-          }}
-        />
-
-        {canEnqueue && (
+        <div className="send-actions">
           <button
-            className="enqueue-btn"
-            onClick={enqueue}
-            title="Salvar na fila (enviar depois)"
+            className="icon-btn"
+            title="Anexar arquivo (ou Ctrl+V para colar imagem)"
+            disabled={uploadDisabled}
+            onClick={() => fileInputRef.current && fileInputRef.current.click()}
           >
-            +
+            {uploadLabel}
           </button>
-        )}
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.bmp,.md,.txt,.csv,.json,.py,.js,.ts,.html,.css"
+            style={{ display: 'none' }}
+            onChange={uploadFile}
+          />
 
-        {MEDIA_RECORDER_SUPPORTED && (
-          <button
-            className={'mic-btn' + (voiceActive ? ' mic-btn--active' : '') + (voiceTranscribing ? ' mic-btn--transcribing' : '')}
-            onClick={toggleVoice}
-            disabled={voiceTranscribing}
-            title={voiceActive ? 'Parar e transcrever' : voiceTranscribing ? 'Transcrevendo...' : 'Gravar voz'}
-            type="button"
-          >
-            {voiceTranscribing ? '⏳' : voiceActive ? '⏹' : '🎤'}
-          </button>
-        )}
+          <div className="send-actions-right">
+            {canEnqueue && (
+              <button
+                className="enqueue-btn"
+                onClick={enqueue}
+                title="Salvar na fila (enviar depois)"
+              >
+                +
+              </button>
+            )}
 
-        {text.trim().length > 0 && (
-          <button
-            className={'improve-btn' + (improving ? ' improve-btn--loading' : '')}
-            onClick={improvePrompt}
-            disabled={improving}
-            title="Melhorar prompt com IA (Claude Haiku)"
-            type="button"
-          >
-            {improving ? '⏳' : '✨'}
-          </button>
-        )}
+            {MEDIA_RECORDER_SUPPORTED && (
+              <button
+                className={'mic-btn' + (voiceActive ? ' mic-btn--active' : '') + (voiceTranscribing ? ' mic-btn--transcribing' : '')}
+                onClick={toggleVoice}
+                disabled={voiceTranscribing}
+                title={voiceActive ? 'Parar e transcrever' : voiceTranscribing ? 'Transcrevendo...' : 'Gravar voz'}
+                type="button"
+              >
+                {voiceTranscribing ? '⏳' : voiceActive ? '⏹' : '🎤'}
+              </button>
+            )}
 
-        <button
-          className="send-btn"
-          onClick={() => { if (voiceActive) stopVoice(); sendMsg() }}
-          disabled={busy}
-          title="Enviar"
-        >
-          {busy ? '…' : '↑'}
-        </button>
+            {text.trim().length > 0 && (
+              <button
+                className={'improve-btn' + (improving ? ' improve-btn--loading' : '')}
+                onClick={improvePrompt}
+                disabled={improving}
+                title="Melhorar prompt com IA (Claude Haiku)"
+                type="button"
+              >
+                {improving ? '⏳' : '✨'}
+              </button>
+            )}
+
+            <button
+              className="send-btn"
+              onClick={() => { if (voiceActive) stopVoice(); sendMsg() }}
+              disabled={busy}
+              title={withShortcut('Enviar', 'send')}
+            >
+              {busy ? '…' : '↑'}
+            </button>
+          </div>
+        </div>
       </div>
 
       {(voiceError || improveError) && (

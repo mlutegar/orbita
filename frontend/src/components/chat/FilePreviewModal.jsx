@@ -1,6 +1,8 @@
 import React, { useState, useEffect, useCallback, lazy, Suspense } from 'react'
 import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
 import { useApp } from '../../context/AppContext'
+import { useUiActions } from '../../context/UiActionsContext'
 import { T } from '../../api'
 
 const Highlighter = lazy(() => import('./Highlighter'))
@@ -9,6 +11,7 @@ const CODE_EXTS = new Set(['js','jsx','ts','tsx','py','json','html','css','md','
 
 export default function FilePreviewModal() {
   const { state } = useApp()
+  const { register } = useUiActions()
   const [open, setOpen] = useState(false)
   const [filePath, setFilePath] = useState('')
   const [tabKey, setTabKey] = useState('')
@@ -40,11 +43,8 @@ export default function FilePreviewModal() {
     }
   }, [])
 
-  // Expõe a função globalmente para Message.jsx chamar
-  useEffect(() => {
-    window.__openFilePreview = openPreview
-    return () => { delete window.__openFilePreview }
-  }, [openPreview])
+  // Registra para Message.jsx / SessionFilesPanel.jsx dispararem via useUiActions.
+  useEffect(() => register('openFilePreview', openPreview), [register, openPreview])
 
   function close() { setOpen(false) }
 
@@ -78,7 +78,7 @@ export default function FilePreviewModal() {
           {!loading && !error && content && (
             isMarkdown ? (
               <div className="modal-markdown">
-                <ReactMarkdown>{content}</ReactMarkdown>
+                <ReactMarkdown remarkPlugins={[remarkGfm]}>{content}</ReactMarkdown>
               </div>
             ) : isCode ? (
               <Suspense fallback={<pre className="modal-plaintext">{content}</pre>}>

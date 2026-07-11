@@ -34,6 +34,11 @@ export default function useSSE() {
           return
         }
 
+        if (m.type === 'groups') {
+          dispatch({ type: 'SYNC_GROUPS', groups: m.groups })
+          return
+        }
+
         dispatch({ type: 'HANDLE_EVENT', m })
       }
 

@@ -1,7 +1,13 @@
-import React, { createContext, useContext, useReducer, useEffect } from 'react'
+import React, { createContext, useContext, useReducer, useEffect, useRef } from 'react'
+import { api } from '../api'
 
 function defaultPipeline() {
   return { active: false, stage: null, suggestions: [], awaitingAdvance: false }
+}
+
+// Terminal roda vários slots por aba; a aba fica "rodando" se qualquer slot roda.
+function anyTermRunning(terms) {
+  return Object.values(terms || {}).some(t => t && t.running)
 }
 
 export const GROUP_COLORS = ['#e85d5d','#e8965d','#d4c94a','#5de87a','#4ab8e8','#a87de8','#e85db8','#5de8d1']
@@ -83,7 +89,23 @@ const initialState = {
   pendingNewGroupId: null,
 }
 
+// Actions que alteram os grupos de abas e devem ser sincronizadas ao servidor.
+const GROUP_MUTATIONS = new Set([
+  'GROUP_CREATE', 'GROUP_RENAME', 'GROUP_DELETE', 'GROUP_SET_COLOR',
+  'GROUP_REORDER', 'GROUP_ASSIGN_TAB', 'GROUP_TOGGLE_COLLAPSE',
+])
+
 function reducer(state, action) {
+  const next = _reducer(state, action)
+  // Marca a origem da última alteração de grupos para o efeito de sincronização
+  // saber se deve empurrar ao servidor ('local') ou não ('server').
+  if (next !== state && GROUP_MUTATIONS.has(action.type)) {
+    return { ...next, _groupsSource: 'local' }
+  }
+  return next
+}
+
+function _reducer(state, action) {
   switch (action.type) {
     case 'SET_SCREEN':
       return { ...state, screen: action.screen, menuOpen: false }
@@ -151,7 +173,17 @@ function reducer(state, action) {
     case 'TERM_SET': {
       const tab = state.tabs[action.key]
       if (!tab) return state
-      return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, term: action.output || [], termRunning: !!action.running } } }
+      const slot = action.slot || 'main'
+      const terms = { ...(tab.terms || {}), [slot]: { lines: action.output || [], running: !!action.running } }
+      return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, terms, termRunning: anyTermRunning(terms) } } }
+    }
+
+    case 'TERM_SLOT_CLOSE': {
+      const tab = state.tabs[action.key]
+      if (!tab) return state
+      const terms = { ...(tab.terms || {}) }
+      delete terms[action.slot]
+      return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, terms, termRunning: anyTermRunning(terms) } } }
     }
 
     case 'PROJECT_NOTES_SET': {
@@ -308,14 +340,14 @@ function reducer(state, action) {
 
       ;(m.tabs || []).forEach(t => {
         if (!newTabs[t.key]) {
-          newTabs[t.key] = { key: t.key, path: '', name: '', items: [], busy: false, weburl: null, ports: [], permId: null, permName: '', permSummary: '', unread: false, currentTool: null, sessionFiles: [], pipeline: defaultPipeline(), term: [], termRunning: false }
+          newTabs[t.key] = { key: t.key, path: '', name: '', items: [], busy: false, weburl: null, ports: [], permId: null, permName: '', permSummary: '', unread: false, currentTool: null, sessionFiles: [], pipeline: defaultPipeline(), terms: {}, termRunning: false }
           if (!newTabOrder.includes(t.key)) newTabOrder.push(t.key)
         }
         const resolvedBackend = t.backend || m.backend || state.backend || 'claude'
         const resolvedModel = resolvedBackend === 'antigravity'
           ? (t.gemini_model || m.gemini_model || state.geminiModel)
           : (t.claude_model || m.claude_model || state.claudeModel)
-        newTabs[t.key] = { ...newTabs[t.key], path: t.path, name: t.name, items: t.items || [], busy: !!t.busy, weburl: t.weburl || null, ports: t.ports || [], planOn: !!t.plan, pipeline: newTabs[t.key].pipeline || defaultPipeline(), model: resolvedModel, backend: resolvedBackend, term: t.term || newTabs[t.key].term || [], termRunning: !!t.term_running }
+        newTabs[t.key] = { ...newTabs[t.key], path: t.path, name: t.name, items: t.items || [], busy: !!t.busy, weburl: t.weburl || null, ports: t.ports || [], planOn: !!t.plan, pipeline: newTabs[t.key].pipeline || defaultPipeline(), model: resolvedModel, backend: resolvedBackend, terms: { ...(newTabs[t.key].terms || {}), main: { lines: t.term || (newTabs[t.key].terms?.main?.lines) || [], running: !!t.term_running } }, termRunning: !!t.term_running }
         incoming[t.key] = true
       })
 
@@ -341,10 +373,20 @@ function reducer(state, action) {
         by_day: m.by_day || {},
       }
 
+      // Grupos: o servidor é a fonte de verdade. Se ele mandar grupos não-vazios,
+      // usa os do servidor. Se vier vazio (primeira migração), mantém o que está
+      // no localStorage e marca 'local' para ser empurrado ao servidor.
+      const srv = m.groups || {}
+      const srvHasGroups = srv.groups && Object.keys(srv.groups).length > 0
+      const baseGroups = srvHasGroups ? srv.groups : (state.tabGroups || {})
+      const baseAssign = srvHasGroups ? (srv.assign || {}) : (state.tabGroupAssign || {})
+      const baseOrder = srvHasGroups ? (srv.order || []) : (state.tabGroupOrder || [])
+      const baseCollapsed = srvHasGroups ? (srv.collapsed || []) : (state.collapsedGroups || [])
+
       // Limpar assigns de tabs que foram removidas
       const validKeys = new Set(Object.keys(newTabs))
       const cleanAssign = {}
-      Object.entries(state.tabGroupAssign || {}).forEach(([k, g]) => {
+      Object.entries(baseAssign).forEach(([k, g]) => {
         if (validKeys.has(k)) cleanAssign[k] = g
       })
 
@@ -358,7 +400,29 @@ function reducer(state, action) {
         claudeModel: m.claude_model || state.claudeModel,
         geminiModel: m.gemini_model || state.geminiModel,
         usageData,
+        tabGroups: baseGroups,
+        tabGroupOrder: baseOrder,
+        collapsedGroups: baseCollapsed,
         tabGroupAssign: cleanAssign,
+        _groupsSource: srvHasGroups ? 'server' : 'local',
+      }
+    }
+
+    case 'SYNC_GROUPS': {
+      // Recebido do servidor via broadcast (outro dispositivo alterou os grupos).
+      const g = action.groups || {}
+      const validKeys = new Set(Object.keys(state.tabs || {}))
+      const cleanAssign = {}
+      Object.entries(g.assign || {}).forEach(([k, gid]) => {
+        if (validKeys.has(k)) cleanAssign[k] = gid
+      })
+      return {
+        ...state,
+        tabGroups: g.groups || {},
+        tabGroupOrder: g.order || [],
+        collapsedGroups: g.collapsed || [],
+        tabGroupAssign: cleanAssign,
+        _groupsSource: 'server',
       }
     }
 
@@ -424,19 +488,34 @@ function reducer(state, action) {
       if (m.type === 'term') {
         const tab = state.tabs[m.key]
         if (!tab) return state
-        const term = [...(tab.term || []), { stream: m.stream, text: m.text }]
-        if (term.length > 500) term.splice(0, term.length - 500)
-        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, term } } }
+        const slot = m.slot || 'main'
+        const prev = (tab.terms && tab.terms[slot]) || { lines: [], running: false }
+        let lines = prev.lines
+        const entry = { stream: m.stream, text: m.text, ts: Date.now() }
+        if (m.replace && lines.length) {
+          lines = [...lines.slice(0, -1), entry]
+        } else {
+          lines = [...lines, entry]
+          if (lines.length > 500) lines = lines.slice(lines.length - 500)
+        }
+        const terms = { ...(tab.terms || {}), [slot]: { ...prev, lines } }
+        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, terms } } }
       }
       if (m.type === 'term_running') {
         const tab = state.tabs[m.key]
         if (!tab) return state
-        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, termRunning: !!m.running } } }
+        const slot = m.slot || 'main'
+        const prev = (tab.terms && tab.terms[slot]) || { lines: [], running: false }
+        const terms = { ...(tab.terms || {}), [slot]: { ...prev, running: !!m.running } }
+        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, terms, termRunning: anyTermRunning(terms) } } }
       }
       if (m.type === 'term_clear') {
         const tab = state.tabs[m.key]
         if (!tab) return state
-        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, term: [] } } }
+        const slot = m.slot || 'main'
+        const prev = (tab.terms && tab.terms[slot]) || { lines: [], running: false }
+        const terms = { ...(tab.terms || {}), [slot]: { ...prev, lines: [] } }
+        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, terms } } }
       }
       if (m.type === 'project_notes') {
         if (!m.path) return state
@@ -452,7 +531,7 @@ function reducer(state, action) {
       const key = m.key
       if (!key) return state
 
-      const existingTab = state.tabs[key] || { key, path: '', name: '', items: [], busy: false, weburl: null, ports: [], permId: null, permName: '', permSummary: '', unread: false, currentTool: null, sessionFiles: [], pipeline: defaultPipeline(), term: [], termRunning: false }
+      const existingTab = state.tabs[key] || { key, path: '', name: '', items: [], busy: false, weburl: null, ports: [], permId: null, permName: '', permSummary: '', unread: false, currentTool: null, sessionFiles: [], pipeline: defaultPipeline(), terms: {}, termRunning: false }
       let newTabs = { ...state.tabs }
       let newTabOrder = [...state.tabOrder]
       if (!newTabs[key]) newTabOrder = [...newTabOrder, key]
@@ -477,7 +556,7 @@ function reducer(state, action) {
             pipeline = { active: true, stage: 'criando_plano', suggestions: [], awaitingAdvance: false }
             pipelinePending = false
           }
-          const updated = { ...existingTab, path: m.path || existingTab.path, name: m.name || existingTab.name, items: m.items || [], busy: !!m.busy, weburl: m.weburl || null, ports: m.ports || existingTab.ports || [], planOn, sessionFiles: [], currentTool: null, projectQuickPrompts: m.project_quick_prompts || [], pipeline, term: m.term || existingTab.term || [], termRunning: m.term_running !== undefined ? !!m.term_running : (existingTab.termRunning || false) }
+          const updated = { ...existingTab, path: m.path || existingTab.path, name: m.name || existingTab.name, items: m.items || [], busy: !!m.busy, weburl: m.weburl || null, ports: m.ports || existingTab.ports || [], planOn, sessionFiles: [], currentTool: null, projectQuickPrompts: m.project_quick_prompts || [], pipeline, terms: { ...(existingTab.terms || {}), main: { lines: m.term || existingTab.terms?.main?.lines || [], running: m.term_running !== undefined ? !!m.term_running : !!(existingTab.terms?.main?.running) } }, termRunning: m.term_running !== undefined ? !!m.term_running : (existingTab.termRunning || false) }
           newTabs[key] = updated
           let activeKey = state.activeKey
           let screen = state.screen
@@ -615,6 +694,24 @@ export function AppProvider({ children }) {
   useEffect(() => {
     try { localStorage.setItem('collapsedGroups', JSON.stringify(state.collapsedGroups)) } catch {}
   }, [state.collapsedGroups])
+
+  // Sincroniza os grupos com o servidor (para o celular ver o que foi organizado
+  // no PC). Só empurra quando a última alteração foi local ('_groupsSource'),
+  // evitando eco de mudanças recebidas do servidor. Debounce de 500ms.
+  const groupPushTimer = useRef(null)
+  useEffect(() => {
+    if (state._groupsSource !== 'local') return
+    if (groupPushTimer.current) clearTimeout(groupPushTimer.current)
+    groupPushTimer.current = setTimeout(() => {
+      api('/api/groups', {
+        groups: state.tabGroups || {},
+        assign: state.tabGroupAssign || {},
+        order: state.tabGroupOrder || [],
+        collapsed: state.collapsedGroups || [],
+      }).catch(() => {})
+    }, 500)
+    return () => { if (groupPushTimer.current) clearTimeout(groupPushTimer.current) }
+  }, [state._groupsSource, state.tabGroups, state.tabGroupAssign, state.tabGroupOrder, state.collapsedGroups])
 
   return (
     <AppContext.Provider value={{ state, dispatch }}>

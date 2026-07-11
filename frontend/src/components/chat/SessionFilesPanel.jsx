@@ -1,9 +1,11 @@
 import React, { useState } from 'react'
 import { useApp } from '../../context/AppContext'
+import { useUiActions } from '../../context/UiActionsContext'
 import { T } from '../../api'
 
 export default function SessionFilesPanel() {
   const { state } = useApp()
+  const { invoke } = useUiActions()
   const { activeKey, tabs } = state
   const activeTab = activeKey ? tabs[activeKey] : null
   const files = activeTab?.sessionFiles || []
@@ -33,7 +35,7 @@ export default function SessionFilesPanel() {
                 <span
                   className="session-file-name"
                   title={f.path}
-                  onClick={() => window.__openFilePreview && window.__openFilePreview(f.path, activeKey, f.name)}
+                  onClick={() => invoke('openFilePreview', f.path, activeKey, f.name)}
                 >
                   {f.name}
                 </span>

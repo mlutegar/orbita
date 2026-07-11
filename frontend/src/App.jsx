@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react'
 import { AppProvider, useApp } from './context/AppContext'
+import { UiActionsProvider } from './context/UiActionsContext'
 import useSSE from './hooks/useSSE'
 import TabBar from './components/TabBar'
 import Toast from './components/Toast'
@@ -103,7 +104,9 @@ function AppInner() {
 export default function App() {
   return (
     <AppProvider>
-      <AppInner />
+      <UiActionsProvider>
+        <AppInner />
+      </UiActionsProvider>
     </AppProvider>
   )
 }

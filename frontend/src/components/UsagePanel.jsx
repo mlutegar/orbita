@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react'
 import { useApp } from '../context/AppContext'
+import { useUiActions } from '../context/UiActionsContext'
 import { T } from '../api'
 
 function fmt(v) { return '$' + Number(v || 0).toFixed(4) }
@@ -57,6 +58,7 @@ function buildProjectionLine(item, prevSnapshot) {
 
 export default function UsagePanel() {
   const { state, dispatch } = useApp()
+  const { register } = useUiActions()
   const { showUsage, usageData } = state
 
   const [planLoading, setPlanLoading] = useState(false)
@@ -103,11 +105,8 @@ export default function UsagePanel() {
     dispatch({ type: 'HIDE_USAGE' })
   }
 
-  // Expose openUsage globally for PickerScreen / ChatScreen buttons
-  React.useEffect(() => {
-    window.__openUsage = openUsage
-    return () => { delete window.__openUsage }
-  }, [])
+  // Registra a ação para o menu / PickerScreen dispararem via useUiActions.
+  React.useEffect(() => register('openUsage', openUsage), [register])
 
   const bp = usageData.by_project || {}
   const bpKeys = Object.keys(bp).sort((a, b) => bp[b] - bp[a])

@@ -16,6 +16,11 @@ export default function useViewportHeight() {
       // Teclado aberto = viewport visível bem menor que a janela.
       const kbOpen = vv ? (window.innerHeight - vv.height > 120) : false
       document.body.classList.toggle('kb-open', kbOpen)
+      // Reforço: se o iOS tiver rolado o layout viewport ao abrir o teclado,
+      // volta ao topo para o #root ficar alinhado com a área visível.
+      if ((window.scrollX || window.scrollY) && window.scrollTo) {
+        window.scrollTo(0, 0)
+      }
     }
 
     apply()

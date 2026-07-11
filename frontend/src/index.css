@@ -62,11 +62,20 @@ html, body {
   font-family: -apple-system, "SF Pro Text", "Segoe UI", system-ui, Roboto, sans-serif;
   font-size: 16px;
   -webkit-font-smoothing: antialiased;
+  /* Trava o scroll da página: no iOS, ao abrir o teclado o layout viewport
+     tentaria rolar e jogaria o conteúdo pra fora (tela em branco). */
+  overflow: hidden;
 }
 
 body {
   display: flex;
   flex-direction: column;
+  /* Fixa o body na viewport para o iOS não conseguir rolar a página quando o
+     teclado abre. O #root (var(--app-height)) cuida da área visível real. */
+  position: fixed;
+  inset: 0;
+  overflow: hidden;
+  overscroll-behavior: none;
 }
 
 #screens {
@@ -536,6 +545,10 @@ body.light .tabbar-wrap { background: #dde1ec; border-bottom-color: #c8ccd8; }
   flex: 0 0 auto;
   border: 1px solid var(--border);
   border-bottom: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+  transition: transform .12s ease, box-shadow .12s ease;
 }
 .tab.active {
   background: var(--card2);
@@ -599,6 +612,11 @@ body.light .tabbar-wrap { background: #dde1ec; border-bottom-color: #c8ccd8; }
   opacity: .4;
   transform: scale(1.05);
   outline: 2px dashed var(--blue);
+}
+/* Long-press "armado" (antes de soltar/arrastar) — feedback tátil visual */
+.tab.armed {
+  transform: scale(.94);
+  box-shadow: 0 0 0 2px var(--blue) inset;
 }
 
 /* ── Tab Groups ──────────────────────────────────────────────────────────── */
@@ -1276,19 +1294,55 @@ body.light .md-codeblock { background: #f3f4f6; }
 
 .send {
   display: flex;
-  align-items: flex-end;
+  flex-direction: column;
+  align-items: stretch;
   gap: 8px;
   padding: 10px 12px;
 }
 
+.send-input-row {
+  width: 100%;
+  position: relative;
+}
+
+/* Placeholder custom: fica visível mesmo com o campo focado (some só quando
+   há texto), evitando a sensação de "campo vazio" ao tocar. */
+.send-placeholder {
+  position: absolute;
+  top: 11px;
+  left: 14px;
+  right: 14px;
+  font-size: 16px;
+  line-height: 1.4;
+  color: var(--muted);
+  pointer-events: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .send textarea.txt {
-  flex: 1;
+  width: 100%;
+  box-sizing: border-box;
   min-height: 44px;
   max-height: 160px;
   padding: 11px 14px;
   font-size: 16px;
   line-height: 1.4;
   overflow-y: auto;
+}
+
+.send-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.send-actions-right {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .send .icon-btn {
@@ -1618,6 +1672,9 @@ body.light .md-codeblock { background: #f3f4f6; }
   padding-bottom: max(16px, env(safe-area-inset-bottom, 12px));
   border-top: 1px solid var(--border);
   animation: slideUp .2s ease;
+  max-height: 85vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
 }
 @keyframes slideUp {
   from { transform: translateY(40px); opacity: 0; }
@@ -1649,8 +1706,13 @@ body.light .md-codeblock { background: #f3f4f6; }
   text-decoration: none;
 }
 .menu-item:active { background: var(--gray2); }
+.menu-item:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .menu-item.menu-item--warn  { color: var(--amber); border-color: rgba(245,158,11,.3); }
 .menu-item.menu-item--danger { color: var(--red);  border-color: rgba(239,68,68,.3); }
+/* Itens redundantes com a Sidebar no desktop (ex.: Tema) — só no mobile. */
+@media (min-width: 900px) {
+  .menu-item.menu-item--mobile-only { display: none; }
+}
 
 .menu-section-title {
   font-size: 11px;
@@ -2673,6 +2735,74 @@ a.menu-item {
   white-space: pre-wrap;
   word-break: break-word;
 }
+/* ── Slots (vários terminais por aba) ── */
+.term-slots {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+  overflow-x: auto;
+}
+.term-slot {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 8px;
+  overflow: hidden;
+  flex-shrink: 0;
+  background: transparent;
+}
+.term-slot.on { background: rgba(74, 184, 232, 0.16); }
+.term-slot-btn {
+  border: none;
+  background: transparent;
+  color: var(--text, #d1d5db);
+  font-size: 12px;
+  font-weight: 600;
+  padding: 5px 9px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.term-slot.on .term-slot-btn { color: #7dd3fc; }
+.term-slot-x {
+  border: none;
+  background: transparent;
+  color: inherit;
+  opacity: 0.6;
+  cursor: pointer;
+  padding: 4px 6px 4px 0;
+}
+.term-slot-x:hover { opacity: 1; }
+.term-slot-add {
+  border: 1px dashed var(--border);
+  background: transparent;
+  color: var(--text, #d1d5db);
+  border-radius: 8px;
+  padding: 4px 9px;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+/* ── Busca na saída ── */
+.term-search {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 10px;
+  background: var(--card);
+  border-bottom: 1px solid var(--border);
+}
+.term-search .txt { flex: 1; font-family: ui-monospace, monospace; }
+.term-search-count { font-size: 11px; opacity: 0.6; white-space: nowrap; }
+
+/* ── Linhas, links, destaque, horário ── */
+.term-row.dim { opacity: 0.32; }
+.term-link { color: #60a5fa; text-decoration: underline; word-break: break-all; }
+.term-mark { background: #fde047; color: #111; border-radius: 2px; }
+.term-ts { color: #6b7280; user-select: none; }
+.icon-btn.on { background: rgba(74, 184, 232, 0.22); }
+
 .term-input-row {
   display: flex;
   align-items: center;
