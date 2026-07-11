@@ -275,6 +275,7 @@ USAGE_FILE = os.path.join(_HERE, "claude_web_usage.json")
 PROMPT_HISTORY_FILE = os.path.join(_HERE, "claude_web_prompt_history.json")
 WEBURLS_FILE = os.path.join(_HERE, "claude_web_weburls.json")
 GROUPS_FILE  = os.path.join(_HERE, "claude_web_groups.json")
+TAGS_FILE    = os.path.join(_HERE, "claude_web_tags.json")
 PORTS_FILE   = os.path.join(_HERE, "claude_web_ports.json")
 PROJECT_NOTES_FILE = os.path.join(_HERE, "claude_web_project_notes.json")
 SESSION_META_FILE = os.path.join(_HERE, "claude_web_session_meta.json")
@@ -508,7 +509,8 @@ def save_weburls(weburls):
 
 
 def _default_groups():
-    return {"groups": {}, "assign": {}, "order": [], "collapsed": []}
+    return {"groups": {}, "assign": {}, "order": [], "collapsed": [],
+            "tab_order": [], "active_key": None}
 
 
 def load_groups():
@@ -526,7 +528,38 @@ def load_groups():
 
 def save_groups(groups):
     try:
+        # Backup do ultimo estado valido antes de sobrescrever (contra corrupcao).
+        if os.path.exists(GROUPS_FILE):
+            try:
+                shutil.copyfile(GROUPS_FILE, GROUPS_FILE + ".bak")
+            except Exception:
+                pass
         _atomic_write_json(GROUPS_FILE, groups)
+    except Exception:
+        pass
+
+
+# ── Tags de status por aba (planejando/implementando/melhorando/finalizado) ──
+
+# Vocabulario fixo de status. O front usa as mesmas chaves.
+TAG_VALUES = ("planejando", "implementando", "melhorando", "finalizado")
+
+
+def load_tags():
+    """Carrega o mapa key -> status da aba (compartilhado entre dispositivos)."""
+    try:
+        with open(TAGS_FILE, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        if isinstance(raw, dict):
+            return {k: v for k, v in raw.items() if v in TAG_VALUES}
+        return {}
+    except Exception:
+        return {}
+
+
+def save_tags(tags):
+    try:
+        _atomic_write_json(TAGS_FILE, tags)
     except Exception:
         pass
 
@@ -797,6 +830,7 @@ class State:
         self.session_meta = load_session_meta()  # key -> {created_at, last_active, path, name}
         self.weburls = load_weburls()         # key(cwd) -> URL do front (persistida em disco)
         self.groups = load_groups()           # grupos de abas (compartilhado entre dispositivos)
+        self.tags = load_tags()               # key -> status da aba (compartilhado entre dispositivos)
         self.project_ports, self.manual_port_keys = load_project_ports()  # key -> [porta, ...] ; set de chaves com porta manual
         self.project_notes = load_project_notes()  # norm(path) -> {notes, shortcuts}
         self.labels = load_labels()           # key(cwd) -> nome customizado do projeto
@@ -2213,7 +2247,8 @@ async def api_events(request):
                                        "by_project": S.usage.get("by_project", {}),
                                        "by_day": S.usage.get("by_day", {}),
                                        "tab_usd": S.tab_usd,
-                                       "groups": S.groups})}
+                                       "groups": S.groups,
+                                       "tags": S.tags})}
             # Reenvia permissoes que ficaram pendentes (ex.: o celular estava
             # com a tela bloqueada e perdeu o evento). Assim o botao reaparece.
             for rid, info in list(S.pending_info.items()):
@@ -2267,10 +2302,39 @@ async def api_groups_set(request):
         "assign": body.get("assign") if isinstance(body.get("assign"), dict) else {},
         "order": body.get("order") if isinstance(body.get("order"), list) else [],
         "collapsed": body.get("collapsed") if isinstance(body.get("collapsed"), list) else [],
+        "tab_order": body.get("tab_order") if isinstance(body.get("tab_order"), list) else [],
+        "active_key": body.get("active_key") if isinstance(body.get("active_key"), str) else None,
     }
+    # Limite de tamanho defensivo (evita payload absurdo).
+    if (len(groups["groups"]) > 500 or len(groups["assign"]) > 2000
+            or len(groups["tab_order"]) > 2000):
+        return JSONResponse({"error": "payload de grupos grande demais"}, status_code=413)
     S.groups = groups
     save_groups(groups)
     broadcast({"type": "groups", "groups": groups})
+    return JSONResponse({"ok": True})
+
+
+async def api_tag_set(request):
+    """Define (ou limpa) o status de uma aba e transmite aos demais dispositivos."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    if not key:
+        path = (body.get("path") or "").strip()
+        key = norm(path) if path else ""
+    if not key:
+        return JSONResponse({"error": "key obrigatorio"}, status_code=400)
+    tag = (body.get("tag") or "").strip()
+    if tag and tag not in TAG_VALUES:
+        return JSONResponse({"error": "tag inválida"}, status_code=400)
+    if tag:
+        S.tags[key] = tag
+    else:
+        S.tags.pop(key, None)
+    save_tags(S.tags)
+    broadcast({"type": "tag", "key": key, "tag": tag or None})
     return JSONResponse({"ok": True})
 
 
@@ -2907,6 +2971,7 @@ routes = [
     Route("/api/rename", api_rename, methods=["POST"]),
     Route("/api/weburl", api_weburl_set, methods=["POST"]),
     Route("/api/groups", api_groups_set, methods=["POST"]),
+    Route("/api/tag", api_tag_set, methods=["POST"]),
     Route("/api/prompt_history", api_prompt_history, methods=["GET"]),
     Route("/api/prompt_history/clear", api_prompt_history_clear, methods=["POST"]),
     Route("/api/ports", api_ports),

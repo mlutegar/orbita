@@ -1,5 +1,5 @@
-import React, { createContext, useContext, useReducer, useEffect, useRef } from 'react'
-import { api } from '../api'
+import React, { createContext, useContext, useReducer, useEffect, useRef, useCallback } from 'react'
+import { api, T } from '../api'
 
 function defaultPipeline() {
   return { active: false, stage: null, suggestions: [], awaitingAdvance: false }
@@ -87,18 +87,22 @@ const initialState = {
   tabGroupOrder: initTabGroupOrder(),   // [groupId, ...]
   collapsedGroups: initCollapsedGroups(), // [groupId, ...]
   pendingNewGroupId: null,
+  // ── Tags de status por aba (sincronizadas via servidor) ────────────────
+  tabTags: {},   // { [tabKey]: 'planejando' | 'implementando' | 'melhorando' | 'finalizado' }
 }
 
-// Actions que alteram os grupos de abas e devem ser sincronizadas ao servidor.
+// Actions que alteram a organização compartilhada (grupos + ordem/aba ativa) e
+// devem ser sincronizadas ao servidor para o celular ver o mesmo do PC.
 const GROUP_MUTATIONS = new Set([
   'GROUP_CREATE', 'GROUP_RENAME', 'GROUP_DELETE', 'GROUP_SET_COLOR',
   'GROUP_REORDER', 'GROUP_ASSIGN_TAB', 'GROUP_TOGGLE_COLLAPSE',
+  'SET_TAB_ORDER', 'SET_ACTIVE_KEY', 'UPSERT_TAB', 'REMOVE_TAB',
 ])
 
 function reducer(state, action) {
   const next = _reducer(state, action)
-  // Marca a origem da última alteração de grupos para o efeito de sincronização
-  // saber se deve empurrar ao servidor ('local') ou não ('server').
+  // Marca a origem da última alteração para o efeito de sincronização saber se
+  // deve empurrar ao servidor ('local') ou não ('server').
   if (next !== state && GROUP_MUTATIONS.has(action.type)) {
     return { ...next, _groupsSource: 'local' }
   }
@@ -383,17 +387,45 @@ function _reducer(state, action) {
       const baseOrder = srvHasGroups ? (srv.order || []) : (state.tabGroupOrder || [])
       const baseCollapsed = srvHasGroups ? (srv.collapsed || []) : (state.collapsedGroups || [])
 
-      // Limpar assigns de tabs que foram removidas
+      // Limpar assigns de tabs removidas E de grupos que não existem mais.
       const validKeys = new Set(Object.keys(newTabs))
       const cleanAssign = {}
       Object.entries(baseAssign).forEach(([k, g]) => {
-        if (validKeys.has(k)) cleanAssign[k] = g
+        if (validKeys.has(k) && baseGroups[g]) cleanAssign[k] = g
+      })
+      // Remove do order grupos que não existem (consistência).
+      const cleanGroupOrder = (baseOrder || []).filter(gid => baseGroups[gid])
+
+      // Ordem das abas: aplica a ordem do servidor (se houver), mantendo só abas
+      // válidas e anexando as que faltarem no fim.
+      const srvTabOrder = srvHasGroups ? (srv.tab_order || []) : []
+      let orderedTabOrder = newTabOrder
+      if (srvTabOrder.length) {
+        const inSrv = srvTabOrder.filter(k => validKeys.has(k))
+        const rest = newTabOrder.filter(k => !inSrv.includes(k))
+        orderedTabOrder = [...inSrv, ...rest]
+      }
+
+      // Aba ativa: prefere a local se válida (não "rouba" o foco na reconexão);
+      // só usa a do servidor quando este dispositivo ainda não tem aba ativa —
+      // restaurando o contexto ao abrir num dispositivo novo.
+      const srvActive = validKeys.has(state.activeKey)
+        ? state.activeKey
+        : (srvHasGroups && srv.active_key && validKeys.has(srv.active_key)
+            ? srv.active_key
+            : state.activeKey)
+
+      // Tags de status: servidor é a fonte de verdade. Limpa abas removidas.
+      const cleanTags = {}
+      Object.entries(m.tags || {}).forEach(([k, t]) => {
+        if (validKeys.has(k)) cleanTags[k] = t
       })
 
       return {
         ...state,
         tabs: newTabs,
-        tabOrder: newTabOrder,
+        tabOrder: orderedTabOrder,
+        activeKey: srvActive,
         autoOn: !!m.auto,
         autoLevel: m.auto_level || state.autoLevel,
         backend: m.backend || state.backend,
@@ -401,27 +433,36 @@ function _reducer(state, action) {
         geminiModel: m.gemini_model || state.geminiModel,
         usageData,
         tabGroups: baseGroups,
-        tabGroupOrder: baseOrder,
+        tabGroupOrder: cleanGroupOrder,
         collapsedGroups: baseCollapsed,
         tabGroupAssign: cleanAssign,
         _groupsSource: srvHasGroups ? 'server' : 'local',
+        tabTags: cleanTags,
       }
     }
 
     case 'SYNC_GROUPS': {
-      // Recebido do servidor via broadcast (outro dispositivo alterou os grupos).
+      // Recebido do servidor via broadcast (outro dispositivo alterou a organização).
       const g = action.groups || {}
+      const groups = g.groups || {}
       const validKeys = new Set(Object.keys(state.tabs || {}))
       const cleanAssign = {}
       Object.entries(g.assign || {}).forEach(([k, gid]) => {
-        if (validKeys.has(k)) cleanAssign[k] = gid
+        if (validKeys.has(k) && groups[gid]) cleanAssign[k] = gid
       })
+      // Ordem das abas ao vivo (mantém abas válidas + anexa as faltantes).
+      const srvTabOrder = (g.tab_order || []).filter(k => validKeys.has(k))
+      const rest = (state.tabOrder || []).filter(k => !srvTabOrder.includes(k))
+      const tabOrder = srvTabOrder.length ? [...srvTabOrder, ...rest] : state.tabOrder
+      // NOTA: não sincronizamos a aba ativa ao vivo para não "roubar" o foco entre
+      // dispositivos; ela só é restaurada no boot (HANDLE_HELLO).
       return {
         ...state,
-        tabGroups: g.groups || {},
-        tabGroupOrder: g.order || [],
+        tabGroups: groups,
+        tabGroupOrder: (g.order || []).filter(gid => groups[gid]),
         collapsedGroups: g.collapsed || [],
         tabGroupAssign: cleanAssign,
+        tabOrder,
         _groupsSource: 'server',
       }
     }
@@ -483,6 +524,12 @@ function _reducer(state, action) {
         const tab = state.tabs[m.key]
         if (!tab) return state
         return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, name: m.name } } }
+      }
+      if (m.type === 'tag') {
+        const tabTags = { ...state.tabTags }
+        if (m.tag) tabTags[m.key] = m.tag
+        else delete tabTags[m.key]
+        return { ...state, tabTags }
       }
 
       if (m.type === 'term') {
@@ -695,23 +742,43 @@ export function AppProvider({ children }) {
     try { localStorage.setItem('collapsedGroups', JSON.stringify(state.collapsedGroups)) } catch {}
   }, [state.collapsedGroups])
 
-  // Sincroniza os grupos com o servidor (para o celular ver o que foi organizado
-  // no PC). Só empurra quando a última alteração foi local ('_groupsSource'),
-  // evitando eco de mudanças recebidas do servidor. Debounce de 500ms.
+  // Sincroniza a organização (grupos + ordem das abas + aba ativa) com o servidor,
+  // para o celular ver o que foi organizado no PC. Só empurra quando a última
+  // alteração foi local ('_groupsSource'), evitando eco. Debounce de 500ms.
   const groupPushTimer = useRef(null)
+  const buildGroupsPayload = useCallback(() => ({
+    groups: state.tabGroups || {},
+    assign: state.tabGroupAssign || {},
+    order: state.tabGroupOrder || [],
+    collapsed: state.collapsedGroups || [],
+    tab_order: state.tabOrder || [],
+    active_key: state.activeKey || null,
+  }), [state.tabGroups, state.tabGroupAssign, state.tabGroupOrder, state.collapsedGroups, state.tabOrder, state.activeKey])
+
   useEffect(() => {
     if (state._groupsSource !== 'local') return
     if (groupPushTimer.current) clearTimeout(groupPushTimer.current)
     groupPushTimer.current = setTimeout(() => {
-      api('/api/groups', {
-        groups: state.tabGroups || {},
-        assign: state.tabGroupAssign || {},
-        order: state.tabGroupOrder || [],
-        collapsed: state.collapsedGroups || [],
-      }).catch(() => {})
+      api('/api/groups', buildGroupsPayload()).catch(() => {})
     }, 500)
     return () => { if (groupPushTimer.current) clearTimeout(groupPushTimer.current) }
-  }, [state._groupsSource, state.tabGroups, state.tabGroupAssign, state.tabGroupOrder, state.collapsedGroups])
+  }, [state._groupsSource, buildGroupsPayload])
+
+  // Garante o último estado ao fechar/ocultar a aba (sendBeacon não é cancelado
+  // ao descarregar a página, ao contrário do fetch/debounce).
+  useEffect(() => {
+    function flush() {
+      if (document.visibilityState !== 'hidden') return
+      if (state._groupsSource !== 'local') return
+      try {
+        const url = '/api/groups?t=' + encodeURIComponent(T)
+        const blob = new Blob([JSON.stringify(buildGroupsPayload())], { type: 'application/json' })
+        navigator.sendBeacon?.(url, blob)
+      } catch {}
+    }
+    document.addEventListener('visibilitychange', flush)
+    return () => document.removeEventListener('visibilitychange', flush)
+  }, [state._groupsSource, buildGroupsPayload])
 
   return (
     <AppContext.Provider value={{ state, dispatch }}>
