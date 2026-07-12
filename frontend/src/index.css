@@ -501,6 +501,7 @@ body.light .web-chip { color: var(--green); }
   align-items: flex-end;
   background: #0a0c12;
   border-bottom: 1px solid #000;
+  position: relative;   /* ancora o banner de sugestão de status */
 }
 .tabbar-wrap.on { display: flex; }
 body.light .tabbar-wrap { background: #dde1ec; border-bottom-color: #c8ccd8; }
@@ -808,6 +809,105 @@ body.light .ctx-menu {
 .menu-status-chip.on {
   color: #0b0b0b;
 }
+
+/* Bolinhas de status no chip de grupo */
+.tgchip-status {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin: 0 2px;
+}
+.tgchip-status-dot {
+  min-width: 12px;
+  height: 12px;
+  padding: 0 2px;
+  border-radius: 6px;
+  font-size: 9px;
+  font-weight: 700;
+  color: #0b0b0b;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  line-height: 1;
+}
+
+/* Resumo global de status na barra de abas */
+.tab-status-summary {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 0 8px;
+  margin: 0 2px;
+  flex: 0 0 auto;
+  border-left: 1px solid var(--border);
+}
+.tss-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.tss-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+}
+
+/* Botão de ordenar por status ligado */
+.tadd.tadd-on {
+  color: var(--blue);
+  font-weight: 700;
+}
+
+/* Banner de sugestão de status (auto-avanço) */
+.tag-suggest {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  bottom: -46px;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 10px;
+  background: var(--panel, #1b1b1b);
+  border: 1px solid var(--border);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  font-size: 13px;
+  max-width: min(92vw, 420px);
+}
+.tag-suggest-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: 0 0 auto;
+}
+.tag-suggest-msg {
+  flex: 1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.tag-suggest-yes {
+  border: none;
+  border-radius: 7px;
+  padding: 5px 12px;
+  font-weight: 700;
+  color: #0b0b0b;
+  cursor: pointer;
+}
+.tag-suggest-no {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 14px;
+  padding: 4px 6px;
+}
+
 .ctx-colors {
   display: flex;
   gap: 6px;

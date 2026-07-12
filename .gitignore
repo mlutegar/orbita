@@ -22,6 +22,7 @@ claude_web_ports.json
 claude_web_labels.json
 claude_web_weburls.json
 claude_web_groups.json
+claude_web_tags.json
 claude_web_project_notes.json
 claude_web_crashes.log
 

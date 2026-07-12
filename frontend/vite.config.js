@@ -10,6 +10,16 @@ export default defineConfig({
   build: {
     outDir: '../static',
     emptyOutDir: true,
+    rollupOptions: {
+      output: {
+        // Separa dependências grandes em chunks próprios: melhora o cache do
+        // navegador (o vendor muda pouco) e reduz o bundle principal.
+        manualChunks: {
+          'react-vendor': ['react', 'react-dom'],
+          'markdown': ['react-markdown', 'remark-gfm'],
+        },
+      },
+    },
   },
   server: {
     proxy: {

@@ -1,6 +1,6 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react'
 import { useApp } from '../context/AppContext'
-import { GROUP_COLORS } from '../context/AppContext'
+import { GROUP_COLORS, TAG_ORDER } from '../context/AppContext'
 import { api, formatCost } from '../api'
 import { haptic } from '../utils/haptics'
 import useSwipeClose from '../hooks/useSwipeClose'
@@ -36,8 +36,6 @@ const TAG_META = {
   'melhorando':    { label: 'Melhorando',    color: '#38bdf8' }, // azul
   'finalizado':    { label: 'Finalizado',    color: '#22c55e' }, // verde
 }
-const TAG_ORDER = ['planejando', 'implementando', 'melhorando', 'finalizado']
-
 function ModelBadge({ model }) {
   if (!model) return null
   const { label, color, bg } = resolveModelMeta(model)
@@ -98,6 +96,18 @@ export default function TabBar() {
   const { closeTab, clearChat: clearTab, openTerminal, duplicateTab, exportUrl } = useTabActions()
 
   const [dragOverGroupId, setDragOverGroupId] = useState(null)
+
+  // Ordenar abas por status (dentro de cada grupo e entre as sem grupo).
+  const [sortByStatus, setSortByStatus] = useState(() => {
+    try { return localStorage.getItem('sortByStatus') === '1' } catch { return false }
+  })
+  function toggleSortByStatus() {
+    setSortByStatus(v => {
+      const nv = !v
+      try { localStorage.setItem('sortByStatus', nv ? '1' : '0') } catch {}
+      return nv
+    })
+  }
 
   // Tab rename
   const [editingKey, setEditingKey] = useState(null)
@@ -318,18 +328,44 @@ export default function TabBar() {
     setTimeout(() => startGroupRename(groupId), 80)
   }
 
+  // ── Ordenação por status ────────────────────────────────────────────────
+  // Ativos primeiro (planejando→melhorando), depois não iniciados, finalizados
+  // por último. Sort estável preserva a ordem manual dentro do mesmo status.
+  const STATUS_SORT_RANK = { planejando: 0, implementando: 1, melhorando: 2, finalizado: 4 }
+  function statusRankOf(k) {
+    const t = tabTags[k]
+    return t ? (STATUS_SORT_RANK[t] ?? 3) : 3
+  }
+  function orderTabs(keys) {
+    if (!sortByStatus) return keys
+    return keys
+      .map((k, i) => [k, i])
+      .sort((a, b) => (statusRankOf(a[0]) - statusRankOf(b[0])) || (a[1] - b[1]))
+      .map(([k]) => k)
+  }
+
+  // Conta quantas abas há em cada status dentro de um conjunto de keys.
+  function countStatuses(keys) {
+    const c = {}
+    for (const k of keys) { const t = tabTags[k]; if (t) c[t] = (c[t] || 0) + 1 }
+    return c
+  }
+
   // ── Segmentos visuais ───────────────────────────────────────────────────
-  const ungroupedKeys = tabOrder.filter(k => {
+  const ungroupedKeys = orderTabs(tabOrder.filter(k => {
     const gid = tabGroupAssign[k]
     return !gid || !tabGroups[gid]
-  })
+  }))
 
   const groupSegments = tabGroupOrder
     .filter(gid => tabGroups[gid])
     .map(gid => {
-      const groupTabs = tabOrder.filter(k => tabGroupAssign[k] === gid)
+      const groupTabs = orderTabs(tabOrder.filter(k => tabGroupAssign[k] === gid))
       return { gid, group: tabGroups[gid], groupTabs, collapsed: collapsedGroups.includes(gid) }
     })
+
+  // Contagem global de status (para o resumo no topo).
+  const globalStatusCounts = countStatuses(tabOrder)
 
   // ── Render de uma aba ───────────────────────────────────────────────────
   function renderTab(k, groupColor) {
@@ -477,6 +513,20 @@ export default function TabBar() {
           </span>
         )}
         {collapsed && <span className="tgchip-count">({tabCount})</span>}
+        {(() => {
+          const counts = countStatuses(tabOrder.filter(k => tabGroupAssign[k] === gid))
+          const present = TAG_ORDER.filter(t => counts[t])
+          if (!present.length) return null
+          return (
+            <span className="tgchip-status" title={present.map(t => `${counts[t]} ${TAG_META[t].label}`).join(' · ')}>
+              {present.map(t => (
+                <span key={t} className="tgchip-status-dot" style={{ background: TAG_META[t].color }}>
+                  {counts[t] > 1 ? counts[t] : ''}
+                </span>
+              ))}
+            </span>
+          )
+        })()}
         <span className="tgchip-arrow">{collapsed ? '▸' : '▾'}</span>
       </div>
     )
@@ -674,6 +724,36 @@ export default function TabBar() {
     )
   }
 
+  // Banner de sugestão de status (auto-avanço): pede um toque para confirmar.
+  function renderTagSuggest() {
+    const s = state.tagSuggest
+    if (!s || !tabs[s.key] || !TAG_META[s.tag]) return null
+    const meta = TAG_META[s.tag]
+    const tabName = tabs[s.key].name || 'aba'
+    return (
+      <div className="tag-suggest" role="status">
+        <span className="tag-suggest-dot" style={{ background: meta.color }} />
+        <span className="tag-suggest-msg">
+          Marcar <b>{tabName}</b> como <b>{meta.label}</b>?
+        </span>
+        <button
+          className="tag-suggest-yes"
+          style={{ background: meta.color }}
+          onClick={() => { setTag(s.key, s.tag); dispatch({ type: 'TAG_SUGGEST_CLEAR' }) }}
+        >
+          Sim
+        </button>
+        <button
+          className="tag-suggest-no"
+          title="Agora não"
+          onClick={() => dispatch({ type: 'TAG_SUGGEST_DISMISS' })}
+        >
+          ✕
+        </button>
+      </div>
+    )
+  }
+
   if (tabOrder.length === 0) return null
 
   return (
@@ -698,7 +778,26 @@ export default function TabBar() {
           </React.Fragment>
         ))}
 
+        {/* Resumo de status (contadores globais) */}
+        {TAG_ORDER.some(t => globalStatusCounts[t]) && (
+          <span className="tab-status-summary" title="Abas por status">
+            {TAG_ORDER.filter(t => globalStatusCounts[t]).map(t => (
+              <span key={t} className="tss-item" title={`${globalStatusCounts[t]} ${TAG_META[t].label}`}>
+                <span className="tss-dot" style={{ background: TAG_META[t].color }} />
+                {globalStatusCounts[t]}
+              </span>
+            ))}
+          </span>
+        )}
         <button className="tadd" title="Nova aba" onClick={newTab}>＋</button>
+        <button
+          className={`tadd${sortByStatus ? ' tadd-on' : ''}`}
+          title={sortByStatus ? 'Ordenação por status: LIGADA' : 'Ordenar abas por status'}
+          onClick={toggleSortByStatus}
+          style={{ fontSize: '15px', padding: '9px 12px' }}
+        >
+          ↕
+        </button>
         <button
           className="tadd"
           title={state.screen === 'overview' ? 'Voltar ao chat' : 'Visão geral das abas'}
@@ -723,6 +822,7 @@ export default function TabBar() {
 
       {renderCtxMenu()}
       {renderActionSheet()}
+      {renderTagSuggest()}
     </div>
   )
 }

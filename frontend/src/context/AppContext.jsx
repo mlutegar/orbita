@@ -12,6 +12,22 @@ function anyTermRunning(terms) {
 
 export const GROUP_COLORS = ['#e85d5d','#e8965d','#d4c94a','#5de87a','#4ab8e8','#a87de8','#e85db8','#5de8d1']
 
+// Vocabulário fixo de status das abas (deve casar com TAG_VALUES no backend).
+// A ordem também define o "avanço" natural do fluxo de trabalho.
+export const TAG_ORDER = ['planejando', 'implementando', 'melhorando', 'finalizado']
+const tagRank = t => TAG_ORDER.indexOf(t)
+
+// Decide se vale sugerir `tag` para a aba `key`: só avança (nunca regride),
+// não repete o status atual e respeita o que o usuário já dispensou.
+function proposeTag(state, key, tag) {
+  if (!key || !state.tabs[key]) return null
+  const cur = state.tabTags[key]
+  if (cur === tag) return null
+  if (cur && tagRank(cur) >= tagRank(tag)) return null
+  if (state.tagSuggestDismissed.includes(`${key}:${tag}`)) return null
+  return { key, tag }
+}
+
 function initTheme() {
   try {
     const saved = localStorage.getItem('theme')
@@ -89,6 +105,9 @@ const initialState = {
   pendingNewGroupId: null,
   // ── Tags de status por aba (sincronizadas via servidor) ────────────────
   tabTags: {},   // { [tabKey]: 'planejando' | 'implementando' | 'melhorando' | 'finalizado' }
+  // Sugestão de auto-avanço de status (não intrusiva; pede um toque p/ confirmar).
+  tagSuggest: null,          // { key, tag } | null
+  tagSuggestDismissed: [],   // ['<key>:<tag>', ...] já dispensados nesta sessão
 }
 
 // Actions que alteram a organização compartilhada (grupos + ordem/aba ativa) e
@@ -206,6 +225,20 @@ function _reducer(state, action) {
 
     case 'SET_TOAST_KEY':
       return { ...state, toastKey: action.key }
+
+    case 'TAG_SUGGEST_DISMISS': {
+      // Dispensa a sugestão atual e lembra para não repetir nesta sessão.
+      const s = state.tagSuggest
+      if (!s) return { ...state, tagSuggest: null }
+      const tok = `${s.key}:${s.tag}`
+      const dismissed = state.tagSuggestDismissed.includes(tok)
+        ? state.tagSuggestDismissed
+        : [...state.tagSuggestDismissed, tok]
+      return { ...state, tagSuggest: null, tagSuggestDismissed: dismissed }
+    }
+
+    case 'TAG_SUGGEST_CLEAR':
+      return state.tagSuggest ? { ...state, tagSuggest: null } : state
 
     case 'SHOW_USAGE':
       return { ...state, showUsage: true }
@@ -516,7 +549,13 @@ function _reducer(state, action) {
       if (m.type === 'plan') {
         const tab = state.tabs[m.key]
         if (!tab) return state
-        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, planOn: !!m.on } } }
+        const next = { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, planOn: !!m.on } } }
+        // Entrou em modo de planejamento → sugere status "Planejando".
+        if (m.on) {
+          const sug = proposeTag(next, m.key, 'planejando')
+          if (sug) next.tagSuggest = sug
+        }
+        return next
       }
       if (m.type === 'usage') return { ...state, usageData: { ...state.usageData, ...m } }
       if (m.type === 'model_changed') return { ...state, geminiModel: m.model }
@@ -529,7 +568,10 @@ function _reducer(state, action) {
         const tabTags = { ...state.tabTags }
         if (m.tag) tabTags[m.key] = m.tag
         else delete tabTags[m.key]
-        return { ...state, tabTags }
+        // Se o status sugerido acabou de ser aplicado, remove a sugestão.
+        const tagSuggest = (state.tagSuggest && state.tagSuggest.key === m.key)
+          ? null : state.tagSuggest
+        return { ...state, tabTags, tagSuggest }
       }
 
       if (m.type === 'term') {
@@ -538,7 +580,7 @@ function _reducer(state, action) {
         const slot = m.slot || 'main'
         const prev = (tab.terms && tab.terms[slot]) || { lines: [], running: false }
         let lines = prev.lines
-        const entry = { stream: m.stream, text: m.text, ts: Date.now() }
+        const entry = { stream: m.stream, text: m.text, ts: m.ts || Date.now() }
         if (m.replace && lines.length) {
           lines = [...lines.slice(0, -1), entry]
         } else {
@@ -690,6 +732,7 @@ function _reducer(state, action) {
           // Rastreia ferramenta atual e arquivos criados na sessão
           let currentTool = existingTab.currentTool
           let sessionFiles = existingTab.sessionFiles || []
+          let tagSuggest = newState.tagSuggest
           if (m.type === 'tool') {
             currentTool = m.name
             if (m.file_path) {
@@ -698,11 +741,17 @@ function _reducer(state, action) {
               const isPlan = /\/\.claude\/plans\//i.test(norm)
               const exists = sessionFiles.some(f => f.path === m.file_path)
               if (!exists) sessionFiles = [...sessionFiles, { name: fileName, path: m.file_path, tool: m.name, isPlan }]
+              // Editou/criou arquivo de código (fora de .claude/plans) → sugere
+              // avançar o status para "Implementando".
+              if (!isPlan && /^(Edit|Write|MultiEdit|NotebookEdit)$/i.test(m.name || '')) {
+                const sug = proposeTag(newState, key, 'implementando')
+                if (sug) tagSuggest = sug
+              }
             }
           }
           const updated = { ...existingTab, items, unread, currentTool, sessionFiles }
           newTabs[key] = updated
-          return { ...newState, tabs: newTabs }
+          return { ...newState, tabs: newTabs, tagSuggest }
         }
       }
     }

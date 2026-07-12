@@ -835,6 +835,7 @@ class State:
         self.project_notes = load_project_notes()  # norm(path) -> {notes, shortcuts}
         self.labels = load_labels()           # key(cwd) -> nome customizado do projeto
         self.recents = load_recents()
+        self._prune_tags()                    # remove status de projetos que nao existem mais
         self.usage = load_usage()  # historico total em disco
         self.session_usd = 0.0     # gasto nesta execucao do servidor (zera ao reiniciar)
         self.tab_usd = {}          # key -> custo acumulado nesta sessao por aba
@@ -853,6 +854,17 @@ class State:
         # Terminal por projeto (independente do chat/Claude).
         self.term_procs = {}     # key -> asyncio subprocess (processo ativo do terminal)
         self.term_output = {}    # key -> lista de linhas (buffer p/ reidratar a tela)
+    def _prune_tags(self):
+        """Remove status (tags) de projetos que nao existem mais no registro de
+        sessoes, evitando que o claude_web_tags.json cresca indefinidamente."""
+        if not self.tags:
+            return
+        known = set(self.session_meta.keys())
+        pruned = {k: v for k, v in self.tags.items() if k in known}
+        if len(pruned) != len(self.tags):
+            self.tags = pruned
+            save_tags(pruned)
+
     @property
     def auto_on(self): return self._auto_on
     @auto_on.setter
@@ -1619,7 +1631,8 @@ def term_push(key, slot, stream, text, replace=False):
     """Registra uma linha do terminal no buffer e transmite via SSE (nao mexe no chat).
     replace=True sobrescreve a ultima linha (barras de progresso com \\r)."""
     tk = _tkey(key, slot)
-    line = {"stream": stream, "text": text}
+    ts = int(time.time() * 1000)  # timestamp autoritativo do servidor (ms)
+    line = {"stream": stream, "text": text, "ts": ts}
     buf = S.term_output.setdefault(tk, [])
     if replace and buf:
         buf[-1] = line
@@ -1628,7 +1641,7 @@ def term_push(key, slot, stream, text, replace=False):
         if len(buf) > TERM_MAX_LINES:
             del buf[:-TERM_MAX_LINES]
     broadcast({"type": "term", "key": key, "slot": slot or "main",
-               "stream": stream, "text": text, "replace": bool(replace)})
+               "stream": stream, "text": text, "replace": bool(replace), "ts": ts})
 
 
 async def run_terminal_cmd(cmd: str, path: str, key: str, slot: str = "main"):
