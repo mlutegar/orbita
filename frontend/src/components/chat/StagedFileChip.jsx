@@ -1,5 +1,6 @@
 import React from 'react'
 import { useApp } from '../../context/AppContext'
+import { abortUpload } from '../../utils/uploads'
 
 function fileIcon(name, type) {
   if (!name) return '📎'
@@ -20,26 +21,53 @@ function formatSize(bytes) {
 
 export default function StagedFileChip() {
   const { state, dispatch } = useApp()
-  const { stagedFile } = state
+  const { stagedFiles } = state
 
-  function clearStagedFile() {
-    dispatch({ type: 'SET_STAGED_FILE', file: null })
+  function removeFile(f) {
+    if (f.loading) abortUpload(f.id)           // cancela upload em andamento
+    if (f.previewUrl) URL.revokeObjectURL(f.previewUrl)
+    dispatch({ type: 'REMOVE_STAGED_FILE', id: f.id })
   }
 
-  if (!stagedFile) return <div className="filechip" />
-
-  const icon = fileIcon(stagedFile.name, stagedFile.type)
-  const size = formatSize(stagedFile.size)
-  const tooBig = stagedFile.size > 10 * 1024 * 1024
+  if (!stagedFiles || stagedFiles.length === 0) return <div className="filechip" />
 
   return (
-    <div className={'filechip on' + (tooBig ? ' filechip--warn' : '')}>
-      <span className="chipname" title={stagedFile.name}>
-        {icon + ' ' + stagedFile.name}
-        {size && <span className="chipsize"> · {size}</span>}
-        {tooBig && <span className="chipwarn"> ⚠️ arquivo grande</span>}
-      </span>
-      <button className="chipdel" onClick={clearStagedFile}>✕ remover</button>
+    <div className="filechips">
+      {stagedFiles.map((f) => {
+        const icon = fileIcon(f.name, f.type)
+        const size = formatSize(f.size)
+        const tooBig = f.size > 10 * 1024 * 1024
+        const pct = typeof f.progress === 'number' ? f.progress : 0
+        return (
+          <div
+            key={f.id}
+            className={
+              'filechip on' +
+              (f.loading ? ' filechip--loading' : '') +
+              (!f.loading && tooBig ? ' filechip--warn' : '')
+            }
+          >
+            {f.previewUrl
+              ? <img className="chipthumb" src={f.previewUrl} alt="" />
+              : <span className="chipicon">{f.loading ? '⏳' : icon}</span>}
+
+            <span className="chipname" title={f.name}>
+              {f.name}
+              {f.loading
+                ? <span className="chipsize"> · {pct}%</span>
+                : size && <span className="chipsize"> · {size}</span>}
+              {!f.loading && tooBig && <span className="chipwarn"> ⚠️ arquivo grande</span>}
+              {f.loading && (
+                <span className="chipprogress"><span className="chipprogress-bar" style={{ width: pct + '%' }} /></span>
+              )}
+            </span>
+
+            <button className="chipdel" onClick={() => removeFile(f)}>
+              {f.loading ? '✕ cancelar' : '✕ remover'}
+            </button>
+          </div>
+        )
+      })}
     </div>
   )
 }

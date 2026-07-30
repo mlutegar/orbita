@@ -17,17 +17,83 @@ const T = resolveToken()
 
 export { T }
 
-export function api(path, body) {
-  return fetch(path + '?t=' + encodeURIComponent(T), {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body || {}),
-  })
+const DEFAULT_TIMEOUT_MS = 8000
+const DEFAULT_RETRIES    = 2
+const RETRY_DELAY_MS     = 1500
+
+/**
+ * api(path, body, opts?)
+ *
+ * opts:
+ *   timeout  — ms até abortar a requisição (padrão 8000). 0 = sem timeout.
+ *   retries  — tentativas extras em caso de falha (padrão 2). Total = retries + 1.
+ *   noRetry  — true = sem retentativas (ex.: permissões que não devem disparar 2x).
+ *   signal   — AbortSignal externo (ex.: do componente que desmontou).
+ */
+export function api(path, body, opts = {}) {
+  const {
+    timeout = DEFAULT_TIMEOUT_MS,
+    retries = DEFAULT_RETRIES,
+    noRetry = false,
+    signal  = null,
+  } = opts
+
+  const maxAttempts = noRetry ? 1 : retries + 1
+
+  async function attempt(n) {
+    const ac = new AbortController()
+
+    // Propaga cancelamento externo
+    function onExternal() { ac.abort() }
+    signal?.addEventListener('abort', onExternal)
+
+    const tid = timeout > 0 ? setTimeout(() => ac.abort(), timeout) : null
+
+    try {
+      const res = await fetch(path + '?t=' + encodeURIComponent(T), {
+        method:  'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body:    JSON.stringify(body || {}),
+        signal:  ac.signal,
+      })
+      return res
+    } catch (err) {
+      // Não retenta se foi o caller que cancelou
+      if (signal?.aborted) throw err
+
+      if (n < maxAttempts - 1) {
+        await new Promise(r => setTimeout(r, RETRY_DELAY_MS))
+        return attempt(n + 1)
+      }
+      throw err
+    } finally {
+      if (tid) clearTimeout(tid)
+      signal?.removeEventListener('abort', onExternal)
+    }
+  }
+
+  return attempt(0)
 }
 
-export function apiFetch(path) {
+/**
+ * apiFetch(path, opts?)
+ * GET com timeout. opts aceita as mesmas opções de api().
+ */
+export function apiFetch(path, opts = {}) {
+  const { timeout = DEFAULT_TIMEOUT_MS, signal = null } = opts
+
+  const ac = new AbortController()
+  function onExternal() { ac.abort() }
+  signal?.addEventListener('abort', onExternal)
+
+  const tid = timeout > 0 ? setTimeout(() => ac.abort(), timeout) : null
+
   const sep = path.includes('?') ? '&' : '?'
-  return fetch(path + sep + 't=' + encodeURIComponent(T))
+  return fetch(path + sep + 't=' + encodeURIComponent(T), { signal: ac.signal })
+    .finally(() => {
+      if (tid) clearTimeout(tid)
+      signal?.removeEventListener('abort', onExternal)
+    })
 }
 
 /** Formata um valor monetário em dólares com 4 casas decimais. */

@@ -3,8 +3,21 @@ import { useApp } from '../../context/AppContext'
 import { api, apiFetch } from '../../api'
 import { haptic } from '../../utils/haptics'
 import { parseAnsi } from '../../utils/ansi'
+import { copyToClipboard } from '../../utils/clipboard'
 
 const GLOBAL_KEY = '__global__'
+
+// Comandos digitados que pedem confirmação extra (destrutivos).
+const DANGER_RE = /\brm\s+-[a-z]*[rf]|\bgit\s+reset\s+--hard|\bgit\s+clean\s+-[a-z]*f|\b(mkfs|dd|shutdown|reboot|del|format)\b|\brmdir\s+\/s|rd\s+\/s|>\s*\/dev\/sd/i
+
+// Detecta erros de "porta já em uso" em qualquer runtime (Node, Python, Java, .NET, Go…)
+const PORT_CONFLICT_RE = /EADDRINUSE|address already in use|port (?:is )?(?:already )?(?:in use|busy)|bind.*EADDRINUSE|listen.*EADDRINUSE|only one usage of each socket|já está em uso/i
+// Extrai número de porta de uma linha de erro (ex: ":::3000", ":3000", "port 3000")
+const EXTRACT_PORT_RE = /(?:port[:\s]+|:::?|EADDRINUSE[^:]*:)(\d{2,5})\b/i
+const LOCALHOST_PORT_RE = /https?:\/\/(?:localhost|127\.0\.0\.1):(\d+)/
+
+// Teclas/atalhos que o teclado do celular não tem à mão (inseridas no cursor).
+const SPECIAL_KEYS = ['~', '/', '-', '|', '&&', '.', '*', '"', "'", '>']
 
 /**
  * Terminal por projeto — roda comandos na pasta do projeto (dev server, git, etc.)
@@ -12,7 +25,7 @@ const GLOBAL_KEY = '__global__'
  */
 export default function TerminalScreen({ active }) {
   const { state, dispatch } = useApp()
-  const { activeKey, tabs } = state
+  const { activeKey, tabs, tsIp, lanIp } = state
   const tab = activeKey ? tabs[activeKey] : null
 
   // ── Slots (vários terminais por aba: dev, git, livre…) ───────────────────
@@ -26,6 +39,18 @@ export default function TerminalScreen({ active }) {
 
   const [cmd, setCmd] = useState('')
   const [histIdx, setHistIdx] = useState(-1)
+  const [killing, setKilling] = useState(false)  // loading do botão "encerrar processos"
+
+  // ── Detecção de conflito de porta ─────────────────────────────────────────
+  const [conflictPort, setConflictPort] = useState(null)   // número da porta em conflito
+  const [conflictInfo, setConflictInfo] = useState(null)   // { pid, process, owner_project }
+  const [conflictModal, setConflictModal] = useState(false) // modal aberto?
+  const [conflictLoading, setConflictLoading] = useState(false)
+  const [portInputCurrent, setPortInputCurrent] = useState('')  // novo número de porta para o projeto atual
+  const [portInputOther, setPortInputOther] = useState('')      // novo número de porta para o outro projeto
+
+  // ── Detecção de servidor no ar ────────────────────────────────────────────
+  const [serverUpPort, setServerUpPort] = useState(null)  // porta detectada como "no ar"
   const logRef = useRef(null)
   const inputRef = useRef(null)
   const stickRef = useRef(true)  // auto-scroll só se o usuário está no fim
@@ -45,19 +70,36 @@ export default function TerminalScreen({ active }) {
     return term.reduce((n, l) => n + (l.text.toLowerCase().includes(q) ? 1 : 0), 0)
   }, [search, term])
 
-  // ── Histórico de comandos (persistido por projeto) ───────────────────────
+  // ── Histórico de comandos (persistido no backend, cross-device) ─────────
   const projectPath = tab?.path || (activeKey ? activeKey.split('::')[0] : '')
   const npath = projectPath.toLowerCase()
-  const histKey = 'termHist:' + npath
+  const histKey = 'termHist:' + npath  // mantido como fallback offline
   const [history, setHistory] = useState([])
   useEffect(() => {
-    try { setHistory(JSON.parse(localStorage.getItem(histKey) || '[]')) } catch { setHistory([]) }
-  }, [histKey])
+    if (!activeKey) return
+    // Tenta carregar do backend (cross-device); cai no localStorage se falhar
+    apiFetch('/api/term/history?key=' + encodeURIComponent(activeKey))
+      .then(r => r.json())
+      .then(j => {
+        if (Array.isArray(j.history) && j.history.length > 0) {
+          setHistory(j.history)
+        } else {
+          try { setHistory(JSON.parse(localStorage.getItem(histKey) || '[]')) } catch { setHistory([]) }
+        }
+      })
+      .catch(() => {
+        try { setHistory(JSON.parse(localStorage.getItem(histKey) || '[]')) } catch { setHistory([]) }
+      })
+  }, [activeKey])
 
   // ── Observações + atalhos (por projeto + globais, compartilhados) ────────
   // (projectPath/npath definidos acima — norm()==lowercase(abspath) no Windows.)
   const pn = state.projectNotes[npath] || { notes: '', shortcuts: [] }
   const gpn = state.projectNotes[GLOBAL_KEY] || { notes: '', shortcuts: [] }
+
+  // ── Atalho rápido: primeiro shortcut do projeto (botão "Subir" no topo) ──
+  const allShortcuts = [...pn.shortcuts, ...gpn.shortcuts]
+  const quickShortcut = allShortcuts[0] || null
 
   const [infoOpen, setInfoOpen] = useState(() => {
     try { return localStorage.getItem('termInfoOpen') !== '0' } catch { return true }
@@ -111,22 +153,123 @@ export default function TerminalScreen({ active }) {
     setEditingNotes(false)
   }
 
-  function runCmd(c) {
-    if (!c || !activeKey || running) return
+  function runCmd(c, targetSlot = slot) {
+    if (!c || !activeKey) return
+    if (targetSlot === slot && running) return  // slot atual ocupado
     haptic(12)
-    api('/api/term/run', { key: activeKey, slot, cmd: c }).catch(() => {})
+    api('/api/term/run', { key: activeKey, slot: targetSlot, cmd: c }).catch(() => {})
     setHistory(h => {
       const nh = h[h.length - 1] === c ? h : [...h, c].slice(-100)
       try { localStorage.setItem(histKey, JSON.stringify(nh)) } catch {}
+      // Persiste no backend (cross-device)
+      api('/api/term/history', { key: activeKey, cmd: c }).catch(() => {})
       return nh
     })
     setHistIdx(-1)
   }
 
+  // Nome do próximo terminal livre (t2, t3, …) para esta aba.
+  function makeSlotName() {
+    const existing = new Set(slots)
+    let i = 2; let name = 't' + i
+    while (existing.has(name)) { i++; name = 't' + i }
+    return name
+  }
+
   function runShortcut(s) {
     if (s.confirm && !window.confirm(`Rodar "${s.name}"?\n\n${s.cmd}`)) return
-    runCmd(s.cmd)
+    if (running) {
+      // Slot atual ocupado (ex.: dev server): abre um novo terminal e roda lá.
+      const name = makeSlotName()
+      dispatch({ type: 'TERM_SET', key: activeKey, slot: name, output: [], running: false })
+      setSlot(name)
+      runCmd(s.cmd, name)
+    } else {
+      runCmd(s.cmd)
+    }
   }
+
+  // Detecta "porta já em uso" nas últimas linhas do terminal
+  useEffect(() => {
+    if (!term.length) return
+    // Varre as últimas 10 linhas (o erro costuma aparecer no fim do output)
+    const recent = term.slice(-10)
+    for (const line of recent) {
+      if (PORT_CONFLICT_RE.test(line.text)) {
+        // Tenta extrair o número da porta da linha de erro
+        let port = null
+        const m = EXTRACT_PORT_RE.exec(line.text)
+        if (m) port = parseInt(m[1], 10)
+        // Se não achou na linha de erro, tenta nas vizinhas
+        if (!port) {
+          for (const l2 of recent) {
+            const m2 = /[:\s](\d{2,5})\b/.exec(l2.text)
+            if (m2) { port = parseInt(m2[1], 10); break }
+          }
+        }
+        if (port && port !== conflictPort) {
+          setConflictPort(port)
+          setConflictInfo(null)
+          setConflictModal(false)
+        }
+        return
+      }
+    }
+  }, [term.length]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Limpa os banners quando o terminal é limpo
+  useEffect(() => {
+    if (term.length === 0) {
+      setConflictPort(null)
+      setConflictInfo(null)
+      setConflictModal(false)
+      setServerUpPort(null)
+    }
+  }, [term.length])
+
+  // Detecta URL de localhost no output e confirma via health check
+  useEffect(() => {
+    if (!term.length || serverUpPort) return
+    const recent = term.slice(-15)
+    for (const line of recent) {
+      const m = LOCALHOST_PORT_RE.exec(line.text)
+      if (!m) continue
+      const port = parseInt(m[1], 10)
+      if (!port) continue
+      // Verifica se a porta realmente responde
+      apiFetch('/api/ports/health?key=' + encodeURIComponent(activeKey || ''))
+        .then(r => r.json())
+        .then(d => {
+          // health retorna { health: { "port": true/false } }; testa a porta detectada
+          if (d.health && d.health[String(port)] === true) {
+            setServerUpPort(port)
+          } else {
+            // Tenta conexão direta à porta (caso não esteja na lista de portas do projeto)
+            apiFetch('/api/ports/health?key=__probe__&port=' + port)
+              .catch(() => {})
+              .then(async r2 => {
+                if (!r2) return
+                const d2 = await r2.json().catch(() => ({}))
+                if (d2?.health?.[String(port)]) setServerUpPort(port)
+              })
+            // Fallback: simplesmente seta — o health check é "melhor esforço"
+            setServerUpPort(port)
+          }
+        })
+        .catch(() => {
+          // Sem backend: confia no texto do terminal
+          setServerUpPort(port)
+        })
+      break
+    }
+  }, [term.length]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Limpa o banner de "servidor no ar" se o processo parou
+  useEffect(() => {
+    if (!running) return
+    // Se o processo voltou a rodar (restart), limpa o banner anterior
+    setServerUpPort(null)
+  }, [running])
 
   // Auto-scroll pro fim só se o usuário já estava no fim (não atrapalha leitura)
   const lastText = term.length ? term[term.length - 1].text : ''
@@ -144,8 +287,35 @@ export default function TerminalScreen({ active }) {
   function run() {
     const c = cmd.trim()
     if (!c) return
+    if (DANGER_RE.test(c) &&
+        !window.confirm(`⚠️ Comando potencialmente destrutivo:\n\n${c}\n\nRodar mesmo assim?`)) return
     runCmd(c)
     setCmd('')
+  }
+
+  // Insere texto na posição do cursor do campo de comando (teclas especiais).
+  function insertKey(txt) {
+    haptic(6)
+    const el = inputRef.current
+    const start = el?.selectionStart ?? cmd.length
+    const end = el?.selectionEnd ?? cmd.length
+    const next = cmd.slice(0, start) + txt + cmd.slice(end)
+    setCmd(next)
+    requestAnimationFrame(() => {
+      try { el?.focus(); const p = start + txt.length; el?.setSelectionRange(p, p) } catch {}
+    })
+  }
+
+  function histPrev() {
+    if (!history.length) return
+    const idx = histIdx < 0 ? history.length - 1 : Math.max(0, histIdx - 1)
+    setHistIdx(idx); setCmd(history[idx])
+  }
+  function histNext() {
+    if (histIdx < 0) return
+    const idx = histIdx + 1
+    if (idx >= history.length) { setHistIdx(-1); setCmd('') }
+    else { setHistIdx(idx); setCmd(history[idx]) }
   }
 
   function stop() {
@@ -158,26 +328,28 @@ export default function TerminalScreen({ active }) {
     api('/api/term/clear', { key: activeKey, slot }).catch(() => {})
   }
 
-  function copyLog() {
+  async function copyLog() {
     const txt = term.map(l => l.text).join('\n')
     if (!txt) return
-    navigator.clipboard?.writeText(txt).then(() => haptic(8)).catch(() => {})
+    const ok = await copyToClipboard(txt)
+    if (ok) haptic(8)
+    dispatch({ type: 'SET_FLASH', flash: { text: ok ? 'Saída copiada ✓' : 'Falha ao copiar', kind: ok ? 'ok' : 'err' } })
   }
 
   // ── Slots: adicionar / fechar ────────────────────────────────────────────
   function addSlot() {
     if (!activeKey) return
-    const existing = new Set(slots)
-    let i = 2; let name = 't' + i
-    while (existing.has(name)) { i++; name = 't' + i }
+    const name = makeSlotName()
     dispatch({ type: 'TERM_SET', key: activeKey, slot: name, output: [], running: false })
     setSlot(name)
   }
   function closeSlot(s) {
     if (s === 'main' || !activeKey) return
+    if (termsMap[s]?.running &&
+        !window.confirm(`O terminal "${s}" tem um processo rodando. Fechar e parar o processo?`)) return
     api('/api/term/stop', { key: activeKey, slot: s }).catch(() => {})
-    api('/api/term/clear', { key: activeKey, slot: s }).catch(() => {})
-    dispatch({ type: 'TERM_SLOT_CLOSE', key: activeKey, slot: s })
+    api('/api/term/clear', { key: activeKey, slot: s, remove: true }).catch(() => {})
+    // O SSE term_slot_close sincroniza todas as abas do projeto; sem dispatch local
     if (slot === s) setSlot('main')
   }
   const slotLabel = (s) => s === 'main' ? 'Terminal' : s
@@ -185,57 +357,136 @@ export default function TerminalScreen({ active }) {
   // Mata todos os processos (portas em uso + órfãos Python/Node), mantendo o
   // gerenciar_claude (is_self). Reaproveita os endpoints da aba de Portas.
   async function killAllProcesses() {
-    let ports = []
-    let orphans = []
+    if (killing) return
+    setKilling(true)
     try {
-      const r = await apiFetch('/api/ports')
+      let ports = []
+      let orphans = []
+      try {
+        const r = await apiFetch('/api/ports')
+        const d = await r.json()
+        ports = d.ports || []
+      } catch { /* segue com o que tiver */ }
+      try {
+        const r2 = await apiFetch('/api/ports/orphans')
+        const d2 = await r2.json()
+        orphans = d2.orphans || []
+      } catch { /* órfãos é extra */ }
+
+      // Junta PIDs de portas (exceto o próprio servidor) + órfãos, deduplicado.
+      const byPid = new Map()
+      for (const p of ports) {
+        if (p.is_self) continue
+        byPid.set(p.pid, `• :${p.port} — ${p.process} (PID ${p.pid})`)
+      }
+      for (const o of orphans) {
+        if (!byPid.has(o.pid)) byPid.set(o.pid, `• ${o.name} (PID ${o.pid})`)
+      }
+
+      if (byPid.size === 0) {
+        dispatch({ type: 'SET_FLASH', flash: { text: 'Nenhum processo para fechar', kind: 'ok' } })
+        return
+      }
+      const lines = [...byPid.values()].join('\n')
+      if (!confirm(`Fechar ${byPid.size} processo(s), mantendo apenas o gerenciar_claude?\n\n${lines}`)) return
+
+      haptic(12)
+      const r = await api('/api/ports/kill_many', { pids: [...byPid.keys()] })
       const d = await r.json()
-      ports = d.ports || []
-    } catch { /* segue com o que tiver */ }
+      if (!d.ok) {
+        dispatch({ type: 'SET_FLASH', flash: { text: 'Alguns processos não puderam ser finalizados', kind: 'err' } })
+        alert('Alguns processos não puderam ser finalizados:\n' + JSON.stringify(d.errors, null, 2))
+      } else {
+        dispatch({ type: 'SET_FLASH', flash: { text: `${byPid.size} processo(s) encerrado(s) ✓`, kind: 'ok' } })
+      }
+    } finally {
+      setKilling(false)
+    }
+  }
+
+  // ── Ações do conflito de porta ────────────────────────────────────────────
+
+  async function loadConflictInfo(port) {
+    setConflictLoading(true)
     try {
-      const r2 = await apiFetch('/api/ports/orphans')
-      const d2 = await r2.json()
-      orphans = d2.orphans || []
-    } catch { /* órfãos é extra */ }
-
-    // Junta PIDs de portas (exceto o próprio servidor) + órfãos, deduplicado.
-    const byPid = new Map()
-    for (const p of ports) {
-      if (p.is_self) continue
-      byPid.set(p.pid, `• :${p.port} — ${p.process} (PID ${p.pid})`)
+      const r = await apiFetch('/api/ports/conflict_info?port=' + encodeURIComponent(port))
+      const d = await r.json()
+      setConflictInfo(d)
+      return d
+    } catch {
+      return null
+    } finally {
+      setConflictLoading(false)
     }
-    for (const o of orphans) {
-      if (!byPid.has(o.pid)) byPid.set(o.pid, `• ${o.name} (PID ${o.pid})`)
-    }
+  }
 
-    if (byPid.size === 0) {
-      alert('Nenhum processo para fechar (só o gerenciar_claude está rodando).')
+  async function killConflictPort() {
+    if (!conflictPort) return
+    setConflictLoading(true)
+    try {
+      // Busca o PID se ainda não temos
+      let info = conflictInfo
+      if (!info) info = await loadConflictInfo(conflictPort)
+      if (!info?.pid) {
+        dispatch({ type: 'SET_FLASH', flash: { text: `Porta ${conflictPort}: processo não encontrado`, kind: 'err' } })
+        return
+      }
+      haptic(12)
+      const r = await api('/api/ports/kill_many', { pids: [info.pid] })
+      const d = await r.json()
+      if (d.ok) {
+        dispatch({ type: 'SET_FLASH', flash: { text: `Porta ${conflictPort} liberada ✓ (PID ${info.pid} encerrado)`, kind: 'ok' } })
+        setConflictPort(null)
+        setConflictInfo(null)
+        setConflictModal(false)
+      } else {
+        dispatch({ type: 'SET_FLASH', flash: { text: `Erro ao encerrar processo: ${JSON.stringify(d.errors)}`, kind: 'err' } })
+      }
+    } finally {
+      setConflictLoading(false)
+    }
+  }
+
+  async function openConflictModal() {
+    const info = await loadConflictInfo(conflictPort)
+    setConflictInfo(info)
+    setPortInputCurrent('')
+    setPortInputOther('')
+    setConflictModal(true)
+  }
+
+  async function changePort(projectKey, newPortStr) {
+    const newPort = parseInt(newPortStr, 10)
+    if (!newPort || newPort < 1 || newPort > 65535) {
+      dispatch({ type: 'SET_FLASH', flash: { text: 'Porta inválida (1-65535)', kind: 'err' } })
       return
     }
-    const lines = [...byPid.values()].join('\n')
-    if (!confirm(`Fechar ${byPid.size} processo(s), mantendo apenas o gerenciar_claude?\n\n${lines}`)) return
-
-    haptic(12)
-    const r = await api('/api/ports/kill_many', { pids: [...byPid.keys()] })
-    const d = await r.json()
-    if (!d.ok) {
-      alert('Alguns processos não puderam ser finalizados:\n' + JSON.stringify(d.errors, null, 2))
+    // Portas atuais do projeto (remove a conflitante, adiciona a nova)
+    const currentPorts = (conflictInfo?.owner_project?.key === projectKey
+      ? (tab?.ports || [])
+      : [conflictPort]
+    ).filter(p => p !== conflictPort)
+    const newPorts = [...new Set([...currentPorts, newPort])]
+    try {
+      const r = await api('/api/ports/project', { key: projectKey, ports: newPorts })
+      const d = await r.json()
+      if (d.ok) {
+        dispatch({ type: 'SET_FLASH', flash: { text: `Porta atualizada para ${newPort} ✓ (reinicie o servidor para aplicar)`, kind: 'ok' } })
+        setConflictModal(false)
+        setConflictPort(null)
+        setConflictInfo(null)
+      } else {
+        dispatch({ type: 'SET_FLASH', flash: { text: 'Erro ao salvar porta', kind: 'err' } })
+      }
+    } catch {
+      dispatch({ type: 'SET_FLASH', flash: { text: 'Erro de conexão', kind: 'err' } })
     }
   }
 
   function onKeyDown(e) {
     if (e.key === 'Enter') { e.preventDefault(); run(); return }
-    if (e.key === 'ArrowUp' && history.length) {
-      e.preventDefault()
-      const idx = histIdx < 0 ? history.length - 1 : Math.max(0, histIdx - 1)
-      setHistIdx(idx); setCmd(history[idx])
-    }
-    if (e.key === 'ArrowDown' && histIdx >= 0) {
-      e.preventDefault()
-      const idx = histIdx + 1
-      if (idx >= history.length) { setHistIdx(-1); setCmd('') }
-      else { setHistIdx(idx); setCmd(history[idx]) }
-    }
+    if (e.key === 'ArrowUp' && history.length) { e.preventDefault(); histPrev() }
+    if (e.key === 'ArrowDown' && histIdx >= 0) { e.preventDefault(); histNext() }
   }
 
   const streamColor = (s) =>
@@ -255,6 +506,13 @@ export default function TerminalScreen({ active }) {
           style={{ fontWeight: 700 }}
         >‹</button>
         <div className="title">🖥 Terminal — {tab?.name || 'projeto'}</div>
+        {quickShortcut && (
+          <button
+            className={'term-quick-btn' + (running ? ' running' : '')}
+            onClick={() => runShortcut(quickShortcut)}
+            title={running ? `"${quickShortcut.name}" rodando em outro slot` : `Rodar: ${quickShortcut.cmd}`}
+          >▶ {quickShortcut.name}</button>
+        )}
         {running && (
           <span style={{
             fontSize: '11px', fontWeight: 700, padding: '2px 7px', borderRadius: '10px',
@@ -273,11 +531,12 @@ export default function TerminalScreen({ active }) {
         >🕑</button>
         <button className="icon-btn" onClick={copyLog} title="Copiar saída">📋</button>
         <button
-          className="icon-btn"
+          className={'icon-btn' + (killing ? ' improve-btn--loading' : '')}
           onClick={killAllProcesses}
+          disabled={killing}
           title="Fechar todos os processos (mantém o gerenciar_claude)"
-          style={{ background: 'var(--red, #dc2626)' }}
-        >🛑</button>
+          style={{ background: killing ? undefined : 'var(--red, #dc2626)' }}
+        >{killing ? '⏳' : '🛑'}</button>
         <button className="icon-btn" onClick={clearLog} title="Limpar terminal">🧹</button>
       </div>
 
@@ -387,7 +646,178 @@ export default function TerminalScreen({ active }) {
             baseColor={streamColor(l.stream)}
             query={search}
             showTs={showTs}
+            tsIp={tsIp}
+            lanIp={lanIp}
           />
+        ))}
+      </div>
+
+      {/* ── Banner: servidor no ar ────────────────────────────────────────── */}
+      {serverUpPort && !conflictPort && (
+        <div className="server-up-banner">
+          <span>✅ Servidor no ar na porta <b>{serverUpPort}</b></span>
+          <button
+            className="server-up-btn"
+            onClick={() => {
+              const ip = tsIp || lanIp
+              const url = ip ? `http://${ip}:${serverUpPort}` : `http://localhost:${serverUpPort}`
+              window.open(url, '_blank', 'noopener,noreferrer')
+            }}
+            title="Abrir no navegador"
+          >🌐 Abrir</button>
+          <button
+            className="server-up-dismiss"
+            onClick={() => setServerUpPort(null)}
+            title="Fechar aviso"
+          >×</button>
+        </div>
+      )}
+
+      {/* ── Banner: porta em conflito ──────────────────────────────────────── */}
+      {conflictPort && !conflictModal && (
+        <div className="port-conflict-banner">
+          <span className="port-conflict-icon">⚠️</span>
+          <span className="port-conflict-msg">Porta <b>{conflictPort}</b> já está em uso</span>
+          <button
+            className="port-conflict-btn danger"
+            onClick={killConflictPort}
+            disabled={conflictLoading}
+            title={`Encerrar o processo que usa a porta ${conflictPort}`}
+          >{conflictLoading ? '⏳' : '🔴 Fechar porta'}</button>
+          <button
+            className="port-conflict-btn"
+            onClick={openConflictModal}
+            disabled={conflictLoading}
+            title="Ver qual processo/projeto usa essa porta e opções de resolução"
+          >{conflictLoading ? '⏳' : '🔍 Ver quem usa'}</button>
+          <button
+            className="port-conflict-dismiss"
+            onClick={() => { setConflictPort(null); setConflictModal(false) }}
+            title="Fechar aviso"
+          >×</button>
+        </div>
+      )}
+
+      {/* ── Modal: resolução de conflito de porta ─────────────────────────── */}
+      {conflictModal && (
+        <div className="port-conflict-overlay" onClick={() => setConflictModal(false)}>
+          <div className="port-conflict-modal" onClick={e => e.stopPropagation()}>
+            <div className="port-conflict-modal-title">
+              🔴 Conflito na porta <b>{conflictPort}</b>
+            </div>
+
+            {conflictLoading && !conflictInfo ? (
+              <div style={{ padding: '16px', opacity: 0.7 }}>Carregando informações…</div>
+            ) : (
+              <>
+                {/* Processo em uso */}
+                <div className="port-conflict-section">
+                  {conflictInfo?.pid ? (
+                    <>
+                      <div className="port-conflict-row">
+                        <span className="port-conflict-label">Processo:</span>
+                        <span>{conflictInfo.process || '?'} <span style={{ opacity: 0.6 }}>(PID {conflictInfo.pid})</span></span>
+                      </div>
+                      {conflictInfo.cmdline && (
+                        <div className="port-conflict-cmdline">{conflictInfo.cmdline}</div>
+                      )}
+                    </>
+                  ) : (
+                    <div style={{ opacity: 0.6 }}>Nenhum processo encontrado nessa porta agora.</div>
+                  )}
+                  {conflictInfo?.owner_project ? (
+                    <div className="port-conflict-row" style={{ marginTop: 6 }}>
+                      <span className="port-conflict-label">Projeto dono:</span>
+                      <span className="port-conflict-owner">{conflictInfo.owner_project.name}</span>
+                    </div>
+                  ) : (
+                    <div style={{ opacity: 0.6, marginTop: 6, fontSize: 12 }}>
+                      Nenhum projeto monitorado associado a esta porta.
+                    </div>
+                  )}
+                </div>
+
+                {/* Opção 1: fechar a porta */}
+                {conflictInfo?.pid && (
+                  <div className="port-conflict-action">
+                    <button
+                      className="port-conflict-action-btn danger"
+                      onClick={killConflictPort}
+                      disabled={conflictLoading}
+                    >
+                      🔴 Encerrar processo (PID {conflictInfo.pid}) e liberar porta {conflictPort}
+                    </button>
+                  </div>
+                )}
+
+                {/* Opção 2: mudar porta do projeto ATUAL */}
+                {activeKey && (
+                  <div className="port-conflict-action">
+                    <div className="port-conflict-action-label">
+                      ✏️ Mudar a porta monitorada do <b>projeto atual</b> ({tab?.name || activeKey.split('::')[0].split(/[/\\]/).pop()}):
+                    </div>
+                    <div className="port-conflict-input-row">
+                      <input
+                        className="txt port-conflict-input"
+                        type="number"
+                        min={1024} max={65535}
+                        placeholder={`ex: ${conflictPort + 1}`}
+                        value={portInputCurrent}
+                        onChange={e => setPortInputCurrent(e.target.value)}
+                        onKeyDown={e => { if (e.key === 'Enter') changePort(activeKey.split('::')[0], portInputCurrent) }}
+                      />
+                      <button
+                        className="port-conflict-action-btn"
+                        disabled={!portInputCurrent || conflictLoading}
+                        onClick={() => changePort(activeKey.split('::')[0], portInputCurrent)}
+                      >Salvar</button>
+                    </div>
+                    <div className="port-conflict-hint">Apenas atualiza o monitoramento — reinicie o servidor com a nova porta.</div>
+                  </div>
+                )}
+
+                {/* Opção 3: mudar porta do outro projeto (o dono da porta) */}
+                {conflictInfo?.owner_project && conflictInfo.owner_project.key !== activeKey?.split('::')[0] && (
+                  <div className="port-conflict-action">
+                    <div className="port-conflict-action-label">
+                      ✏️ Mudar a porta monitorada de <b>{conflictInfo.owner_project.name}</b>:
+                    </div>
+                    <div className="port-conflict-input-row">
+                      <input
+                        className="txt port-conflict-input"
+                        type="number"
+                        min={1024} max={65535}
+                        placeholder={`ex: ${conflictPort + 1}`}
+                        value={portInputOther}
+                        onChange={e => setPortInputOther(e.target.value)}
+                        onKeyDown={e => { if (e.key === 'Enter') changePort(conflictInfo.owner_project.key, portInputOther) }}
+                      />
+                      <button
+                        className="port-conflict-action-btn"
+                        disabled={!portInputOther || conflictLoading}
+                        onClick={() => changePort(conflictInfo.owner_project.key, portInputOther)}
+                      >Salvar</button>
+                    </div>
+                    <div className="port-conflict-hint">Apenas atualiza o monitoramento — reinicie o servidor daquele projeto com a nova porta.</div>
+                  </div>
+                )}
+              </>
+            )}
+
+            <button className="port-conflict-modal-close" onClick={() => setConflictModal(false)}>Fechar</button>
+          </div>
+        </div>
+      )}
+
+      {/* ── Teclas especiais (celular não tem essas teclas à mão) ── */}
+      <div className="term-keys">
+        <button className="term-key" onClick={histPrev} title="Comando anterior">↑</button>
+        <button className="term-key" onClick={histNext} title="Próximo comando">↓</button>
+        {running && (
+          <button className="term-key danger" onClick={stop} title="Parar processo (Ctrl-C)">^C</button>
+        )}
+        {SPECIAL_KEYS.map(k => (
+          <button key={k} className="term-key" onClick={() => insertKey(k)}>{k}</button>
         ))}
       </div>
 
@@ -467,7 +897,7 @@ function decorate(text, keyBase, query) {
  * (cores, negrito) em <span>s; para linhas próprias usa a cor-base. Também
  * transforma URLs em links, destaca a busca e (opcional) mostra horário.
  */
-function TermLine({ line, baseColor, query, showTs }) {
+function TermLine({ line, baseColor, query, showTs, tsIp, lanIp }) {
   const segs = useMemo(
     () => (line.stream === 'out' ? parseAnsi(line.text) : null),
     [line.stream, line.text],
@@ -475,10 +905,27 @@ function TermLine({ line, baseColor, query, showTs }) {
   const dimmed = query && !line.text.toLowerCase().includes(query.toLowerCase())
   const ts = showTs && line.ts ? <span className="term-ts">{TS(line.ts)} </span> : null
 
+  // Melhoria 8: botão 🌐 para abrir no mobile quando linha contém URL localhost
+  const localhostMatch = LOCALHOST_PORT_RE.exec(line.text)
+  const localhostPort = localhostMatch ? localhostMatch[1] : null
+  const mobileIp = tsIp || lanIp
+  function openLocalhostPort() {
+    if (!localhostPort) return
+    const url = mobileIp ? `http://${mobileIp}:${localhostPort}` : `http://localhost:${localhostPort}`
+    window.open(url, '_blank', 'noopener,noreferrer')
+  }
+  const portBtn = localhostPort ? (
+    <button
+      className="term-port-link"
+      onClick={openLocalhostPort}
+      title={mobileIp ? `Abrir no mobile: ${mobileIp}:${localhostPort}` : `Abrir: localhost:${localhostPort}`}
+    >🌐</button>
+  ) : null
+
   if (!segs) {
     return (
       <div className={'term-row' + (dimmed ? ' dim' : '')} style={{ color: baseColor, whiteSpace: 'pre-wrap' }}>
-        {ts}{decorate(line.text, 'b', query)}
+        {ts}{decorate(line.text, 'b', query)}{portBtn}
       </div>
     )
   }
@@ -488,6 +935,7 @@ function TermLine({ line, baseColor, query, showTs }) {
       {segs.map((s, i) => (
         <span key={i} style={s.style}>{decorate(s.text, 's' + i, query)}</span>
       ))}
+      {portBtn}
     </div>
   )
 }

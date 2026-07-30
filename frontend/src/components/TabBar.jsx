@@ -3,6 +3,7 @@ import { useApp } from '../context/AppContext'
 import { GROUP_COLORS, TAG_ORDER } from '../context/AppContext'
 import { api, formatCost } from '../api'
 import { haptic } from '../utils/haptics'
+import { copyToClipboard } from '../utils/clipboard'
 import useSwipeClose from '../hooks/useSwipeClose'
 import useTabActions from '../hooks/useTabActions'
 
@@ -31,10 +32,12 @@ function resolveModelMeta(model = '') {
 // ── Tags de status por aba ──────────────────────────────────────────────────
 // Vocabulário fixo (deve casar com TAG_VALUES no backend).
 const TAG_META = {
-  'planejando':    { label: 'Planejando',    color: '#a78bfa' }, // roxo
-  'implementando': { label: 'Implementando', color: '#fbbf24' }, // amarelo
-  'melhorando':    { label: 'Melhorando',    color: '#38bdf8' }, // azul
-  'finalizado':    { label: 'Finalizado',    color: '#22c55e' }, // verde
+  'planejando':         { label: 'Planejando',          color: '#a78bfa' }, // roxo
+  'implementando':      { label: 'Implementando',       color: '#fbbf24' }, // amarelo
+  'testando':           { label: 'Testando',            color: '#fb923c' }, // laranja
+  'pensando melhorias': { label: 'Pensando Melhorias',  color: '#e879f9' }, // pink
+  'melhorando':         { label: 'Melhorando',          color: '#38bdf8' }, // azul
+  'finalizado':         { label: 'Finalizado',          color: '#22c55e' }, // verde
 }
 function ModelBadge({ model }) {
   if (!model) return null
@@ -69,19 +72,27 @@ export default function TabBar() {
   const {
     tabs, tabOrder, activeKey, usageData, tabDrafts,
     tabGroups = {}, tabGroupAssign = {}, tabGroupOrder = [], collapsedGroups = [],
-    tabTags = {},
+    tabTags = {}, tagFilters = {}, recentlyClosed = [], focusMode = false,
   } = state
 
-  // Define/limpa o status de uma aba (persistido no servidor, sincronizado).
-  function setTag(k, tag) {
-    haptic(8)
-    api('/api/tag', { key: k, tag: tag || '' }).catch(() => {})
-    setCtxMenu(null)
+  async function reopenLastClosed() {
+    const last = recentlyClosed[0]
+    if (!last) return
+    try {
+      await api('/api/sessions/open', { key: last.key })
+      dispatch({ type: 'CLEAR_RECENTLY_CLOSED', key: last.key })
+      dispatch({ type: 'SET_SCREEN', screen: 'chat' })
+    } catch (e) {
+      console.error('Erro ao reabrir aba:', e)
+    }
   }
 
   const dragKey = useRef(null)
   const dragGroupKey = useRef(null)
   const dragHoldTimer = useRef(null)
+  // Long-press no chip de grupo (mobile): abre o mesmo menu do botão direito.
+  const groupHoldTimer = useRef(null)
+  const groupLongPressed = useRef(false)
   const dragStartX = useRef(0)
   const dragStartY = useRef(0)
   const dragMoved = useRef(false)
@@ -94,6 +105,106 @@ export default function TabBar() {
 
   // Ações de aba unificadas (fecha/limpa/terminal/duplica/exporta) por key.
   const { closeTab, clearChat: clearTab, openTerminal, duplicateTab, exportUrl } = useTabActions()
+
+  // Nome da pasta do projeto (basename do caminho), p/ subtítulo nos menus.
+  function folderName(k) {
+    const p = tabs[k]?.path || ''
+    return p.split(/[\\/]/).filter(Boolean).pop() || ''
+  }
+
+  // Copia o caminho do projeto p/ a área de transferência (desktop).
+  async function copyPath(k) {
+    const p = tabs[k]?.path
+    if (!p) return
+    const ok = await copyToClipboard(p)
+    if (ok) haptic(8)
+    dispatch({ type: 'SET_FLASH', flash: { text: ok ? 'Caminho copiado ✓' : 'Falha ao copiar', kind: ok ? 'ok' : 'err' } })
+  }
+
+  // Lista única de ações de aba, reutilizada pelo menu de contexto (desktop)
+  // e pela action sheet (mobile) — evita divergência entre os dois lugares.
+  function tabActionItems(k, close) {
+    const tb = tabs[k]
+    return [
+      { icon: '🖥', label: `Abrir terminal${tb?.termRunning ? ' ●' : ''}`, onClick: () => { openTerminal(k); close() } },
+      { icon: '✏️', label: 'Renomear aba', onClick: () => { startRename(k); close() } },
+      { icon: '⧉', label: 'Duplicar aba', onClick: () => { duplicateTab(k); close() } },
+      { icon: '📤', label: 'Exportar (.md)', href: exportUrl(k) },
+      { icon: '🧹', label: 'Limpar mensagens', warn: true, sepBefore: true, onClick: () => { close(); clearTab(k) } },
+      { icon: '✕', label: 'Fechar aba', danger: true, onClick: () => { close(); closeTab(k) } },
+    ]
+  }
+
+  // Itens de grupo compartilhados entre o menu de contexto (desktop) e a
+  // action sheet (mobile). Retorna dados; a renderização fica em renderGroupItems.
+  function groupMenuItems(k, close) {
+    const currentGroupId = tabGroupAssign[k]
+    const currentGroup = currentGroupId && tabGroups[currentGroupId]
+    const otherGroups = tabGroupOrder.filter(gid => tabGroups[gid] && gid !== currentGroupId)
+    const items = [
+      { type: 'header', label: currentGroup ? currentGroup.name : 'Sem grupo', color: currentGroup ? currentGroup.color : null },
+    ]
+    for (const gid of otherGroups) {
+      items.push({
+        type: 'move', label: tabGroups[gid].name, color: tabGroups[gid].color,
+        onClick: () => { dispatch({ type: 'GROUP_ASSIGN_TAB', tabKey: k, groupId: gid }); haptic(8); close() },
+      })
+    }
+    items.push({ type: 'create', label: 'Criar novo grupo', onClick: () => createGroupWithTab(k) })
+    if (currentGroup) {
+      items.push({
+        type: 'remove', label: 'Remover do grupo',
+        onClick: () => { dispatch({ type: 'GROUP_ASSIGN_TAB', tabKey: k, groupId: null }); haptic(8); close() },
+      })
+    }
+    return items
+  }
+
+  // Renderiza os itens de grupo em duas variantes visuais: 'ctx' (desktop) e
+  // 'menu' (sheet mobile).
+  function renderGroupItems(items, variant) {
+    const isCtx = variant === 'ctx'
+    const itemCls = isCtx ? 'ctx-item' : 'menu-item'
+    const hasMove = items.some(it => it.type === 'move')
+    return (
+      <>
+        {isCtx && <div className="ctx-sep" />}
+        {items.map((it, i) => {
+          if (it.type === 'header') {
+            return (
+              <React.Fragment key={i}>
+                <div className={isCtx ? 'ctx-header' : 'menu-group-header'}>
+                  {it.color && <span className="ctx-dot" style={{ background: it.color }} />}
+                  {it.label}
+                </div>
+                {hasMove && <div className={isCtx ? 'ctx-label' : 'menu-section-title'}>Mover para</div>}
+              </React.Fragment>
+            )
+          }
+          if (it.type === 'move') {
+            return (
+              <button key={i} className={itemCls} onClick={it.onClick}>
+                <span className="ctx-dot" style={{ background: it.color }} />
+                {it.label}
+              </button>
+            )
+          }
+          if (it.type === 'create') {
+            return (
+              <button key={i} className={itemCls + (isCtx ? ' ctx-new' : ' menu-item--new')} onClick={it.onClick}>
+                ＋ {it.label}
+              </button>
+            )
+          }
+          return (
+            <button key={i} className={itemCls + (isCtx ? ' ctx-muted' : ' menu-item--muted')} onClick={it.onClick}>
+              {it.label}
+            </button>
+          )
+        })}
+      </>
+    )
+  }
 
   const [dragOverGroupId, setDragOverGroupId] = useState(null)
 
@@ -126,6 +237,13 @@ export default function TabBar() {
   // Context menu: { x, y, tabKey? } ou { x, y, groupId? }
   const [ctxMenu, setCtxMenu] = useState(null)
 
+  // Define/limpa o status de uma aba (persistido no servidor, sincronizado).
+  function setTag(k, tag) {
+    haptic(8)
+    api('/api/tag', { key: k, tag: tag || '' }).catch(() => {})
+    setCtxMenu(null)
+  }
+
   // ── Scroll indicators ──────────────────────────────────────────────────
   const updateScrollState = useCallback(() => {
     const el = tabbarRef.current
@@ -154,6 +272,28 @@ export default function TabBar() {
     const activeEl = el.querySelector(`.tab[data-key="${activeKey}"]`)
     if (activeEl) activeEl.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' })
   }, [activeKey])
+
+  // ── Ctrl+Tab / Ctrl+Shift+Tab para trocar de aba ───────────────────────
+  useEffect(() => {
+    function handleKeyDown(e) {
+      if (!e.ctrlKey || e.key !== 'Tab') return
+      if (tabOrder.length < 2) return
+      e.preventDefault()
+      const currentIdx = tabOrder.indexOf(activeKey)
+      if (currentIdx === -1) return
+      let nextIdx
+      if (e.shiftKey) {
+        // Ctrl+Shift+Tab → aba anterior (circular)
+        nextIdx = (currentIdx - 1 + tabOrder.length) % tabOrder.length
+      } else {
+        // Ctrl+Tab → próxima aba (circular)
+        nextIdx = (currentIdx + 1) % tabOrder.length
+      }
+      dispatch({ type: 'SWITCH_TAB', key: tabOrder[nextIdx] })
+    }
+    window.addEventListener('keydown', handleKeyDown)
+    return () => window.removeEventListener('keydown', handleKeyDown)
+  }, [tabOrder, activeKey, dispatch])
 
   // ── Fechar context menu ao clicar fora ─────────────────────────────────
   useEffect(() => {
@@ -215,19 +355,23 @@ export default function TabBar() {
   }
 
   // ── Sufixo "(2)" para abas do mesmo projeto ─────────────────────────────
-  const pathKeys = {}
-  tabOrder.forEach(k => {
-    const p = tabs[k]?.path
-    if (p) (pathKeys[p] = pathKeys[p] || []).push(k)
-  })
-  function displayName(k) {
+  const pathKeys = React.useMemo(() => {
+    const map = {}
+    tabOrder.forEach(k => {
+      const p = tabs[k]?.path
+      if (p) (map[p] = map[p] || []).push(k)
+    })
+    return map
+  }, [tabOrder, tabs])
+
+  const displayName = React.useCallback((k) => {
     const tb = tabs[k]
     if (!tb) return ''
     const arr = pathKeys[tb.path] || []
     if (arr.length <= 1) return tb.name
     const idx = arr.indexOf(k)
     return idx === 0 ? tb.name : `${tb.name} (${idx + 1})`
-  }
+  }, [tabs, pathKeys])
 
   // ── Drag & drop ─────────────────────────────────────────────────────────
   function onDragOver(overKey) {
@@ -321,10 +465,40 @@ export default function TabBar() {
     setCtxMenu({ x: e.clientX, y: e.clientY, groupId })
   }
 
+  // ── Long-press no chip de grupo (mobile) ────────────────────────────────
+  // Segurar o grupo abre o mesmo menu do clique-direito (cor, nova aba,
+  // renomear, filtros de status, excluir).
+  function startGroupTouch(e, gid) {
+    const t = e.touches[0]
+    dragStartX.current = t.clientX
+    dragStartY.current = t.clientY
+    groupLongPressed.current = false
+    clearTimeout(groupHoldTimer.current)
+    groupHoldTimer.current = setTimeout(() => {
+      groupHoldTimer.current = null
+      groupLongPressed.current = true
+      haptic(30)
+      setCtxMenu({ x: t.clientX, y: t.clientY, groupId: gid })
+    }, 350)
+  }
+  function moveGroupTouch(e) {
+    if (!groupHoldTimer.current || !e.touches.length) return
+    const t = e.touches[0]
+    if (Math.abs(t.clientX - dragStartX.current) > 8 || Math.abs(t.clientY - dragStartY.current) > 8) {
+      clearTimeout(groupHoldTimer.current)
+      groupHoldTimer.current = null
+    }
+  }
+  function endGroupTouch() {
+    clearTimeout(groupHoldTimer.current)
+    groupHoldTimer.current = null
+  }
+
   function createGroupWithTab(tabKey) {
     const groupId = 'grp_' + Math.random().toString(36).slice(2, 8)
     dispatch({ type: 'GROUP_CREATE', groupId, name: 'Novo grupo', tabKey })
     setCtxMenu(null)
+    setActionKey(null)
     setTimeout(() => startGroupRename(groupId), 80)
   }
 
@@ -345,11 +519,15 @@ export default function TabBar() {
   }
 
   // Conta quantas abas há em cada status dentro de um conjunto de keys.
-  function countStatuses(keys) {
+  const countStatuses = React.useCallback((keys) => {
     const c = {}
     for (const k of keys) { const t = tabTags[k]; if (t) c[t] = (c[t] || 0) + 1 }
     return c
-  }
+  }, [tabTags])
+
+  // Modo foco: oculta a barra de abas (depois de todos os hooks acima —
+  // hooks não podem ser condicionais/pulados entre renders).
+  if (focusMode) return null
 
   // ── Segmentos visuais ───────────────────────────────────────────────────
   const ungroupedKeys = orderTabs(tabOrder.filter(k => {
@@ -360,8 +538,17 @@ export default function TabBar() {
   const groupSegments = tabGroupOrder
     .filter(gid => tabGroups[gid])
     .map(gid => {
-      const groupTabs = orderTabs(tabOrder.filter(k => tabGroupAssign[k] === gid))
-      return { gid, group: tabGroups[gid], groupTabs, collapsed: collapsedGroups.includes(gid) }
+      const allTabs = orderTabs(tabOrder.filter(k => tabGroupAssign[k] === gid))
+      const hiddenTags = tagFilters[gid] || []
+      // Oculta abas cujas tags estão filtradas — mas nunca esconde a aba ativa.
+      const groupTabs = hiddenTags.length
+        ? allTabs.filter(k => k === activeKey || !hiddenTags.includes(tabTags[k]))
+        : allTabs
+      return {
+        gid, group: tabGroups[gid], groupTabs,
+        collapsed: collapsedGroups.includes(gid),
+        hiddenCount: allTabs.length - groupTabs.length,
+      }
     })
 
   // Contagem global de status (para o resumo no topo).
@@ -398,6 +585,7 @@ export default function TabBar() {
         className={cls}
         data-key={k}
         draggable
+        title={tabCost > 0 ? `${tb.name} — gasto: ${formatCost(tabCost)}` : tb.name}
         style={groupColor ? { '--group-color': groupColor } : undefined}
         onClick={() => { if (!dragKey.current) switchTab(k) }}
         onContextMenu={e => openTabCtx(e, k)}
@@ -436,14 +624,16 @@ export default function TabBar() {
             className="tlabel"
             onDoubleClick={e => { e.stopPropagation(); startRename(k) }}
             title="Duplo clique para renomear"
-          >{pre + displayName(k)}</span>
-        )}
-        {tabCost > 0 && (
-          <span className="tcost" title="Custo desta sessão">
-            {formatCost(tabCost)}
+          >
+            {pre + displayName(k)}
+            {tb.ports && tb.ports.length > 0 && (
+              <span className="tab-port-dot" title={tb.ports.map(p => ':' + p).join(', ')}>🔌</span>
+            )}
+            {tb.termRunning && (
+              <span className="tab-term-dot" title="Terminal rodando">●</span>
+            )}
           </span>
         )}
-        <ModelBadge model={tb.model} />
         <button
           className="tclose"
           onClick={e => { e.stopPropagation(); if (!dragKey.current) closeTab(k) }}
@@ -453,7 +643,7 @@ export default function TabBar() {
   }
 
   // ── Render do chip de grupo ─────────────────────────────────────────────
-  function renderGroupChip(gid, group, tabCount, collapsed) {
+  function renderGroupChip(gid, group, tabCount, collapsed, hiddenCount = 0) {
     return (
       <div
         key={`chip-${gid}`}
@@ -461,8 +651,14 @@ export default function TabBar() {
         style={{ '--group-color': group.color }}
         title={collapsed ? `${group.name} — clique para expandir` : `${group.name} — clique para recolher`}
         draggable
-        onClick={() => dispatch({ type: 'GROUP_TOGGLE_COLLAPSE', groupId: gid })}
+        onClick={() => {
+          if (groupLongPressed.current) { groupLongPressed.current = false; return }
+          dispatch({ type: 'GROUP_TOGGLE_COLLAPSE', groupId: gid })
+        }}
         onContextMenu={e => openGroupCtx(e, gid)}
+        onTouchStart={e => startGroupTouch(e, gid)}
+        onTouchMove={moveGroupTouch}
+        onTouchEnd={endGroupTouch}
         onDragStart={e => { e.stopPropagation(); dragGroupKey.current = gid; e.dataTransfer.effectAllowed = 'move' }}
         onDragOver={e => {
           e.preventDefault()
@@ -527,6 +723,14 @@ export default function TabBar() {
             </span>
           )
         })()}
+        {hiddenCount > 0 && (
+          <span
+            className="tgchip-filter"
+            title={`${hiddenCount} aba(s) oculta(s) por filtro de tag — clique com o botão direito para ajustar`}
+          >
+            👁️{hiddenCount}
+          </span>
+        )}
         <span className="tgchip-arrow">{collapsed ? '▸' : '▾'}</span>
       </div>
     )
@@ -549,42 +753,26 @@ export default function TabBar() {
       >
         {ctxMenu.tabKey && (() => {
           const k = ctxMenu.tabKey
-          const currentGroupId = tabGroupAssign[k]
-          const currentGroup = currentGroupId && tabGroups[currentGroupId]
-          const otherGroups = tabGroupOrder.filter(gid => tabGroups[gid] && gid !== currentGroupId)
+          const tb = tabs[k]
+          const cost = (usageData.tab_usd || {})[k]
           return (
             <>
-              <div className="ctx-header">
-                {currentGroup
-                  ? <><span className="ctx-dot" style={{ background: currentGroup.color }} />{currentGroup.name}</>
-                  : 'Sem grupo'
-                }
+              <div className="ctx-tabinfo">
+                <div className="ctx-tabinfo-name">{tb?.name || displayName(k)}</div>
+                {folderName(k) && folderName(k) !== tb?.name && (
+                  <div className="ctx-proj-folder">📁 {folderName(k)}</div>
+                )}
+                {tb?.path && (
+                  <div className="ctx-proj-path" title="Clique para copiar" onClick={() => copyPath(k)}>
+                    {tb.path} <span className="ctx-copy">⧉</span>
+                  </div>
+                )}
+                <div className="ctx-meta">
+                  <ModelBadge model={tb?.model} />
+                  {cost > 0 && <span className="ctx-cost" title="Gasto desta sessão">{formatCost(cost)}</span>}
+                </div>
               </div>
-              {otherGroups.length > 0 && (
-                <>
-                  <div className="ctx-label">Mover para</div>
-                  {otherGroups.map(gid => (
-                    <button key={gid} className="ctx-item" onClick={() => {
-                      dispatch({ type: 'GROUP_ASSIGN_TAB', tabKey: k, groupId: gid })
-                      setCtxMenu(null)
-                    }}>
-                      <span className="ctx-dot" style={{ background: tabGroups[gid].color }} />
-                      {tabGroups[gid].name}
-                    </button>
-                  ))}
-                </>
-              )}
-              <button className="ctx-item ctx-new" onClick={() => createGroupWithTab(k)}>
-                ＋ Criar novo grupo
-              </button>
-              {currentGroup && (
-                <button className="ctx-item ctx-muted" onClick={() => {
-                  dispatch({ type: 'GROUP_ASSIGN_TAB', tabKey: k, groupId: null })
-                  setCtxMenu(null)
-                }}>
-                  Remover do grupo
-                </button>
-              )}
+              {renderGroupItems(groupMenuItems(k, () => setCtxMenu(null)), 'ctx')}
               <div className="ctx-sep" />
               <div className="ctx-label">Status</div>
               {TAG_ORDER.map(t => (
@@ -604,25 +792,20 @@ export default function TabBar() {
                 </button>
               )}
               <div className="ctx-sep" />
-              <button className="ctx-item" onClick={() => { openTerminal(k); setCtxMenu(null) }}>
-                🖥 Abrir terminal
-              </button>
-              <button className="ctx-item" onClick={() => { startRename(k); setCtxMenu(null) }}>
-                ✏️ Renomear aba
-              </button>
-              <button className="ctx-item" onClick={() => { duplicateTab(k); setCtxMenu(null) }}>
-                ⧉ Duplicar aba
-              </button>
-              <a className="ctx-item" href={exportUrl(k)} download onClick={() => setCtxMenu(null)}>
-                📤 Exportar (.md)
-              </a>
-              <div className="ctx-sep" />
-              <button className="ctx-item" onClick={() => { setCtxMenu(null); clearTab(k) }}>
-                🧹 Limpar mensagens
-              </button>
-              <button className="ctx-item ctx-danger" onClick={() => { setCtxMenu(null); closeTab(k) }}>
-                ✕ Fechar aba
-              </button>
+              {tabActionItems(k, () => setCtxMenu(null)).map((a, i) => (
+                <React.Fragment key={i}>
+                  {a.sepBefore && <div className="ctx-sep" />}
+                  {a.href ? (
+                    <a className="ctx-item" href={a.href} download onClick={() => setCtxMenu(null)}>
+                      {a.icon} {a.label}
+                    </a>
+                  ) : (
+                    <button className={`ctx-item${a.danger ? ' ctx-danger' : ''}`} onClick={a.onClick}>
+                      {a.icon} {a.label}
+                    </button>
+                  )}
+                </React.Fragment>
+              ))}
             </>
           )
         })()}
@@ -659,6 +842,28 @@ export default function TabBar() {
               <button className="ctx-item" onClick={() => { startGroupRename(gid); setCtxMenu(null) }}>
                 ✏️ Renomear grupo
               </button>
+              <div className="ctx-sep" />
+              <div className="ctx-section-label">Ocultar abas por status</div>
+              {TAG_ORDER.map(t => {
+                const hidden = (tagFilters[gid] || []).includes(t)
+                return (
+                  <button
+                    key={t}
+                    className={`ctx-item${hidden ? ' ctx-active' : ''}`}
+                    onClick={() => dispatch({ type: 'TOGGLE_GROUP_TAG_FILTER', groupId: gid, tag: t })}
+                  >
+                    <span className="ctx-dot" style={{ background: TAG_META[t].color }} />
+                    {hidden ? 'Mostrar' : 'Ocultar'} {TAG_META[t].label}
+                    {hidden && <span className="ctx-check">✓</span>}
+                  </button>
+                )
+              })}
+              {(tagFilters[gid] || []).length > 0 && (
+                <button className="ctx-item ctx-muted" onClick={() => dispatch({ type: 'CLEAR_GROUP_TAG_FILTERS', groupId: gid })}>
+                  Mostrar todas as abas
+                </button>
+              )}
+              <div className="ctx-sep" />
               <button className="ctx-item ctx-danger" onClick={() => {
                 if (confirm(`Excluir grupo "${group.name}"? As abas permanecem abertas.`)) {
                   dispatch({ type: 'GROUP_DELETE', groupId: gid })
@@ -685,7 +890,26 @@ export default function TabBar() {
       <div className="menu-overlay" onClick={close}>
         <div className="menu-sheet" onClick={e => e.stopPropagation()} {...actionSwipe}>
           <div className="menu-handle" />
-          <div className="menu-section-title">{tb.name}</div>
+          <div className="menu-tabinfo">
+            <div className="menu-section-title">{tb.name}</div>
+            {folderName(k) && folderName(k) !== tb.name && (
+              <div className="menu-proj-folder">📁 {folderName(k)}</div>
+            )}
+            {tb.path && (
+              <div className="menu-proj-path" title="Tocar para copiar" onClick={() => copyPath(k)}>
+                {tb.path} <span className="ctx-copy">⧉</span>
+              </div>
+            )}
+            <div className="menu-meta">
+              <ModelBadge model={tb.model} />
+              {(usageData.tab_usd || {})[k] > 0 && (
+                <span className="menu-cost" title="Gasto desta sessão">
+                  {formatCost((usageData.tab_usd || {})[k])}
+                </span>
+              )}
+            </div>
+          </div>
+          {renderGroupItems(groupMenuItems(k, close), 'menu')}
           <div className="menu-status-row">
             {TAG_ORDER.map(t => {
               const on = tabTags[k] === t
@@ -701,24 +925,21 @@ export default function TabBar() {
               )
             })}
           </div>
-          <button className="menu-item" onClick={() => { openTerminal(k); close() }}>
-            🖥 Abrir terminal {tb.termRunning ? '●' : ''}
-          </button>
-          <button className="menu-item" onClick={() => { startRename(k); close() }}>
-            ✏️ Renomear aba
-          </button>
-          <button className="menu-item" onClick={() => { duplicateTab(k); close() }}>
-            ⧉ Duplicar aba
-          </button>
-          <a className="menu-item" href={exportUrl(k)} download onClick={close}>
-            📤 Exportar (.md)
-          </a>
-          <button className="menu-item menu-item--warn" onClick={() => { close(); clearTab(k) }}>
-            🧹 Limpar mensagens
-          </button>
-          <button className="menu-item menu-item--danger" onClick={() => { close(); closeTab(k) }}>
-            ✕ Fechar aba
-          </button>
+          {tabActionItems(k, close).map((a, i) => (
+            a.href ? (
+              <a key={i} className="menu-item" href={a.href} download onClick={close}>
+                {a.icon} {a.label}
+              </a>
+            ) : (
+              <button
+                key={i}
+                className={`menu-item${a.warn ? ' menu-item--warn' : ''}${a.danger ? ' menu-item--danger' : ''}`}
+                onClick={a.onClick}
+              >
+                {a.icon} {a.label}
+              </button>
+            )
+          ))}
         </div>
       </div>
     )
@@ -771,9 +992,9 @@ export default function TabBar() {
         {ungroupedKeys.map(k => renderTab(k, null))}
 
         {/* Grupos com suas abas */}
-        {groupSegments.map(({ gid, group, groupTabs, collapsed }) => (
+        {groupSegments.map(({ gid, group, groupTabs, collapsed, hiddenCount }) => (
           <React.Fragment key={gid}>
-            {renderGroupChip(gid, group, groupTabs.length, collapsed)}
+            {renderGroupChip(gid, group, groupTabs.length, collapsed, hiddenCount)}
             {!collapsed && groupTabs.map(k => renderTab(k, group.color))}
           </React.Fragment>
         ))}
@@ -788,6 +1009,29 @@ export default function TabBar() {
               </span>
             ))}
           </span>
+        )}
+        {(() => {
+          const total = Object.values(usageData.tab_usd || {}).reduce((s, v) => s + (Number(v) || 0), 0)
+          if (total <= 0) return null
+          return (
+            <span className="tab-total-cost" title="Gasto total de todas as sessões abertas">
+              Σ {formatCost(total)}
+            </span>
+          )
+        })()}
+        {recentlyClosed.length > 0 && (
+          <button
+            onClick={reopenLastClosed}
+            title={'↩ Reabrir: ' + (recentlyClosed[0]?.name || 'aba fechada')}
+            style={{
+              fontSize: '11px', padding: '4px 9px', borderRadius: '8px',
+              background: 'var(--card2)', color: 'var(--muted)', border: '1px solid var(--border)',
+              cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0, margin: '0 2px',
+              lineHeight: '1.4',
+            }}
+          >
+            ↩ {(recentlyClosed[0]?.name || 'aba fechada').slice(0, 20)}
+          </button>
         )}
         <button className="tadd" title="Nova aba" onClick={newTab}>＋</button>
         <button

@@ -153,7 +153,7 @@ export default function PortsScreen({ active }) {
               👻 {orphans.length} processo(s) Python/Node sem porta ativa
             </div>
             <div style={{ fontSize: '13px', color: 'var(--muted)', marginBottom: '10px' }}>
-              Provavelmente sobraram de um servidor que foi fechado sem encerrar o processo (`Ctrl+C` incompleto). Costumam ser a causa de "porta já em uso" mesmo sem nada visível rodando.
+              Provavelmente sobraram de um servidor que foi fechado sem encerrar o processo (`Ctrl+C` incompleto). Costumam ser a causa de &quot;porta já em uso&quot; mesmo sem nada visível rodando.
             </div>
             {orphans.map(o => (
               <div key={o.pid} style={{ fontSize: '13px', color: 'var(--muted)', marginBottom: '4px' }}>

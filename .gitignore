@@ -24,6 +24,7 @@ claude_web_weburls.json
 claude_web_groups.json
 claude_web_tags.json
 claude_web_project_notes.json
+claude_web_term_output.json
 claude_web_crashes.log
 
 # Arquivos temporários de escrita atômica e backups

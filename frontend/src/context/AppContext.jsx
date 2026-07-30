@@ -1,6 +1,15 @@
 import React, { createContext, useContext, useReducer, useEffect, useRef, useCallback } from 'react'
 import { api, T } from '../api'
 
+// ── Enum de tipos de mensagem (use em vez de strings literais) ────────────────
+export const MSG_TYPE = {
+  USER: 'user',
+  ASSISTANT: 'assistant',
+  SYS: 'sys',
+  TOOL: 'tool',
+  ERROR: 'error',
+}
+
 function defaultPipeline() {
   return { active: false, stage: null, suggestions: [], awaitingAdvance: false }
 }
@@ -14,7 +23,7 @@ export const GROUP_COLORS = ['#e85d5d','#e8965d','#d4c94a','#5de87a','#4ab8e8','
 
 // Vocabulário fixo de status das abas (deve casar com TAG_VALUES no backend).
 // A ordem também define o "avanço" natural do fluxo de trabalho.
-export const TAG_ORDER = ['planejando', 'implementando', 'melhorando', 'finalizado']
+export const TAG_ORDER = ['planejando', 'implementando', 'testando', 'pensando melhorias', 'melhorando', 'finalizado']
 const tagRank = t => TAG_ORDER.indexOf(t)
 
 // Decide se vale sugerir `tag` para a aba `key`: só avança (nunca regride),
@@ -62,17 +71,36 @@ function initCollapsedGroups() {
   try { return JSON.parse(localStorage.getItem('collapsedGroups') || '[]') } catch { return [] }
 }
 
+function initTagFilters() {
+  // { [groupId]: ['implementando', ...] } — tags ocultas por grupo (pref local).
+  try {
+    const v = JSON.parse(localStorage.getItem('tagFilters') || '{}')
+    return v && typeof v === 'object' ? v : {}
+  } catch { return {} }
+}
+
 function initSidebarCollapsed() {
   try { return localStorage.getItem('sidebarCollapsed') === '1' } catch { return false }
 }
 
 function initSidebarWidth() {
-  try { return Number(localStorage.getItem('sidebarWidth')) || 230 } catch { return 230 }
+  try {
+    const v = Number(localStorage.getItem('sidebarWidth'))
+    return v >= 180 && v <= 420 ? v : 230  // valida range ao carregar
+  } catch { return 230 }
 }
+
+function initRecentlyClosed() {
+  try { return JSON.parse(localStorage.getItem('recentlyClosed') || '[]') } catch { return [] }
+}
+
+// Regex de detecção de porta compilada uma vez (fora do reducer para não recompilar a cada msg)
+const PORT_DETECT_RE = /(?:localhost|127\.0\.0\.1|0\.0\.0\.0):(\d{2,5})|(?:--port|-p)\s+(\d{2,5})|(?:porta|port|rodando em|running on|listening on)[^\d]*(\d{2,5})/gi
 
 const initialState = {
   screen: 'picker',
   tabs: {},
+  recentlyClosed: initRecentlyClosed(),  // [{ key, name, path }, ...] — últimas abas fechadas (max 5)
   tabOrder: initTabOrder(),
   activeKey: initActiveKey(),
   openingNew: false,
@@ -82,16 +110,21 @@ const initialState = {
   folders: [],
   quickPrompts: [],
   toastKey: null,
+  flash: null,   // aviso transitório central: { text, kind } | null
   showUsage: false,
   menuOpen: false,   // menu global (☰) aberto
   sidebarCollapsed: initSidebarCollapsed(),  // sidebar desktop colapsada
   sidebarWidth: initSidebarWidth(),          // largura expandida (px)
-  stagedFile: null,
+  stagedFiles: [],   // anexos em stage: [{ id, name, path, size, type, loading }]
   prefillInput: null,
   theme: initTheme(),
   portConflicts: [],   // [{key, ports, conflicts}] — avisos de conflito de porta
+  portSuggestions: {},  // { [key]: [porta, ...] } — portas detectadas na conversa
+  tsIp: null,    // IP Tailscale do servidor (100.x) — para links mobile
+  lanIp: null,   // IP LAN do servidor — fallback local
   projectNotes: {},    // norm(path) -> { notes, shortcuts:[{name,cmd}] }
   sseDisconnected: false,
+  focusMode: false,  // oculta TabBar para leitura sem distração
   tabDrafts: {},   // key -> bool: aba tem rascunho não enviado
   backend: 'claude',
   claudeModel: 'claude-sonnet-4-5',
@@ -102,6 +135,7 @@ const initialState = {
   tabGroupAssign: initTabGroupAssign(), // { [tabKey]: groupId }
   tabGroupOrder: initTabGroupOrder(),   // [groupId, ...]
   collapsedGroups: initCollapsedGroups(), // [groupId, ...]
+  tagFilters: initTagFilters(),           // { [groupId]: ['tag oculta', ...] } — pref local por dispositivo
   pendingNewGroupId: null,
   // ── Tags de status por aba (sincronizadas via servidor) ────────────────
   tabTags: {},   // { [tabKey]: 'planejando' | 'implementando' | 'melhorando' | 'finalizado' }
@@ -163,6 +197,9 @@ function _reducer(state, action) {
     case 'SET_ACTIVE_KEY':
       return { ...state, activeKey: action.key }
 
+    case 'TOGGLE_FOCUS_MODE':
+      return { ...state, focusMode: !state.focusMode }
+
     case 'SET_OPENING_NEW':
       return { ...state, openingNew: action.value }
 
@@ -175,13 +212,25 @@ function _reducer(state, action) {
     }
 
     case 'REMOVE_TAB': {
+      const closingTab = state.tabs[action.key]
+      const recentlyClosed = closingTab
+        ? [{ key: action.key, name: closingTab.name || 'sem nome', path: closingTab.path || '' },
+           ...(state.recentlyClosed || []).filter(r => r.key !== action.key)].slice(0, 5)
+        : (state.recentlyClosed || [])
       const tabs = { ...state.tabs }
       delete tabs[action.key]
       const tabOrder = state.tabOrder.filter(k => k !== action.key)
       const tabGroupAssign = { ...state.tabGroupAssign }
       delete tabGroupAssign[action.key]
-      return { ...state, tabs, tabOrder, tabGroupAssign }
+      // Limpa portSuggestions e tagSuggest da aba fechada para não vazar em outra
+      const portSuggestions = { ...(state.portSuggestions || {}) }
+      delete portSuggestions[action.key]
+      const tagSuggest = state.tagSuggest?.key === action.key ? null : state.tagSuggest
+      return { ...state, tabs, tabOrder, tabGroupAssign, recentlyClosed, portSuggestions, tagSuggest }
     }
+
+    case 'CLEAR_RECENTLY_CLOSED':
+      return { ...state, recentlyClosed: (state.recentlyClosed || []).filter(r => r.key !== action.key) }
 
     case 'SET_AUTO':
       return { ...state, autoOn: action.on, ...(action.level ? { autoLevel: action.level } : {}) }
@@ -226,6 +275,9 @@ function _reducer(state, action) {
     case 'SET_TOAST_KEY':
       return { ...state, toastKey: action.key }
 
+    case 'SET_FLASH':
+      return { ...state, flash: action.flash }
+
     case 'TAG_SUGGEST_DISMISS': {
       // Dispensa a sugestão atual e lembra para não repetir nesta sessão.
       const s = state.tagSuggest
@@ -246,8 +298,22 @@ function _reducer(state, action) {
     case 'HIDE_USAGE':
       return { ...state, showUsage: false }
 
-    case 'SET_STAGED_FILE':
-      return { ...state, stagedFile: action.file }
+    case 'ADD_STAGED_FILE':
+      return { ...state, stagedFiles: [...state.stagedFiles, action.file] }
+
+    case 'UPDATE_STAGED_FILE':
+      return {
+        ...state,
+        stagedFiles: state.stagedFiles.map(f =>
+          f.id === action.id ? { ...f, ...action.patch } : f
+        ),
+      }
+
+    case 'REMOVE_STAGED_FILE':
+      return { ...state, stagedFiles: state.stagedFiles.filter(f => f.id !== action.id) }
+
+    case 'CLEAR_STAGED_FILES':
+      return { ...state, stagedFiles: [] }
 
     case 'SET_PREFILL':
       return { ...state, prefillInput: action.text }
@@ -278,6 +344,15 @@ function _reducer(state, action) {
       const tab = state.tabs[action.key]
       if (!tab) return state
       return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, ports: action.ports } } }
+    }
+
+    case 'SUGGEST_PORTS':
+      return { ...state, portSuggestions: { ...state.portSuggestions, [action.key]: action.ports } }
+
+    case 'DISMISS_PORT_SUGGESTION': {
+      const ps = { ...state.portSuggestions }
+      delete ps[action.key]
+      return { ...state, portSuggestions: ps }
     }
 
     case 'SET_THEME': {
@@ -367,6 +442,24 @@ function _reducer(state, action) {
         ? (state.collapsedGroups || []).filter(g => g !== action.groupId)
         : [...(state.collapsedGroups || []), action.groupId]
       return { ...state, collapsedGroups }
+    }
+
+    case 'TOGGLE_GROUP_TAG_FILTER': {
+      const { groupId, tag } = action
+      if (!groupId || !tag) return state
+      const tagFilters = { ...(state.tagFilters || {}) }
+      const cur = tagFilters[groupId] || []
+      const next = cur.includes(tag) ? cur.filter(t => t !== tag) : [...cur, tag]
+      if (next.length) tagFilters[groupId] = next
+      else delete tagFilters[groupId]
+      return { ...state, tagFilters }
+    }
+
+    case 'CLEAR_GROUP_TAG_FILTERS': {
+      if (!action.groupId || !(state.tagFilters || {})[action.groupId]) return state
+      const tagFilters = { ...(state.tagFilters || {}) }
+      delete tagFilters[action.groupId]
+      return { ...state, tagFilters }
     }
 
     case 'HANDLE_HELLO': {
@@ -471,6 +564,8 @@ function _reducer(state, action) {
         tabGroupAssign: cleanAssign,
         _groupsSource: srvHasGroups ? 'server' : 'local',
         tabTags: cleanTags,
+        tsIp: m.ts_ip || state.tsIp || null,
+        lanIp: m.lan_ip || state.lanIp || null,
       }
     }
 
@@ -575,36 +670,78 @@ function _reducer(state, action) {
       }
 
       if (m.type === 'term') {
-        const tab = state.tabs[m.key]
-        if (!tab) return state
         const slot = m.slot || 'main'
-        const prev = (tab.terms && tab.terms[slot]) || { lines: [], running: false }
-        let lines = prev.lines
         const entry = { stream: m.stream, text: m.text, ts: m.ts || Date.now() }
-        if (m.replace && lines.length) {
-          lines = [...lines.slice(0, -1), entry]
-        } else {
-          lines = [...lines, entry]
-          if (lines.length > 500) lines = lines.slice(lines.length - 500)
+        let newTabs = { ...state.tabs }
+        let changed = false
+        for (const [tabKey, tab] of Object.entries(newTabs)) {
+          if (tabKey.split('::')[0] !== m.key) continue
+          const prev = (tab.terms && tab.terms[slot]) || { lines: [], running: false }
+          let lines = prev.lines
+          if (m.replace && lines.length) {
+            lines = [...lines.slice(0, -1), entry]
+          } else {
+            lines = [...lines, entry]
+            if (lines.length > 500) lines = lines.slice(lines.length - 500)
+          }
+          const terms = { ...(tab.terms || {}), [slot]: { ...prev, lines } }
+          newTabs[tabKey] = { ...tab, terms }
+          changed = true
         }
-        const terms = { ...(tab.terms || {}), [slot]: { ...prev, lines } }
-        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, terms } } }
+        return changed ? { ...state, tabs: newTabs } : state
       }
       if (m.type === 'term_running') {
-        const tab = state.tabs[m.key]
-        if (!tab) return state
         const slot = m.slot || 'main'
-        const prev = (tab.terms && tab.terms[slot]) || { lines: [], running: false }
-        const terms = { ...(tab.terms || {}), [slot]: { ...prev, running: !!m.running } }
-        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, terms, termRunning: anyTermRunning(terms) } } }
+        let newTabs = { ...state.tabs }
+        let changed = false
+        let shouldNotify = false
+        let notifyName = ''
+        for (const [tabKey, tab] of Object.entries(newTabs)) {
+          if (tabKey.split('::')[0] !== m.key) continue
+          const prev = (tab.terms && tab.terms[slot]) || { lines: [], running: false }
+          // Processo acabou (true→false) e o usuário NÃO está na tela do terminal
+          if (prev.running && !m.running && state.screen !== 'terminal') {
+            shouldNotify = true
+            notifyName = tab.name || m.key.split(/[/\\]/).pop() || 'projeto'
+          }
+          const terms = { ...(tab.terms || {}), [slot]: { ...prev, running: !!m.running } }
+          newTabs[tabKey] = { ...tab, terms, termRunning: anyTermRunning(terms) }
+          changed = true
+        }
+        if (!changed) return state
+        const newState = { ...state, tabs: newTabs }
+        if (shouldNotify) {
+          const slotLabel = slot === 'main' ? '' : ` (${slot})`
+          newState.flash = { text: `⏹ Terminal${slotLabel} de "${notifyName}" terminou`, kind: 'info', duration: 6000 }
+        }
+        return newState
       }
       if (m.type === 'term_clear') {
-        const tab = state.tabs[m.key]
-        if (!tab) return state
         const slot = m.slot || 'main'
-        const prev = (tab.terms && tab.terms[slot]) || { lines: [], running: false }
-        const terms = { ...(tab.terms || {}), [slot]: { ...prev, lines: [] } }
-        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, terms } } }
+        let newTabs = { ...state.tabs }
+        let changed = false
+        for (const [tabKey, tab] of Object.entries(newTabs)) {
+          if (tabKey.split('::')[0] !== m.key) continue
+          const prev = (tab.terms && tab.terms[slot]) || { lines: [], running: false }
+          const terms = { ...(tab.terms || {}), [slot]: { ...prev, lines: [] } }
+          newTabs[tabKey] = { ...tab, terms }
+          changed = true
+        }
+        return changed ? { ...state, tabs: newTabs } : state
+      }
+      if (m.type === 'term_slot_close') {
+        const slot = m.slot || 'main'
+        let newTabs = { ...state.tabs }
+        let changed = false
+        for (const [tabKey, tab] of Object.entries(newTabs)) {
+          if (tabKey.split('::')[0] !== m.key) continue
+          if (!tab.terms || !tab.terms[slot]) continue
+          const terms = { ...tab.terms }
+          delete terms[slot]
+          newTabs[tabKey] = { ...tab, terms, termRunning: anyTermRunning(terms) }
+          changed = true
+        }
+        return changed ? { ...state, tabs: newTabs } : state
       }
       if (m.type === 'project_notes') {
         if (!m.path) return state
@@ -705,9 +842,18 @@ function _reducer(state, action) {
 
         case 'busy': {
           let items = existingTab.items
-          if (!m.busy && m.cost) {
-            const it = { type: 'sys', text: '(custo: $' + Number(m.cost || 0).toFixed(4) + ')' }
-            items = [...items, it]
+          if (!m.busy) {
+            // Resumo automático ao fim da tarefa
+            const lastUserIdx = [...items].reduceRight((found, it, i) => found === -1 && it.type === MSG_TYPE.USER ? i : found, -1)
+            const sinceUser = lastUserIdx >= 0 ? items.slice(lastUserIdx + 1) : items
+            const toolItems = sinceUser.filter(it => it.type === MSG_TYPE.TOOL)
+            const files = [...new Set(toolItems.filter(it => it.file_path).map(it => it.file_path.replace(/\\/g, '/').split('/').pop()))]
+            const parts = []
+            if (toolItems.length > 0) parts.push(`${toolItems.length} op.`)
+            if (files.length > 0) parts.push(`📄 ${files.slice(0, 3).join(', ')}${files.length > 3 ? ` +${files.length - 3}` : ''}`)
+            if (m.cost) parts.push('$' + Number(m.cost).toFixed(4))
+            const summaryText = parts.length > 0 ? `🏁 ${parts.join(' · ')}` : null
+            if (summaryText) items = [...items, { type: MSG_TYPE.SYS, text: summaryText }]
           }
           let pipeline = existingTab.pipeline || defaultPipeline()
           // Quando Claude termina e pipeline está ativo, sinalizar que pode avançar
@@ -728,12 +874,30 @@ function _reducer(state, action) {
         default: {
           const items = [...existingTab.items, m]
           let unread = existingTab.unread
-          if (key !== state.activeKey && m.type !== 'sys') unread = true
+          if (key !== state.activeKey && m.type !== MSG_TYPE.SYS) unread = true
           // Rastreia ferramenta atual e arquivos criados na sessão
           let currentTool = existingTab.currentTool
           let sessionFiles = existingTab.sessionFiles || []
           let tagSuggest = newState.tagSuggest
-          if (m.type === 'tool') {
+          // Melhoria 5: detectar portas mencionadas pelo Claude em mensagens 'assistant'
+          let portSuggestions = newState.portSuggestions || {}
+          if (m.type === MSG_TYPE.ASSISTANT && m.text) {
+            // PORT_DETECT_RE é compilada fora do reducer para não recompilar a cada mensagem
+            PORT_DETECT_RE.lastIndex = 0  // reset do índice (flag /g é stateful)
+            const found = new Set(
+              [...m.text.matchAll(PORT_DETECT_RE)]
+                .map(pm => parseInt(pm[1] || pm[2] || pm[3], 10))
+                .filter(p => p && p > 0 && p < 65536)
+            )
+            if (found.size > 0) {
+              const currentPorts = new Set(existingTab.ports || [])
+              const newSuggestions = [...found].filter(p => !currentPorts.has(p))
+              if (newSuggestions.length > 0) {
+                portSuggestions = { ...portSuggestions, [key]: newSuggestions }
+              }
+            }
+          }
+          if (m.type === MSG_TYPE.TOOL) {
             currentTool = m.name
             if (m.file_path) {
               const norm = m.file_path.replace(/\\/g, '/')
@@ -751,7 +915,7 @@ function _reducer(state, action) {
           }
           const updated = { ...existingTab, items, unread, currentTool, sessionFiles }
           newTabs[key] = updated
-          return { ...newState, tabs: newTabs, tagSuggest }
+          return { ...newState, tabs: newTabs, tagSuggest, portSuggestions }
         }
       }
     }
@@ -790,6 +954,14 @@ export function AppProvider({ children }) {
   useEffect(() => {
     try { localStorage.setItem('collapsedGroups', JSON.stringify(state.collapsedGroups)) } catch {}
   }, [state.collapsedGroups])
+
+  useEffect(() => {
+    try { localStorage.setItem('tagFilters', JSON.stringify(state.tagFilters || {})) } catch {}
+  }, [state.tagFilters])
+
+  useEffect(() => {
+    try { localStorage.setItem('recentlyClosed', JSON.stringify(state.recentlyClosed || [])) } catch {}
+  }, [state.recentlyClosed])
 
   // Sincroniza a organização (grupos + ordem das abas + aba ativa) com o servidor,
   // para o celular ver o que foi organizado no PC. Só empurra quando a última

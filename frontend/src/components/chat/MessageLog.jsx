@@ -2,6 +2,30 @@ import React, { useEffect, useRef, useState, useCallback, useMemo, forwardRef, u
 import { useApp } from '../../context/AppContext'
 import Message from './Message'
 
+// ── Grupo colapsável de mensagens de ferramenta ──────────────────────────────
+function ToolGroup({ entries, tabKey }) {
+  const [open, setOpen] = useState(false)
+  const toolCount = entries.filter(e => e.item.type === 'tool').length
+  const label = toolCount === 1 ? '1 operação' : `${toolCount} operações`
+  const names = [...new Set(entries.filter(e => e.item.type === 'tool').map(e => e.item.name).filter(Boolean))]
+  const namesStr = names.slice(0, 3).join(', ') + (names.length > 3 ? '…' : '')
+  return (
+    <div className="tool-group">
+      <button className="tool-group-toggle" onClick={() => setOpen(o => !o)}>
+        <span className="tool-group-arrow">{open ? '▼' : '▶'}</span>
+        🔧 {label}{namesStr ? ` · ${namesStr}` : ''}
+      </button>
+      {open && (
+        <div className="tool-group-body">
+          {entries.map(({ item, index }) => (
+            <Message key={index} item={item} tabKey={tabKey} />
+          ))}
+        </div>
+      )}
+    </div>
+  )
+}
+
 const MessageLog = forwardRef(function MessageLog(props, apiRef) {
   const { state } = useApp()
   const { activeKey, tabs } = state
@@ -32,6 +56,26 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
     userMsgIndices.forEach((itemIdx, pos) => m.set(itemIdx, pos))
     return m
   }, [userMsgIndices])
+
+  // Agrupa itens consecutivos de ferramenta/resultado num único grupo colapsável
+  const groupedItems = useMemo(() => {
+    const groups = []
+    let toolBatch = null
+    items.forEach((item, i) => {
+      const isTool = item.type === 'tool' || item.type === 'result_out'
+      if (isTool) {
+        if (!toolBatch) {
+          toolBatch = { type: 'tool_group', entries: [], startIndex: i }
+          groups.push(toolBatch)
+        }
+        toolBatch.entries.push({ item, index: i })
+      } else {
+        toolBatch = null
+        groups.push({ type: 'single', item, index: i })
+      }
+    })
+    return groups
+  }, [items])
 
   // Índice de navegação corrente (-1 = no fundo, sem mensagem selecionada)
   const [navIndex, setNavIndex] = useState(-1)
@@ -108,6 +152,7 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
 
   // Persistência de scroll por aba (#11)
   const scrollPositions = React.useRef({})
+  const prevKeyRef = React.useRef(activeKey)
 
   useEffect(() => {
     // Salva posição da aba anterior
@@ -126,8 +171,6 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
     }
     setNavIndex(-1)
   }, [activeKey])
-
-  const prevKeyRef = React.useRef(activeKey)
 
   // Fix iOS: quando o teclado abre, o visualViewport encolhe.
   // Reposicionamos o scroll pra compensar.
@@ -166,14 +209,25 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
           </div>
         )}
 
-        {items.map((item, i) => (
-          <Message
-            key={i}
-            item={item}
-            tabKey={activeKey}
-            ref={itemIndexToUserPos.has(i) ? userMsgRefsRef.current[itemIndexToUserPos.get(i)] : null}
-          />
-        ))}
+        {groupedItems.map((g, gi) => {
+          if (g.type === 'tool_group') {
+            // Grupos com só 1 ferramenta ficam visíveis direto (sem colapsar)
+            if (g.entries.length <= 1) {
+              const { item, index } = g.entries[0]
+              return <Message key={index} item={item} tabKey={activeKey} />
+            }
+            return <ToolGroup key={`tg-${g.startIndex}`} entries={g.entries} tabKey={activeKey} />
+          }
+          const { item, index } = g
+          return (
+            <Message
+              key={index}
+              item={item}
+              tabKey={activeKey}
+              ref={itemIndexToUserPos.has(index) ? userMsgRefsRef.current[itemIndexToUserPos.get(index)] : null}
+            />
+          )
+        })}
 
         {/* Indicador "Claude digitando..." com ferramenta atual (#2) */}
         {activeTab?.busy && (

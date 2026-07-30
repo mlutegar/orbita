@@ -4,16 +4,19 @@ import { UiActionsProvider } from './context/UiActionsContext'
 import useSSE from './hooks/useSSE'
 import TabBar from './components/TabBar'
 import Toast from './components/Toast'
+import Flash from './components/Flash'
 import UsagePanel from './components/UsagePanel'
 import HomeScreen from './components/screens/HomeScreen'
 import PickerScreen from './components/screens/PickerScreen'
 import SettingsScreen from './components/screens/SettingsScreen'
 import ChatScreen from './components/screens/ChatScreen'
 import PortsScreen from './components/screens/PortsScreen'
+import ProjectPortsManagerScreen from './components/screens/ProjectPortsManagerScreen'
 import PromptHistoryScreen from './components/screens/PromptHistoryScreen'
 import OverviewScreen from './components/screens/OverviewScreen'
 import SessionHistoryScreen from './components/screens/SessionHistoryScreen'
 import TerminalScreen from './components/screens/TerminalScreen'
+import FileDownloadScreen from './components/screens/FileDownloadScreen'
 import BottomNav from './components/chat/BottomNav'
 import GlobalMenu from './components/GlobalMenu'
 import Sidebar from './components/Sidebar'
@@ -35,6 +38,16 @@ function AppInner() {
     document.body.classList.toggle('light', state.theme === 'light')
   }, [state.theme])
 
+  // Aplica tamanho de fonte salvo nas Settings ao carregar
+  useEffect(() => {
+    try {
+      const saved = Number(localStorage.getItem('chatFontSize'))
+      if (saved >= 12 && saved <= 22) {
+        document.documentElement.style.setProperty('--msg-font-size', saved + 'px')
+      }
+    } catch {}
+  }, [])
+
   // Primeira abertura sem abas → mostrar HomeScreen
   useEffect(() => {
     if (state.tabOrder.length === 0) {
@@ -42,17 +55,19 @@ function AppInner() {
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Título dinâmico da aba do browser
+  // Título dinâmico da aba do browser (inclui custo da sessão)
   useEffect(() => {
-    const { activeKey, tabs } = state
+    const { activeKey, tabs, usageData } = state
     const tab = activeKey ? tabs[activeKey] : null
+    const sessionUsd = usageData?.session_usd || 0
+    const costStr = sessionUsd > 0 ? ` · $${sessionUsd.toFixed(3)}` : ''
     if (tab?.name) {
       const prefix = tab.busy ? '⏳ ' : tab.permId ? '⚠️ ' : ''
-      document.title = prefix + tab.name + ' — Claude'
+      document.title = prefix + tab.name + costStr + ' — Claude'
     } else {
-      document.title = 'Claude'
+      document.title = 'Claude' + costStr
     }
-  }, [state.activeKey, state.tabs])
+  }, [state.activeKey, state.tabs, state.usageData])
 
   return (
     <>
@@ -87,16 +102,19 @@ function AppInner() {
         <PickerScreen active={state.screen === 'picker'} />
         <SettingsScreen active={state.screen === 'settings'} />
         <PortsScreen active={state.screen === 'ports'} />
+        <ProjectPortsManagerScreen active={state.screen === 'project_ports'} />
         <PromptHistoryScreen active={state.screen === 'prompt_history'} />
         <ChatScreen active={state.screen === 'chat'} />
         <OverviewScreen active={state.screen === 'overview'} />
         <SessionHistoryScreen active={state.screen === 'session_history'} />
         <TerminalScreen active={state.screen === 'terminal'} />
+        <FileDownloadScreen active={state.screen === 'file_download'} />
       </div>
       <BottomNav />
       </div>
       <GlobalMenu />
       <UsagePanel />
+      <Flash />
     </>
   )
 }

@@ -6,6 +6,7 @@
 }
 
 :root {
+  --msg-font-size: 15px;   /* configurável via slider nas Settings */
   --bg: #0d0f17;
   --card: #161a26;
   --card2: #1e2235;
@@ -93,12 +94,15 @@ button {
   color: #fff;
   font-weight: 600;
   cursor: pointer;
-  transition: opacity .15s, filter .15s;
+  transition: opacity .15s, filter .15s, transform .1s;
   -webkit-user-select: none;
   user-select: none;
+  touch-action: manipulation;          /* habilita :active no iOS Safari */
+  -webkit-tap-highlight-color: transparent;
 }
-button:active { opacity: .75; }
+button:active { opacity: .75; transform: scale(0.96); }
 button:disabled { opacity: .4; cursor: default; }
+button:disabled:active { transform: none; }
 
 /* ── Screens ─────────────────────────────────────────────────────────────── */
 .scr {
@@ -585,13 +589,16 @@ body.light .tabbar-wrap { background: #dde1ec; border-bottom-color: #c8ccd8; }
   line-height: 1;
 }
 .tab.active .tclose { color: var(--fg); }
-.tcost {
-  font-size: 10px;
+/* Gasto por sessão — usado dentro dos menus (não mais no rótulo da aba). */
+.ctx-cost,
+.menu-cost {
+  font-size: 11px;
   color: #6fcf6f;
   background: rgba(0,0,0,.3);
   border-radius: 5px;
-  padding: 1px 5px;
+  padding: 1px 6px;
   white-space: nowrap;
+  font-weight: 600;
 }
 .tadd {
   flex: 0 0 auto;
@@ -733,6 +740,65 @@ body.light .ctx-menu {
   color: var(--muted);
   font-weight: 600;
 }
+/* Cabeçalho com info da aba (nome do projeto, caminho, modelo, gasto). */
+.ctx-tabinfo {
+  padding: 8px 14px 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ctx-tabinfo-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--fg);
+  word-break: break-word;
+}
+.ctx-proj-folder,
+.menu-proj-folder {
+  font-size: 11px;
+  color: var(--muted);
+  font-weight: 600;
+}
+.ctx-proj-path,
+.menu-proj-path {
+  font-size: 11px;
+  color: var(--muted);
+  word-break: break-all;
+  line-height: 1.3;
+  cursor: pointer;
+}
+.ctx-proj-path:hover,
+.menu-proj-path:hover { color: var(--fg); }
+.ctx-copy { opacity: .6; }
+/* Chip de gasto total, na barra de abas. */
+.tab-total-cost {
+  flex: 0 0 auto;
+  align-self: center;
+  margin: 0 2px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #6fcf6f;
+  background: rgba(0,0,0,.25);
+  border-radius: 6px;
+  padding: 3px 8px;
+  white-space: nowrap;
+}
+.ctx-meta,
+.menu-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 2px;
+}
+/* No cabeçalho o badge de modelo deve aparecer sempre em destaque. */
+.ctx-meta .model-badge,
+.menu-meta .model-badge { opacity: 1; }
+.menu-tabinfo {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-bottom: 6px;
+}
 .ctx-item {
   background: transparent;
   color: var(--fg);
@@ -778,6 +844,14 @@ body.light .ctx-menu {
   color: var(--muted);
   font-size: 12px;
 }
+.ctx-section-label {
+  padding: 6px 14px 2px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  color: var(--muted);
+}
 
 /* Bolinha de status na aba */
 .tstatus-dot {
@@ -808,6 +882,21 @@ body.light .ctx-menu {
 }
 .menu-status-chip.on {
   color: #0b0b0b;
+}
+
+/* Indicador de abas ocultas por filtro de tag no chip de grupo */
+.tgchip-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  margin: 0 2px;
+  padding: 0 5px;
+  height: 14px;
+  border-radius: 7px;
+  font-size: 10px;
+  font-weight: 700;
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--fg);
 }
 
 /* Bolinhas de status no chip de grupo */
@@ -952,6 +1041,29 @@ body.light .ctx-menu {
   font-size: 13px;
 }
 
+/* ── Flash: aviso transitório central (ex.: "Copiado ✓") ─────────────────── */
+.flash {
+  position: fixed;
+  left: 50%;
+  bottom: 84px;
+  transform: translateX(-50%);
+  z-index: 10000;
+  padding: 10px 18px;
+  border-radius: 999px;
+  background: #16a34a;
+  color: #fff;
+  font-weight: 700;
+  font-size: 14px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35);
+  pointer-events: none;
+  animation: flashIn 0.15s ease-out;
+}
+.flash.err { background: #dc2626; }
+@keyframes flashIn {
+  from { opacity: 0; transform: translateX(-50%) translateY(8px); }
+  to   { opacity: 1; transform: translateX(-50%) translateY(0); }
+}
+
 /* ── Picker screen ───────────────────────────────────────────────────────── */
 .pad { padding: 12px; }
 
@@ -1039,7 +1151,7 @@ body.light input.txt, body.light textarea.txt {
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-word;
-  font-size: 15px;
+  font-size: var(--msg-font-size);
 }
 
 /* User messages — bubble */
@@ -1429,6 +1541,53 @@ body.light .md-codeblock { background: #f3f4f6; }
 }
 .filechip--warn .chipname {
   border-color: var(--amber);
+}
+
+/* Lista de anexos (múltiplos) */
+.filechips {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.filechips .filechip {
+  padding: 4px 12px 0;
+}
+.filechip--loading .chipname {
+  border-color: var(--accent, #6b8afd);
+}
+.filechip--loading .chipsize {
+  color: var(--accent, #6b8afd);
+}
+/* Thumbnail / ícone do anexo */
+.filechip .chipthumb {
+  width: 32px;
+  height: 32px;
+  object-fit: cover;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  flex-shrink: 0;
+}
+.filechip .chipicon {
+  width: 32px;
+  text-align: center;
+  font-size: 18px;
+  flex-shrink: 0;
+}
+.filechip .chipname { position: relative; }
+/* Barra de progresso do upload */
+.filechip .chipprogress {
+  display: block;
+  margin-top: 5px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--border);
+  overflow: hidden;
+}
+.filechip .chipprogress-bar {
+  display: block;
+  height: 100%;
+  background: var(--accent, #6b8afd);
+  transition: width 0.15s linear;
 }
 
 .send {
@@ -1848,6 +2007,8 @@ body.light .md-codeblock { background: #f3f4f6; }
 .menu-item:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
 .menu-item.menu-item--warn  { color: var(--amber); border-color: rgba(245,158,11,.3); }
 .menu-item.menu-item--danger { color: var(--red);  border-color: rgba(239,68,68,.3); }
+.menu-item.menu-item--new   { color: var(--blue); font-weight: 600; }
+.menu-item.menu-item--muted { color: var(--muted); }
 /* Itens redundantes com a Sidebar no desktop (ex.: Tema) — só no mobile. */
 @media (min-width: 900px) {
   .menu-item.menu-item--mobile-only { display: none; }
@@ -1860,6 +2021,17 @@ body.light .md-codeblock { background: #f3f4f6; }
   letter-spacing: .08em;
   color: var(--muted);
   padding: 10px 14px 4px;
+}
+.menu-group-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 12px 14px 4px;
+  border-top: 1px solid var(--border, rgba(255,255,255,.08));
+  margin-top: 4px;
 }
 
 /* ── Disconnected Banner ───────────────────────────────────────────────────── */
@@ -2497,6 +2669,45 @@ body.light .ov-badge-cost {
     align-items: center;
     justify-content: center;
   }
+
+  /* Atalhos do terminal: botoes maiores e faceis de tocar no celular */
+  .term-shortcuts { gap: 8px; }
+  .term-chip-run {
+    font-size: 15px;
+    padding: 10px 14px;
+    min-height: 44px;
+    display: flex;
+    align-items: center;
+  }
+  .term-chip-mv,
+  .term-chip-ed,
+  .term-chip-x {
+    min-width: 40px;
+    min-height: 44px;
+    font-size: 16px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    padding: 0 8px;
+  }
+  .term-chip-add {
+    font-size: 14px;
+    padding: 10px 14px;
+    min-height: 44px;
+  }
+
+  /* Slots (terminais) com alvo de toque maior */
+  .term-slot-btn { font-size: 14px; padding: 10px 12px; min-height: 44px; }
+  .term-slot-x {
+    min-width: 40px; min-height: 44px; font-size: 18px;
+    display: flex; align-items: center; justify-content: center; padding: 0 6px;
+  }
+  .term-slot-add { font-size: 14px; padding: 10px 12px; min-height: 44px; }
+
+  /* Barra de teclas especiais e input com alvo de toque maior */
+  .term-key { font-size: 15px; padding: 9px 13px; min-width: 40px; min-height: 44px; }
+  .term-input-row .txt { min-height: 44px; font-size: 15px; }
+  .term-input-row button { min-height: 44px; min-width: 52px; font-size: 15px; padding: 8px 16px; }
 }
 
 /* ── #5 Painel de arquivos da sessão ──────────────────────────────────────── */
@@ -2599,6 +2810,193 @@ body.light .ov-badge-cost {
   transition: background .15s;
 }
 .expand-btn:hover { background: var(--blue); color: #fff; }
+
+/* ── Long-press menu em mensagens (#6) ───────────────────────────────────── */
+.lp-overlay {
+  position: fixed;
+  inset: 0;
+  background: rgba(0,0,0,.45);
+  z-index: 9000;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.lp-menu {
+  background: var(--card, #1e1e1e);
+  border-radius: 16px 16px 0 0;
+  width: 100%;
+  max-width: 480px;
+  padding: 8px 0 24px;
+  display: flex;
+  flex-direction: column;
+}
+.lp-item {
+  background: none;
+  border: none;
+  text-align: left;
+  padding: 14px 20px;
+  font-size: 15px;
+  color: var(--fg, #eee);
+  cursor: pointer;
+  border-bottom: 1px solid rgba(255,255,255,.06);
+}
+.lp-item:hover { background: rgba(255,255,255,.05); }
+.lp-cancel { color: #f87171; border-bottom: none; margin-top: 4px; }
+
+/* ── Badge SSE offline (#9) ─────────────────────────────────────────────── */
+.sse-offline-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 10px;
+  background: rgba(248,113,113,.15);
+  color: #f87171;
+  border: 1px solid rgba(248,113,113,.3);
+  white-space: nowrap;
+  flex-shrink: 0;
+  animation: pulse-badge 1.5s ease-in-out infinite;
+}
+@keyframes pulse-badge {
+  0%, 100% { opacity: 1 }
+  50% { opacity: .55 }
+}
+
+/* ── Swipe hints nas permissões ─────────────────────────────────────────── */
+.perm-swipe-hint {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: 18px;
+  font-weight: 800;
+  pointer-events: none;
+  transition: opacity .1s;
+}
+.perm-swipe-hint--approve {
+  right: 16px;
+  color: var(--green);
+}
+.perm-swipe-hint--deny {
+  left: 16px;
+  color: var(--red);
+}
+.perm { position: relative; }
+
+/* ── Badge conexão lenta ─────────────────────────────────────────────────── */
+.sse-slow-badge {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 2px 7px;
+  border-radius: 10px;
+  background: rgba(251,191,36,.15);
+  color: #fbbf24;
+  border: 1px solid rgba(251,191,36,.3);
+  white-space: nowrap;
+  flex-shrink: 0;
+  animation: pulse-badge 2.5s ease-in-out infinite;
+}
+
+/* ── Botão VS Code em FileActions ────────────────────────────────────────── */
+.vscode-btn {
+  font-size: 13px;
+  opacity: 0.7;
+}
+.vscode-btn:hover { opacity: 1; color: #4ec9b0; }
+
+/* ── Preview inline de imagens geradas ──────────────────────────────────── */
+.file-inline-img-wrap {
+  display: block;
+  margin-top: 8px;
+  width: 100%;
+}
+.file-inline-img {
+  max-width: min(320px, 100%);
+  max-height: 240px;
+  border-radius: 8px;
+  border: 1px solid var(--border, #333);
+  object-fit: contain;
+  cursor: zoom-in;
+  display: block;
+}
+
+/* ── Agrupamento colapsável de ferramentas ───────────────────────────────── */
+.tool-group {
+  margin: 4px 0;
+}
+.tool-group-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--card, #1e1e1e);
+  border: 1px solid var(--border, #333);
+  border-radius: 8px;
+  padding: 6px 12px;
+  font-size: 12px;
+  color: var(--muted, #888);
+  cursor: pointer;
+  width: 100%;
+  text-align: left;
+  transition: background 0.15s;
+}
+.tool-group-toggle:hover { background: var(--hover, #2a2a2a); color: var(--text, #eee); }
+.tool-group-arrow { font-size: 10px; }
+.tool-group-body {
+  border-left: 2px solid var(--border, #333);
+  margin-left: 12px;
+  padding-left: 4px;
+}
+
+/* ── Badge de custo no top bar do chat ───────────────────────────────────── */
+.chat-cost-badge {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 7px;
+  border-radius: 10px;
+  background: rgba(59,130,246,.12);
+  color: var(--blue, #60a5fa);
+  border: 1px solid rgba(59,130,246,.25);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+/* ── Abas do histórico de prompts ────────────────────────────────────────── */
+.ph-tabs {
+  display: flex;
+  border-bottom: 1px solid var(--border, #333);
+  flex-shrink: 0;
+}
+.ph-tab {
+  flex: 1;
+  padding: 10px 0;
+  font-size: 13px;
+  font-weight: 500;
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  color: var(--muted, #888);
+  cursor: pointer;
+  transition: all 0.15s;
+}
+.ph-tab--active {
+  color: var(--blue, #60a5fa);
+  border-bottom-color: var(--blue, #60a5fa);
+}
+
+/* ── Arquivos mencionados em mensagens do assistente ─────────────────────── */
+.msg-mentioned-files {
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(59,130,246,.2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+.msg-mentioned-files-label {
+  font-size: 11px;
+  color: var(--text2, #888);
+  margin-right: 2px;
+  white-space: nowrap;
+}
 
 /* ── #1 Ações de arquivo inline (tool messages) ──────────────────────────── */
 .file-actions {
@@ -2834,7 +3232,7 @@ a.menu-item {
   border-radius: 8px; overflow: hidden; border: 1px solid var(--border);
 }
 .term-chip-run {
-  border: none; background: #14532d; color: #4ade80;
+  border: none; background: var(--green-dim); color: var(--green);
   font-weight: 700; font-size: 12px; padding: 6px 10px; cursor: pointer;
 }
 .term-chip-run:disabled { opacity: 0.5; cursor: default; }
@@ -2954,8 +3352,35 @@ a.menu-item {
 .term-input-row .term-prompt {
   font-family: ui-monospace, monospace;
   font-weight: 700;
-  color: #4ade80;
+  color: var(--green);
 }
+
+/* ── Teclas especiais (barra rolável acima do input) ── */
+.term-keys {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  background: var(--card);
+  border-top: 1px solid var(--border);
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+.term-keys::-webkit-scrollbar { display: none; }
+.term-key {
+  flex-shrink: 0;
+  border: 1px solid var(--border);
+  background: var(--card2);
+  color: var(--text, #d1d5db);
+  border-radius: 8px;
+  padding: 6px 10px;
+  font-family: ui-monospace, monospace;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.term-key.danger { color: var(--red); border-color: var(--red); }
 .term-input-row .txt {
   flex: 1;
   font-family: ui-monospace, monospace;
@@ -2969,3 +3394,557 @@ a.menu-item {
   font-weight: 700;
   cursor: pointer;
 }
+
+/* ── Modal Abrir Porta (PC / Mobile) ────────────────────────────────────── */
+.port-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 3000;
+  background: rgba(0,0,0,.55);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+.port-modal {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  padding: 20px;
+  width: 100%;
+  max-width: 320px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  box-shadow: 0 8px 32px rgba(0,0,0,.5);
+}
+.port-modal-title {
+  font-weight: 700;
+  font-size: 15px;
+  color: var(--fg);
+  margin-bottom: 4px;
+  text-align: center;
+}
+.port-modal-btn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  background: var(--gray);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  cursor: pointer;
+  color: var(--fg);
+  text-align: left;
+  transition: background .15s;
+}
+.port-modal-btn:hover:not(:disabled) { background: var(--gray2); }
+.port-modal-btn:disabled { opacity: .45; cursor: not-allowed; }
+.port-modal-icon { font-size: 22px; flex-shrink: 0; }
+.port-modal-label { font-weight: 700; font-size: 14px; }
+.port-modal-sub { font-size: 12px; color: var(--muted); font-family: ui-monospace, monospace; margin-top: 2px; }
+.port-modal-close {
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 13px;
+  margin-top: 4px;
+  text-align: center;
+  padding: 6px;
+  border-radius: 8px;
+}
+.port-modal-close:hover { color: var(--fg); background: var(--gray); }
+
+/* Chip de porta agora é botão (não link) */
+.project-ports-chip {
+  background: var(--gray);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--fg);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 3px 9px;
+  transition: background .15s;
+}
+.project-ports-chip:hover { background: var(--blue-dim); border-color: var(--blue); color: var(--blue); }
+
+/* ── Tela Gerenciamento de Portas por Projeto ────────────────────────────── */
+#project-ports-manager .pad { padding: 12px 16px; }
+
+.ppm-info-bar {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 10px 14px;
+  font-size: 13px;
+  color: var(--fg);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.ppm-dot-green {
+  display: inline-block;
+  width: 8px; height: 8px;
+  background: var(--green);
+  border-radius: 50%;
+  margin-right: 6px;
+}
+.ppm-dot-red {
+  display: inline-block;
+  width: 8px; height: 8px;
+  background: var(--red);
+  border-radius: 50%;
+  margin-right: 6px;
+}
+.ppm-conflict-banner {
+  background: rgba(245,158,11,.12);
+  border: 1px solid var(--amber);
+  border-radius: 10px;
+  padding: 12px 14px;
+  color: var(--amber);
+  font-size: 13px;
+}
+.ppm-row {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.ppm-row--conflict { border-color: var(--amber); }
+.ppm-row--open { border-color: rgba(59,130,246,.4); }
+.ppm-row-info { flex: 1; min-width: 120px; }
+.ppm-row-name {
+  font-weight: 700;
+  font-size: 14px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.ppm-dot-open {
+  display: inline-block;
+  width: 8px; height: 8px;
+  background: var(--blue);
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+.ppm-badge-manual {
+  font-size: 11px;
+  font-weight: 600;
+  background: var(--green-dim);
+  color: var(--green);
+  border-radius: 5px;
+  padding: 1px 6px;
+}
+.ppm-badge-sessions {
+  font-size: 11px;
+  font-weight: 600;
+  background: color-mix(in srgb, var(--blue, #3b82f6) 15%, transparent);
+  color: var(--blue, #3b82f6);
+  border-radius: 5px;
+  padding: 1px 6px;
+}
+.ppm-row-key {
+  font-size: 11px;
+  color: var(--muted);
+  font-family: ui-monospace, monospace;
+  margin-top: 3px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 220px;
+}
+.ppm-row-ports { display: flex; align-items: center; flex-shrink: 0; }
+.ppm-chips-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.ppm-no-ports { font-size: 13px; color: var(--muted); font-style: italic; }
+.ppm-chip {
+  background: var(--gray);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--fg);
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 600;
+  padding: 3px 9px;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  transition: background .15s;
+}
+.ppm-chip:hover { background: var(--blue-dim); border-color: var(--blue); color: var(--blue); }
+.ppm-chip--conflict { border-color: var(--amber); color: var(--amber); }
+.ppm-chip--conflict:hover { background: rgba(245,158,11,.15); }
+.ppm-chip-warn { font-size: 11px; }
+.ppm-btn-edit {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 14px;
+  padding: 3px 8px;
+  transition: all .15s;
+}
+.ppm-btn-edit:hover { color: var(--fg); background: var(--gray); }
+.ppm-edit-row { display: flex; align-items: center; gap: 6px; }
+.ppm-input {
+  background: var(--gray);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--fg);
+  font-size: 13px;
+  padding: 4px 8px;
+  width: 140px;
+  outline: none;
+}
+.ppm-input:focus { border-color: var(--blue); }
+.ppm-btn-save {
+  background: var(--blue);
+  border: none;
+  border-radius: 7px;
+  color: #fff;
+  cursor: pointer;
+  font-size: 13px;
+  font-weight: 700;
+  padding: 4px 10px;
+}
+.ppm-btn-cancel {
+  background: var(--gray);
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 13px;
+  padding: 4px 8px;
+}
+
+/* ── Melhorias de porta ────────────────────────────────────────────── */
+.project-ports-chip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+.port-chip-remove {
+  background: none;
+  border: none;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 10px;
+  padding: 0 2px;
+  line-height: 1;
+  opacity: 0;
+  transition: opacity .15s;
+}
+.project-ports-chip:hover .port-chip-remove { opacity: 1; }
+.port-chip-remove:hover { color: var(--red); }
+.port-health-dot {
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+.port-suggestion-banner {
+  background: rgba(59,130,246,.1);
+  border: 1px solid rgba(59,130,246,.3);
+  border-radius: 10px;
+  padding: 8px 12px;
+  font-size: 13px;
+  color: var(--fg);
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.port-copy-btn {
+  background: var(--gray);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 13px;
+  padding: 8px 14px;
+  text-align: center;
+  transition: all .15s;
+  margin-top: 2px;
+}
+.port-copy-btn:hover { color: var(--fg); background: var(--gray2); }
+.port-copy-btn.copied { color: var(--green); border-color: var(--green); }
+.tab-port-dot {
+  font-size: 9px;
+  opacity: 0.6;
+  margin-left: 2px;
+}
+.tab-term-dot {
+  font-size: 8px;
+  margin-left: 3px;
+  color: #4caf50;
+  opacity: 0.85;
+  animation: term-pulse 2s ease-in-out infinite;
+}
+@keyframes term-pulse {
+  0%, 100% { opacity: 0.85; }
+  50% { opacity: 0.4; }
+}
+.term-port-link {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 12px;
+  padding: 0 4px;
+  opacity: 0.7;
+  vertical-align: middle;
+}
+.term-port-link:hover { opacity: 1; }
+.port-detect-btn {
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 3px 8px;
+  transition: all .15s;
+}
+.port-detect-btn:hover { color: var(--fg); border-color: var(--blue); }
+.port-history-chips {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  margin-top: 4px;
+}
+.port-history-chip {
+  background: var(--card);
+  border: 1px dashed var(--border);
+  border-radius: 6px;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 12px;
+  padding: 2px 7px;
+}
+.port-history-chip:hover { color: var(--fg); border-color: var(--blue); }
+
+/* ── Banner de conflito de porta no terminal ─────────────────────────────── */
+.port-conflict-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: #451a03;
+  border-top: 1px solid #92400e;
+  border-bottom: 1px solid #92400e;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+}
+.port-conflict-icon { font-size: 16px; flex-shrink: 0; }
+.port-conflict-msg { font-size: 13px; color: #fbbf24; flex: 1; min-width: 120px; }
+.port-conflict-btn {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  border: 1px solid #92400e;
+  background: #78350f;
+  color: #fef3c7;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background .15s;
+}
+.port-conflict-btn:hover { background: #92400e; }
+.port-conflict-btn.danger { background: #7f1d1d; border-color: #991b1b; color: #fca5a5; }
+.port-conflict-btn.danger:hover { background: #991b1b; }
+.port-conflict-btn:disabled { opacity: 0.5; cursor: not-allowed; }
+.port-conflict-dismiss {
+  background: none;
+  border: none;
+  color: #9ca3af;
+  font-size: 18px;
+  cursor: pointer;
+  padding: 0 2px;
+  line-height: 1;
+  flex-shrink: 0;
+}
+.port-conflict-dismiss:hover { color: var(--fg); }
+
+/* ── Overlay/Modal de resolução de conflito ──────────────────────────────── */
+.port-conflict-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(0,0,0,.6);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 200;
+  padding: 16px;
+}
+.port-conflict-modal {
+  background: var(--bg2, #1e1e2e);
+  border: 1px solid #92400e;
+  border-radius: 12px;
+  padding: 20px;
+  max-width: 420px;
+  width: 100%;
+  max-height: 80vh;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.port-conflict-modal-title {
+  font-size: 16px;
+  font-weight: 700;
+  color: #fbbf24;
+  border-bottom: 1px solid #374151;
+  padding-bottom: 10px;
+}
+.port-conflict-section {
+  background: var(--card, #2a2a3e);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+.port-conflict-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  font-size: 13px;
+}
+.port-conflict-label { color: #9ca3af; font-size: 12px; flex-shrink: 0; }
+.port-conflict-owner { color: #93c5fd; font-weight: 600; }
+.port-conflict-cmdline {
+  font-size: 11px;
+  color: #6b7280;
+  font-family: monospace;
+  margin-top: 4px;
+  word-break: break-all;
+  white-space: pre-wrap;
+  max-height: 48px;
+  overflow: hidden;
+}
+.port-conflict-action {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--card, #2a2a3e);
+  border-radius: 8px;
+}
+.port-conflict-action-label { font-size: 13px; }
+.port-conflict-action-btn {
+  padding: 8px 14px;
+  border-radius: 8px;
+  border: none;
+  background: #1e3a5f;
+  color: #93c5fd;
+  cursor: pointer;
+  font-size: 13px;
+  text-align: left;
+  transition: background .15s;
+}
+.port-conflict-action-btn:hover { background: #1d4ed8; color: #fff; }
+.port-conflict-action-btn.danger { background: #7f1d1d; color: #fca5a5; }
+.port-conflict-action-btn.danger:hover { background: #991b1b; color: #fff; }
+.port-conflict-action-btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.port-conflict-input-row {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.port-conflict-input {
+  width: 110px;
+  font-size: 13px;
+  padding: 6px 8px;
+}
+.port-conflict-hint {
+  font-size: 11px;
+  color: #6b7280;
+  font-style: italic;
+}
+.port-conflict-modal-close {
+  align-self: flex-end;
+  padding: 6px 16px;
+  border-radius: 8px;
+  border: 1px solid var(--border, #374151);
+  background: var(--card, #2a2a3e);
+  color: var(--fg);
+  cursor: pointer;
+  font-size: 13px;
+}
+.port-conflict-modal-close:hover { background: var(--hover, #374151); }
+
+/* Garante que o overlay do conflito de porta fique dentro do terminal */
+#terminal { position: relative; }
+
+/* ── Feature 4: Botão de atalho rápido no topo do terminal ─────────────────── */
+.term-quick-btn {
+  font-size: 12px;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: none;
+  background: #14532d;
+  color: #4ade80;
+  cursor: pointer;
+  white-space: nowrap;
+  flex-shrink: 0;
+  font-weight: 600;
+  transition: background .15s;
+}
+.term-quick-btn:hover { background: #166534; }
+.term-quick-btn.running {
+  background: #1e3a5f;
+  color: #93c5fd;
+}
+.term-quick-btn.running:hover { background: #1d4ed8; }
+
+/* ── Feature 6: Flash kind=info ─────────────────────────────────────────────── */
+.flash.info {
+  background: #1e3a5f;
+  color: #93c5fd;
+  border-color: #1d4ed8;
+}
+
+/* ── Feature 7: Banner "servidor no ar" ────────────────────────────────────── */
+.server-up-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  background: #052e16;
+  border-top: 1px solid #166534;
+  border-bottom: 1px solid #166534;
+  flex-shrink: 0;
+  font-size: 13px;
+  color: #4ade80;
+}
+.server-up-banner > span { flex: 1; }
+.server-up-btn {
+  font-size: 12px;
+  padding: 3px 10px;
+  border-radius: 6px;
+  border: 1px solid #166534;
+  background: #14532d;
+  color: #4ade80;
+  cursor: pointer;
+  white-space: nowrap;
+  font-weight: 600;
+  transition: background .15s;
+}
+.server-up-btn:hover { background: #166534; }
+.server-up-dismiss {
+  background: none;
+  border: none;
+  color: #4ade80;
+  opacity: 0.6;
+  font-size: 18px;
+  cursor: pointer;
+  padding: 0 2px;
+  line-height: 1;
+}
+.server-up-dismiss:hover { opacity: 1; }

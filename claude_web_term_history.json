@@ -1,0 +1,116 @@
+{
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico": [
+    "npm run dev",
+    "cd frontend && npm run dev",
+    "docker compose up -d",
+    "cd frontend && npm run dev",
+    "docker compose up -d",
+    "npm run dev",
+    "cd frontend && npm run dev",
+    "git add . && git commit -m \"alterações\" && git push",
+    "docker compose up -d",
+    "npm run dev",
+    "cd frontend && npm run dev",
+    "docker compose up -d",
+    "npm run dev",
+    "cd frontend && npm run dev",
+    "npm run dev",
+    "docker compose up -d",
+    "npm run dev",
+    "cd frontend && npm run dev",
+    "docker compose up -d",
+    "npm run dev",
+    "cd frontend && npm run dev",
+    "docker compose up -d",
+    "npm run dev",
+    "cd frontend && npm run dev",
+    "docker compose up -d",
+    "npm run dev",
+    "cd frontend && npm run dev",
+    "fly deploy",
+    "npm run dev",
+    "cd frontend && npm run dev",
+    "npm run dev",
+    "fly deploy",
+    "docker compose up -d",
+    "npm run dev",
+    "cd frontend && npm run dev",
+    "fly deploy",
+    "docker compose up -d",
+    "npm run dev",
+    "cd frontend && npm run dev",
+    "fly deploy"
+  ],
+  "c:\\users\\mlute\\pycharmprojects\\notion": [
+    "npm run dev"
+  ],
+  "c:\\users\\mlute\\pycharmprojects\\poc-iazan": [
+    "npm run start:mobile",
+    "cd apps/api && npm run dev",
+    "cd apps/api && npm run build && npm run dev",
+    "cd apps/api && npm run dev",
+    "cd apps/api && pnpm dev",
+    "npm run start:mobile",
+    "cd apps/pwa && pnpm dev",
+    "cd apps/api && npm run dev",
+    "cd apps/pwa && pnpm dev",
+    "cd apps/api && npm run dev"
+  ],
+  "c:\\users\\mlute\\pycharmprojects\\plataforma-maia": [
+    "npm run dev",
+    "fly deploy",
+    "git add . && git commit -m \"alterações\" && git push",
+    "npm run dev",
+    "fly deploy",
+    "cd frontend && npm run build",
+    "fly deploy",
+    "explorer C:\\Users\\mlute\\PycharmProjects\\PLATAFORMA-MAIA",
+    "npm run dev",
+    "fly deploy",
+    "npm run dev",
+    "fly deploy",
+    "npm run dev"
+  ],
+  "c:\\users\\mlute\\pycharmprojects\\generalmast": [
+    "git add . && git commit -m \"alterações\" && git push",
+    "cd frontend && npm run dev",
+    "git add . && git commit -m \"alterações\" && git push",
+    "cd frontend && npm run dev"
+  ],
+  "c:\\users\\mlute\\pycharmprojects\\capiquest-back-v2": [
+    "npm run start",
+    "npm run dev",
+    "py manage.py runserver"
+  ],
+  "c:\\users\\mlute\\pycharmprojects\\casa-florinda": [
+    "npm run dev",
+    "git add . && git commit -m \"alterações\" && git push"
+  ],
+  "c:\\users\\mlute\\pycharmprojects\\diario": [
+    "cd backend && npm run dev > backend.run.log 2>&1 &",
+    "cd frontend && npm run dev > frontend.run.log 2>&1 &",
+    "cd backend && npm run dev > backend.run.log 2>&1 &",
+    "bash dev.sh",
+    ".\\dev.ps1",
+    "Set-ExecutionPolicy -Scope CurrentUser -ExecutionPolicy RemoteSigned",
+    "dev.bat",
+    "npm run dev"
+  ],
+  "c:\\users\\mlute\\pycharmprojects\\portefrio-webscrapping": [
+    "npm run dev",
+    "curl -X POST \"https://portefrio.mlutegar.com/consultar\" \\ -H \"Content-Type: application/json\" \\ -d '{\"email\":\"financeiro@portefrio.com\",\"senha\":\"Financeiro@26\",\"cnpj\":\"02916265000160\"}'",
+    "curl -X POST \"https://portefrio.mlutegar.com/consultar\" -H \"Content-Type: application/json\" -d \"{\\\"email\\\":\\\"financeiro@portefrio.com\\\",\\\"senha\\\":\\\"Financeiro@26\\\",\\\"cnpj\\\":\\\"02916265000160\\\"}\"",
+    "$ curl -X POST \"https://portefrio.mlutegar.com/consultar\" -H \"Content-Type: application/json\" -d \"{\\\"email\\\":\\\"financeiro@portefrio.com\\\",\\\"senha\\\":\\\"Financeiro@26\\\",\\\"cnpj\\\":\\\"02916265000160\\\"}\"   % Total    % Received % Xferd  Average Speed   Time    Time     Time  Current                                  Dload  Upload   Total   Spent    Left  Speed 100   174  100    90  100    84    902    842 --:--:-- --:--:-- --:--:--  1793 {\"detail\":\"API Key não configurada. Defina API_KEY no .env antes de usar em produção.\"} [processo encerrado com sucesso ✓] ↩ Digite um novo comando ou pressione ↑ para histórico",
+    "curl -X POST \"https://portefrio.mlutegar.com/consultar\" -H \"Content-Type: application/json\" -d \"{\\\"email\\\":\\\"financeiro@portefrio.com\\\",\\\"senha\\\":\\\"Financeiro@26\\\",\\\"cnpj\\\":\\\"02916265000160\\\"}\""
+  ],
+  "c:\\users\\mlute\\pycharmprojects\\portfolio_site": [
+    "npm start"
+  ],
+  "c:\\users\\mlute\\pycharmprojects\\fablab": [
+    "git pull"
+  ],
+  "c:\\users\\mlute\\pycharmprojects\\capiquest": [
+    "git pull",
+    "dir"
+  ]
+}

@@ -218,9 +218,11 @@ import asyncio
 import logging
 import secrets
 import tempfile
+import mimetypes
 import subprocess
 import webbrowser
 import urllib.request
+from collections import deque
 
 from starlette.applications import Starlette
 from starlette.routing import Mount, Route
@@ -269,6 +271,23 @@ except NameError:
 # Pasta para arquivos anexados (imagens, etc.) — mantidos em disco para o Claude ler
 UPLOAD_TMP_DIR = os.path.join(tempfile.gettempdir(), "claude_web_uploads")
 os.makedirs(UPLOAD_TMP_DIR, exist_ok=True)
+
+
+def prune_old_uploads(max_age_hours=24):
+    """Remove anexos temporarios antigos que nunca foram enviados ao Claude."""
+    try:
+        cutoff = time.time() - max_age_hours * 3600
+        for name in os.listdir(UPLOAD_TMP_DIR):
+            fp = os.path.join(UPLOAD_TMP_DIR, name)
+            try:
+                if os.path.isfile(fp) and os.path.getmtime(fp) < cutoff:
+                    os.remove(fp)
+            except OSError:
+                pass
+    except OSError:
+        pass
+
+
 RECENTS_FILE = os.path.join(_HERE, "claude_web_recents.json")
 TRANSCRIPTS_FILE = os.path.join(_HERE, "claude_web_transcripts.json")
 USAGE_FILE = os.path.join(_HERE, "claude_web_usage.json")
@@ -277,10 +296,14 @@ WEBURLS_FILE = os.path.join(_HERE, "claude_web_weburls.json")
 GROUPS_FILE  = os.path.join(_HERE, "claude_web_groups.json")
 TAGS_FILE    = os.path.join(_HERE, "claude_web_tags.json")
 PORTS_FILE   = os.path.join(_HERE, "claude_web_ports.json")
+PORT_HISTORY_FILE = os.path.join(_HERE, "claude_web_port_history.json")
 PROJECT_NOTES_FILE = os.path.join(_HERE, "claude_web_project_notes.json")
 SESSION_META_FILE = os.path.join(_HERE, "claude_web_session_meta.json")
+TERM_OUTPUT_FILE  = os.path.join(_HERE, "claude_web_term_output.json")
+TERM_HIST_FILE    = os.path.join(_HERE, "claude_web_term_history.json")
 MAX_RECENTS = 30
 MAX_TRANSCRIPT_ITEMS = 200   # maximo de itens salvos por projeto
+CONTEXT_REPLAY_TURNS = 10   # pares user/assistant repassados ao Claude ao reiniciar sessao
 MAX_PROMPT_HISTORY_ITEMS = 300  # maximo de prompts salvos por projeto
 
 def load_config():
@@ -288,6 +311,7 @@ def load_config():
     global NOTIFY_ON_PERMISSION, NOTIFY_ON_DONE
     global PROJECT_FOLDERS, SCAN_ROOTS, QUICK_PROMPTS, PROJECT_QUICK_PROMPTS
     global GEMINI_API_KEY, GEMINI_MODEL, GEMINI_PRICES
+    global TOKEN, CLAUDE_MODEL, CONTEXT_REPLAY_TURNS
     cfg_path = os.path.join(_HERE, "claude_web_config.json")
     try:
         with open(cfg_path, "r", encoding="utf-8") as f:
@@ -304,8 +328,16 @@ def load_config():
         if "project_quick_prompts" in cfg: PROJECT_QUICK_PROMPTS = cfg["project_quick_prompts"]
         if "gemini_api_key" in cfg: GEMINI_API_KEY = cfg["gemini_api_key"]
         if "gemini_model" in cfg: GEMINI_MODEL = cfg["gemini_model"]
+        if "claude_model" in cfg: CLAUDE_MODEL = cfg["claude_model"]
+        if "context_replay_turns" in cfg: CONTEXT_REPLAY_TURNS = int(cfg["context_replay_turns"])
         if GEMINI_API_KEY:
             os.environ["GEMINI_API_KEY"] = GEMINI_API_KEY
+        # Token: usa o do config se existir
+        if "token" in cfg and cfg["token"]:
+            TOKEN = cfg["token"]
+    except FileNotFoundError:
+        # Config nao existe ainda — gera token e salva
+        pass
     except Exception:
         pass
 
@@ -364,7 +396,19 @@ def log_crash(key, err, phase):
         pass
 
 if not TOKEN:
-    TOKEN = secrets.token_urlsafe(6)
+    TOKEN = secrets.token_urlsafe(24)
+    # Persiste o token gerado no config para que a URL nao mude a cada reinicio
+    _cfg_path_for_token = os.path.join(_HERE, "claude_web_config.json")
+    try:
+        try:
+            with open(_cfg_path_for_token, "r", encoding="utf-8") as _f:
+                _cfg_data = json.load(_f)
+        except Exception:
+            _cfg_data = {}
+        _cfg_data["token"] = TOKEN
+        _atomic_write_json(_cfg_path_for_token, _cfg_data)
+    except Exception:
+        pass
 
 URL_RE = re.compile(
     r'https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d+)?(?:/[^\s"\')\]]*)?',
@@ -377,6 +421,20 @@ LAN_IP = lan_ip()
 TS_IP = tailscale_ip()
 PHONE_HOST = TS_IP or LAN_IP   # endereco que o celular deve usar
 PHONE_URL = f"http://{PHONE_HOST}:{PORT}/?t={TOKEN}"  # link p/ abrir ao tocar no push
+
+
+def _refresh_ips():
+    """Recomputa TS_IP e LAN_IP globais (chamado a cada conexão SSE para
+    detectar Tailscale que conectou APÓS a inicialização do servidor)."""
+    global TS_IP, LAN_IP, PHONE_HOST, PHONE_URL
+    new_ts = tailscale_ip()
+    new_lan = lan_ip()
+    if new_ts != TS_IP or new_lan != LAN_IP:
+        TS_IP = new_ts
+        LAN_IP = new_lan
+        PHONE_HOST = TS_IP or LAN_IP
+        PHONE_URL = f"http://{PHONE_HOST}:{PORT}/?t={TOKEN}"
+        log.info("IPs atualizados: TS=%s LAN=%s", TS_IP, LAN_IP)
 
 
 def _ntfy_sync(title, message, tags, priority, click):
@@ -394,13 +452,21 @@ def _ntfy_sync(title, message, tags, priority, click):
 
 
 async def notify(title, message, tags="bell", priority="default", click=PHONE_URL):
-    """Dispara push no celular sem bloquear o resto. Falha em silencio (so loga)."""
+    """Dispara push no celular sem bloquear o resto. Tenta ate 3x com backoff."""
     if not NTFY_TOPIC:
         return
-    try:
-        await asyncio.to_thread(_ntfy_sync, title, message, tags, priority, click)
-    except Exception:
-        log.exception("erro ao enviar ntfy")
+    delays = [0, 5, 15]  # tentativas: imediata, 5s, 15s
+    for attempt, delay in enumerate(delays):
+        if delay:
+            await asyncio.sleep(delay)
+        try:
+            await asyncio.to_thread(_ntfy_sync, title, message, tags, priority, click)
+            return  # sucesso — para
+        except Exception:
+            if attempt == len(delays) - 1:
+                log.exception("erro ao enviar ntfy (todas as tentativas falharam)")
+            else:
+                log.warning("erro ntfy tentativa %d — vai tentar novamente", attempt + 1)
 
 
 def load_recents():
@@ -539,10 +605,10 @@ def save_groups(groups):
         pass
 
 
-# ── Tags de status por aba (planejando/implementando/melhorando/finalizado) ──
+# ── Tags de status por aba (planejando/implementando/testando/pensando melhorias/melhorando/finalizado) ──
 
 # Vocabulario fixo de status. O front usa as mesmas chaves.
-TAG_VALUES = ("planejando", "implementando", "melhorando", "finalizado")
+TAG_VALUES = ("planejando", "implementando", "testando", "pensando melhorias", "melhorando", "finalizado")
 
 
 def load_tags():
@@ -584,6 +650,78 @@ def save_project_ports(ports, manual_keys):
         _atomic_write_json(PORTS_FILE, data)
     except Exception:
         pass
+
+
+def load_port_history():
+    """Carrega historico de portas usadas por projeto (key -> [porta, ...])."""
+    try:
+        with open(PORT_HISTORY_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def save_port_history(data):
+    try:
+        _atomic_write_json(PORT_HISTORY_FILE, data)
+    except Exception:
+        pass
+
+
+def _consolidate_ports_in_memory():
+    """Remove entradas 'path::session_id' do dicionário de portas em memória,
+    consolidando por path puro. Salva no disco se houve alteração.
+    Chamado no startup (migrate) e periodicamente no autosave."""
+    if not any("::" in k for k in S.project_ports):
+        return False  # nada a fazer
+
+    consolidated: dict = {}
+    new_manual: set = set()
+    for key, ports in list(S.project_ports.items()):
+        path = key.split("::")[0]
+        existing = consolidated.get(path, set())
+        existing.update(ports)
+        consolidated[path] = existing
+        if key in S.manual_port_keys:
+            new_manual.add(path)
+
+    S.project_ports = {p: sorted(v) for p, v in consolidated.items()}
+    S.manual_port_keys = new_manual
+    save_project_ports(S.project_ports, S.manual_port_keys)
+    return True
+
+
+def _consolidate_port_history_in_memory():
+    """Remove entradas 'path::session_id' do port_history, consolidando por path puro."""
+    if not any("::" in k for k in S.port_history):
+        return False
+
+    consolidated: dict = {}
+    for key, hist in list(S.port_history.items()):
+        path = key.split("::")[0]
+        seen = consolidated.get(path, [])
+        for p in hist:
+            if p not in seen:
+                seen.append(p)
+        consolidated[path] = seen[-10:]  # mantém últimas 10
+
+    S.port_history = consolidated
+    save_port_history(S.port_history)
+    return True
+
+
+def migrate_ports_to_path_keys():
+    """Consolida entradas 'path::session_id' para 'path' puro no startup.
+
+    Limpa o histórico acumulado de sessões anteriores em ports e port_history,
+    evitando que o mesmo projeto apareça várias vezes na tela de Portas.
+    """
+    ports_migrated = _consolidate_ports_in_memory()
+    hist_migrated  = _consolidate_port_history_in_memory()
+    if ports_migrated:
+        log.info("migrate_ports: consolidadas para %d projetos únicos", len(S.project_ports))
+    if hist_migrated:
+        log.info("migrate_port_history: consolidado para %d projetos únicos", len(S.port_history))
 
 
 # ── Observações + atalhos por projeto (chave = caminho normalizado) ─────────
@@ -632,10 +770,13 @@ def scan_project_ports(path):
     """Lê arquivos de config do projeto e retorna lista de portas detectadas."""
     ports = set()
 
-    # .env*
-    for env_name in ('.env', '.env.local', '.env.development', '.env.production', '.env.test'):
+    # .env* — usa glob para pegar .env, .env.local, .env.development, etc.
+    import glob as _glob
+    for env_path in _glob.glob(os.path.join(path, '.env*')):
+        if not os.path.isfile(env_path):
+            continue
         try:
-            with open(os.path.join(path, env_name), 'r', encoding='utf-8', errors='ignore') as f:
+            with open(env_path, 'r', encoding='utf-8', errors='ignore') as f:
                 for line in f:
                     m = _PORT_RE_ENV.match(line.strip())
                     if m:
@@ -712,6 +853,54 @@ def load_usage():
 def save_usage(data):
     try:
         _atomic_write_json(USAGE_FILE, data)
+    except Exception:
+        pass
+
+
+def load_term_output():
+    """Carrega o buffer de saida dos terminais (tk -> [linhas]) do disco.
+    Remove entradas cujo projeto (path) não existe mais no disco."""
+    try:
+        with open(TERM_OUTPUT_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            if not isinstance(data, dict):
+                return {}
+        # Limpa projetos deletados: a chave é "path" ou "path##slot"
+        cleaned = {}
+        for tk, lines in data.items():
+            proj = tk.split("##")[0]  # extrai o path (sem o slot)
+            if os.path.isdir(proj):
+                cleaned[tk] = lines
+            else:
+                log.info("term_output: removendo buffer de projeto inexistente: %s", proj)
+        return cleaned
+    except Exception:
+        return {}
+
+
+def save_term_output():
+    """Persiste o buffer dos terminais (sobrevive a reinicio do servidor).
+    Cada buffer ja e limitado a TERM_MAX_LINES em term_push()."""
+    try:
+        _atomic_write_json(TERM_OUTPUT_FILE, S.term_output)
+    except Exception:
+        pass
+
+
+def load_term_history():
+    """Carrega historico de comandos do terminal por projeto (proj_path -> [cmds])."""
+    try:
+        with open(TERM_HIST_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_term_history():
+    """Persiste o historico de comandos do terminal no disco."""
+    try:
+        _atomic_write_json(TERM_HIST_FILE, S.term_history)
     except Exception:
         pass
 
@@ -822,6 +1011,7 @@ class State:
         self.clients = {}          # key(cwd) -> ClaudeSDKClient (sessoes vivas)
         self.paths = {}            # key(cwd) -> caminho original da pasta
         self.busy = {}             # key(cwd) -> bool (ocupado por ABA)
+        self.send_locks = {}       # key(cwd) -> asyncio.Lock (serializa run_send por aba)
         self.subscribers = set()   # filas asyncio para SSE
         self.pending = {}          # id -> Future (permissoes)
         self.pending_info = {}     # id -> {name, summary, key} p/ reenviar
@@ -832,6 +1022,7 @@ class State:
         self.groups = load_groups()           # grupos de abas (compartilhado entre dispositivos)
         self.tags = load_tags()               # key -> status da aba (compartilhado entre dispositivos)
         self.project_ports, self.manual_port_keys = load_project_ports()  # key -> [porta, ...] ; set de chaves com porta manual
+        self.port_history = load_port_history()  # key -> [portas historicas, ...]
         self.project_notes = load_project_notes()  # norm(path) -> {notes, shortcuts}
         self.labels = load_labels()           # key(cwd) -> nome customizado do projeto
         self.recents = load_recents()
@@ -845,7 +1036,6 @@ class State:
         self._auto_on = (AUTO_APROVAR != "perguntar")
         # Modo de planejamento: quando ON, bloqueia automaticamente qualquer
         # ferramenta que nao seja somente-leitura (sem popup de permissao).
-        self._plan_on = False        # DEPRECATED — mantido apenas como fallback
         self.plan_tabs = set()       # keys das abas com plan mode ativo (por aba)
         # Nivel de auto-aprovacao em tempo real (perguntar / edicoes / tudo).
         # Substitui AUTO_APROVAR em runtime sem precisar reiniciar.
@@ -853,7 +1043,11 @@ class State:
         self.current_tool = {}   # key -> nome da ultima ferramenta em uso (limpo ao idle)
         # Terminal por projeto (independente do chat/Claude).
         self.term_procs = {}     # key -> asyncio subprocess (processo ativo do terminal)
-        self.term_output = {}    # key -> lista de linhas (buffer p/ reidratar a tela)
+        self.term_output = load_term_output()  # tk -> linhas (buffer restaurado do disco)
+        self.term_history = load_term_history()  # proj_path -> [cmds] (historico de comandos)
+        self.sse_event_id = 0              # contador global de eventos SSE
+        self.sse_ring: deque = deque(maxlen=300)  # ring buffer para replay de eventos
+        self.pending_context = {}          # key -> True quando sessao reiniciou e contexto precisa ser reinjetado
     def _prune_tags(self):
         """Remove status (tags) de projetos que nao existem mais no registro de
         sessoes, evitando que o claude_web_tags.json cresca indefinidamente."""
@@ -870,10 +1064,6 @@ class State:
     @auto_on.setter
     def auto_on(self, value): self._auto_on = value
     @property
-    def plan_on(self): return self._plan_on
-    @plan_on.setter
-    def plan_on(self, value): self._plan_on = value
-    @property
     def auto_level(self): return self._auto_level
     @auto_level.setter
     def auto_level(self, value): self._auto_level = value
@@ -887,15 +1077,28 @@ def norm(p):
 
 
 def broadcast(ev):
+    # Adiciona ID e armazena no ring buffer para replay em reconexão
+    S.sse_event_id += 1
+    ev = dict(ev, _id=S.sse_event_id)
+    S.sse_ring.append(ev)
+    dead = []
     for q in list(S.subscribers):
         try:
             q.put_nowait(ev)
+        except asyncio.QueueFull:
+            # Subscriber nao esta consumindo — remove para evitar memory leak
+            dead.append(q)
         except Exception:
-            pass
+            dead.append(q)
+    for q in dead:
+        S.subscribers.discard(q)
 
 
 def record(key, ev):
+    ev.setdefault("ts", time.time())  # timestamp para busca e preview
     S.transcripts.setdefault(key, []).append(ev)
+    if len(S.transcripts[key]) > MAX_TRANSCRIPT_ITEMS:
+        S.transcripts[key] = S.transcripts[key][-MAX_TRANSCRIPT_ITEMS:]
 
 
 _transcripts_dirty = False
@@ -924,6 +1127,9 @@ def emit(key, ev):
     # Persiste em disco so para tipos que valem a pena guardar (nao tool/result intermediarios)
     if ev.get("type") in ("user", "assistant", "sys", "error"):
         mark_transcripts_dirty()
+    # Log separado de erros para diagnóstico (#10)
+    if ev.get("type") == "error":
+        _log_error_event(key, ev.get("text", ""))
 
 
 def register_session_meta(key, cwd, name):
@@ -1087,39 +1293,14 @@ async def _antigravity_session_loop(key, cwd):
                     S.busy[key] = False
                     broadcast({"type": "busy", "busy": False, "cost": cost, "key": key})
                     # Acumula custo no histórico (igual ao Claude)
-                    if cost:
-                        import datetime
-                        S.session_usd += cost
-                        S.tab_usd[key] = S.tab_usd.get(key, 0.0) + cost
-                        S.usage["total_usd"] = S.usage.get("total_usd", 0.0) + cost
-                        pname = proj_name_for_key(key)
-                        S.usage.setdefault("by_project", {})[pname] = \
-                            S.usage["by_project"].get(pname, 0.0) + cost
-                        today = datetime.date.today().isoformat()
-                        S.usage.setdefault("by_day", {})[today] = \
-                            S.usage["by_day"].get(today, 0.0) + cost
-                        save_usage(S.usage)
-                        broadcast({"type": "usage",
-                                   "session_usd": S.session_usd,
-                                   "total_usd": S.usage["total_usd"],
-                                   "by_project": S.usage["by_project"],
-                                   "by_day": S.usage["by_day"],
-                                   "tab_usd": S.tab_usd})
-                    if NOTIFY_ON_DONE and completed_last:
-                        preview = last_text.strip().replace("\n", " ")
-                        if len(preview) > 180:
-                            preview = preview[:180] + " ..."
-                        pname = proj_name_for_key(key)
-                        asyncio.create_task(notify(
-                            "Gemini terminou de responder",
-                            f"[{pname}] " + (preview or "Toque para abrir e ver a resposta."),
-                            tags="white_check_mark", priority="default"))
+                    _record_cost(key, cost, completed=completed_last, last_text=last_text, notify_label="Gemini")
     except Exception as e:
         log.exception("erro sessão antigravity")
         emit(key, {"type": "error", "text": f"Sessão Gemini encerrada: {e!r}"})
     finally:
         S.clients.pop(key, None)
         S.busy.pop(key, None)
+        S.current_tool.pop(key, None)  # garante que ferramenta nao fica marcada apos sessao encerrada
 
 
 async def open_session_antigravity(cwd, session_id=None, reset=False):
@@ -1149,7 +1330,7 @@ async def open_session_antigravity(cwd, session_id=None, reset=False):
         broadcast({"type": "load", "key": key, "name": name, "path": cwd,
                    "busy": S.busy.get(key, False),
                    "weburl": S.weburls.get(key),
-                   "ports": S.project_ports.get(key, []),
+                   "ports": S.project_ports.get(cwd, []),
                    "items": S.transcripts.get(key, []),
                    "plan": key in S.plan_tabs,
                    "project_quick_prompts": project_quick_prompts_for(cwd)})
@@ -1170,6 +1351,9 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
         if session_id is None:
             session_id = secrets.token_hex(6)
         key = f"{norm(cwd)}::{session_id}"
+        # Reset explicito: cancela qualquer reinjeccao de contexto pendente.
+        if reset:
+            S.pending_context.pop(key, None)
         forking = bool(fork_claude_id)
         # Fork: nova aba que herda o contexto de outra sessao sem alterar a original.
         resume_id = fork_claude_id or S.session_meta.get(key, {}).get("claude_session_id")
@@ -1208,7 +1392,9 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
                         "text": f"(histórico visual limitado às últimas {MAX_TRANSCRIPT_ITEMS} mensagens — o Claude ainda tem o contexto completo)"})
             else:
                 # Historico visual restaurado, mas o Claude comeca sem memoria da conversa.
-                S.transcripts[key].append({"type": "sys", "text": "── sessão reiniciada (novo contexto — Claude não lembra do anterior) ──"})
+                # Na proxima mensagem do usuario, o contexto sera reinjetado automaticamente.
+                S.transcripts[key].append({"type": "sys", "text": "── sessão reiniciada (contexto anterior será repassado ao Claude na próxima mensagem) ──"})
+                S.pending_context[key] = True
         name = proj_name_for_key(key)
         # atualiza recentes
         norm_cwd = norm(cwd)
@@ -1219,12 +1405,13 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
 
         # ── Detecção de portas e conflitos ──────────────────────────────
         detected_ports = scan_project_ports(cwd)
+        path_key = norm(cwd)  # chave por path puro (sem session_id)
         # Só sobrescreve com auto-detecção se o usuário NÃO definiu manualmente
-        if detected_ports and key not in S.manual_port_keys:
-            S.project_ports[key] = detected_ports
+        if detected_ports and path_key not in S.manual_port_keys:
+            S.project_ports[path_key] = detected_ports
             save_project_ports(S.project_ports, S.manual_port_keys)
         # Verifica conflitos com as portas atuais (manual ou auto-detectada)
-        current_ports = S.project_ports.get(key, [])
+        current_ports = S.project_ports.get(path_key, [])
         if current_ports:
             conflicts = []
             for other_key, other_ports in S.project_ports.items():
@@ -1246,7 +1433,7 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
         broadcast({"type": "load", "key": key, "name": name, "path": cwd,
                    "busy": S.busy.get(key, False),
                    "weburl": S.weburls.get(key),
-                   "ports": S.project_ports.get(key, []),
+                   "ports": S.project_ports.get(path_key, []),
                    "items": S.transcripts.get(key, []),
                    "plan": key in S.plan_tabs,
                    "project_quick_prompts": project_quick_prompts_for(cwd)})
@@ -1295,6 +1482,9 @@ async def _reconnect_client(key):
                                           disallowed_tools=["AskUserQuestion"])
                 client = ClaudeSDKClient(options=opts)
                 await client.connect()
+                # Sessao nova apos crash: agenda reinjeccao de contexto na proxima mensagem.
+                if S.transcripts.get(key):
+                    S.pending_context[key] = True
             else:
                 raise
         S.clients[key] = client
@@ -1305,13 +1495,59 @@ async def _reconnect_client(key):
 
 
 async def run_send(text, key, display_text=None):
+    lock = S.send_locks.setdefault(key, asyncio.Lock())
+    async with lock:
+        await _run_send_locked(text, key, display_text=display_text)
+
+
+def _build_context_prefix(key: str) -> str:
+    """Monta um resumo das ultimas mensagens do historico para repassar ao Claude
+    quando a sessao foi reiniciada e ele perdeu o contexto.
+
+    Filtra apenas itens "user" e "assistant" (tipos reais do transcript).
+    Trunca mensagens muito longas em 1200 chars para preservar codigo parcial.
+    """
+    items = S.transcripts.get(key, [])
+    # Exclui mensagens de sistema e itens que ja sao prefixos de contexto anterior
+    turns = [
+        i for i in items
+        if i.get("type") in ("user", "assistant")
+        and not i.get("text", "").startswith("[Contexto da sessão anterior")
+    ]
+    recent = turns[-(CONTEXT_REPLAY_TURNS * 2):]
+    if not recent:
+        return ""
+    lines = ["[Contexto da sessão anterior — repassado automaticamente]\n"]
+    for item in recent:
+        role = "Usuário" if item.get("type") == "user" else "Assistente"
+        text = item.get("text", "")
+        if len(text) > 1200:
+            text = text[:1200] + "…"
+        lines.append(f"{role}: {text}")
+    lines.append("\n[Fim do contexto. Continue a conversa normalmente a partir da próxima mensagem do usuário.]")
+    return "\n".join(lines)
+
+
+async def _run_send_locked(text, key, display_text=None):
     path = S.paths.get(key, "")
     client = S.clients.get(key)
     if not client:
         broadcast({"type": "error", "key": key,
                    "text": "Abra um projeto primeiro."})
         return
-    emit(key, {"type": "user", "text": display_text or text})
+    # Se a sessao foi reiniciada (Claude perdeu o contexto), injeta historico
+    # automaticamente na primeira mensagem do usuario apos o reinicio.
+    # Nota: a flag e consumida pelo primeiro send — em multi-tab, apenas o
+    # primeiro dispositivo a enviar recebe o replay; os demais nao sao afetados.
+    # Guarda o texto original para salvar no transcript (evita snowball do prefixo).
+    original_text = text
+    if S.pending_context.pop(key, False):
+        prefix = _build_context_prefix(key)
+        if prefix:
+            text = prefix + "\n\n" + text
+            emit(key, {"type": "sys", "text": "↩️ Contexto anterior repassado ao Claude automaticamente."})
+    # Salva sempre o texto original (sem o prefixo) no transcript visual.
+    emit(key, {"type": "user", "text": display_text or original_text})
     touch_session_meta(key)
     S.busy[key] = True
     broadcast({"type": "busy", "busy": True, "key": key})
@@ -1390,47 +1626,62 @@ async def run_send(text, key, display_text=None):
         flush_transcripts(force=True)
         broadcast({"type": "busy", "busy": False, "cost": cost, "key": key})
         # Acumula custo no historico
-        if cost:
-            import datetime
-            S.session_usd += cost
-            S.tab_usd[key] = S.tab_usd.get(key, 0.0) + cost
-            S.usage["total_usd"] = S.usage.get("total_usd", 0.0) + cost
-            pname = proj_name_for_key(key)
-            S.usage.setdefault("by_project", {})[pname] = \
-                S.usage["by_project"].get(pname, 0.0) + cost
-            today = datetime.date.today().isoformat()
-            S.usage.setdefault("by_day", {})[today] = \
-                S.usage["by_day"].get(today, 0.0) + cost
-            save_usage(S.usage)
-            broadcast({"type": "usage",
-                       "session_usd": S.session_usd,
-                       "total_usd": S.usage["total_usd"],
-                       "by_project": S.usage["by_project"],
-                       "by_day": S.usage["by_day"],
-                       "tab_usd": S.tab_usd})
-        if NOTIFY_ON_DONE and completed:
-            preview = last_text.strip().replace("\n", " ")
-            if len(preview) > 180:
-                preview = preview[:180] + " ..."
-            pname = proj_name_for_key(key)
-            asyncio.create_task(notify(
-                "Claude terminou de responder",
-                f"[{pname}] " + (preview or "Toque para abrir e ver a resposta."),
-                tags="white_check_mark", priority="default"))
+        _record_cost(key, cost, completed=completed, last_text=last_text, notify_label="Claude")
+
+
+# ---------------------------------------------------------------------------
+# Helpers de custo
+# ---------------------------------------------------------------------------
+def _record_cost(key, cost, completed=False, last_text="", notify_label="Claude"):
+    """Acumula custo no histórico e emite evento 'usage'. Chamado ao fim de cada turno."""
+    if cost:
+        import datetime
+        S.session_usd += cost
+        S.tab_usd[key] = S.tab_usd.get(key, 0.0) + cost
+        S.usage["total_usd"] = S.usage.get("total_usd", 0.0) + cost
+        pname = proj_name_for_key(key)
+        S.usage.setdefault("by_project", {})[pname] = \
+            S.usage["by_project"].get(pname, 0.0) + cost
+        today = datetime.date.today().isoformat()
+        S.usage.setdefault("by_day", {})[today] = \
+            S.usage["by_day"].get(today, 0.0) + cost
+        save_usage(S.usage)
+        broadcast({"type": "usage",
+                   "session_usd": S.session_usd,
+                   "total_usd": S.usage["total_usd"],
+                   "by_project": S.usage["by_project"],
+                   "by_day": S.usage["by_day"],
+                   "tab_usd": S.tab_usd})
+    if NOTIFY_ON_DONE and completed:
+        preview = last_text.strip().replace("\n", " ")
+        if len(preview) > 180:
+            preview = preview[:180] + " ..."
+        pname = proj_name_for_key(key)
+        asyncio.create_task(notify(
+            f"{notify_label} terminou de responder",
+            f"[{pname}] " + (preview or "Toque para abrir e ver a resposta."),
+            tags="white_check_mark", priority="default"))
 
 
 # ---------------------------------------------------------------------------
 # HTTP
 # ---------------------------------------------------------------------------
 def authed(request):
-    return request.query_params.get("t") == TOKEN
+    if request.query_params.get("t") == TOKEN:
+        return True
+    if request.cookies.get("sid") == TOKEN:
+        return True
+    return False
 
 
 async def home(request):
     if not authed(request):
         return HTMLResponse("<h2>Acesso negado.</h2><p>Use o endereço com o token "
                             "(?t=...) mostrado no PC.</p>", status_code=403)
-    return FileResponse(os.path.join(_HERE, "static", "index.html"))
+    resp = FileResponse(os.path.join(_HERE, "static", "index.html"))
+    if request.query_params.get("t") == TOKEN:
+        resp.set_cookie("sid", TOKEN, httponly=True, samesite="strict")
+    return resp
 
 
 # ── PWA: manifest, service worker e ícones (servidos SEM token) ────────────
@@ -1482,6 +1733,13 @@ async def api_open(request):
     path = (body.get("path") or "").strip()
     if not path or not os.path.isdir(path):
         return JSONResponse({"error": "pasta invalida"}, status_code=400)
+    # Seguranca: valida que o path esta dentro dos roots permitidos
+    real_path = os.path.normcase(os.path.realpath(path))
+    allowed_roots = list(PROJECT_FOLDERS) + list(SCAN_ROOTS)
+    if not any(real_path.startswith(os.path.normcase(os.path.realpath(r)) + os.sep)
+               or real_path == os.path.normcase(os.path.realpath(r))
+               for r in allowed_roots):
+        return JSONResponse({"error": "acesso negado"}, status_code=403)
     session_id = secrets.token_hex(6)
     key = f"{norm(path)}::{session_id}"
     if BACKEND == "antigravity":
@@ -1611,10 +1869,56 @@ async def run_shell_cmd(cmd: str, path: str, key: str = None):
 TERM_MAX_LINES = 500  # linhas mantidas no buffer de reidratacao por aba
 
 
+class TermLineBuffer:
+    """Converte o texto cru da saida de um processo em linhas para o terminal.
+
+    Trata o CRLF do Windows ("\\r\\n") como uma unica quebra de linha e o "\\r"
+    sozinho (barras de progresso) como reescrita da linha corrente. Mantem
+    estado entre chunks (um "\\r" pode cair no fim de um chunk e o "\\n" no
+    inicio do proximo). feed() retorna uma lista de tuplas (texto, replace)
+    prontas para term_push. E uma funcao pura -> testavel sem subprocess."""
+
+    def __init__(self):
+        self.cur = ""            # linha corrente ainda sem \n
+        self.live = False        # ha uma linha "ao vivo" (sem \n) ja emitida
+        self.pending_cr = False  # vimos um \r e ainda nao sabemos se e CRLF
+
+    def feed(self, text):
+        out = []
+        for ch in text:
+            if self.pending_cr:
+                self.pending_cr = False
+                if ch == "\n":
+                    # CRLF: fim de linha normal no Windows
+                    out.append((self.cur, self.live))
+                    self.cur, self.live = "", False
+                    continue
+                # \r sozinho: cursor volta ao inicio, sobrescreve a linha
+                self.cur = ""
+            if ch == "\r":
+                self.pending_cr = True   # espera pra ver se vem \n (CRLF)
+            elif ch == "\n":
+                out.append((self.cur, self.live))
+                self.cur, self.live = "", False
+            else:
+                self.cur += ch
+        if self.cur:
+            # linha parcial "ao vivo": emite (proxima vez sera replace)
+            out.append((self.cur, self.live))
+            self.live = True
+        return out
+
+
+def _proj(key):
+    """Extrai só o path do projeto da chave completa path::session_id."""
+    return key.split("::")[0]
+
+
 def _tkey(key, slot):
-    """Chave interna do terminal: aba + slot (varios terminais por aba)."""
+    """Chave interna do terminal: projeto + slot (compartilhado entre abas do mesmo projeto)."""
+    proj = _proj(key)
     slot = (slot or "main").strip() or "main"
-    return key if slot == "main" else f"{key}##{slot}"
+    return proj if slot == "main" else f"{proj}##{slot}"
 
 
 def _term_env():
@@ -1640,7 +1944,7 @@ def term_push(key, slot, stream, text, replace=False):
         buf.append(line)
         if len(buf) > TERM_MAX_LINES:
             del buf[:-TERM_MAX_LINES]
-    broadcast({"type": "term", "key": key, "slot": slot or "main",
+    broadcast({"type": "term", "key": _proj(key), "slot": slot or "main",
                "stream": stream, "text": text, "replace": bool(replace), "ts": ts})
 
 
@@ -1651,6 +1955,12 @@ async def run_terminal_cmd(cmd: str, path: str, key: str, slot: str = "main"):
     Trata \\r (barras de progresso) reescrevendo a linha corrente ao vivo."""
     tk = _tkey(key, slot)
     term_push(key, slot, "in", f"$ {cmd}")
+    # No Windows o shell e o cmd.exe, que NAO usa ';' como separador de comandos
+    # (isso faz o 'cd x; npm run dev' falhar em silencio). Avisa o usuario.
+    if os.name == "nt" and ";" in cmd and "&" not in cmd:
+        term_push(key, slot, "exit",
+                  "💡 Dica: no Windows use '&&' em vez de ';' para encadear "
+                  "comandos (ex.: cd frontend && npm run dev).")
     try:
         proc = await asyncio.create_subprocess_shell(
             cmd,
@@ -1661,42 +1971,35 @@ async def run_terminal_cmd(cmd: str, path: str, key: str, slot: str = "main"):
         )
     except Exception as e:
         term_push(key, slot, "exit", f"⚠️ Erro ao iniciar: {e}")
-        broadcast({"type": "term_running", "key": key, "slot": slot or "main", "running": False})
+        broadcast({"type": "term_running", "key": _proj(key), "slot": slot or "main", "running": False})
         return
     S.term_procs[tk] = proc
-    broadcast({"type": "term_running", "key": key, "slot": slot or "main", "running": True})
+    broadcast({"type": "term_running", "key": _proj(key), "slot": slot or "main", "running": True})
     try:
         dec = codecs.getincrementaldecoder("utf-8")(errors="replace")
-        cur = ""       # linha corrente ainda sem \n
-        live = False   # ha uma linha "ao vivo" (sem \n) ja emitida
+        parser = TermLineBuffer()
         while True:
             chunk = await proc.stdout.read(4096)
             if not chunk:
                 break
-            for ch in dec.decode(chunk):
-                if ch == "\n":
-                    term_push(key, slot, "out", cur, replace=live)
-                    cur, live = "", False
-                elif ch == "\r":
-                    cur = ""   # cursor volta ao inicio: sobrescreve a linha
-                else:
-                    cur += ch
-            if cur:
-                term_push(key, slot, "out", cur, replace=live)
-                live = True
-        cur += dec.decode(b"", final=True)
-        if cur:
-            term_push(key, slot, "out", cur, replace=live)
+            for text, replace in parser.feed(dec.decode(chunk)):
+                term_push(key, slot, "out", text, replace=replace)
+        # flush final do decoder (bytes UTF-8 partidos no ultimo chunk)
+        for text, replace in parser.feed(dec.decode(b"", final=True)):
+            term_push(key, slot, "out", text, replace=replace)
         await proc.wait()
         rc = proc.returncode
         st = "ok" if rc == 0 else "err"
-        term_push(key, slot, st, f"[processo encerrado — código {rc}]")
+        msg = "[processo encerrado com sucesso ✓]" if rc == 0 else f"[processo encerrado — código {rc}]"
+        term_push(key, slot, st, msg)
+        term_push(key, slot, "exit", "↩ Digite um novo comando ou pressione ↑ para histórico")
     except Exception as e:
         term_push(key, slot, "exit", f"⚠️ Erro: {e}")
     finally:
         if S.term_procs.get(tk) is proc:
             S.term_procs.pop(tk, None)
-        broadcast({"type": "term_running", "key": key, "slot": slot or "main", "running": False})
+        save_term_output()  # persiste o buffer (sobrevive a reinicio do servidor)
+        broadcast({"type": "term_running", "key": _proj(key), "slot": slot or "main", "running": False})
 
 
 def term_kill(key, slot="main"):
@@ -1745,7 +2048,7 @@ async def api_term_stop(request):
     killed = term_kill(key, slot)
     if killed:
         term_push(key, slot, "exit", "⏹ Processo interrompido.")
-    broadcast({"type": "term_running", "key": key, "slot": slot, "running": False})
+    broadcast({"type": "term_running", "key": _proj(key), "slot": slot, "running": False})
     return JSONResponse({"ok": True, "killed": killed})
 
 
@@ -1755,9 +2058,15 @@ async def api_term_clear(request):
     body = await request.json()
     key = (body.get("key") or "").strip()
     slot = (body.get("slot") or "main").strip() or "main"
+    remove = bool(body.get("remove"))  # True = fechar o slot, não só limpar
     if key:
         S.term_output.pop(_tkey(key, slot), None)
-        broadcast({"type": "term_clear", "key": key, "slot": slot})
+        save_term_output()
+        if remove and slot != "main":
+            # Notifica todas as abas do mesmo projeto para remover o slot
+            broadcast({"type": "term_slot_close", "key": _proj(key), "slot": slot})
+        else:
+            broadcast({"type": "term_clear", "key": _proj(key), "slot": slot})
     return JSONResponse({"ok": True})
 
 
@@ -1771,6 +2080,34 @@ async def api_term_output(request):
         "output": S.term_output.get(tk, []),
         "running": tk in S.term_procs,
     })
+
+
+async def api_term_history_get(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    key = (request.query_params.get("key") or "").strip()
+    if not key:
+        return JSONResponse({"error": "key ausente"}, status_code=400)
+    proj = _proj(key)
+    return JSONResponse({"history": S.term_history.get(proj, [])})
+
+
+async def api_term_history_post(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    cmd = (body.get("cmd") or "").strip()
+    if not key or not cmd:
+        return JSONResponse({"ok": False})
+    proj = _proj(key)
+    hist = S.term_history.setdefault(proj, [])
+    if not hist or hist[-1] != cmd:
+        hist.append(cmd)
+        if len(hist) > 100:
+            del hist[:-100]
+    save_term_history()
+    return JSONResponse({"ok": True})
 
 
 def _resolve_project_path(body_or_params):
@@ -1820,7 +2157,14 @@ async def api_send(request):
     body = await request.json()
     text = (body.get("text") or "").strip()
     key = (body.get("key") or "").strip()
-    file_path = (body.get("file_path") or "").strip()
+    # Aceita um caminho único (retrocompat) e/ou uma lista de caminhos
+    file_paths = body.get("file_paths") or []
+    if not isinstance(file_paths, list):
+        file_paths = []
+    single = (body.get("file_path") or "").strip()
+    if single:
+        file_paths = [single] + file_paths
+    file_paths = [p for p in (str(fp).strip() for fp in file_paths) if p]
 
     if not key or key not in S.paths:
         return JSONResponse({"ok": True})
@@ -1833,24 +2177,31 @@ async def api_send(request):
     if text:
         claude_parts.append(text)
         display_parts.append(text)
-    if file_path:
-        fname = os.path.basename(file_path)
-        mime = (
-            "image/png" if file_path.lower().endswith(".png") else
-            "image/jpeg" if file_path.lower().endswith((".jpg", ".jpeg")) else
-            "application/pdf" if file_path.lower().endswith(".pdf") else
-            "application/octet-stream"
-        )
-        content = _extract_file_content(file_path, fname, mime)
+    for fp in file_paths:
+        fname = os.path.basename(fp)
+        mime = mimetypes.guess_type(fp)[0] or "application/octet-stream"
+        content = _extract_file_content(fp, fname, mime)
         claude_parts.append(content)
         display_parts.append(f"📎 {fname}")
+        # Imagens sao lidas depois pelo Claude (Read), entao ficam em disco.
+        # Para PDFs/texto o conteudo ja foi extraido inline: apaga o temporario.
+        is_image = mime.startswith("image/") or fp.lower().endswith(
+            (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"))
+        if not is_image:
+            try:
+                os.remove(fp)
+            except OSError:
+                pass
 
     claude_text = "\n\n".join(claude_parts)
     display_text = "\n".join(display_parts)
 
     # Comando shell: mensagens começando com "!" rodam direto no terminal
     if text.startswith("!"):
+        if len(text) > 500:
+            return JSONResponse({"error": "comando muito longo (max 500 chars)"}, status_code=400)
         cmd = text[1:].strip()
+        log.warning("shell-cmd key=%s cmd=%r", key, text)
         if cmd:
             asyncio.create_task(run_shell_cmd(cmd, path, key=key))
         return JSONResponse({"ok": True})
@@ -1915,8 +2266,6 @@ def _sdk_mode_for_state(key: str = None) -> str:
     """Retorna o permission_mode do SDK baseado no estado atual (plan/auto).
     Se key for fornecida, leva em conta o plan mode por aba."""
     if key is not None and key in S.plan_tabs:
-        return "plan"
-    if key is None and S.plan_on:   # fallback legado
         return "plan"
     if not S.auto_on:
         return "default"
@@ -2100,9 +2449,14 @@ async def api_close(request):
     S.weburls.pop(key, None)
     S.transcripts.pop(key, None)
     S.tab_usd.pop(key, None)
+    S.send_locks.pop(key, None)  # libera o lock serializado desta aba
     S.plan_tabs.discard(key)   # garante que plan mode não vaza ao fechar a aba
-    term_kill(key)             # mata processo do terminal (dev server) ao fechar a aba
-    S.term_output.pop(key, None)
+    # Só mata o terminal se não restar outra aba aberta no mesmo projeto
+    proj = _proj(key)
+    if not any(_proj(k) == proj for k in S.paths if k != key):
+        term_kill(key)
+        for tk in [k for k in list(S.term_output) if k == proj or k.startswith(proj + "##")]:
+            S.term_output.pop(tk, None)
     broadcast({"type": "closed", "key": key})
     save_open_tabs()
     return JSONResponse({"ok": True})
@@ -2228,40 +2582,77 @@ async def api_restart(request):
 async def api_events(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
-    q = asyncio.Queue()
+    q = asyncio.Queue(maxsize=200)  # limita buffer — subscriber lento nao acumula infinito
     S.subscribers.add(q)
 
     async def gen():
         try:
+            # Replay de eventos perdidos durante desconexão (Last-Event-ID do SSE nativo)
+            last_id_raw = request.headers.get("last-event-id", "").strip()
+            if last_id_raw:
+                try:
+                    last_id_int = int(last_id_raw)
+                    missed = [e for e in S.sse_ring if e.get("_id", 0) > last_id_int]
+                    for e in missed:
+                        e_data = {k: v for k, v in e.items() if k != "_id"}
+                        yield {"data": json.dumps(e_data), "id": str(e["_id"])}
+                except (ValueError, TypeError):
+                    pass  # ID inválido — ignora e envia hello normalmente
+
+            # Recomputa IPs — detecta Tailscale que conectou após o boot do servidor
+            _refresh_ips()
+
             # Restaura TODAS as abas abertas (cada projeto com seu historico),
             # pra reconexao/relogar no celular reconstruir o navegador de abas.
-            tabs = []
-            for key, cwd in list(S.paths.items()):
-                tabs.append({
-                    "key": key,
-                    "name": proj_name_for_key(key),
-                    "path": cwd,
-                    "busy": S.busy.get(key, False),
-                    "weburl": S.weburls.get(key),
-                    "ports": S.project_ports.get(key, []),
-                    "items": S.transcripts.get(key, []),
-                    "plan": key in S.plan_tabs,
-                    "term": S.term_output.get(key, []),
-                    "term_running": key in S.term_procs,
-                })
-            yield {"data": json.dumps({"type": "hello", "tabs": tabs,
-                                       "auto": S.auto_on,
-                                       "auto_level": S.auto_level,
-                                       "backend": BACKEND,
-                                       "claude_model": CLAUDE_MODEL,
-                                       "gemini_model": GEMINI_MODEL,
-                                       "session_usd": S.session_usd,
-                                       "total_usd": S.usage.get("total_usd", 0.0),
-                                       "by_project": S.usage.get("by_project", {}),
-                                       "by_day": S.usage.get("by_day", {}),
-                                       "tab_usd": S.tab_usd,
-                                       "groups": S.groups,
-                                       "tags": S.tags})}
+            try:
+                tabs = []
+                for key, cwd in list(S.paths.items()):
+                    tabs.append({
+                        "key": key,
+                        "name": proj_name_for_key(key),
+                        "path": cwd,
+                        "busy": S.busy.get(key, False),
+                        "weburl": S.weburls.get(key),
+                        "ports": S.project_ports.get(norm(cwd), []),
+                        "items": S.transcripts.get(key, [])[-50:],
+                        "plan": key in S.plan_tabs,
+                        "term": S.term_output.get(_tkey(key, "main"), []),
+                        "term_running": _tkey(key, "main") in S.term_procs,
+                    })
+                hello_payload = json.dumps({"type": "hello", "tabs": tabs,
+                                           "auto": S.auto_on,
+                                           "auto_level": S.auto_level,
+                                           "backend": BACKEND,
+                                           "claude_model": CLAUDE_MODEL,
+                                           "gemini_model": GEMINI_MODEL,
+                                           "session_usd": S.session_usd,
+                                           "total_usd": S.usage.get("total_usd", 0.0),
+                                           "by_project": S.usage.get("by_project", {}),
+                                           "by_day": S.usage.get("by_day", {}),
+                                           "tab_usd": S.tab_usd,
+                                           "groups": S.groups,
+                                           "tags": S.tags,
+                                           "ts_ip": TS_IP,
+                                           "lan_ip": LAN_IP})
+            except Exception as _hello_err:
+                log.exception("api_events: erro ao montar hello — enviando hello vazio")
+                hello_payload = json.dumps({"type": "hello", "tabs": [],
+                                           "auto": S.auto_on,
+                                           "auto_level": S.auto_level,
+                                           "backend": BACKEND,
+                                           "claude_model": CLAUDE_MODEL,
+                                           "gemini_model": GEMINI_MODEL,
+                                           "session_usd": S.session_usd,
+                                           "total_usd": 0.0,
+                                           "by_project": {},
+                                           "by_day": {},
+                                           "tab_usd": {},
+                                           "groups": S.groups,
+                                           "tags": S.tags,
+                                           "ts_ip": TS_IP,
+                                           "lan_ip": LAN_IP,
+                                           "error": str(_hello_err)})
+            yield {"data": hello_payload}
             # Reenvia permissoes que ficaram pendentes (ex.: o celular estava
             # com a tela bloqueada e perdeu o evento). Assim o botao reaparece.
             for rid, info in list(S.pending_info.items()):
@@ -2270,8 +2661,18 @@ async def api_events(request):
                                            "summary": info.get("summary", ""),
                                            "key": info.get("key")})}
             while True:
-                item = await q.get()
-                yield {"data": json.dumps(item)}
+                # Heartbeat a cada 25s para detectar browsers desconectados
+                try:
+                    item = await asyncio.wait_for(q.get(), timeout=25)
+                except asyncio.TimeoutError:
+                    yield {"data": json.dumps({"type": "ping"})}
+                    continue
+                ev_id = item.get("_id")
+                ev_data = {k: v for k, v in item.items() if k != "_id"}
+                if ev_id:
+                    yield {"data": json.dumps(ev_data), "id": str(ev_id)}
+                else:
+                    yield {"data": json.dumps(ev_data)}
         finally:
             S.subscribers.discard(q)
 
@@ -2365,7 +2766,7 @@ async def api_config_get(request):
         "project_folders": "\n".join(PROJECT_FOLDERS),
         "scan_roots": "\n".join(SCAN_ROOTS),
         "quick_prompts": "\n".join(QUICK_PROMPTS),
-        "gemini_api_key": GEMINI_API_KEY,
+        "gemini_api_key_set": bool(GEMINI_API_KEY),
         "gemini_model": GEMINI_MODEL,
     })
 
@@ -2402,6 +2803,29 @@ def _extract_file_content(file_path: str, filename: str, mime: str) -> str:
         except Exception as e:
             return f"[Erro ao ler PDF {filename}: {e}]"
 
+    # --- Binários não suportados (archives, executáveis, mídia, Office, etc.) ---
+    _BINARY_EXTS = {
+        ".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz", ".zst",
+        ".exe", ".dll", ".so", ".bin", ".dat", ".iso", ".img", ".dmg",
+        ".mp3", ".mp4", ".avi", ".mov", ".mkv", ".wav", ".ogg", ".flac", ".m4a",
+        ".xls", ".xlsx", ".doc", ".docx", ".ppt", ".pptx", ".odt", ".ods",
+        ".db", ".sqlite", ".sqlite3", ".wasm", ".class", ".pyc",
+    }
+    _BINARY_MIMES = {
+        "application/zip", "application/x-rar-compressed", "application/x-7z-compressed",
+        "application/x-tar", "application/gzip", "application/octet-stream",
+        "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        "application/vnd.ms-powerpoint",
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+        "audio/mpeg", "audio/wav", "audio/ogg", "video/mp4", "video/x-msvideo",
+    }
+    if ext in _BINARY_EXTS or mime in _BINARY_MIMES:
+        return (f"[Arquivo binário não suportado: {filename}]\n"
+                "Este tipo de arquivo não pode ser lido como texto. "
+                "Tipos suportados: imagens (png/jpg/gif/webp), PDF, "
+                "texto, código, CSV, JSON, Markdown.")
+
     # --- Texto / Markdown / código ---
     try:
         with open(file_path, "r", encoding="utf-8", errors="replace") as f:
@@ -2421,13 +2845,31 @@ async def api_upload(request):
         if not file:
             return JSONResponse({"error": "arquivo ausente"}, status_code=400)
 
+        prune_old_uploads()
         filename = file.filename or "arquivo"
-        data = await file.read()
-        suffix = os.path.splitext(filename)[1] or ".tmp"
+        suffix = os.path.splitext(filename)[1].lower()
+        _ALLOWED_UPLOAD_EXTS = {
+            ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp",
+            ".md", ".txt", ".csv", ".json", ".py", ".js", ".ts",
+            ".html", ".css", ".xml", ".yaml", ".yml", ".toml",
+            ".sh", ".bash", ".zsh", ".log", ".ini", ".cfg", ".env",
+            ".rs", ".go", ".java", ".c", ".cpp", ".h", ".hpp",
+            ".rb", ".php", ".swift", ".kt", ".r", ".sql",
+        }
+        if suffix and suffix not in _ALLOWED_UPLOAD_EXTS:
+            return JSONResponse(
+                {"error": f"Tipo de arquivo não suportado: {suffix or filename}. "
+                           "Envie imagens, PDF, texto ou código-fonte."},
+                status_code=415,
+            )
         safe_name = f"{secrets.token_hex(4)}_{filename}"
         tmp_path = os.path.join(UPLOAD_TMP_DIR, safe_name)
         with open(tmp_path, "wb") as f:
-            f.write(data)
+            while True:
+                chunk = await file.read(65536)
+                if not chunk:
+                    break
+                f.write(chunk)
 
         return JSONResponse({"ok": True, "path": tmp_path, "name": filename})
     except Exception as e:
@@ -2638,6 +3080,63 @@ async def api_kill_many(request):
     return JSONResponse({"ok": not errors, "errors": errors})
 
 
+async def api_ports_all_projects(request):
+    """Retorna todos os projetos conhecidos com suas portas configuradas e conflitos.
+
+    Agrupa por path (ignorando o session_id): cada projeto aparece uma única vez,
+    com a união de portas de todas as sessões e is_open=True se qualquer sessão
+    daquele projeto estiver ativa.
+    """
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+
+    # Coleta todos os projetos conhecidos (sessões abertas + histórico de portas)
+    all_keys = set(S.paths.keys()) | set(S.project_ports.keys())
+
+    # Agrupa por path puro (sem session_id)
+    by_path: dict = {}
+    for key in all_keys:
+        path = key.split("::")[0]
+        entry = by_path.setdefault(path, {
+            "ports": set(), "is_manual": False, "is_open": False, "session_count": 0
+        })
+        # Portas armazenadas por path puro — usa path diretamente
+        entry["ports"].update(S.project_ports.get(path, []))
+        if path in S.manual_port_keys:
+            entry["is_manual"] = True
+        if key in S.clients:
+            entry["is_open"] = True
+            entry["session_count"] += 1
+
+    projects = []
+    port_to_paths = {}  # porta -> [paths] para detectar conflitos
+    for path, data in by_path.items():
+        ports = sorted(data["ports"])
+        # Nome: label customizado do path, ou nome da pasta
+        name = S.labels.get(path) or os.path.basename(path.rstrip("\\/")) or path
+        projects.append({
+            "key": path,
+            "name": name,
+            "ports": ports,
+            "is_manual": data["is_manual"],
+            "is_open": data["is_open"],
+            "session_count": data["session_count"],
+        })
+        for p in ports:
+            port_to_paths.setdefault(p, []).append(path)
+
+    # Detecta conflitos (mesma porta em projetos diferentes)
+    conflicts = [
+        {"port": port, "keys": paths}
+        for port, paths in port_to_paths.items()
+        if len(paths) > 1
+    ]
+    # Ordena: abertos primeiro, depois por nome; limita a 50 entradas
+    projects.sort(key=lambda x: (not x["is_open"], x["name"].lower()))
+    projects = projects[:50]
+    return JSONResponse({"projects": projects, "conflicts": conflicts})
+
+
 async def api_ports_project_set(request):
     """Salva portas definidas manualmente pelo usuário para um projeto."""
     if not authed(request):
@@ -2653,16 +3152,192 @@ async def api_ports_project_set(request):
     except Exception:
         return JSONResponse({"error": "portas invalidas"}, status_code=400)
     ports = sorted(set(ports))
-    S.project_ports[key] = ports
+    path_key = key.split("::")[0]  # garante que salvamos sempre por path puro
+    S.project_ports[path_key] = ports
     # Marca como manual se há portas; remove flag se usuário zerou
     if ports:
-        S.manual_port_keys.add(key)
+        S.manual_port_keys.add(path_key)
     else:
-        S.manual_port_keys.discard(key)
+        S.manual_port_keys.discard(path_key)
     save_project_ports(S.project_ports, S.manual_port_keys)
+    # Registra no historico de portas (também por path puro)
+    hist = S.port_history.setdefault(path_key, [])
+    for p in ports:
+        if p not in hist:
+            hist.append(p)
+    # Mantém apenas as últimas 10 únicas
+    S.port_history[path_key] = hist[-10:]
+    save_port_history(S.port_history)
     # Atualiza a aba no frontend via SSE
     broadcast({"type": "ports_updated", "key": key, "ports": ports})
     return JSONResponse({"ok": True, "ports": ports})
+
+
+async def api_ports_history(request):
+    """Retorna o historico de portas usadas para um projeto."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    key = request.query_params.get("key", "")
+    return JSONResponse({"history": S.port_history.get(key.split("::")[0], [])})
+
+
+async def api_ports_cleanup(request):
+    """Remove do dicionário de portas projetos cujo diretório não existe mais no disco
+    e que não têm porta configurada manualmente. Retorna quantos foram removidos."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+
+    removed = []
+    for path in list(S.project_ports.keys()):
+        # Mantém: diretório existe OU porta foi definida manualmente OU projeto aberto agora
+        path_base = path.split("::")[0]
+        if os.path.isdir(path_base):
+            continue
+        if path in S.manual_port_keys:
+            continue
+        if any(path_base == _proj(k) for k in S.clients):
+            continue
+        removed.append(path)
+        del S.project_ports[path]
+        S.manual_port_keys.discard(path)
+        S.port_history.pop(path, None)
+
+    if removed:
+        save_project_ports(S.project_ports, S.manual_port_keys)
+        save_port_history(S.port_history)
+        log.info("ports_cleanup: removidas %d entradas de projetos inexistentes", len(removed))
+
+    return JSONResponse({"removed": len(removed), "paths": removed})
+
+
+async def api_ports_health(request):
+    """Verifica se cada porta do projeto esta respondendo via conexao TCP (paralelo)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    key = request.query_params.get("key", "")
+    ports = S.project_ports.get(key.split("::")[0], [])
+
+    async def _check(port):
+        try:
+            reader, writer = await asyncio.wait_for(
+                asyncio.open_connection("127.0.0.1", port), timeout=0.5)
+            writer.close()
+            await writer.wait_closed()
+            return port, True
+        except Exception:
+            return port, False
+
+    checks = await asyncio.gather(*[_check(p) for p in ports])
+    results = {port: ok for port, ok in checks}
+    return JSONResponse({"health": results})
+
+
+async def api_ports_detect(request):
+    """Auto-detecta portas abertas que pertencem ao projeto via cmdline."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    key = request.query_params.get("key", "")
+    cwd = S.paths.get(key)
+    if not cwd:
+        return JSONResponse({"ports": [], "key": key})
+    from cw.procutils import list_open_ports
+    try:
+        all_ports = list_open_ports(PORT)
+    except Exception:
+        return JSONResponse({"ports": [], "key": key})
+    norm_cwd = cwd.lower().replace("\\", "/")
+    found = []
+    for p in all_ports:
+        if p.get("is_self"):
+            continue
+        cmdline = (p.get("cmdline") or "").lower().replace("\\", "/")
+        if norm_cwd in cmdline and p["port"] not in found:
+            found.append(p["port"])
+    return JSONResponse({"ports": found, "key": key})
+
+
+async def api_ports_conflict_info(request):
+    """Retorna informações sobre qual processo e projeto está usando uma porta específica.
+
+    Parâmetros:
+        port (query param): número da porta a investigar
+
+    Retorna:
+        {
+          port, pid, process, cmdline,
+          owner_project: { key, name } | null
+        }
+    """
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    try:
+        port_num = int(request.query_params.get("port", 0))
+    except ValueError:
+        return JSONResponse({"error": "porta invalida"}, status_code=400)
+    if not port_num:
+        return JSONResponse({"error": "porta obrigatoria"}, status_code=400)
+
+    # Encontra o processo que está usando a porta
+    try:
+        all_ports = list_open_ports(PORT)
+    except Exception as e:
+        log.exception("erro conflict_info list_open_ports")
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+    proc_info = next((p for p in all_ports if p["port"] == port_num), None)
+
+    # Descobre qual projeto tem essa porta configurada
+    owner_project = None
+    for path, ports in S.project_ports.items():
+        if port_num in ports:
+            name = S.labels.get(path) or os.path.basename(path.rstrip("\\/")) or path
+            owner_project = {"key": path, "name": name}
+            break
+
+    return JSONResponse({
+        "port": port_num,
+        "pid": proc_info["pid"] if proc_info else None,
+        "process": proc_info["process"] if proc_info else None,
+        "cmdline": proc_info["cmdline"] if proc_info else None,
+        "owner_project": owner_project,
+    })
+
+
+async def api_proxy(request):
+    """Proxy reverso embutido: repassa requisicoes para http://localhost:{port}/{path}."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    port = int(request.path_params["port"])
+    # SSRF guard: only allow ports registered by open projects
+    allowed_ports = {p for ports in S.project_ports.values() for p in ports}
+    if port not in allowed_ports:
+        return JSONResponse({"error": "porta nao permitida"}, status_code=403)
+    path = request.path_params.get("path", "")
+    qs = str(request.url.query)
+    url = f"http://127.0.0.1:{port}/{path}"
+    if qs:
+        url += "?" + qs
+    method = request.method
+    body = await request.body()
+    headers_fwd = {k: v for k, v in request.headers.items()
+                   if k.lower() not in ("host", "content-length", "transfer-encoding")}
+    try:
+        import httpx
+        async with httpx.AsyncClient(timeout=30) as client:
+            resp = await client.request(method, url, content=body, headers=headers_fwd)
+            return Response(content=resp.content, status_code=resp.status_code,
+                            headers=dict(resp.headers))
+    except ImportError:
+        import urllib.request as ur
+        req = ur.Request(url, data=body or None, headers=headers_fwd, method=method)
+        try:
+            with ur.urlopen(req, timeout=30) as r:
+                content = r.read()
+                return Response(content=content, status_code=r.status)
+        except Exception as e:
+            return JSONResponse({"error": str(e)}, status_code=502)
+    except Exception as e:
+        return JSONResponse({"error": str(e)}, status_code=502)
 
 
 def _is_allowed_target(target, project_dir):
@@ -2819,6 +3494,138 @@ async def api_download(request):
     )
 
 
+async def api_download_path(request):
+    """Serve qualquer arquivo do PC pelo caminho absoluto para download no celular."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    path_str = request.query_params.get("path", "").strip()
+    if not path_str:
+        return JSONResponse({"error": "path ausente"}, status_code=400)
+    from pathlib import Path as _Path
+    target = _Path(path_str)
+    if not target.is_absolute():
+        return JSONResponse({"error": "apenas caminhos absolutos sao permitidos"}, status_code=400)
+    target = target.resolve()
+    # Seguranca: o arquivo deve estar dentro dos roots permitidos
+    real_str = os.path.normcase(str(target))
+    allowed_roots = list(PROJECT_FOLDERS) + list(SCAN_ROOTS)
+    if not any(real_str.startswith(os.path.normcase(os.path.realpath(r)) + os.sep)
+               or real_str == os.path.normcase(os.path.realpath(r))
+               for r in allowed_roots):
+        return JSONResponse({"error": "acesso negado"}, status_code=403)
+    if not target.is_file():
+        return JSONResponse({"error": "arquivo nao encontrado"}, status_code=404)
+    return FileResponse(
+        path=str(target),
+        filename=target.name,
+        headers={"Content-Disposition": f'attachment; filename="{target.name}"'},
+    )
+
+
+async def api_open_vscode(request):
+    """Abre um arquivo gerado no VS Code (servidor local)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    key = request.query_params.get("key", "").strip()
+    rel = request.query_params.get("path", "").strip()
+    if not rel:
+        return JSONResponse({"error": "parametro path ausente"}, status_code=400)
+    from pathlib import Path as _Path
+    project_dir_raw = S.paths.get(key, "")
+    candidate = _Path(rel)
+    if candidate.is_absolute():
+        target = candidate.resolve()
+    else:
+        target = (_Path(project_dir_raw) / rel).resolve() if project_dir_raw else candidate.resolve()
+    if not target.exists():
+        return JSONResponse({"error": "arquivo nao encontrado"}, status_code=404)
+    if not _is_allowed_target(target, project_dir_raw or str(target)):
+        return JSONResponse({"error": "caminho nao permitido"}, status_code=403)
+    try:
+        subprocess.Popen(["code", str(target)])
+        return JSONResponse({"ok": True})
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
+# ── #9 Ping (health check) ───────────────────────────────────────────────────
+async def api_ping(request):
+    return JSONResponse({"ok": True, "ts": time.time()})
+
+
+# ── #7 Busca nas transcrições ─────────────────────────────────────────────────
+async def api_search_transcripts(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    q = request.query_params.get("q", "").strip().lower()
+    path = request.query_params.get("path", "").strip()
+    try:
+        limit = max(1, min(int(request.query_params.get("limit", 50)), 500))
+    except (ValueError, TypeError):
+        limit = 50
+    try:
+        offset = max(0, int(request.query_params.get("offset", 0)))
+    except (ValueError, TypeError):
+        offset = 0
+    if not q:
+        return JSONResponse({"results": [], "total": 0, "has_more": False})
+    prefix = (norm(path) + "::") if path else None
+    results = []
+    for key, items in list(S.transcripts.items()):
+        if prefix and not key.startswith(prefix):
+            continue
+        proj = S.paths.get(key, "")
+        proj_name = proj.split("\\")[-1].split("/")[-1] if proj else ""
+        for it in items:
+            if it.get("type") not in ("user", "assistant"):
+                continue
+            text = it.get("text", "")
+            if q in text.lower():
+                results.append({
+                    "type": it["type"],
+                    "text": text[:500],
+                    "ts": it.get("ts"),
+                    "project": proj_name,
+                    "key": key,
+                })
+    results.sort(key=lambda r: r.get("ts") or 0, reverse=True)
+    total = len(results)
+    page = results[offset: offset + limit]
+    return JSONResponse({"results": page, "total": total, "has_more": offset + limit < total})
+
+
+# ── #8 Preview rápido de sessão ───────────────────────────────────────────────
+async def api_sessions_preview(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    key = request.query_params.get("key", "").strip()
+    if not key:
+        return JSONResponse({"error": "parametro key ausente"}, status_code=400)
+    items = S.transcripts.get(key, [])
+    # Retorna só user/assistant, primeiros 10
+    preview = [it for it in items if it.get("type") in ("user", "assistant")][:10]
+    return JSONResponse({"items": preview})
+
+
+# ── #10 Log de erros do gerenciador ─────────────────────────────────────────
+ERROR_LOG_FILE = os.path.join(_HERE, "claude_web_errors.json")
+
+# In-memory error buffer — flushed periodically by _autosave_loop
+_error_log: deque = deque(maxlen=300)
+
+def _log_error_event(key: str, text: str):
+    """Persiste evento de erro em buffer em memória (flush periódico para disco)."""
+    try:
+        _error_log.append({
+            "ts": time.time(),
+            "key": key,
+            "path": S.paths.get(key, ""),
+            "text": text,
+        })
+    except Exception:
+        pass
+
+
 import datetime as _dt
 
 # Timestamp do último save_open_tabs bem-sucedido (ISO 8601)
@@ -2837,20 +3644,24 @@ async def api_last_saved(request):
 
 
 async def api_sessions(request):
-    """Lista sessões anteriores de um projeto, ordenadas por última atividade."""
+    """Lista sessões anteriores de um projeto (ou de todos os projetos se path omitido)."""
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     path = request.query_params.get("path", "").strip()
-    if not path:
-        return JSONResponse({"error": "path obrigatorio"}, status_code=400)
-    prefix = norm(path) + "::"
+    # Se path fornecido, filtra pelo projeto; senão retorna todas (max 100)
+    prefix = (norm(path) + "::") if path else None
     sessions = []
     for key, items in S.transcripts.items():
-        if not key.startswith(prefix):
+        if prefix and not key.startswith(prefix):
             continue
-        session_id = key[len(prefix):]
+        # Extrai session_id e path a partir da chave "norm_path::session_id"
+        parts = key.rsplit("::", 1)
+        if len(parts) != 2:
+            continue
+        session_id = parts[1]
         meta = S.session_meta.get(key, {})
-        # Pega preview: última mensagem de usuário ou assistente
+        # Pega preview: primeira e última mensagem de usuário ou assistente
+        first_msg = ""
         last_msg = ""
         last_type = ""
         msg_count = 0
@@ -2858,20 +3669,30 @@ async def api_sessions(request):
             t = it.get("type", "")
             if t in ("user", "assistant"):
                 msg_count += 1
+                if t == "user" and not first_msg:
+                    first_msg = (it.get("text") or "")[:200]
                 last_msg = (it.get("text") or "")[:200]
                 last_type = t
         sessions.append({
             "key": key,
             "session_id": session_id,
+            "project_path": meta.get("path", parts[0]),
+            "project_name": meta.get("name") or os.path.basename(meta.get("path", parts[0])) or parts[0],
             "created_at": meta.get("created_at"),
             "last_active": meta.get("last_active"),
             "msg_count": msg_count,
+            "first_msg": first_msg,
             "last_msg": last_msg,
             "last_type": last_type,
+            "cost_usd": round(S.tab_usd.get(key, 0.0), 6),
+            "has_claude_context": bool(meta.get("claude_session_id")),
             "is_open": key in S.clients,
         })
     # Ordena: abertas primeiro, depois por última atividade (mais recente primeiro)
     sessions.sort(key=lambda s: (not s["is_open"], -(s["last_active"] or 0)))
+    # Limita a 100 quando listando todos os projetos
+    if not prefix:
+        sessions = sessions[:100]
     return JSONResponse({"sessions": sessions})
 
 
@@ -2892,7 +3713,7 @@ async def api_sessions_open(request):
                    "name": proj_name_for_key(key), "path": path,
                    "busy": S.busy.get(key, False),
                    "weburl": S.weburls.get(key),
-                   "ports": S.project_ports.get(key, []),
+                   "ports": S.project_ports.get(norm(path), []),
                    "items": S.transcripts.get(key, []),
                    "plan": key in S.plan_tabs,
                    "project_quick_prompts": project_quick_prompts_for(path)})
@@ -2944,9 +3765,50 @@ async def api_sessions_delete(request):
         return JSONResponse({"error": "Feche a aba antes de apagar a sessão."}, status_code=400)
     S.transcripts.pop(key, None)
     S.session_meta.pop(key, None)
+    # Limpa buffers associados à sessão deletada para evitar memory leak
+    proj = _proj(key)
+    for tk in [k for k in list(S.term_output) if k == proj or k.startswith(proj + "##")]:
+        S.term_output.pop(tk, None)
+    S.current_tool.pop(key, None)
+    S.busy.pop(key, None)
+    S.send_locks.pop(key, None)
     save_transcripts(S.transcripts)
     save_session_meta(S.session_meta)
+    save_term_output()
     return JSONResponse({"ok": True})
+
+
+async def api_sessions_export(request):
+    """Exporta a transcrição de uma sessão como arquivo Markdown para download."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    key = request.query_params.get("key", "").strip()
+    if not key or key not in S.transcripts:
+        return JSONResponse({"error": "sessao nao encontrada"}, status_code=404)
+    meta = S.session_meta.get(key, {})
+    project_name = meta.get("name") or os.path.basename(meta.get("path", "")) or key
+    import datetime as _dt
+    lines = [f"# {project_name}", ""]
+    if meta.get("created_at"):
+        dt = _dt.datetime.fromtimestamp(meta["created_at"]).strftime("%d/%m/%Y %H:%M")
+        lines += [f"_Sessão iniciada em {dt}_", ""]
+    for it in S.transcripts[key]:
+        t = it.get("type", "")
+        text = (it.get("text") or "").strip()
+        if t == "user":
+            lines += ["**👤 Você:**", text, ""]
+        elif t == "assistant":
+            lines += ["**🤖 Claude:**", text, ""]
+        elif t == "sys" and text:
+            lines += ["---", f"_{text}_", ""]
+    content = "\n".join(lines)
+    safe_name = "".join(c if c.isalnum() or c in "-_ " else "_" for c in project_name)[:40]
+    filename = f"sessao_{safe_name}.md"
+    return Response(
+        content=content.encode("utf-8"),
+        media_type="text/markdown",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 routes = [
@@ -2961,6 +3823,8 @@ routes = [
     Route("/api/term/stop", api_term_stop, methods=["POST"]),
     Route("/api/term/clear", api_term_clear, methods=["POST"]),
     Route("/api/term/output", api_term_output, methods=["GET"]),
+    Route("/api/term/history", api_term_history_get, methods=["GET"]),
+    Route("/api/term/history", api_term_history_post, methods=["POST"]),
     Route("/api/project-notes", api_project_notes_get, methods=["GET"]),
     Route("/api/project-notes", api_project_notes_set, methods=["POST"]),
     Route("/api/upload", api_upload, methods=["POST"]),
@@ -2992,34 +3856,81 @@ routes = [
     Route("/api/ports/kill", api_kill_port, methods=["POST"]),
     Route("/api/ports/kill_many", api_kill_many, methods=["POST"]),
     Route("/api/ports/project", api_ports_project_set, methods=["POST"]),
+    Route("/api/ports/all_projects", api_ports_all_projects),
+    Route("/api/ports/cleanup", api_ports_cleanup, methods=["POST"]),
+    Route("/api/ports/history", api_ports_history),
+    Route("/api/ports/health", api_ports_health),
+    Route("/api/ports/detect", api_ports_detect),
+    Route("/api/ports/conflict_info", api_ports_conflict_info),
+    Route("/proxy/{port:int}/{path:path}", api_proxy, methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"]),
+    Route("/proxy/{port:int}", api_proxy, methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"]),
     Route("/api/file_content", api_file_content),
     Route("/api/export", api_export),
     Route("/api/download", api_download),
+    Route("/api/download_path", api_download_path),
+    Route("/api/open_vscode", api_open_vscode),
     Route("/api/save_state", api_save_state, methods=["POST"]),
     Route("/api/last_saved", api_last_saved, methods=["GET"]),
+    Route("/api/ping", api_ping, methods=["GET"]),
+    Route("/api/search_transcripts", api_search_transcripts, methods=["GET"]),
     Route("/api/sessions", api_sessions, methods=["GET"]),
+    Route("/api/sessions/preview", api_sessions_preview, methods=["GET"]),
     Route("/api/sessions/open", api_sessions_open, methods=["POST"]),
     Route("/api/sessions/fork", api_sessions_fork, methods=["POST"]),
     Route("/api/sessions/delete", api_sessions_delete, methods=["POST"]),
+    Route("/api/sessions/export", api_sessions_export, methods=["GET"]),
     Mount("/assets", StaticFiles(directory=os.path.join(_HERE, "static", "assets"))),
 ]
 
 
+_zero_tabs_skip_count = 0
+
+
 def save_open_tabs():
-    """Persiste a lista de abas abertas no config para restaurar apos reinicio."""
-    global _last_saved_at
+    """Persiste a lista de abas abertas no config para restaurar apos reinicio.
+
+    Guarda um backup (.bak) do config anterior antes de sobrescrever, e evita
+    gravar uma lista de abas muito menor que a anterior (ex.: 0 abas) quando
+    isso pode ser um estado transitorio de reinicio/crash em vez de um
+    fechamento intencional — assim uma instabilidade passageira do servidor
+    nao apaga o historico de abas sem chance de recuperacao (ver perda de
+    abas em 2026-07-14, causada por sobrescrita sem backup durante um loop
+    de reinicios).
+    """
+    global _last_saved_at, _zero_tabs_skip_count
     cfg_path = os.path.join(_HERE, "claude_web_config.json")
+    bak_path = cfg_path + ".bak"
     try:
         try:
             with open(cfg_path, "r", encoding="utf-8") as f:
                 cfg = json.load(f)
         except Exception:
             cfg = {}
-        # Salva {path, key} para restaurar com mesmo session_id (e mesmo transcript)
-        cfg["open_tabs"] = [
+        prev_tabs = cfg.get("open_tabs") or []
+        new_tabs = [
             {"path": path, "key": key}
             for key, path in S.paths.items()
         ]
+        # Estado suspeito: tinhamos abas salvas e agora ficariam zero —
+        # normalmente sinal de instabilidade/reinicio no meio do processo de
+        # restauracao, nao um fechamento deliberado de todas as abas. Nao
+        # sobrescreve; so loga um aviso (o .bak ja garante recuperacao manual
+        # de qualquer forma, mas aqui evitamos zerar de cara).
+        if new_tabs:
+            _zero_tabs_skip_count = 0
+        if prev_tabs and not new_tabs:
+            _zero_tabs_skip_count += 1
+            log.warning("save_open_tabs: abas vazias suspeito, pulando (tentativa %d)", _zero_tabs_skip_count)
+            if _zero_tabs_skip_count < 3:
+                return
+        # Backup do config anterior antes de sobrescrever, pra sempre dar
+        # pra recuperar manualmente caso algo saia errado.
+        if os.path.exists(cfg_path):
+            try:
+                shutil.copyfile(cfg_path, bak_path)
+            except Exception:
+                log.exception("erro ao criar backup do config")
+        cfg["open_tabs"] = new_tabs
         _atomic_write_json(cfg_path, cfg)
         _last_saved_at = _dt.datetime.now().isoformat(timespec="seconds")
         log.debug(f"estado salvo: {len(S.paths)} abas")
@@ -3036,33 +3947,69 @@ async def restore_open_tabs():
         entries = cfg.get("open_tabs") or []
     except Exception:
         entries = []
-    for entry in entries:
+    async def _restore_one(entry):
         if isinstance(entry, str):
-            # formato antigo: só o path
             path, session_id = entry, None
         else:
             path = entry.get("path", "")
             saved_key = entry.get("key", "")
             session_id = saved_key.split("::")[-1] if "::" in saved_key else None
-        if path and os.path.isdir(path):
-            try:
-                await open_session(path, session_id=session_id)
-                log.info(f"aba restaurada: {path}")
-            except Exception:
-                log.exception(f"erro ao restaurar aba: {path}")
+        if not path:
+            return
+        if not os.path.isdir(path):
+            log.warning("restore_open_tabs: pasta não existe mais, ignorando: %s", path)
+            return
+        try:
+            await open_session(path, session_id=session_id)
+            log.info("aba restaurada: %s", path)
+        except Exception:
+            log.exception("erro ao restaurar aba: %s", path)
+
+    # Restaura todas as abas em paralelo (mais rápido que serial)
+    await asyncio.gather(*[_restore_one(e) for e in entries])
 
 
 from contextlib import asynccontextmanager
 
 async def _autosave_loop():
-    """Salva o estado a cada 30 segundos em background."""
+    """Salva o estado a cada 30 segundos e faz watchdog de busy travado."""
     import asyncio
+    _busy_since = {}  # key -> timestamp em que ficou busy
+    BUSY_TIMEOUT = 600  # 10 minutos — se busy ficou mais que isso, provavelmente travou
     while True:
         await asyncio.sleep(30)
         try:
             save_open_tabs()
         except Exception:
             log.exception("erro no autosave")
+        # Flush do log de erros em memória para disco
+        try:
+            if _error_log:
+                _atomic_write_json(ERROR_LOG_FILE, list(_error_log))
+        except Exception:
+            log.exception("erro ao flush do error log")
+        # Consolida entradas path::session_id que possam ter surgido em runtime
+        try:
+            _consolidate_ports_in_memory()
+            _consolidate_port_history_in_memory()
+        except Exception:
+            log.exception("erro ao consolidar ports no autosave")
+        # Watchdog: reseta busy de sessoes sem processo ativo ha muito tempo
+        try:
+            now = time.time()
+            for key, is_busy in list(S.busy.items()):
+                if is_busy:
+                    _busy_since.setdefault(key, now)
+                    if now - _busy_since[key] > BUSY_TIMEOUT and key not in S.clients:
+                        log.warning("watchdog: busy travado em %s sem client — resetando", key)
+                        S.busy[key] = False
+                        S.current_tool.pop(key, None)
+                        broadcast({"type": "busy", "busy": False, "key": key})
+                        _busy_since.pop(key, None)
+                else:
+                    _busy_since.pop(key, None)
+        except Exception:
+            log.exception("erro no watchdog de busy")
 
 
 async def _flush_transcripts_loop():
@@ -3080,6 +4027,8 @@ async def _flush_transcripts_loop():
 @asynccontextmanager
 async def lifespan(app):
     import asyncio
+    migrate_ports_to_path_keys()   # limpa entradas path::session_id acumuladas
+    S.term_output = {}             # descarta buffers de terminal de sessoes anteriores
     await restore_open_tabs()
     task = asyncio.create_task(_autosave_loop())
     flush_task = asyncio.create_task(_flush_transcripts_loop())

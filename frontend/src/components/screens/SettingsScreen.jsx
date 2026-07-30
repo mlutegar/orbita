@@ -1,6 +1,20 @@
-import React, { useState, useEffect } from 'react'
+import React, { useState, useEffect, useCallback } from 'react'
 import { useApp } from '../../context/AppContext'
 import { api, apiFetch } from '../../api'
+
+// ── Tamanho de fonte das mensagens ────────────────────────────────────────
+const FONT_KEY   = 'chatFontSize'
+const FONT_MIN   = 12
+const FONT_MAX   = 22
+const FONT_DEF   = 15
+
+function loadFontSize() {
+  try { const v = Number(localStorage.getItem(FONT_KEY)); return v >= FONT_MIN && v <= FONT_MAX ? v : FONT_DEF } catch { return FONT_DEF }
+}
+function applyFontSize(px) {
+  document.documentElement.style.setProperty('--msg-font-size', px + 'px')
+  try { localStorage.setItem(FONT_KEY, String(px)) } catch {}
+}
 
 const defaultCfg = {
   backend: 'claude',
@@ -30,6 +44,12 @@ export default function SettingsScreen({ active }) {
   const { activeKey, tabs } = state
   const [cfg, setCfg] = useState(defaultCfg)
   const [saveLabel, setSaveLabel] = useState('💾 Salvar Configurações')
+  const [fontSize, setFontSize] = useState(loadFontSize)
+
+  const onFontChange = useCallback((px) => {
+    setFontSize(px)
+    applyFontSize(px)
+  }, [])
 
   useEffect(() => {
     if (active) {
@@ -183,6 +203,33 @@ export default function SettingsScreen({ active }) {
             value={cfg.quick_prompts}
             onChange={e => set('quick_prompts', e.target.value)}
           />
+        </div>
+
+        <div style={{ background: 'var(--card)', padding: '16px', borderRadius: '12px' }}>
+          <h3 style={{ margin: '0 0 12px 0' }}>Aparência</h3>
+          <label style={{ fontSize: '14px', color: 'var(--muted)', display: 'block', marginBottom: '8px' }}>
+            Tamanho da fonte das mensagens: <strong>{fontSize}px</strong>
+          </label>
+          <input
+            type="range"
+            min={FONT_MIN}
+            max={FONT_MAX}
+            step={1}
+            value={fontSize}
+            onChange={e => onFontChange(Number(e.target.value))}
+            style={{ width: '100%', accentColor: 'var(--blue)' }}
+          />
+          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '12px', color: 'var(--muted)', marginTop: '4px' }}>
+            <span>A ({FONT_MIN}px)</span>
+            <button
+              onClick={() => onFontChange(FONT_DEF)}
+              style={{ fontSize: '12px', padding: '2px 8px', background: 'var(--gray)', color: 'var(--fg)', borderRadius: '6px', border: 'none', cursor: 'pointer' }}
+            >Padrão</button>
+            <span>A ({FONT_MAX}px)</span>
+          </div>
+          <div style={{ marginTop: '12px', padding: '10px', background: 'var(--card2)', borderRadius: '8px', fontSize: fontSize + 'px', lineHeight: 1.5 }}>
+            Prévia: O Claude vai implementar a funcionalidade.
+          </div>
         </div>
 
         <div style={{ background: 'var(--card)', padding: '16px', borderRadius: '12px' }}>

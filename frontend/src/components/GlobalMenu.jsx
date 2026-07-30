@@ -94,7 +94,7 @@ export default function GlobalMenu() {
               🖥 Terminal do projeto {activeTab?.termRunning ? '● ' : ''}
             </button>
             {weburl && (
-              <a className="menu-item" role="menuitem" href={weburl} target="_blank" rel="noopener" onClick={close}>
+              <a className="menu-item" role="menuitem" href={weburl} target="_blank" rel="noopener noreferrer" onClick={close}>
                 🌐 Abrir front-end
               </a>
             )}
@@ -136,7 +136,9 @@ export default function GlobalMenu() {
         {/* ── Sistema ─────────────────────────────────────────── */}
         <div className="menu-section-title">Sistema</div>
         <button className="menu-item" role="menuitem" onClick={openUsage}>💰 Ver uso / custo</button>
-        <button className={cls('ports')} role="menuitem" onClick={() => go('ports')}>🔌 Portas</button>
+        <button className={cls('ports')} role="menuitem" onClick={() => go('ports')}>🔌 Portas do sistema</button>
+        <button className={cls('project_ports')} role="menuitem" onClick={() => go('project_ports')}>📋 Portas dos projetos</button>
+        <button className={cls('file_download')} role="menuitem" onClick={() => go('file_download')}>📥 Baixar arquivo do PC</button>
         <button className={cls('settings')} role="menuitem" onClick={() => go('settings')}>⚙️ Configurações</button>
         {/* Tema: só no mobile (no desktop já está na Sidebar). */}
         <button className="menu-item menu-item--mobile-only" role="menuitem" onClick={toggleTheme}>

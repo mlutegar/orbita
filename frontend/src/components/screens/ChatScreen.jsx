@@ -1,6 +1,9 @@
 import React, { useEffect, useState, useRef } from 'react'
+import { useNetworkQuality } from '../../hooks/useNetworkQuality'
+import { useWakeLock } from '../../hooks/useWakeLock'
+import { useBusyNotification } from '../../hooks/useBusyNotification'
 import { useApp } from '../../context/AppContext'
-import { api, T } from '../../api'
+import { api, T, formatCost } from '../../api'
 import MessageLog from '../chat/MessageLog'
 import PermissionPanel from '../chat/PermissionPanel'
 import QuickPromptsBar from '../chat/QuickPromptsBar'
@@ -16,6 +19,7 @@ import PipelineStatusBar from '../chat/PipelineStatusBar'
 import SuggestionsPanel from '../chat/SuggestionsPanel'
 import PromptJumpPanel from '../chat/PromptJumpPanel'
 import { parseSuggestions } from '../../utils/parseSuggestions'
+import { uploadWithProgress, registerUpload, finishUpload } from '../../utils/uploads'
 import useChatActions from '../../hooks/useChatActions'
 import { useUiActions } from '../../context/UiActionsContext'
 
@@ -30,17 +34,45 @@ const GEMINI_MODELS = [
 
 export default function ChatScreen({ active }) {
   const { state, dispatch } = useApp()
-  const { activeKey, tabs, tabOrder, autoOn, autoLevel, backend, geminiModel } = state
+  const { activeKey, tabs, autoLevel, backend, geminiModel, usageData, sseDisconnected, focusMode } = state
   const [editingUrl, setEditingUrl] = useState(false)
   const [urlDraft, setUrlDraft] = useState('')
   const [modeOpen, setModeOpen] = useState(false)
   const modeSwipe = useSwipeClose(() => setModeOpen(false))
+  const [moreOpen, setMoreOpen] = useState(false)
+  const moreSwipe = useSwipeClose(() => setMoreOpen(false))
   const [modelPickerOpen, setModelPickerOpen] = useState(false)
   const [switchingModel, setSwitchingModel] = useState(false)
+  const { slow: networkSlow } = useNetworkQuality()
   const [promptsOpen, setPromptsOpen] = useState(false)
   const logRef = useRef(null)
   const urlInputRef = useRef(null)
+  const pasteIdRef = useRef(0)
   const activeTab = activeKey ? tabs[activeKey] : null
+  useWakeLock(!!activeTab?.busy)
+  useBusyNotification(!!activeTab?.busy, activeTab?.name)
+
+  // ── Repetir última tarefa (#2) ───────────────────────────────────────────
+  function repeatLastTask() {
+    const items = activeTab?.items || []
+    const lastUser = [...items].reverse().find(it => it.type === 'user')
+    if (lastUser) dispatch({ type: 'SET_PREFILL', text: lastUser.text })
+  }
+
+  // ── Template de tarefa (#3) ─────────────────────────────────────────────
+  function saveTemplate() {
+    const items = activeTab?.items || []
+    const lastUser = [...items].reverse().find(it => it.type === 'user')
+    if (!lastUser || !activeKey) return
+    try { localStorage.setItem(`tab_template_${activeKey}`, lastUser.text) } catch {}
+    dispatch({ type: 'SET_FLASH', flash: { text: '⭐ Template salvo para esta aba', kind: 'ok' } })
+  }
+  function clearTemplate() {
+    if (!activeKey) return
+    try { localStorage.removeItem(`tab_template_${activeKey}`) } catch {}
+    dispatch({ type: 'SET_FLASH', flash: { text: 'Template removido', kind: 'ok' } })
+  }
+  const hasTemplate = activeKey ? (() => { try { return !!localStorage.getItem(`tab_template_${activeKey}`) } catch { return false } })() : false
 
   // Lista dos prompts enviados pelo usuário nesta conversa (para o painel de pulo).
   // `pos` acompanha a ordem dos itens type==='user', igual ao userMsgIndices do MessageLog.
@@ -148,29 +180,40 @@ export default function ChatScreen({ active }) {
       if (!activeTab) return
       const items = e.clipboardData?.items
       if (!items) return
-      for (const item of items) {
-        if (item.type.startsWith('image/')) {
-          e.preventDefault()
-          const blob = item.getAsFile()
-          if (!blob) continue
-          try {
-            const fd = new FormData()
-            fd.append('file', blob, 'colado.png')
-            const r = await fetch('/api/paste?t=' + encodeURIComponent(T), { method: 'POST', body: fd })
-            const j = await r.json()
+      const images = Array.from(items).filter(it => it.type.startsWith('image/'))
+      if (!images.length) return
+      e.preventDefault()
+      images.forEach((item) => {
+        const blob = item.getAsFile()
+        if (!blob) return
+        const id = 'paste_' + (++pasteIdRef.current)
+        const previewUrl = URL.createObjectURL(blob)
+        dispatch({ type: 'ADD_STAGED_FILE', file: {
+          id, name: 'colado.png', size: blob.size, type: blob.type,
+          path: null, loading: true, progress: 0, previewUrl,
+        } })
+        const fd = new FormData()
+        fd.append('file', blob, 'colado.png')
+        const { promise, abort } = uploadWithProgress(
+          '/api/paste?t=' + encodeURIComponent(T), fd,
+          (pct) => dispatch({ type: 'UPDATE_STAGED_FILE', id, patch: { progress: pct } })
+        )
+        registerUpload(id, abort)
+        promise
+          .then((j) => {
             if (j.ok) {
-              dispatch({ type: 'SET_STAGED_FILE', file: { name: j.name, path: j.path } })
+              dispatch({ type: 'UPDATE_STAGED_FILE', id, patch: { name: j.name, path: j.path, loading: false, progress: 100 } })
             } else {
-              const it = { type: 'error', text: 'Erro ao colar imagem: ' + (j.error || '') }
-              dispatch({ type: 'UPSERT_TAB', tab: { ...activeTab, items: [...(activeTab.items || []), it] } })
+              dispatch({ type: 'REMOVE_STAGED_FILE', id })
+              dispatch({ type: 'SET_FLASH', flash: { text: 'Erro ao colar imagem', kind: 'err' } })
             }
-          } catch (err) {
-            const it = { type: 'error', text: 'Erro ao colar: ' + err }
-            dispatch({ type: 'UPSERT_TAB', tab: { ...activeTab, items: [...(activeTab.items || []), it] } })
-          }
-          break
-        }
-      }
+          })
+          .catch((err) => {
+            dispatch({ type: 'REMOVE_STAGED_FILE', id })
+            if (!err.aborted) dispatch({ type: 'SET_FLASH', flash: { text: 'Erro ao colar imagem', kind: 'err' } })
+          })
+          .finally(() => { finishUpload(id) })
+      })
     }
     document.addEventListener('paste', handlePaste)
     return () => document.removeEventListener('paste', handlePaste)
@@ -216,6 +259,7 @@ export default function ChatScreen({ active }) {
     <div
       className={'scr' + (active ? ' on' : '')}
       id="chat"
+
     >
       {/* ── Top bar ───────────────────────────────────────────────────── */}
       <div className="top">
@@ -234,6 +278,7 @@ export default function ChatScreen({ active }) {
           </div>
         ) : (
           <>
+            {/* Dot de grupo */}
             {(() => {
               const { tabGroupAssign = {}, tabGroups = {} } = state
               const activeGroup = tabGroupAssign?.[activeKey] && tabGroups?.[tabGroupAssign[activeKey]]
@@ -245,6 +290,8 @@ export default function ChatScreen({ active }) {
                 />
               ) : null
             })()}
+
+            {/* Título */}
             <div className="title">{title}</div>
 
             {/* Badge de backend — mostra qual IA está ativa */}
@@ -275,29 +322,12 @@ export default function ChatScreen({ active }) {
               </span>
             )}
 
-            {/* Link rápido para o front, quando definido */}
-            {weburl && (
-              <a className="web-chip" href={weburl} target="_blank" rel="noopener">
-                🌐
-              </a>
-            )}
-
-            {/* Botão "Meus prompts" — lista/pesquisa dos prompts desta conversa */}
-            <button
-              className="mode-chip"
-              onClick={() => setPromptsOpen(true)}
-              title="Meus prompts nesta conversa"
-              disabled={userPrompts.length === 0}
-              style={{ marginLeft: 'auto', opacity: userPrompts.length === 0 ? 0.45 : 1 }}
-            >
-              📝{userPrompts.length > 0 ? ` ${userPrompts.length}` : ''}
-            </button>
-
-            {/* Botão de Modo (Plan/Auto) — compacto, abre mini-sheet */}
+            {/* Modo (Plan/Auto) */}
             <button
               className="mode-chip"
               onClick={() => setModeOpen(true)}
               title={withShortcut('Modo de permissão / Plan', 'togglePlan')}
+              style={{ marginLeft: 'auto' }}
             >
               {planOn
                 ? '📋 Plan'
@@ -308,7 +338,19 @@ export default function ChatScreen({ active }) {
                     : '🔒 Perguntar'}
             </button>
 
-            {/* Botão de parar — visível apenas quando ocupado */}
+            {/* Indicadores de conexão SSE */}
+            {sseDisconnected && (
+              <span className="sse-offline-badge" title="Sem conexão com o servidor">
+                ⚠ offline
+              </span>
+            )}
+            {networkSlow && !sseDisconnected && (
+              <span className="sse-slow-badge" title="Conexão lenta detectada">
+                🐌 lenta
+              </span>
+            )}
+
+            {/* Stop — só quando ocupado */}
             {activeTab?.busy && (
               <button
                 className="icon-btn amber-btn"
@@ -317,6 +359,16 @@ export default function ChatScreen({ active }) {
                 style={{ fontSize: '16px' }}
               >■</button>
             )}
+
+            {/* Mais opções ⋯ */}
+            <button
+              className="mode-chip"
+              onClick={() => setMoreOpen(true)}
+              title="Mais opções"
+              style={{ fontSize: '16px', padding: '4px 10px' }}
+            >
+              ⋯
+            </button>
           </>
         )}
       </div>
@@ -356,6 +408,79 @@ export default function ChatScreen({ active }) {
           </div>
         </div>
       )}
+
+      {/* ── Bottom-sheet "Mais opções" (⋯) ─────────────────────────────── */}
+      {moreOpen && (() => {
+        const cost = (usageData?.tab_usd || {})[activeKey]
+        const canRepeat = !activeTab?.busy && (activeTab?.items || []).some(it => it.type === 'user')
+        return (
+          <div className="menu-overlay" onClick={() => setMoreOpen(false)}>
+            <div className="menu-sheet" onClick={e => e.stopPropagation()} {...moreSwipe}>
+              <div className="menu-handle" />
+
+              {/* Custo da aba (info) */}
+              {cost > 0 && (
+                <div style={{ padding: '4px 16px 8px', display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span className="chat-cost-badge" title="Custo acumulado desta aba">{formatCost(cost)}</span>
+                  <span style={{ fontSize: '12px', color: 'var(--muted)' }}>custo desta aba</span>
+                </div>
+              )}
+
+              <button
+                className="menu-item"
+                onClick={() => { setMoreOpen(false); dispatch({ type: 'SET_SCREEN', screen: 'session_history' }) }}
+              >
+                📚 Histórico de sessões
+              </button>
+
+              {weburl && (
+                <a
+                  className="menu-item"
+                  href={weburl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  onClick={() => setMoreOpen(false)}
+                  style={{ textDecoration: 'none', color: 'inherit', display: 'flex', alignItems: 'center', gap: 8 }}
+                >
+                  🌐 Abrir site do projeto
+                </a>
+              )}
+
+              <button
+                className="menu-item"
+                onClick={() => { setMoreOpen(false); setPromptsOpen(true) }}
+                disabled={userPrompts.length === 0}
+                style={{ opacity: userPrompts.length === 0 ? 0.4 : 1 }}
+              >
+                📝 Meus prompts{userPrompts.length > 0 ? ` (${userPrompts.length})` : ''}
+              </button>
+
+              {canRepeat && (
+                <button
+                  className="menu-item"
+                  onClick={() => { setMoreOpen(false); repeatLastTask() }}
+                >
+                  ↩ Repetir última tarefa
+                </button>
+              )}
+
+              <button
+                className="menu-item"
+                onClick={() => { setMoreOpen(false); hasTemplate ? clearTemplate() : saveTemplate() }}
+              >
+                {hasTemplate ? '⭐ Remover template desta aba' : '☆ Salvar último prompt como template'}
+              </button>
+
+              <button
+                className="menu-item"
+                onClick={() => { setMoreOpen(false); dispatch({ type: 'TOGGLE_FOCUS_MODE' }) }}
+              >
+                🔭 {focusMode ? 'Desativar focus mode' : 'Ativar focus mode (oculta abas)'}
+              </button>
+            </div>
+          </div>
+        )
+      })()}
 
       {/* ── Painel "Meus prompts" (lista/pesquisa da conversa atual) ────── */}
       {promptsOpen && (

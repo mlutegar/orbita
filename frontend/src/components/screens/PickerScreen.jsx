@@ -6,7 +6,7 @@ import { api, apiFetch, T } from '../../api'
 export default function PickerScreen({ active }) {
   const { state, dispatch } = useApp()
   const { invoke } = useUiActions()
-  const { folders, activeKey, tabs, openingNew } = state
+  const { folders, activeKey, tabs } = state
   const [search, setSearch] = useState('')
   const [customPath, setCustomPath] = useState('')
   const [menuOpen, setMenuOpen] = useState(false)
@@ -155,7 +155,13 @@ export default function PickerScreen({ active }) {
               className="menu-item"
               onClick={() => { closeMenu(); dispatch({ type: 'SET_SCREEN', screen: 'ports' }) }}
             >
-              🔌 Portas em uso
+              🔌 Portas do sistema
+            </button>
+            <button
+              className="menu-item"
+              onClick={() => { closeMenu(); dispatch({ type: 'SET_SCREEN', screen: 'project_ports' }) }}
+            >
+              📋 Portas dos projetos
             </button>
             <button
               className="menu-item"

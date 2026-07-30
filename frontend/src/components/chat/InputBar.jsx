@@ -3,6 +3,11 @@ import { useApp } from '../../context/AppContext'
 import { api, T } from '../../api'
 import { haptic } from '../../utils/haptics'
 import { withShortcut } from '../../hooks/shortcuts'
+import { uploadWithProgress, registerUpload, finishUpload } from '../../utils/uploads'
+
+// Limites de anexos
+const MAX_FILES = 10
+const MAX_SIZE = 30 * 1024 * 1024   // 30 MB por arquivo
 
 // ── Helpers de fila por aba ────────────────────────────────────────────────
 function loadQueue(key) {
@@ -19,12 +24,11 @@ const MEDIA_RECORDER_SUPPORTED = !!(navigator.mediaDevices && navigator.mediaDev
 
 export default function InputBar() {
   const { state, dispatch } = useApp()
-  const { activeKey, tabs, stagedFile, prefillInput, sseDisconnected } = state
+  const { activeKey, tabs, stagedFiles, prefillInput, sseDisconnected } = state
   const activeTab = activeKey ? tabs[activeKey] : null
 
   const [text, setText] = useState('')
-  const [uploadLabel, setUploadLabel] = useState('📎')
-  const [uploadDisabled, setUploadDisabled] = useState(false)
+  const uploadIdRef = useRef(0)
   const [queue, setQueue] = useState(() => loadQueue(activeKey))
   // ── Voz (MediaRecorder → Whisper) ────────────────────────────────────────
   const [voiceActive, setVoiceActive]       = useState(false)
@@ -42,6 +46,13 @@ export default function InputBar() {
   // ── Rascunho por aba ────────────────────────────────────────────────────────
   const prevKeyRef = useRef(activeKey)
 
+  const autoResize = useCallback(() => {
+    const el = textareaRef.current
+    if (!el) return
+    el.style.height = 'auto'
+    el.style.height = Math.min(el.scrollHeight, 160) + 'px'
+  }, [])
+
   useEffect(() => {
     const prevKey = prevKeyRef.current
     if (prevKey === activeKey) return
@@ -58,21 +69,32 @@ export default function InputBar() {
     }
 
     // Restaura rascunho e fila da nova aba
-    const saved = activeKey
-      ? (() => { try { return localStorage.getItem(`draft_${activeKey}`) || '' } catch { return '' } })()
-      : ''
-    setText(saved)
+    // Prioridade: pending_send (envio que foi interrompido) > draft normal
+    const pending = activeKey
+      ? (() => { try { return localStorage.getItem(`pending_send_${activeKey}`) } catch { return null } })()
+      : null
+    if (pending) {
+      try { localStorage.removeItem(`pending_send_${activeKey}`) } catch {}
+      setText(pending)
+      dispatch({ type: 'SET_FLASH', flash: { text: '⚠ Mensagem anterior não foi enviada — restaurada', kind: 'err' } })
+    } else {
+      const draft = activeKey
+        ? (() => { try { return localStorage.getItem(`draft_${activeKey}`) || '' } catch { return '' } })()
+        : ''
+      if (draft) {
+        setText(draft)
+      } else {
+        // Sem rascunho: restaura template de tarefa da aba, se houver (#3)
+        const template = activeKey
+          ? (() => { try { return localStorage.getItem(`tab_template_${activeKey}`) || '' } catch { return '' } })()
+          : ''
+        setText(template)
+      }
+    }
     setQueue(loadQueue(activeKey))
     prevKeyRef.current = activeKey
     setTimeout(() => autoResize(), 0)
   }, [activeKey]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  const autoResize = useCallback(() => {
-    const el = textareaRef.current
-    if (!el) return
-    el.style.height = 'auto'
-    el.style.height = Math.min(el.scrollHeight, 160) + 'px'
-  }, [])
 
   // Ao focar (teclado abrindo no celular), garante que o campo suba pra logo
   // acima do teclado depois da animação do teclado.
@@ -177,6 +199,14 @@ export default function InputBar() {
 
       recorder.start(250) // coleta chunks a cada 250ms
       setVoiceActive(true)
+
+      // Timeout de segurança: para a gravação automaticamente após 2 minutos
+      setTimeout(() => {
+        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
+          mediaRecorderRef.current.stop()
+          setVoiceActive(false)
+        }
+      }, 120_000)
     } catch (err) {
       if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
         setVoiceError('Permissão de microfone negada. Verifique as configurações do navegador.')
@@ -251,25 +281,39 @@ export default function InputBar() {
     dispatch({ type: 'UPSERT_TAB', tab: { ...activeTab, items: [...(activeTab.items || []), it] } })
   }
 
-  // Drena fila automaticamente quando reconecta (#8)
+  // Drena fila automaticamente quando reconecta (#8) e notifica o usuário
   const prevDisconnected = React.useRef(false)
   useEffect(() => {
-    if (prevDisconnected.current && !sseDisconnected && queue.length > 0 && !busy && activeTab) {
-      // Reconectou e há itens na fila — envia o primeiro e deixa o resto para o próximo ciclo
+    const wasDisconnected = prevDisconnected.current
+    prevDisconnected.current = sseDisconnected
+
+    // Só age no evento de reconexão (false → true não conta)
+    if (!wasDisconnected || sseDisconnected) return
+
+    // Flash de reconexão com contagem da fila
+    const qLen = queue.length
+    const msg = qLen > 0
+      ? `Reconectado ✓ — enviando ${qLen} ${qLen === 1 ? 'mensagem' : 'mensagens'} na fila`
+      : 'Reconectado ✓'
+    dispatch({ type: 'SET_FLASH', flash: { text: msg, duration: 2500 } })
+
+    // Drena a fila
+    if (qLen > 0 && !busy && activeTab) {
       const first = queue[0]
       const next = queue.slice(1)
       setQueue(next)
       saveQueue(activeKey, next)
       api('/api/send', { key: activeKey, text: first })
     }
-    prevDisconnected.current = sseDisconnected
   }, [sseDisconnected]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function sendMsg() {
     const t = text.trim()
-    if (!t && !stagedFile) return
+    if (!t && stagedFiles.length === 0) return
     if (!activeTab) return
     if (busy) { addMsg('sys', '(aguarde a resposta atual desta aba)'); return }
+    // Bloqueia envio enquanto algum anexo ainda está subindo
+    if (stagedFiles.some(f => f.loading)) { addMsg('sys', '(aguarde o upload dos anexos)'); return }
     // Se desconectado, enfileira em vez de enviar (#8)
     if (sseDisconnected) {
       if (t) {
@@ -282,43 +326,90 @@ export default function InputBar() {
       }
       return
     }
+    // Salva backup antes de limpar — recuperável se o envio falhar
+    try { localStorage.setItem(`pending_send_${activeKey}`, t || '') } catch {}
     // Limpa rascunho salvo ao enviar
     try { localStorage.removeItem(`draft_${activeKey}`) } catch {}
     setText('')
     setTimeout(() => autoResize(), 0)
     const body = { key: activeKey }
     if (t) body.text = t
-    if (stagedFile) body.file_path = stagedFile.path
-    dispatch({ type: 'SET_STAGED_FILE', file: null })
+    const paths = stagedFiles.map(f => f.path).filter(Boolean)
+    if (paths.length) body.file_paths = paths
+    stagedFiles.forEach(f => { if (f.previewUrl) URL.revokeObjectURL(f.previewUrl) })
+    dispatch({ type: 'CLEAR_STAGED_FILES' })
     haptic()
     api('/api/send', body)
+      .then(r => {
+        // Servidor confirmou — remove o backup pendente
+        if (r && r.ok) {
+          try { localStorage.removeItem(`pending_send_${activeKey}`) } catch {}
+        }
+      })
+      .catch(() => {
+        // Falha de rede — restaura o texto no input
+        try { localStorage.removeItem(`pending_send_${activeKey}`) } catch {}
+        setText(t)
+        try { localStorage.setItem(`draft_${activeKey}`, t) } catch {}
+        setTimeout(() => autoResize(), 0)
+        dispatch({ type: 'SET_FLASH', flash: { text: '⚠ Falha ao enviar — mensagem restaurada', kind: 'err' } })
+      })
   }
 
-  async function uploadFile(e) {
-    const file = e.target.files[0]
-    if (!file) return
+  function flashErr(msg) {
+    dispatch({ type: 'SET_FLASH', flash: { text: msg, kind: 'err' } })
+  }
+
+  function startUpload(file, endpoint, blobName) {
+    const id = 'up_' + (++uploadIdRef.current)
+    const previewUrl = file.type?.startsWith('image/') ? URL.createObjectURL(file) : null
+    dispatch({ type: 'ADD_STAGED_FILE', file: {
+      id, name: blobName || file.name, size: file.size, type: file.type,
+      path: null, loading: true, progress: 0, previewUrl,
+    } })
+    const fd = new FormData()
+    if (blobName) fd.append('file', file, blobName)
+    else fd.append('file', file)
+    const { promise, abort } = uploadWithProgress(
+      endpoint + '?t=' + encodeURIComponent(T), fd,
+      (pct) => dispatch({ type: 'UPDATE_STAGED_FILE', id, patch: { progress: pct } })
+    )
+    registerUpload(id, abort)
+    promise
+      .then((j) => {
+        if (j.ok) {
+          dispatch({ type: 'UPDATE_STAGED_FILE', id, patch: { name: j.name || file.name, path: j.path, loading: false, progress: 100 } })
+        } else {
+          dispatch({ type: 'REMOVE_STAGED_FILE', id })
+          flashErr('Erro no upload de ' + (file.name || 'arquivo'))
+        }
+      })
+      .catch((err) => {
+        dispatch({ type: 'REMOVE_STAGED_FILE', id })
+        if (!err.aborted) flashErr('Falha no upload de ' + (file.name || 'arquivo'))
+      })
+      .finally(() => { finishUpload(id) })
+  }
+
+  function uploadFile(e) {
+    const files = Array.from(e.target.files || [])
     e.target.value = ''
+    if (!files.length) return
     if (!activeTab) return
     if (busy) { addMsg('sys', '(aguarde a resposta atual desta aba)'); return }
 
-    setUploadLabel('⏳')
-    setUploadDisabled(true)
+    const existing = stagedFiles
+    let slots = MAX_FILES - existing.length
+    const seen = new Set(existing.map(f => f.name + '|' + f.size))
 
-    try {
-      const fd = new FormData()
-      fd.append('file', file)
-      const r = await fetch('/api/upload?t=' + encodeURIComponent(T), { method: 'POST', body: fd })
-      const j = await r.json()
-      if (j.ok) {
-        dispatch({ type: 'SET_STAGED_FILE', file: { name: j.name, path: j.path } })
-      } else {
-        addMsg('error', 'Erro no upload: ' + (j.error || 'desconhecido'))
-      }
-    } catch (err) {
-      addMsg('error', 'Falha no upload: ' + err)
-    } finally {
-      setUploadLabel('📎')
-      setUploadDisabled(false)
+    for (const file of files) {
+      const dedupKey = file.name + '|' + file.size
+      if (seen.has(dedupKey)) { flashErr('Anexo repetido: ' + file.name); continue }
+      if (file.size > MAX_SIZE) { flashErr('Arquivo muito grande (máx 30 MB): ' + file.name); continue }
+      if (slots <= 0) { flashErr('Máximo de ' + MAX_FILES + ' anexos'); break }
+      seen.add(dedupKey)
+      slots--
+      startUpload(file, '/api/upload')
     }
   }
 
@@ -380,14 +471,14 @@ export default function InputBar() {
           <button
             className="icon-btn"
             title="Anexar arquivo (ou Ctrl+V para colar imagem)"
-            disabled={uploadDisabled}
             onClick={() => fileInputRef.current && fileInputRef.current.click()}
           >
-            {uploadLabel}
+            {stagedFiles.some(f => f.loading) ? '⏳' : '📎'}
           </button>
           <input
             ref={fileInputRef}
             type="file"
+            multiple
             accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.bmp,.md,.txt,.csv,.json,.py,.js,.ts,.html,.css"
             style={{ display: 'none' }}
             onChange={uploadFile}
@@ -431,10 +522,14 @@ export default function InputBar() {
             <button
               className="send-btn"
               onClick={() => { if (voiceActive) stopVoice(); sendMsg() }}
-              disabled={busy}
-              title={withShortcut('Enviar', 'send')}
+              disabled={busy || (activeTab && !activeTab.path)}
+              title={
+                activeTab && !activeTab.path
+                  ? 'Aguardando aba carregar...'
+                  : withShortcut('Enviar', 'send')
+              }
             >
-              {busy ? '…' : '↑'}
+              {busy ? '…' : (activeTab && !activeTab.path) ? '⏳' : '↑'}
             </button>
           </div>
         </div>
