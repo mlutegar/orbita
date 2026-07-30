@@ -1,0 +1,18 @@
+# Dependencias do claude_web.py
+# Instalar com:  python -m pip install -r requirements.txt
+#
+# Depois disso, gerar o frontend:
+#   cd frontend && npm install && npm run build
+
+# --- Obrigatorias ---
+starlette>=0.37
+sse-starlette>=2.1
+uvicorn>=0.30
+python-multipart>=0.0.9   # necessario para request.form() (upload de arquivos)
+claude-agent-sdk>=0.1
+
+# --- Opcionais (o codigo funciona sem elas, com a feature desligada) ---
+# pdfplumber          # extrair texto de PDF anexado
+# anthropic           # botao "melhorar prompt"
+# openai-whisper      # transcricao de audio gravado pelo celular
+# httpx               # proxy de URLs (cai para urllib se ausente)
