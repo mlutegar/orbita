@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { useApp } from '../../context/AppContext'
+import { api } from '../../api'
 
 export default function TestModePanel({ onSuccess, onFailure }) {
   const { state } = useApp()
@@ -11,6 +12,10 @@ export default function TestModePanel({ onSuccess, onFailure }) {
   const [feedback, setFeedback] = useState('')
 
   if (!pipeline?.active || pipeline.stage !== 'testando') return null
+
+  function handleAskHowToTest() {
+    api('/api/send', { key: activeKey, text: 'Como eu testo essa funcionalidade no frontend?' })
+  }
 
   function handleFailure() {
     if (showFeedback && feedback.trim()) {
@@ -64,6 +69,17 @@ export default function TestModePanel({ onSuccess, onFailure }) {
               ❌ Não funcionou
             </button>
           </div>
+          <button
+            onClick={handleAskHowToTest}
+            style={{
+              width: '100%', padding: '10px 0', borderRadius: '10px',
+              background: 'rgba(124,58,237,0.12)', color: '#a78bfa',
+              border: '1px solid rgba(124,58,237,0.3)', cursor: 'pointer',
+              fontWeight: 600, fontSize: '13px',
+            }}
+          >
+            ❓ Não sei como testar
+          </button>
         </>
       ) : (
         <>

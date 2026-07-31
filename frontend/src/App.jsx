@@ -17,6 +17,7 @@ import OverviewScreen from './components/screens/OverviewScreen'
 import SessionHistoryScreen from './components/screens/SessionHistoryScreen'
 import TerminalScreen from './components/screens/TerminalScreen'
 import FileDownloadScreen from './components/screens/FileDownloadScreen'
+import PipelineManagerScreen from './components/screens/PipelineManagerScreen'
 import BottomNav from './components/chat/BottomNav'
 import GlobalMenu from './components/GlobalMenu'
 import Sidebar from './components/Sidebar'
@@ -109,6 +110,7 @@ function AppInner() {
         <SessionHistoryScreen active={state.screen === 'session_history'} />
         <TerminalScreen active={state.screen === 'terminal'} />
         <FileDownloadScreen active={state.screen === 'file_download'} />
+        <PipelineManagerScreen active={state.screen === 'pipeline_manager'} />
       </div>
       <BottomNav />
       </div>

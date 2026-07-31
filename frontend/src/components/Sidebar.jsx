@@ -12,6 +12,7 @@ export default function Sidebar() {
   const { state, dispatch } = useApp()
   const { theme, tabs, tabOrder, activeKey, usageData, sseDisconnected, sidebarCollapsed, sidebarWidth } = state
   const { screen, pending, badge, goChat, goOverview, newTab, openMenu } = useNav()
+  const activePipelineCount = Object.values(tabs || {}).filter(t => t?.pipeline?.active).length
   const dragging = useRef(false)
 
   const collapsed = sidebarCollapsed
@@ -115,6 +116,22 @@ export default function Sidebar() {
         >
           <span className="sb-icon">🖥{activeTab?.termRunning ? '●' : ''}</span>
           <span className="sb-label">Terminal</span>
+        </button>
+
+        <button
+          className={'sb-btn' + (screen === 'pipeline_manager' ? ' active' : '')}
+          onClick={() => dispatch({ type: 'SET_SCREEN', screen: 'pipeline_manager' })}
+          data-tip="Produção"
+          title="Gerenciador da Linha de Produção"
+          style={{ position: 'relative' }}
+        >
+          <span className="sb-icon">🏭</span>
+          <span className="sb-label">Produção</span>
+          {activePipelineCount > 0 && (
+            <span className="sb-badge sb-badge--warn" style={{ fontSize: '10px', minWidth: '16px', height: '16px', lineHeight: '16px' }}>
+              {activePipelineCount}
+            </span>
+          )}
         </button>
       </div>
 
