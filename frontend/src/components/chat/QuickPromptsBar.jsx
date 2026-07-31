@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { api } from '../../api'
 
@@ -6,6 +6,7 @@ export default function QuickPromptsBar() {
   const { state, dispatch } = useApp()
   const { quickPrompts, activeKey, tabs } = state
   const activeTab = activeKey ? tabs[activeKey] : null
+  const [paletteOpen, setPaletteOpen] = useState(false)
 
   // Prompts específicos do projeto sobrescrevem os globais se definidos
   const projectPrompts = activeTab?.projectQuickPrompts || []
@@ -19,20 +20,70 @@ export default function QuickPromptsBar() {
       return
     }
     api('/api/send', { key: activeKey, text })
+    setPaletteOpen(false)
   }
 
-  if (!prompts.length) return <div className="quick" />
+  if (!prompts.length) return null
+
+  // Mostra até 3 pills + botão "ver todos"
+  const visible = prompts.slice(0, 3)
 
   return (
-    <div className="quick">
-      {projectPrompts.length > 0 && (
-        <span className="quick-project-badge" title="Prompts deste projeto">📌</span>
+    <div style={{ maxWidth: 768, margin: '0 auto', width: '100%', padding: '0 12px' }}>
+      {/* Paleta completa */}
+      {paletteOpen && (
+        <div
+          className="mb-2 overflow-hidden rounded-lg"
+          style={{ border: '1px solid rgb(39 39 42)', background: 'rgb(24 24 27)' }}
+        >
+          <div
+            className="px-3 py-1.5 text-xs"
+            style={{ borderBottom: '1px solid rgb(39 39 42)', color: 'rgb(113 113 122)' }}
+          >
+            {projectPrompts.length > 0 ? '📌 Prompts do projeto' : 'Snippets salvos'}
+          </div>
+          {prompts.map((p, i) => (
+            <button
+              key={i}
+              onClick={() => sendText(p)}
+              title={p}
+              className="flex w-full flex-col gap-0.5 px-3 py-2 text-left transition-colors hover:bg-zinc-800 focus:outline-none"
+              style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'inherit' }}
+            >
+              <span className="text-sm" style={{ color: 'rgb(212 212 216)' }}>
+                {p.length > 40 ? p.slice(0, 39) + '…' : p}
+              </span>
+              {p.length > 40 && (
+                <span className="truncate text-xs" style={{ color: 'rgb(113 113 122)' }}>{p}</span>
+              )}
+            </button>
+          ))}
+        </div>
       )}
-      {prompts.map((p, i) => (
-        <button key={i} onClick={() => sendText(p)} title={p}>
-          {p.length > 22 ? p.slice(0, 21) + '…' : p}
-        </button>
-      ))}
+
+      {/* Pills visíveis + botão ver todos */}
+      <div className="flex items-center gap-2 pb-2 overflow-x-auto" style={{ scrollbarWidth: 'none' }}>
+        {visible.map((p, i) => (
+          <button
+            key={i}
+            onClick={() => sendText(p)}
+            title={p}
+            className="shrink-0 rounded-full border border-zinc-800 px-3 py-1 text-xs text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-200 focus:outline-none"
+            style={{ background: 'transparent', cursor: 'pointer', whiteSpace: 'nowrap' }}
+          >
+            {p.length > 24 ? p.slice(0, 23) + '…' : p}
+          </button>
+        ))}
+        {prompts.length > 3 && (
+          <button
+            onClick={() => setPaletteOpen(v => !v)}
+            className="shrink-0 px-2 py-1 text-xs transition-colors hover:text-zinc-300 focus:outline-none"
+            style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'rgb(82 82 91)', whiteSpace: 'nowrap' }}
+          >
+            {paletteOpen ? '✕ fechar' : `/ ver todos (${prompts.length})`}
+          </button>
+        )}
+      </div>
     </div>
   )
 }

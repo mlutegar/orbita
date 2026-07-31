@@ -1,4 +1,5 @@
 import React, { useEffect, useState, useRef } from 'react'
+import { Zap, Square } from 'lucide-react'
 import { useNetworkQuality } from '../../hooks/useNetworkQuality'
 import { useWakeLock } from '../../hooks/useWakeLock'
 import { useBusyNotification } from '../../hooks/useBusyNotification'
@@ -11,8 +12,9 @@ import StagedFileChip from '../chat/StagedFileChip'
 import InputBar from '../chat/InputBar'
 import useSwipeClose from '../../hooks/useSwipeClose'
 import { withShortcut } from '../../hooks/shortcuts'
-import PortConflictBanner from '../chat/PortConflictBanner'
+import { PortOpenModal } from '../chat/ProjectPortsBar'
 import ProjectPortsBar from '../chat/ProjectPortsBar'
+import PromptHistoryPanel from '../chat/PromptHistoryPanel'
 import FilePreviewModal from '../chat/FilePreviewModal'
 import SessionFilesPanel from '../chat/SessionFilesPanel'
 import PipelineStatusBar from '../chat/PipelineStatusBar'
@@ -39,6 +41,8 @@ export default function ChatScreen({ active }) {
   const { activeKey, tabs, autoLevel, backend, geminiModel, usageData, sseDisconnected, focusMode } = state
   const [editingUrl, setEditingUrl] = useState(false)
   const [urlDraft, setUrlDraft] = useState('')
+  const [openPort, setOpenPort] = useState(null)   // porta do PortOpenModal (inline)
+  const [addPortOpen, setAddPortOpen] = useState(false)
   const [modeOpen, setModeOpen] = useState(false)
   const [planConfirmOpen, setPlanConfirmOpen] = useState(false)
   const [planPoints, setPlanPoints] = useState([])
@@ -321,10 +325,14 @@ export default function ChatScreen({ active }) {
       style={{ position: 'relative' }}
     >
       <PipelineKickoffPanel />
-      {/* ── Top bar ───────────────────────────────────────────────────── */}
-      <div className="top">
+      <PromptHistoryPanel />
+      {/* ── Barra de contexto (nova) ───────────────────────────────────── */}
+      <div
+        className="flex shrink-0 items-center gap-2 px-3 py-2 text-sm"
+        style={{ borderBottom: '1px solid rgb(39 39 42)', background: 'rgb(9 9 11)', minHeight: 38 }}
+      >
         {editingUrl ? (
-          <div className="url-edit-row">
+          <div className="url-edit-row" style={{ flex: 1, display: 'flex', gap: 6 }}>
             <input
               ref={urlInputRef}
               className="txt"
@@ -332,9 +340,10 @@ export default function ChatScreen({ active }) {
               value={urlDraft}
               onChange={e => setUrlDraft(e.target.value)}
               onKeyDown={e => { if (e.key === 'Enter') saveUrl(); if (e.key === 'Escape') setEditingUrl(false) }}
+              style={{ flex: 1 }}
             />
-            <button onClick={saveUrl} style={{ background: 'var(--green)' }}>✓</button>
-            <button onClick={() => setEditingUrl(false)} style={{ background: 'var(--gray)' }}>✕</button>
+            <button onClick={saveUrl} style={{ background: 'var(--green)', padding: '2px 8px', borderRadius: 6, fontSize: 13 }}>✓</button>
+            <button onClick={() => setEditingUrl(false)} style={{ background: 'var(--gray)', padding: '2px 8px', borderRadius: 6, fontSize: 13 }}>✕</button>
           </div>
         ) : (
           <>
@@ -344,94 +353,145 @@ export default function ChatScreen({ active }) {
               const activeGroup = tabGroupAssign?.[activeKey] && tabGroups?.[tabGroupAssign[activeKey]]
               return activeGroup ? (
                 <span
-                  className="chat-group-indicator"
-                  style={{ background: activeGroup.color }}
+                  style={{ width: 8, height: 8, borderRadius: '50%', background: activeGroup.color, flexShrink: 0, display: 'inline-block' }}
                   title={`Grupo: ${activeGroup.name}`}
                 />
               ) : null
             })()}
 
-            {/* Título */}
-            <div className="title">{title}</div>
+            {/* Título do projeto */}
+            <span className="font-medium text-zinc-100 truncate" style={{ maxWidth: 160 }}>{title}</span>
 
-            {/* Badge de backend — mostra qual IA está ativa */}
+            {/* Separador */}
+            <span className="text-zinc-700 shrink-0">/</span>
+
+            {/* Portas ativas — clique abre PortOpenModal */}
+            {activeTab?.ports && activeTab.ports.length > 0 && activeTab.ports.map(p => (
+              <button
+                key={p}
+                onClick={() => setOpenPort(p)}
+                className="font-mono text-xs text-zinc-500 shrink-0 hover:text-zinc-300 transition-colors focus:outline-none"
+                style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: 0 }}
+                title={`Abrir :${p}`}
+              >
+                :{p}
+              </button>
+            ))}
+
+            {/* Botão + adicionar porta */}
+            <button
+              onClick={() => setAddPortOpen(true)}
+              title="Adicionar / gerenciar portas"
+              className="shrink-0 text-zinc-600 hover:text-zinc-400 transition-colors focus:outline-none"
+              style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: 15, padding: '0 2px', lineHeight: 1, display: 'flex', alignItems: 'center' }}
+            >
+              +
+            </button>
+
+            {/* Port alert: portas recém detectadas na conversa */}
+            {state.portSuggestions && state.portSuggestions[activeKey]?.length > 0 && (() => {
+              const ports = state.portSuggestions[activeKey]
+              return ports.map(p => (
+                <button
+                  key={p}
+                  onClick={() => setOpenPort(p)}
+                  className="flex items-center gap-1 rounded-md font-mono text-xs shrink-0 transition-colors focus:outline-none"
+                  style={{ background: 'rgb(5 46 22)', color: 'rgb(52 211 153)', padding: '2px 8px', border: 'none', cursor: 'pointer' }}
+                  title={`Abrir :${p}`}
+                >
+                  <Zap size={11} />
+                  :{p} detectada
+                </button>
+              ))
+            })()}
+
+            {/* Modal de porta (inline, sem a barra de gerenciamento) */}
+            {openPort && (
+              <PortOpenModal
+                port={openPort}
+                tsIp={state.tsIp}
+                lanIp={state.lanIp}
+                onClose={() => setOpenPort(null)}
+              />
+            )}
+
+            {/* Badge do modo (Plan/Auto) */}
+            <button
+              className="mode-chip shrink-0"
+              onClick={() => setModeOpen(true)}
+              title={withShortcut('Modo de permissão / Plan', 'togglePlan')}
+              style={{ marginLeft: 'auto', fontSize: 11 }}
+            >
+              {planOn ? '📋 Plan' : autoLevel === 'tudo' ? '⚡ Auto' : autoLevel === 'edicoes' ? '✏️ Edições' : '🔒'}
+            </button>
+
+            {/* Indicadores de conexão SSE */}
+            {sseDisconnected && (
+              <span className="sse-offline-badge shrink-0" title="Sem conexão com o servidor" style={{ fontSize: 11 }}>
+                ⚠ offline
+              </span>
+            )}
+            {networkSlow && !sseDisconnected && (
+              <span className="sse-slow-badge shrink-0" style={{ fontSize: 11 }}>🐌</span>
+            )}
+
+            {/* Stop */}
+            {activeTab?.busy && (
+              <button
+                onClick={interrupt}
+                title={withShortcut('Interromper', 'interrupt')}
+                className="shrink-0 flex items-center justify-center rounded-md text-amber-400 hover:text-amber-300 transition-colors focus:outline-none"
+                style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '3px 6px' }}
+              >
+                <Square size={14} fill="currentColor" />
+              </button>
+            )}
+
+            {/* Badge de modelo */}
             {backend === 'antigravity' ? (
               <button
                 onClick={() => setModelPickerOpen(true)}
                 title={`Gemini — toque para trocar modelo\nAtual: ${geminiModel}`}
-                style={{
-                  fontSize: '11px', fontWeight: 700, padding: '2px 7px',
-                  borderRadius: '10px', background: '#1a6b3c', color: '#5eead4',
-                  whiteSpace: 'nowrap', cursor: 'pointer', flexShrink: 0,
-                  border: 'none', lineHeight: 1.4,
-                  opacity: switchingModel ? 0.6 : 1,
-                }}
+                className="shrink-0 rounded-md border border-zinc-800 text-xs text-zinc-400 hover:border-zinc-700 hover:text-zinc-200 transition-colors focus:outline-none"
+                style={{ background: 'transparent', cursor: 'pointer', padding: '2px 8px', whiteSpace: 'nowrap', opacity: switchingModel ? 0.6 : 1 }}
               >
                 {switchingModel ? '⟳' : '✦'} {geminiModel?.replace('gemini-', 'G').replace(/-/g, ' ')}
               </button>
             ) : (
               <span
                 title="Claude SDK"
-                style={{
-                  fontSize: '11px', fontWeight: 700, padding: '2px 7px',
-                  borderRadius: '10px', background: '#2d1f4e', color: '#c084fc',
-                  whiteSpace: 'nowrap', cursor: 'default', flexShrink: 0,
-                }}
+                className="shrink-0 rounded-md border border-zinc-800 text-xs text-zinc-400"
+                style={{ padding: '2px 8px', whiteSpace: 'nowrap' }}
               >
                 ◆ Claude
               </span>
             )}
 
-            {/* Modo (Plan/Auto) */}
-            <button
-              className="mode-chip"
-              onClick={() => setModeOpen(true)}
-              title={withShortcut('Modo de permissão / Plan', 'togglePlan')}
-              style={{ marginLeft: 'auto' }}
-            >
-              {planOn
-                ? '📋 Plan'
-                : autoLevel === 'tudo'
-                  ? '⚡ Auto'
-                  : autoLevel === 'edicoes'
-                    ? '✏️ Edições'
-                    : '🔒 Perguntar'}
-            </button>
-
-            {/* Indicadores de conexão SSE */}
-            {sseDisconnected && (
-              <span className="sse-offline-badge" title="Sem conexão com o servidor">
-                ⚠ offline
-              </span>
-            )}
-            {networkSlow && !sseDisconnected && (
-              <span className="sse-slow-badge" title="Conexão lenta detectada">
-                🐌 lenta
-              </span>
-            )}
-
-            {/* Stop — só quando ocupado */}
-            {activeTab?.busy && (
-              <button
-                className="icon-btn amber-btn"
-                onClick={interrupt}
-                title={withShortcut('Interromper', 'interrupt')}
-                style={{ fontSize: '16px' }}
-              >■</button>
-            )}
-
             {/* Mais opções ⋯ */}
             <button
-              className="mode-chip"
+              className="mode-chip shrink-0"
               onClick={() => setMoreOpen(true)}
               title="Mais opções"
-              style={{ fontSize: '16px', padding: '4px 10px' }}
+              style={{ fontSize: '16px', padding: '2px 8px' }}
             >
               ⋯
             </button>
           </>
         )}
       </div>
+
+      {/* ── Sheet de gerenciamento de portas ───────────────────────────── */}
+      {addPortOpen && (
+        <div className="menu-overlay" onClick={() => setAddPortOpen(false)}>
+          <div className="menu-sheet" onClick={e => e.stopPropagation()}>
+            <div className="menu-handle" />
+            <div className="menu-section-title">Gerenciar portas</div>
+            <div style={{ padding: '0 4px 8px' }}>
+              <ProjectPortsBar />
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* ── Mini-sheet de Modo (Plan / Auto) ───────────────────────────── */}
       {modeOpen && (
@@ -661,8 +721,6 @@ export default function ChatScreen({ active }) {
       )}
 
       <PipelineStatusBar onAdvance={advanceToPipeline} onAdvanceRequest={requestAdvanceToPipeline} onExit={exitPipeline} />
-      <ProjectPortsBar />
-      <PortConflictBanner />
       <SessionFilesPanel />
       <MessageLog ref={logRef} />
       <PermissionPanel />
@@ -676,6 +734,35 @@ export default function ChatScreen({ active }) {
       <StagedFileChip />
       <InputBar />
       <FilePreviewModal />
+
+      {/* ── Status bar (rodapé) ────────────────────────────────────────── */}
+      {(() => {
+        const sessionCost = (usageData?.tab_usd || {})[activeKey] || 0
+        return (
+          <div
+            className="flex shrink-0 items-center gap-4 px-4 py-1 text-xs text-zinc-600"
+            style={{ borderTop: '1px solid rgb(39 39 42)', background: 'rgb(9 9 11)' }}
+          >
+            <span className="flex items-center gap-1.5">
+              <span
+                style={{
+                  width: 6, height: 6, borderRadius: '50%', flexShrink: 0, display: 'inline-block',
+                  background: sseDisconnected ? 'rgb(248 113 113)' : 'rgb(52 211 153)',
+                }}
+              />
+              {sseDisconnected ? 'desconectado' : 'conectado'}
+            </span>
+            {sessionCost > 0 && (
+              <span>sessão {formatCost(sessionCost)}</span>
+            )}
+            {activeTab?.items?.length > 0 && (
+              <span>{activeTab.items.length} msgs</span>
+            )}
+            <div style={{ flex: 1 }} />
+            <span>ctrl+k comandos</span>
+          </div>
+        )
+      })()}
     </div>
   )
 }

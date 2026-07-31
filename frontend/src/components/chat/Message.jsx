@@ -5,6 +5,21 @@ import { useApp, MSG_TYPE } from '../../context/AppContext'
 import { useUiActions } from '../../context/UiActionsContext'
 import { T, apiFetch } from '../../api'
 import { copyToClipboard } from '../../utils/clipboard'
+import { Sparkles, Copy, Check, FileText, Paperclip, User } from 'lucide-react'
+
+function formatTs(ts) {
+  if (!ts) return ''
+  const d = new Date(ts * 1000)
+  const now = new Date()
+  const diffMin = Math.floor((now - d) / 60000)
+  const diffH = Math.floor(diffMin / 60)
+  const diffD = Math.floor(diffH / 24)
+  if (diffMin < 1) return 'agora'
+  if (diffMin < 60) return `há ${diffMin} min`
+  if (diffH < 24) return `há ${diffH}h`
+  if (diffD < 7) return `há ${diffD}d`
+  return d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit' })
+}
 
 // Carregado sob demanda: a lib de syntax highlighting é o maior peso do bundle.
 const Highlighter = lazy(() => import('./Highlighter'))
@@ -246,7 +261,7 @@ function extractMentionedFiles(text) {
   return results
 }
 
-const Message = forwardRef(function Message({ item, tabKey }, ref) {
+const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreaming }, ref) {
   const [copyState, setCopyState] = useState('📋')
   const [expanded, setExpanded] = useState(false)
   const [longPressMenu, setLongPressMenu] = useState(false)
@@ -340,37 +355,92 @@ const Message = forwardRef(function Message({ item, tabKey }, ref) {
 
     case MSG_TYPE.USER:
       return (
-        <div ref={ref} className="msg user"
+        <div ref={ref} className="flex justify-end items-end gap-2"
           onTouchStart={onMsgTouchStart} onTouchEnd={onMsgTouchEnd} onTouchMove={onMsgTouchMove}
+          title={item.ts ? formatTs(item.ts) : undefined}
         >
-          {'Você: ' + item.text}
-          <button
-            className="edit-resend-btn"
-            onClick={editAndResend}
-            title="Editar e reenviar"
-          >✏️</button>
+          <div
+            className="relative max-w-lg rounded-xl px-4 py-2.5 group"
+            style={{ background: 'rgb(39 39 42)' }}
+          >
+            <p className="text-sm leading-relaxed" style={{ color: 'rgb(228 228 231)', margin: 0 }}>
+              {item.text}
+            </p>
+            {item.file_path && (
+              <span className="mt-1.5 flex items-center gap-1.5 text-xs" style={{ color: 'rgb(113 113 122)' }}>
+                <Paperclip size={12} />
+                {item.file_path.split(/[\\/]/).pop()}
+              </span>
+            )}
+            <button
+              className="absolute -bottom-5 right-0 opacity-0 group-hover:opacity-100 transition-opacity text-xs"
+              onClick={editAndResend}
+              title="Editar e reenviar"
+              style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'rgb(113 113 122)', padding: '2px 4px' }}
+            >
+              ✏️
+            </button>
+          </div>
+          {/* Avatar do usuário */}
+          <div
+            style={{ width: 28, height: 28, borderRadius: '50%', background: 'rgb(63 63 70)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
+            title="Você"
+          >
+            <User size={14} color="rgb(161 161 170)" />
+          </div>
           <LongPressMenu />
         </div>
       )
 
     case MSG_TYPE.ASSISTANT: {
       const mentionedFiles = extractMentionedFiles(item.text)
-      const COLLAPSE_LIMIT = 1200   // chars — mensagens maiores ganham botão "ver menos"
+      const COLLAPSE_LIMIT = 1200
       const isLong = (item.text || '').length > COLLAPSE_LIMIT
-      // `expanded` reutiliza o estado já declarado no componente
       const showFull = !isLong || expanded
       return (
-        <div ref={ref} className="msg claude"
+        <div
+          ref={ref}
+          className="group"
           onTouchStart={onMsgTouchStart} onTouchEnd={onMsgTouchEnd} onTouchMove={onMsgTouchMove}
+          style={{ paddingBottom: 4 }}
+          title={item.ts ? formatTs(item.ts) : undefined}
         >
-          <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>
-            {showFull ? item.text : item.text.slice(0, COLLAPSE_LIMIT)}
-          </ReactMarkdown>
+          {/* Header: avatar laranja + "Claude" — oculto quando agrupado */}
+          {!isGrouped && (
+            <div className="mb-2 flex items-center gap-2 text-xs" style={{ color: 'rgb(113 113 122)' }}>
+              <span
+                className="flex items-center justify-center rounded"
+                style={{ width: 18, height: 18, background: 'rgb(234 88 12)', flexShrink: 0 }}
+              >
+                <Sparkles size={10} color="white" />
+              </span>
+              <span>Claude</span>
+              {item.name && (
+                <>
+                  <span style={{ color: 'rgb(63 63 70)' }}>·</span>
+                  <span className="flex items-center gap-1">
+                    <FileText size={12} />
+                    {item.name}
+                  </span>
+                </>
+              )}
+            </div>
+          )}
+
+          {/* Conteúdo markdown com font-serif */}
+          <div className="msg-claude-body" style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", serif', fontSize: 'var(--msg-font-size, 15px)', lineHeight: 1.7, color: 'rgb(228 228 231)' }}>
+            <ReactMarkdown remarkPlugins={[remarkGfm]} components={mdComponents}>
+              {showFull ? item.text : item.text.slice(0, COLLAPSE_LIMIT)}
+            </ReactMarkdown>
+            {isStreaming && <span className="typing-cursor" aria-hidden="true" />}
+          </div>
+
           {isLong && (
             <button className="expand-btn" onClick={() => setExpanded(e => !e)}>
               {expanded ? '▲ recolher' : '▼ ver resposta completa'}
             </button>
           )}
+
           {mentionedFiles.length > 0 && (
             <div className="msg-mentioned-files">
               <span className="msg-mentioned-files-label">📁 Arquivos gerados:</span>
@@ -379,13 +449,20 @@ const Message = forwardRef(function Message({ item, tabKey }, ref) {
               ))}
             </div>
           )}
-          <button
-            className={'copybtn' + (copyState === '✓' ? ' ok' : '')}
-            title="Copiar mensagem inteira"
-            onClick={copyText}
-          >
-            {copyState}
-          </button>
+
+          {/* Rodapé: copiar (aparece no hover) */}
+          <div className="mt-2 flex items-center justify-end gap-3 text-xs" style={{ color: 'rgb(82 82 91)' }}>
+            <button
+              className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity hover:text-zinc-300 focus:outline-none"
+              onClick={copyText}
+              title="Copiar mensagem inteira"
+              style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'inherit', padding: 0 }}
+            >
+              {copyState === '✓' ? <Check size={12} /> : <Copy size={12} />}
+              {copyState === '✓' ? 'copiado' : 'copiar'}
+            </button>
+          </div>
+
           <LongPressMenu />
         </div>
       )

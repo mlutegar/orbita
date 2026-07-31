@@ -6,6 +6,18 @@ import { haptic } from '../utils/haptics'
 import { copyToClipboard } from '../utils/clipboard'
 import useSwipeClose from '../hooks/useSwipeClose'
 import useTabActions from '../hooks/useTabActions'
+import { PanelLeft, Plus, X } from 'lucide-react'
+
+// Mapeia tag/busy → cor do dot de status no novo design
+function resolveTabDot(tb, tag, isActive) {
+  if (tb?.busy) return 'bg-emerald-400'
+  if (tb?.permId && !isActive) return 'bg-amber-400'
+  if (tb?.unread && !isActive) return 'bg-emerald-400'
+  if (tag === 'implementando' || tag === 'planejando') return 'bg-amber-400'
+  if (tag === 'testando' || tag === 'pensando melhorias' || tag === 'melhorando') return 'bg-amber-400'
+  if (tag === 'finalizado') return 'bg-emerald-400'
+  return 'bg-zinc-600'
+}
 
 // ── Badge de modelo ────────────────────────────────────────────────────────
 const MODEL_META = {
@@ -53,6 +65,7 @@ function ModelBadge({ model }) {
   )
 }
 
+// eslint-disable-next-line no-unused-vars
 function ThemeToggle() {
   const { state, dispatch } = useApp()
   return (
@@ -213,6 +226,7 @@ export default function TabBar() {
   const [sortByStatus, setSortByStatus] = useState(() => {
     try { return localStorage.getItem('sortByStatus') === '1' } catch { return false }
   })
+  // eslint-disable-next-line no-unused-vars
   function toggleSortByStatus() {
     setSortByStatus(v => {
       const nv = !v
@@ -274,6 +288,20 @@ export default function TabBar() {
     if (activeEl) activeEl.scrollIntoView({ behavior: 'smooth', inline: 'nearest', block: 'nearest' })
   }, [activeKey])
 
+  // Converte scroll vertical do mouse em scroll horizontal (scrollbar está oculta via CSS)
+  useEffect(() => {
+    const el = tabbarRef.current
+    if (!el) return
+    const onWheel = (e) => {
+      if (e.deltaY !== 0) {
+        e.preventDefault()
+        el.scrollLeft += e.deltaY
+      }
+    }
+    el.addEventListener('wheel', onWheel, { passive: false })
+    return () => el.removeEventListener('wheel', onWheel)
+  }, [])
+
   // ── Ctrl+Tab / Ctrl+Shift+Tab para trocar de aba ───────────────────────
   useEffect(() => {
     function handleKeyDown(e) {
@@ -309,6 +337,7 @@ export default function TabBar() {
   }, [!!ctxMenu])
 
   // ── Funções de scroll ──────────────────────────────────────────────────
+  // eslint-disable-next-line no-unused-vars
   function scrollTabs(dir) {
     const el = tabbarRef.current
     if (!el) return
@@ -555,6 +584,7 @@ export default function TabBar() {
     })
 
   // Contagem global de status (para o resumo no topo).
+  // eslint-disable-next-line no-unused-vars
   const globalStatusCounts = countStatuses(tabOrder)
 
   // ── Render de uma aba ───────────────────────────────────────────────────
@@ -563,33 +593,37 @@ export default function TabBar() {
     if (!tb) return null
     const isActive = k === activeKey
     const isDragging = k === dragKey.current
-    const hasAlert = tb.permId && !isActive
-
-    let cls = 'tab'
-    if (isActive) cls += ' active'
-    if (hasAlert) cls += ' alert'
-    if (isDragging) cls += ' dragging'
-    if (k === armedKey) cls += ' armed'
-    if (groupColor) cls += ' in-group'
-
     const hasDraft = !isActive && tabDrafts?.[k]
+    const tabCost = (usageData.tab_usd || {})[k]
 
+    // Prefixo de emoji para badges de estado (manter para a lógica de exibição)
     let pre = ''
     if (tb.busy) pre = '⏳ '
     else if (tb.unread && !isActive) pre = '🟢 '
     else if (tb.permId && !isActive) pre = '⚠ '
     else if (hasDraft) pre = '✏️ '
 
-    const tabCost = (usageData.tab_usd || {})[k]
+    const dotColor = resolveTabDot(tb, tabTags[k], isActive)
+
+    const baseCls = [
+      'tab', // mantém para querySelector do drag-drop
+      'group flex min-w-0 shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm transition-colors',
+      'focus:outline-none cursor-pointer select-none',
+      isActive
+        ? 'bg-zinc-800 text-zinc-100'
+        : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200',
+      isDragging ? 'opacity-40' : '',
+      k === armedKey ? 'opacity-60' : '',
+    ].filter(Boolean).join(' ')
 
     return (
       <div
         key={k}
-        className={cls}
+        className={baseCls}
         data-key={k}
         draggable
         title={tabCost > 0 ? `${tb.name} — gasto: ${formatCost(tabCost)}` : tb.name}
-        style={groupColor ? { '--group-color': groupColor } : undefined}
+        style={groupColor ? { '--group-color': groupColor, borderLeft: `2px solid ${groupColor}`, paddingLeft: '8px' } : undefined}
         onClick={() => { if (!dragKey.current) switchTab(k) }}
         onContextMenu={e => openTabCtx(e, k)}
         onDragStart={e => {
@@ -602,13 +636,10 @@ export default function TabBar() {
         onDragEnd={() => { dragKey.current = null; dispatch({ type: 'TAB_REORDER', tabOrder: [...tabOrder] }) }}
         onTouchStart={e => startTouchDrag(e, k)}
       >
-        {tabTags[k] && TAG_META[tabTags[k]] && (
-          <span
-            className="tstatus-dot"
-            title={`Status: ${TAG_META[tabTags[k]].label}`}
-            style={{ background: TAG_META[tabTags[k]].color }}
-          />
-        )}
+        {/* Dot de status */}
+        <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dotColor}`} />
+
+        {/* Label / input de rename */}
         {editingKey === k ? (
           <input
             ref={renameInputRef}
@@ -624,7 +655,7 @@ export default function TabBar() {
           />
         ) : (
           <span
-            className="tlabel"
+            className="truncate max-w-[9rem]"
             onDoubleClick={e => { e.stopPropagation(); startRename(k) }}
             title="Duplo clique para renomear"
           >
@@ -633,14 +664,23 @@ export default function TabBar() {
               <span className="tab-port-dot" title={tb.ports.map(p => ':' + p).join(', ')}>🔌</span>
             )}
             {tb.termRunning && (
-              <span className="tab-term-dot" title="Terminal rodando">●</span>
+              <span className="tab-term-dot" title="Terminal rodando"> ●</span>
             )}
           </span>
         )}
+
+        {/* Botão fechar — sempre visível na aba ativa, hover nas outras */}
         <button
-          className="tclose"
+          className={[
+            'shrink-0 rounded p-0.5 transition-colors',
+            'text-zinc-500 hover:text-zinc-200',
+            isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100',
+          ].join(' ')}
           onClick={e => { e.stopPropagation(); if (!dragKey.current) closeTab(k) }}
-        >✕</button>
+          title="Fechar aba"
+        >
+          <X size={12} />
+        </button>
       </div>
     )
   }
@@ -980,107 +1020,94 @@ export default function TabBar() {
 
   if (tabOrder.length === 0) return null
 
+  // eslint-disable-next-line no-unused-vars
+  const totalCost = Object.values(usageData.tab_usd || {}).reduce((s, v) => s + (Number(v) || 0), 0)
+
+
   return (
-    <div className="tabbar-wrap on">
-      <button
-        className="tab-scroll-btn"
-        onClick={() => scrollTabs(-1)}
-        disabled={!canScrollLeft}
-        title="Scroll para esquerda"
-        aria-label="Scroll para esquerda"
-      >‹</button>
-
-      <div className="tabbar" ref={tabbarRef}>
-        {/* Abas sem grupo */}
-        {ungroupedKeys.map(k => renderTab(k, null))}
-
-        {/* Grupos com suas abas */}
-        {groupSegments.map(({ gid, group, groupTabs, collapsed, hiddenCount }) => (
-          <React.Fragment key={gid}>
-            {renderGroupChip(gid, group, groupTabs.length, collapsed, hiddenCount)}
-            {!collapsed && groupTabs.map(k => renderTab(k, group.color))}
-          </React.Fragment>
-        ))}
-
-        {/* Resumo de status (contadores globais) */}
-        {TAG_ORDER.some(t => globalStatusCounts[t]) && (
-          <span className="tab-status-summary" title="Abas por status">
-            {TAG_ORDER.filter(t => globalStatusCounts[t]).map(t => (
-              <span key={t} className="tss-item" title={`${globalStatusCounts[t]} ${TAG_META[t].label}`}>
-                <span className="tss-dot" style={{ background: TAG_META[t].color }} />
-                {globalStatusCounts[t]}
-              </span>
-            ))}
-          </span>
-        )}
-        {(() => {
-          const total = Object.values(usageData.tab_usd || {}).reduce((s, v) => s + (Number(v) || 0), 0)
-          if (total <= 0) return null
-          return (
-            <span className="tab-total-cost" title="Gasto total de todas as sessões abertas">
-              Σ {formatCost(total)}
-            </span>
-          )
-        })()}
-        {recentlyClosed.length > 0 && (
-          <button
-            onClick={reopenLastClosed}
-            title={'↩ Reabrir: ' + (recentlyClosed[0]?.name || 'aba fechada')}
-            style={{
-              fontSize: '11px', padding: '4px 9px', borderRadius: '8px',
-              background: 'var(--card2)', color: 'var(--muted)', border: '1px solid var(--border)',
-              cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0, margin: '0 2px',
-              lineHeight: '1.4',
-            }}
-          >
-            ↩ {(recentlyClosed[0]?.name || 'aba fechada').slice(0, 20)}
-          </button>
-        )}
-        <button className="tadd" title="Nova aba" onClick={() => setNewTabSheetOpen(true)}>＋</button>
-        {newTabSheetOpen && (
-          <div className="menu-overlay" onClick={() => setNewTabSheetOpen(false)}>
-            <div className="menu-sheet" onClick={e => e.stopPropagation()}>
-              <div className="menu-handle" />
-              <div className="menu-section-title">Abrir novo projeto como…</div>
-              <button className="menu-item" onClick={() => newTab(false)}>
-                🗨️ Modo Normal
-              </button>
-              <button className="menu-item" onClick={() => newTab(true)}
-                style={{ color: '#d8b4fe' }}>
-                🏭 Linha de Produção
-              </button>
-            </div>
-          </div>
-        )}
+    <div className="tabbar-wrap on" style={{ flexDirection: 'column' }}>
+      {/* ── Linha principal de abas ────────────────────────────────────── */}
+      <div
+        className="flex items-center gap-1 px-2 py-1.5"
+        style={{ borderBottom: '1px solid rgb(39 39 42)', background: 'rgb(9 9 11)', minHeight: 40 }}
+      >
+        {/* Botão de toggle do sidebar */}
         <button
-          className={`tadd${sortByStatus ? ' tadd-on' : ''}`}
-          title={sortByStatus ? 'Ordenação por status: LIGADA' : 'Ordenar abas por status'}
-          onClick={toggleSortByStatus}
-          style={{ fontSize: '15px', padding: '9px 12px' }}
+          onClick={() => dispatch({ type: 'SET_SIDEBAR' })}
+          title="Alternar painel lateral"
+          aria-label="Alternar painel lateral"
+          className="shrink-0 rounded-md p-1.5 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-300 focus:outline-none"
+          style={{ background: 'transparent', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
         >
-          ↕
+          <PanelLeft size={16} />
         </button>
+
+        {/* Abas com scroll horizontal + grupos */}
+        <div style={{ flex: 1, minWidth: 0, position: 'relative' }}>
+          {/* Gradiente esquerda */}
+          {canScrollLeft && (
+            <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 28, pointerEvents: 'none', background: 'linear-gradient(to right, rgb(9 9 11) 40%, transparent)', zIndex: 2 }} />
+          )}
+          {/* Gradiente direita */}
+          {canScrollRight && (
+            <div style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: 28, pointerEvents: 'none', background: 'linear-gradient(to left, rgb(9 9 11) 40%, transparent)', zIndex: 2 }} />
+          )}
+        <div
+          className="tabbar flex items-center gap-1 overflow-x-auto"
+          ref={tabbarRef}
+          style={{ scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' }}
+        >
+          {/* Abas sem grupo */}
+          {ungroupedKeys.map(k => renderTab(k, null))}
+
+          {/* Grupos com suas abas */}
+          {groupSegments.map(({ gid, group, groupTabs, collapsed: grpCollapsed, hiddenCount }) => (
+            <React.Fragment key={gid}>
+              {renderGroupChip(gid, group, groupTabs.length, grpCollapsed, hiddenCount)}
+              {!grpCollapsed && groupTabs.map(k => renderTab(k, group.color))}
+            </React.Fragment>
+          ))}
+
+          {/* Aba fechada recentemente */}
+          {recentlyClosed.length > 0 && (
+            <button
+              onClick={reopenLastClosed}
+              title={'↩ Reabrir: ' + (recentlyClosed[0]?.name || 'aba fechada')}
+              className="shrink-0 rounded-md border border-zinc-800 px-2 py-1 text-xs text-zinc-500 hover:border-zinc-700 hover:text-zinc-300 transition-colors focus:outline-none"
+              style={{ background: 'transparent', cursor: 'pointer', whiteSpace: 'nowrap' }}
+            >
+              ↩ {(recentlyClosed[0]?.name || 'aba').slice(0, 14)}
+            </button>
+          )}
+        </div>
+        </div>
+
+        {/* Nova aba */}
         <button
-          className="tadd"
-          title={state.screen === 'overview' ? 'Voltar ao chat' : 'Visão geral das abas'}
-          onClick={() => dispatch({
-            type: 'SET_SCREEN',
-            screen: state.screen === 'overview' ? 'chat' : 'overview'
-          })}
-          style={{ fontSize: '16px', padding: '9px 12px' }}
+          onClick={() => setNewTabSheetOpen(true)}
+          title="Nova aba"
+          className="shrink-0 rounded-md p-1.5 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-300 focus:outline-none"
+          style={{ background: 'transparent', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
         >
-          {state.screen === 'overview' ? '💬' : '⊞'}
+          <Plus size={16} />
         </button>
-        <ThemeToggle />
       </div>
 
-      <button
-        className="tab-scroll-btn"
-        onClick={() => scrollTabs(1)}
-        disabled={!canScrollRight}
-        title="Scroll para direita"
-        aria-label="Scroll para direita"
-      >›</button>
+      {/* Sheet nova aba */}
+      {newTabSheetOpen && (
+        <div className="menu-overlay" onClick={() => setNewTabSheetOpen(false)}>
+          <div className="menu-sheet" onClick={e => e.stopPropagation()}>
+            <div className="menu-handle" />
+            <div className="menu-section-title">Abrir novo projeto como…</div>
+            <button className="menu-item" onClick={() => newTab(false)}>
+              🗨️ Modo Normal
+            </button>
+            <button className="menu-item" onClick={() => newTab(true)} style={{ color: '#d8b4fe' }}>
+              🏭 Linha de Produção
+            </button>
+          </div>
+        </div>
+      )}
 
       {renderCtxMenu()}
       {renderActionSheet()}

@@ -113,8 +113,10 @@ const initialState = {
   flash: null,   // aviso transitório central: { text, kind } | null
   showUsage: false,
   menuOpen: false,   // menu global (☰) aberto
+  promptHistoryOpen: false,  // histórico de prompts (Ctrl+H)
   sidebarCollapsed: initSidebarCollapsed(),  // sidebar desktop colapsada
   sidebarWidth: initSidebarWidth(),          // largura expandida (px)
+  sidebarOpen: false,                        // sidebar mobile aberta (overlay)
   stagedFiles: [],   // anexos em stage: [{ id, name, path, size, type, loading }]
   prefillInput: null,
   theme: initTheme(),
@@ -171,11 +173,20 @@ function _reducer(state, action) {
     case 'SET_MENU':
       return { ...state, menuOpen: action.open }
 
+    case 'SET_PROMPT_HISTORY':
+      return { ...state, promptHistoryOpen: action.open }
+
     case 'SET_SIDEBAR': {
       const sidebarCollapsed = action.collapsed != null ? action.collapsed : !state.sidebarCollapsed
       try { localStorage.setItem('sidebarCollapsed', sidebarCollapsed ? '1' : '0') } catch {}
       return { ...state, sidebarCollapsed }
     }
+
+    case 'SIDEBAR_TOGGLE':
+      return { ...state, sidebarOpen: !state.sidebarOpen }
+
+    case 'SIDEBAR_CLOSE':
+      return { ...state, sidebarOpen: false }
 
     case 'SET_SIDEBAR_WIDTH': {
       const sidebarWidth = Math.max(180, Math.min(420, action.width))

@@ -67,6 +67,11 @@ export default function useKeyboardShortcuts() {
         dispatch({ type: 'SET_MENU', open: !state.menuOpen })
         return
       }
+      if (k === 'h') {
+        e.preventDefault()
+        dispatch({ type: 'SET_PROMPT_HISTORY', open: !state.promptHistoryOpen })
+        return
+      }
       if (e.key === ',') {
         e.preventDefault()
         dispatch({ type: 'SET_SCREEN', screen: 'settings' })
@@ -89,5 +94,5 @@ export default function useKeyboardShortcuts() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [state.tabOrder, state.activeKey, state.tabs, state.menuOpen]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [state.tabOrder, state.activeKey, state.tabs, state.menuOpen, state.promptHistoryOpen]) // eslint-disable-line react-hooks/exhaustive-deps
 }

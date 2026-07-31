@@ -57,10 +57,11 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
     return m
   }, [userMsgIndices])
 
-  // Agrupa itens consecutivos de ferramenta/resultado num único grupo colapsável
+  // Agrupa itens consecutivos de ferramenta/resultado + detecta mensagens agrupadas
   const groupedItems = useMemo(() => {
     const groups = []
     let toolBatch = null
+    let prevType = null
     items.forEach((item, i) => {
       const isTool = item.type === 'tool' || item.type === 'result_out'
       if (isTool) {
@@ -69,12 +70,23 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
           groups.push(toolBatch)
         }
         toolBatch.entries.push({ item, index: i })
+        prevType = 'tool'
       } else {
         toolBatch = null
-        groups.push({ type: 'single', item, index: i })
+        const isGrouped = item.type === 'assistant' && prevType === 'assistant'
+        groups.push({ type: 'single', item, index: i, isGrouped })
+        prevType = item.type
       }
     })
     return groups
+  }, [items])
+
+  // Índice da última mensagem do assistente (para cursor piscante durante streaming)
+  const lastAssistantIndex = useMemo(() => {
+    for (let i = items.length - 1; i >= 0; i--) {
+      if (items[i].type === 'assistant') return i
+    }
+    return -1
   }, [items])
 
   // Índice de navegação corrente (-1 = no fundo, sem mensagem selecionada)
@@ -202,44 +214,49 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
         ref={logRef}
         onScroll={handleScroll}
       >
-        {items.length === 0 && (
-          <div className="log-empty">
-            <span className="log-empty-icon">💬</span>
-            <span>Envie uma mensagem para começar</span>
-          </div>
-        )}
-
-        {groupedItems.map((g, gi) => {
-          if (g.type === 'tool_group') {
-            // Grupos com só 1 ferramenta ficam visíveis direto (sem colapsar)
-            if (g.entries.length <= 1) {
-              const { item, index } = g.entries[0]
-              return <Message key={index} item={item} tabKey={activeKey} />
-            }
-            return <ToolGroup key={`tg-${g.startIndex}`} entries={g.entries} tabKey={activeKey} />
-          }
-          const { item, index } = g
-          return (
-            <Message
-              key={index}
-              item={item}
-              tabKey={activeKey}
-              ref={itemIndexToUserPos.has(index) ? userMsgRefsRef.current[itemIndexToUserPos.get(index)] : null}
-            />
-          )
-        })}
-
-        {/* Indicador "Claude digitando..." com ferramenta atual (#2) */}
-        {activeTab?.busy && (
-          <div className="typing-indicator-wrap">
-            <div className="typing-indicator">
-              <span /><span /><span />
+        {/* Wrapper centralizado max-w-3xl */}
+        <div style={{ maxWidth: 768, margin: '0 auto', width: '100%', padding: '24px 24px 8px', display: 'flex', flexDirection: 'column', gap: 24 }}>
+          {items.length === 0 && (
+            <div className="log-empty">
+              <span className="log-empty-icon">💬</span>
+              <span>Envie uma mensagem para começar</span>
             </div>
-            {activeTab.currentTool && (
-              <span className="typing-tool-label">🔧 {activeTab.currentTool}</span>
-            )}
-          </div>
-        )}
+          )}
+
+          {groupedItems.map((g, gi) => {
+            if (g.type === 'tool_group') {
+              if (g.entries.length <= 1) {
+                const { item, index } = g.entries[0]
+                return <Message key={index} item={item} tabKey={activeKey} />
+              }
+              return <ToolGroup key={`tg-${g.startIndex}`} entries={g.entries} tabKey={activeKey} />
+            }
+            const { item, index, isGrouped } = g
+            const isStreaming = activeTab?.busy && index === lastAssistantIndex
+            return (
+              <Message
+                key={index}
+                item={item}
+                tabKey={activeKey}
+                isGrouped={isGrouped}
+                isStreaming={isStreaming}
+                ref={itemIndexToUserPos.has(index) ? userMsgRefsRef.current[itemIndexToUserPos.get(index)] : null}
+              />
+            )
+          })}
+
+          {/* Indicador "Claude digitando..." */}
+          {activeTab?.busy && (
+            <div className="typing-indicator-wrap">
+              <div className="typing-indicator">
+                <span /><span /><span />
+              </div>
+              {activeTab.currentTool && (
+                <span className="typing-tool-label">🔧 {activeTab.currentTool}</span>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
       {/* Botões de navegação: aparecem quando o usuário rola pra cima */}

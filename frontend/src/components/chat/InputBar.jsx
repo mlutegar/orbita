@@ -4,6 +4,8 @@ import { api, T } from '../../api'
 import { haptic } from '../../utils/haptics'
 import { withShortcut } from '../../hooks/shortcuts'
 import { uploadWithProgress, registerUpload, finishUpload } from '../../utils/uploads'
+import { Paperclip, ArrowUp, Terminal as TerminalIcon, Sparkles, ListPlus } from 'lucide-react'
+import useTabActions from '../../hooks/useTabActions'
 
 // Limites de anexos
 const MAX_FILES = 10
@@ -24,10 +26,12 @@ const MEDIA_RECORDER_SUPPORTED = !!(navigator.mediaDevices && navigator.mediaDev
 
 export default function InputBar() {
   const { state, dispatch } = useApp()
-  const { activeKey, tabs, stagedFiles, prefillInput, sseDisconnected } = state
+  const { activeKey, tabs, stagedFiles, prefillInput, sseDisconnected, quickPrompts } = state
   const activeTab = activeKey ? tabs[activeKey] : null
+  const { openTerminal } = useTabActions()
 
   const [text, setText] = useState('')
+  const [slashOpen, setSlashOpen] = useState(false)
   const uploadIdRef = useRef(0)
   const [queue, setQueue] = useState(() => loadQueue(activeKey))
   // ── Voz (MediaRecorder → Whisper) ────────────────────────────────────────
@@ -414,12 +418,13 @@ export default function InputBar() {
   }
 
   const estTokens = text.length > 0 ? Math.max(1, Math.round(text.length / 4)) : 0
-  const estCost = estTokens > 0 ? (estTokens / 1_000_000 * 3) : 0
 
   const canEnqueue = text.trim().length > 0
 
+  const canSend = !busy && activeTab?.path
+
   return (
-    <div className="send-wrap">
+    <div className="send-wrap" style={{ paddingBottom: 0 }}>
       {/* ── Fila de prompts ── */}
       {queue.length > 0 && (
         <div className="prompt-queue">
@@ -435,101 +440,192 @@ export default function InputBar() {
         </div>
       )}
 
-      <div className="send">
-        <div className="send-input-row">
-          <textarea
-            ref={textareaRef}
-            id="entry"
-            className="txt"
-            rows={1}
-            autoComplete="off"
-            value={text}
-            onFocus={onInputFocus}
-            onChange={e => {
-              // Se mudar manualmente durante a gravação, cancela o contexto de voz
-              if (voiceActive) textBeforeVoice.current = e.target.value
-              setText(e.target.value)
-              autoResize()
-            }}
-            onKeyDown={e => {
-              // Ctrl+Enter / Cmd+Enter envia; Enter sozinho continua quebrando linha
-              if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
-                e.preventDefault()
-                if (voiceActive) stopVoice()
-                sendMsg()
-              }
-            }}
-          />
-          {!text && (
-            <div className="send-placeholder" aria-hidden="true">
-              {voiceActive ? '🎤 gravando...' : voiceTranscribing ? '⏳ transcrevendo...' : busy ? 'escreva para enfileirar...' : 'mensagem...'}
+      {/* ── Slash commands dropdown ── */}
+      {slashOpen && (() => {
+        const query = text.slice(1).toLowerCase()
+        const allPrompts = (activeTab?.projectQuickPrompts?.length ? activeTab.projectQuickPrompts : quickPrompts) || []
+        const filtered = allPrompts.filter(p => !query || p.toLowerCase().includes(query))
+        if (!filtered.length) return null
+        return (
+          <div className="px-3" style={{ maxWidth: 768, margin: '0 auto', width: '100%' }}>
+            <div style={{ border: '1px solid rgb(63 63 70)', borderRadius: 10, background: 'rgb(24 24 27)', overflow: 'hidden', marginBottom: 6, maxHeight: 220, overflowY: 'auto' }}>
+              <div style={{ padding: '6px 12px 4px', fontSize: 11, color: 'rgb(82 82 91)', borderBottom: '1px solid rgb(39 39 42)', fontWeight: 600 }}>
+                / Snippets
+              </div>
+              {filtered.slice(0, 8).map((p, i) => (
+                <button
+                  key={i}
+                  onMouseDown={e => {
+                    e.preventDefault() // não perde foco do textarea
+                    setText(p)
+                    setSlashOpen(false)
+                    setTimeout(() => { autoResize && autoResize() }, 0)
+                  }}
+                  style={{ display: 'block', width: '100%', textAlign: 'left', background: 'transparent', border: 'none', cursor: 'pointer', padding: '8px 12px', fontSize: 13, color: 'rgb(212 212 216)' }}
+                  className="hover:bg-zinc-800 transition-colors focus:outline-none"
+                >
+                  {p.length > 60 ? p.slice(0, 59) + '…' : p}
+                </button>
+              ))}
             </div>
-          )}
-        </div>
+          </div>
+        )
+      })()}
 
-        <div className="send-actions">
-          <button
-            className="icon-btn"
-            title="Anexar arquivo (ou Ctrl+V para colar imagem)"
-            onClick={() => fileInputRef.current && fileInputRef.current.click()}
-          >
-            {stagedFiles.some(f => f.loading) ? '⏳' : '📎'}
-          </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            multiple
-            accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.bmp,.md,.txt,.csv,.json,.py,.js,.ts,.html,.css"
-            style={{ display: 'none' }}
-            onChange={uploadFile}
-          />
+      {/* ── Compositor novo design ── */}
+      <div className="px-3 pb-3" style={{ maxWidth: 768, margin: '0 auto', width: '100%' }}>
+        <div
+          className="rounded-xl px-3 py-2 transition-colors"
+          style={{
+            border: '1px solid rgb(63 63 70)',
+            background: 'rgb(24 24 27)',
+          }}
+          onFocus={e => e.currentTarget.style.borderColor = 'rgb(82 82 91)'}
+          onBlur={e => e.currentTarget.style.borderColor = 'rgb(63 63 70)'}
+        >
+          {/* Textarea */}
+          <div style={{ position: 'relative' }}>
+            <textarea
+              ref={textareaRef}
+              id="entry"
+              rows={2}
+              autoComplete="off"
+              value={text}
+              onFocus={onInputFocus}
+              onChange={e => {
+                const val = e.target.value
+                if (voiceActive) textBeforeVoice.current = val
+                setText(val)
+                autoResize()
+                // Slash command: abre dropdown quando texto começa com /
+                setSlashOpen(val.startsWith('/') && val.length >= 1)
+              }}
+              onKeyDown={e => {
+                if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
+                  e.preventDefault()
+                  if (voiceActive) stopVoice()
+                  sendMsg()
+                }
+              }}
+              style={{
+                width: '100%',
+                resize: 'none',
+                background: 'transparent',
+                border: 'none',
+                outline: 'none',
+                fontSize: 14,
+                lineHeight: 1.6,
+                color: 'rgb(228 228 231)',
+                fontFamily: 'inherit',
+                padding: 0,
+                maxHeight: 160,
+                overflowY: 'auto',
+              }}
+              placeholder={
+                voiceActive ? '🎤 gravando...'
+                  : voiceTranscribing ? '⏳ transcrevendo...'
+                  : busy ? 'escreva para enfileirar...'
+                  : 'Pergunte alguma coisa'
+              }
+            />
+          </div>
 
-          <div className="send-actions-right">
+          {/* Linha de ações */}
+          <div className="flex items-center gap-2 pt-1">
+            {/* Anexar arquivo */}
+            <button
+              title="Anexar arquivo (ou Ctrl+V para colar imagem)"
+              onClick={() => fileInputRef.current && fileInputRef.current.click()}
+              style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'rgb(113 113 122)', padding: '3px', display: 'flex', alignItems: 'center' }}
+              className="hover:text-zinc-300 transition-colors focus:outline-none"
+            >
+              {stagedFiles.some(f => f.loading) ? <span style={{ fontSize: 15 }}>⏳</span> : <Paperclip size={16} />}
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              multiple
+              accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.bmp,.md,.txt,.csv,.json,.py,.js,.ts,.html,.css"
+              style={{ display: 'none' }}
+              onChange={uploadFile}
+            />
+
+            {/* Abrir terminal */}
+            <button
+              onClick={() => openTerminal(activeKey)}
+              title="Abrir terminal do projeto"
+              disabled={!activeKey}
+              className="hover:text-zinc-300 transition-colors focus:outline-none"
+              style={{ background: 'transparent', border: 'none', cursor: activeKey ? 'pointer' : 'default', color: 'rgb(113 113 122)', padding: '3px', display: 'flex', alignItems: 'center', opacity: activeKey ? 1 : 0.4 }}
+            >
+              <TerminalIcon size={16} />
+            </button>
+
+            {/* Enfileirar prompt */}
             {canEnqueue && (
               <button
-                className="enqueue-btn"
                 onClick={enqueue}
-                title="Salvar na fila (enviar depois)"
+                title="Enfileirar (enviar depois)"
+                className="hover:text-zinc-300 transition-colors focus:outline-none"
+                style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'rgb(113 113 122)', padding: '3px', display: 'flex', alignItems: 'center' }}
               >
-                +
+                <ListPlus size={16} />
               </button>
             )}
 
+            {/* Voz */}
             {MEDIA_RECORDER_SUPPORTED && (
               <button
-                className={'mic-btn' + (voiceActive ? ' mic-btn--active' : '') + (voiceTranscribing ? ' mic-btn--transcribing' : '')}
                 onClick={toggleVoice}
                 disabled={voiceTranscribing}
                 title={voiceActive ? 'Parar e transcrever' : voiceTranscribing ? 'Transcrevendo...' : 'Gravar voz'}
                 type="button"
+                className="hover:text-zinc-300 transition-colors focus:outline-none"
+                style={{
+                  background: 'transparent', border: 'none', cursor: 'pointer', padding: '3px', fontSize: 14,
+                  color: voiceActive ? 'rgb(52 211 153)' : 'rgb(113 113 122)',
+                }}
               >
                 {voiceTranscribing ? '⏳' : voiceActive ? '⏹' : '🎤'}
               </button>
             )}
 
+            {/* Melhorar prompt */}
             {text.trim().length > 0 && (
               <button
-                className={'improve-btn' + (improving ? ' improve-btn--loading' : '')}
                 onClick={improvePrompt}
                 disabled={improving}
-                title="Melhorar prompt com IA (Claude Haiku)"
+                title="Melhorar prompt com IA"
                 type="button"
+                className="hover:text-zinc-300 transition-colors focus:outline-none"
+                style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'rgb(113 113 122)', padding: '3px', fontSize: 14 }}
               >
-                {improving ? '⏳' : '✨'}
+                {improving ? '⏳' : <Sparkles size={16} />}
               </button>
             )}
 
+            {/* Estimativa de tokens */}
+            {estTokens > 0 && (
+              <span style={{ fontSize: 11, color: 'rgb(82 82 91)', marginLeft: 4 }}>
+                ~{estTokens.toLocaleString()} tok
+              </span>
+            )}
+
+            <div style={{ flex: 1 }} />
+
+            {/* Botão enviar */}
             <button
-              className="send-btn"
               onClick={() => { if (voiceActive) stopVoice(); sendMsg() }}
-              disabled={busy || (activeTab && !activeTab.path)}
-              title={
-                activeTab && !activeTab.path
-                  ? 'Aguardando aba carregar...'
-                  : withShortcut('Enviar', 'send')
-              }
+              disabled={!canSend && !busy}
+              title={!activeTab?.path ? 'Aguardando aba carregar...' : withShortcut('Enviar', 'send')}
+              className="flex items-center justify-center rounded-lg transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
+              style={{
+                width: 30, height: 30, flexShrink: 0, border: 'none', cursor: text.trim() ? 'pointer' : 'default',
+                background: text.trim() ? 'rgb(234 88 12)' : 'rgb(39 39 42)',
+                color: text.trim() ? 'white' : 'rgb(113 113 122)',
+              }}
             >
-              {busy ? '…' : (activeTab && !activeTab.path) ? '⏳' : '↑'}
+              {busy ? <span style={{ fontSize: 14 }}>…</span> : !activeTab?.path ? <span style={{ fontSize: 12 }}>⏳</span> : <ArrowUp size={15} />}
             </button>
           </div>
         </div>
@@ -543,15 +639,6 @@ export default function InputBar() {
         >
           {voiceError || improveError}
           <span className="voice-error-close">✕</span>
-        </div>
-      )}
-
-      {estTokens > 0 && (
-        <div className="tok-estimate">
-          ~{estTokens.toLocaleString()} tok
-          {estCost >= 0.0001 && (
-            <span style={{ marginLeft: '6px', opacity: 0.6 }}>(~${estCost.toFixed(4)})</span>
-          )}
         </div>
       )}
     </div>

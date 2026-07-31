@@ -39,7 +39,10 @@
     "docker compose up -d",
     "npm run dev",
     "cd frontend && npm run dev",
-    "fly deploy"
+    "fly deploy",
+    "docker compose up -d",
+    "npm run dev",
+    "cd frontend && npm run dev"
   ],
   "c:\\users\\mlute\\pycharmprojects\\notion": [
     "npm run dev"

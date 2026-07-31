@@ -17,11 +17,18 @@
   },
   "c:\\users\\mlute\\gerenciar_claude_no_iphone::68da31a65397": {
     "active": true,
-    "stage": "criando_plano",
+    "stage": "finalizado",
     "suggestions": [],
     "awaitingAdvance": false,
     "summaryFirst": false,
-    "kickoffDone": true
+    "kickoffDone": true,
+    "stagesCompleted": [
+      "criando_plano",
+      "implementando",
+      "testando",
+      "sugerindo",
+      "melhorias"
+    ]
   },
   "c:\\users\\mlute\\gerenciar_claude_no_iphone::a8381607b83c": {
     "active": true,
@@ -75,13 +82,18 @@
   },
   "c:\\users\\mlute\\gerenciar_claude_no_iphone::3ef0349257f5": {
     "active": true,
-    "stage": "criando_plano",
+    "stage": "melhorias",
     "suggestions": [],
     "awaitingAdvance": false,
     "summaryFirst": false,
     "kickoffDone": true,
     "startedAt": 1785514139306,
-    "stagesCompleted": [],
+    "stagesCompleted": [
+      "criando_plano",
+      "implementando",
+      "testando",
+      "sugerindo"
+    ],
     "task": ""
   }
 }

@@ -1,3 +1,5 @@
+@import "tailwindcss";
+
 /* ── Reset & Tokens ─────────────────────────────────────────────────────── */
 #root {
   height: var(--app-height, 100%);
@@ -7,23 +9,23 @@
 
 :root {
   --msg-font-size: 15px;   /* configurável via slider nas Settings */
-  --bg: #0d0f17;
-  --card: #161a26;
-  --card2: #1e2235;
+  --bg:    #09090b;   /* zinc-950 */
+  --card:  #18181b;   /* zinc-900 */
+  --card2: #27272a;   /* zinc-800 */
   --fg: #e4e7f0;
-  --muted: #7a7f96;
+  --muted: #71717a;   /* zinc-500 */
   --blue: #3b82f6;
   --blue-dim: #1e3a5f;
   --green: #22c55e;
   --green-dim: #14532d;
   --red: #ef4444;
   --red-dim: #450a0a;
-  --gray: #2a2f3f;
-  --gray2: #363c4f;
+  --gray:  #3f3f46;   /* zinc-700 */
+  --gray2: #52525b;   /* zinc-600 */
   --amber: #f59e0b;
   --amber-dim: #451a03;
   --purple: #7c3aed;
-  --border: rgba(255,255,255,.07);
+  --border: rgba(255,255,255,.06);
   --radius: 16px;
   --radius-sm: 10px;
   --shadow: 0 2px 12px rgba(0,0,0,.4);
@@ -113,6 +115,7 @@ button:disabled:active { transform: none; }
 .scr.on {
   display: flex;
   flex: 1;
+  background: var(--bg);
 }
 
 /* ── Top bar ─────────────────────────────────────────────────────────────── */
@@ -3948,3 +3951,52 @@ a.menu-item {
   line-height: 1;
 }
 .server-up-dismiss:hover { opacity: 1; }
+
+/* ── Typing cursor (streaming) ───────────────────────────────────────────── */
+@keyframes blink-cursor { 0%, 100% { opacity: 1; } 50% { opacity: 0; } }
+.typing-cursor {
+  display: inline-block;
+  width: 2px;
+  height: 1em;
+  background: rgb(234 88 12);
+  margin-left: 2px;
+  vertical-align: text-bottom;
+  border-radius: 1px;
+  animation: blink-cursor 1s step-end infinite;
+}
+
+/* ── Prompt History Panel ────────────────────────────────────────────────── */
+.prompt-history-panel {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+}
+.prompt-history-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(0,0,0,0.6);
+}
+.prompt-history-sheet {
+  position: relative;
+  width: 100%;
+  max-width: 640px;
+  max-height: 70vh;
+  background: rgb(24 24 27);
+  border: 1px solid rgb(39 39 42);
+  border-radius: 16px 16px 0 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  z-index: 1;
+}
+@media (min-width: 640px) {
+  .prompt-history-sheet {
+    border-radius: 16px;
+    margin: auto;
+    max-height: 80vh;
+  }
+  .prompt-history-panel { align-items: center; }
+}

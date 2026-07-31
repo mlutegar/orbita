@@ -9,7 +9,7 @@ import { copyToClipboard } from '../../utils/clipboard'
  * Quando nenhuma porta é encontrada, mostra botão "+ porta" para entrada manual.
  */
 
-function PortOpenModal({ port, tsIp, lanIp, onClose }) {
+export function PortOpenModal({ port, tsIp, lanIp, onClose }) {
   const ref = useRef(null)
   const [copied, setCopied] = useState(false)
 
