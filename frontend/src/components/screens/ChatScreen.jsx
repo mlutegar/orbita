@@ -17,6 +17,8 @@ import FilePreviewModal from '../chat/FilePreviewModal'
 import SessionFilesPanel from '../chat/SessionFilesPanel'
 import PipelineStatusBar from '../chat/PipelineStatusBar'
 import SuggestionsPanel from '../chat/SuggestionsPanel'
+import TestModePanel from '../chat/TestModePanel'
+import PipelineKickoffPanel from '../chat/PipelineKickoffPanel'
 import PromptJumpPanel from '../chat/PromptJumpPanel'
 import { parseSuggestions } from '../../utils/parseSuggestions'
 import { uploadWithProgress, registerUpload, finishUpload } from '../../utils/uploads'
@@ -38,6 +40,8 @@ export default function ChatScreen({ active }) {
   const [editingUrl, setEditingUrl] = useState(false)
   const [urlDraft, setUrlDraft] = useState('')
   const [modeOpen, setModeOpen] = useState(false)
+  const [planConfirmOpen, setPlanConfirmOpen] = useState(false)
+  const [planPoints, setPlanPoints] = useState([])
   const modeSwipe = useSwipeClose(() => setModeOpen(false))
   const [moreOpen, setMoreOpen] = useState(false)
   const moreSwipe = useSwipeClose(() => setMoreOpen(false))
@@ -113,6 +117,21 @@ export default function ChatScreen({ active }) {
     }
   }, [pipeline?.active, activeKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // ── Feature 7: sincronizar tag da aba com estágio do pipeline ────────────
+  const PIPELINE_TAG_MAP = {
+    criando_plano: 'planejando',
+    implementando:  'implementando',
+    testando:       'testando',
+    sugerindo:      'pensando melhorias',
+    melhorias:      'melhorando',
+    finalizado:     'finalizado',
+  }
+  useEffect(() => {
+    if (!pipeline?.active || !pipeline.stage || !activeKey) return
+    const tag = PIPELINE_TAG_MAP[pipeline.stage]
+    if (tag) api('/api/tag', { key: activeKey, tag }).catch(() => {})
+  }, [pipeline?.stage, activeKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // ── Pipeline: auto-avançar stages automáticos quando Claude termina ─────
   useEffect(() => {
     if (!pipeline?.awaitingAdvance || !activeKey) return
@@ -120,9 +139,8 @@ export default function ChatScreen({ active }) {
     const key = activeKey
 
     if (stage === 'implementando') {
-      // Auto: vai para sugerindo e envia prompt
-      dispatch({ type: 'PIPELINE_SET_STAGE', key, stage: 'sugerindo' })
-      api('/api/send', { key, text: 'Sugere melhorias?' })
+      // Auto: vai para modo de teste — aguarda o usuário verificar
+      dispatch({ type: 'PIPELINE_SET_STAGE', key, stage: 'testando' })
     }
     if (stage === 'sugerindo') {
       // Auto: parseia sugestões e vai para melhorias
@@ -133,12 +151,22 @@ export default function ChatScreen({ active }) {
     if (stage === 'finalizado') {
       dispatch({ type: 'PIPELINE_SET_AWAITING', key, value: false })
     }
-    // 'criando_plano' e 'melhorias': aguardam ação do usuário
+    // 'criando_plano', 'testando' e 'melhorias': aguardam ação do usuário
   }, [pipeline?.awaitingAdvance, pipeline?.stage]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Pipeline: funções de controle ───────────────────────────────────────
+  // Feature 2: pede confirmação antes de implementar, mostrando pontos do plano
+  function requestAdvanceToPipeline() {
+    if (!activeKey) return
+    const items = activeTab?.items || []
+    const points = parseSuggestions(items)
+    setPlanPoints(points.length > 0 ? points : [])
+    setPlanConfirmOpen(true)
+  }
+
   function advanceToPipeline() {
     if (!activeKey) return
+    setPlanConfirmOpen(false)
     dispatch({ type: 'PIPELINE_SET_STAGE', key: activeKey, stage: 'implementando' })
     api('/api/plan', { key: activeKey, on: false })
     api('/api/send', { key: activeKey, text: 'Implemente' })
@@ -172,6 +200,37 @@ export default function ChatScreen({ active }) {
     if (!activeKey) return
     dispatch({ type: 'PIPELINE_SET_STAGE', key: activeKey, stage: 'finalizado' })
     api('/api/send', { key: activeKey, text: 'Finalizado, dê commit em tudo e dê push' })
+  }
+
+  // Feature 3: reconhecer retomada de pipeline ativo
+  function acknowledgeResume() {
+    if (!activeKey) return
+    dispatch({ type: 'PIPELINE_RESUME_ACKNOWLEDGED', key: activeKey })
+  }
+
+  function pipelineTestSuccess() {
+    if (!activeKey) return
+    dispatch({ type: 'PIPELINE_SET_STAGE', key: activeKey, stage: 'sugerindo' })
+    api('/api/send', { key: activeKey, text: 'Sugere melhorias?' })
+  }
+
+  function pipelineTestFailure(feedback) {
+    if (!activeKey) return
+    // Recupera a tarefa original (primeiro prompt do usuário na conversa)
+    const items = activeTab?.items || []
+    const firstUser = items.find(it => it.type === 'user')
+    const originalTask = firstUser?.text || ''
+    // Volta para criando_plano e reativa plan mode
+    dispatch({ type: 'PIPELINE_SET_STAGE', key: activeKey, stage: 'criando_plano' })
+    dispatch({ type: 'SET_PLAN', key: activeKey, on: true })
+    api('/api/plan', { key: activeKey, on: true })
+    const enriched = [
+      'A implementação anterior não funcionou corretamente.',
+      originalTask ? `\nTarefa original: ${originalTask}` : '',
+      feedback ? `\nProblema encontrado: ${feedback}` : '',
+      '\n\nRevise o plano e proponha uma correção.',
+    ].join('')
+    api('/api/send', { key: activeKey, text: enriched })
   }
 
   // Ctrl+V paste image
@@ -259,8 +318,9 @@ export default function ChatScreen({ active }) {
     <div
       className={'scr' + (active ? ' on' : '')}
       id="chat"
-
+      style={{ position: 'relative' }}
     >
+      <PipelineKickoffPanel />
       {/* ── Top bar ───────────────────────────────────────────────────── */}
       <div className="top">
         {editingUrl ? (
@@ -493,6 +553,55 @@ export default function ChatScreen({ active }) {
 
       {/* Menu unificado (☰) agora vive em GlobalMenu.jsx — inclui as ações da aba. */}
 
+      {/* ── Feature 2: Confirmação antes de implementar ──────────────────── */}
+      {planConfirmOpen && (
+        <div className="menu-overlay" onClick={() => setPlanConfirmOpen(false)}>
+          <div className="menu-sheet" onClick={e => e.stopPropagation()}>
+            <div className="menu-handle" />
+            <div className="menu-section-title" style={{ textAlign: 'center', fontSize: '14px' }}>
+              ⚙️ Confirmar implementação
+            </div>
+            {planPoints.length > 0 ? (
+              <div style={{ padding: '8px 16px 4px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '4px' }}>
+                  Pontos do plano detectados:
+                </div>
+                {planPoints.slice(0, 8).map((p, i) => (
+                  <div key={i} style={{
+                    fontSize: '12px', color: 'var(--fg)',
+                    padding: '6px 10px', background: 'rgba(255,255,255,0.05)',
+                    borderRadius: '6px', borderLeft: '3px solid #7c3aed',
+                    lineHeight: 1.4,
+                  }}>
+                    {p.text}
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div style={{ padding: '8px 16px', fontSize: '12px', color: 'var(--muted)' }}>
+                O Claude vai implementar o plano acima.
+              </div>
+            )}
+            <div style={{ padding: '12px 16px', display: 'flex', gap: '8px' }}>
+              <button
+                className="menu-item"
+                onClick={() => setPlanConfirmOpen(false)}
+                style={{ flex: 1, textAlign: 'center', justifyContent: 'center' }}
+              >← Revisar plano</button>
+              <button
+                onClick={advanceToPipeline}
+                style={{
+                  flex: 1, padding: '12px 0', borderRadius: '10px',
+                  background: '#14532d', color: '#4ade80',
+                  border: '1px solid #16a34a', cursor: 'pointer',
+                  fontWeight: 700, fontSize: '13px', textAlign: 'center',
+                }}
+              >✅ Implementar agora</button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* ── Model picker sheet (Gemini) ────────────────────────────────── */}
       {modelPickerOpen && (
         <div className="menu-overlay" onClick={() => setModelPickerOpen(false)}>
@@ -526,12 +635,38 @@ export default function ChatScreen({ active }) {
         </div>
       )}
 
-      <PipelineStatusBar onAdvance={advanceToPipeline} onExit={exitPipeline} />
+      {/* Feature 3: banner de retomada de pipeline restaurado */}
+      {pipeline?.active && pipeline._restored && (
+        <div style={{
+          background: '#1e1b4b', borderBottom: '2px solid #6d28d9',
+          padding: '10px 16px', display: 'flex', alignItems: 'center', gap: '10px',
+          flexShrink: 0,
+        }}>
+          <span style={{ fontSize: '16px' }}>🔄</span>
+          <div style={{ flex: 1, fontSize: '12px', color: '#c4b5fd', lineHeight: 1.4 }}>
+            <strong>Pipeline ativo restaurado</strong> — etapa: <em>{pipeline.stage?.replace('_', ' ')}</em>
+            {pipeline.task ? ` · "${pipeline.task.slice(0, 50)}${pipeline.task.length > 50 ? '…' : ''}"` : ''}
+          </div>
+          <button onClick={acknowledgeResume} style={{
+            fontSize: '11px', padding: '4px 10px', borderRadius: '6px',
+            background: '#4c1d95', color: '#ddd6fe',
+            border: '1px solid #6d28d9', cursor: 'pointer', whiteSpace: 'nowrap',
+          }}>✓ Ok, continuar</button>
+          <button onClick={exitPipeline} style={{
+            fontSize: '11px', padding: '4px 10px', borderRadius: '6px',
+            background: 'rgba(255,255,255,0.06)', color: 'rgba(255,255,255,0.4)',
+            border: '1px solid rgba(255,255,255,0.12)', cursor: 'pointer',
+          }}>✕</button>
+        </div>
+      )}
+
+      <PipelineStatusBar onAdvance={advanceToPipeline} onAdvanceRequest={requestAdvanceToPipeline} onExit={exitPipeline} />
       <ProjectPortsBar />
       <PortConflictBanner />
       <SessionFilesPanel />
       <MessageLog ref={logRef} />
       <PermissionPanel />
+      <TestModePanel onSuccess={pipelineTestSuccess} onFailure={pipelineTestFailure} />
       <SuggestionsPanel
         onImplement={pipelineImplementSelected}
         onNextRound={pipelineNextRound}

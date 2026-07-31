@@ -4,12 +4,13 @@ import { useApp } from '../../context/AppContext'
 const STAGES = [
   { key: 'criando_plano', label: 'Criar Plano',          icon: '📋', bg: '#1e3a5f', color: '#93c5fd', border: '#3b82f6' },
   { key: 'implementando', label: 'Implementar',           icon: '⚙️', bg: '#431407', color: '#fdba74', border: '#ea580c' },
+  { key: 'testando',      label: 'Testar',                icon: '🧪', bg: '#1a1a2e', color: '#c084fc', border: '#7c3aed' },
   { key: 'sugerindo',     label: 'Sugerir Melhorias',     icon: '💡', bg: '#422006', color: '#fde68a', border: '#d97706' },
   { key: 'melhorias',     label: 'Impl. Melhorias',       icon: '✅', bg: '#2e1065', color: '#d8b4fe', border: '#7c3aed' },
   { key: 'finalizado',    label: 'Finalizar',             icon: '🎉', bg: '#052e16', color: '#86efac', border: '#16a34a' },
 ]
 
-export default function PipelineStatusBar({ onAdvance, onExit }) {
+export default function PipelineStatusBar({ onAdvance, onAdvanceRequest, onExit }) {
   const { state } = useApp()
   const { activeKey, tabs } = state
   const tab = activeKey ? tabs[activeKey] : null
@@ -40,10 +41,10 @@ export default function PipelineStatusBar({ onAdvance, onExit }) {
           </div>
         </div>
 
-        {/* Botão "Próxima Etapa" — só em criando_plano aguardando */}
+        {/* Botão "Implementar →" — só em criando_plano aguardando */}
         {pipeline.awaitingAdvance && pipeline.stage === 'criando_plano' && (
           <button
-            onClick={onAdvance}
+            onClick={onAdvanceRequest || onAdvance}
             style={{
               fontSize: '12px', fontWeight: 700,
               padding: '6px 12px', borderRadius: '8px',

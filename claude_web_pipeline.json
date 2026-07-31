@@ -1,0 +1,87 @@
+{
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::a797d36901e5": {
+    "active": true,
+    "stage": "testando",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true
+  },
+  "c:\\users\\mlute\\gerenciar_claude_no_iphone::e9914570f2b9": {
+    "active": true,
+    "stage": "criando_plano",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true
+  },
+  "c:\\users\\mlute\\gerenciar_claude_no_iphone::68da31a65397": {
+    "active": true,
+    "stage": "criando_plano",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true
+  },
+  "c:\\users\\mlute\\gerenciar_claude_no_iphone::a8381607b83c": {
+    "active": true,
+    "stage": "finalizado",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785512977453,
+    "stagesCompleted": [
+      "criando_plano",
+      "implementando",
+      "testando",
+      "sugerindo",
+      "melhorias"
+    ],
+    "task": ""
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::18577a7d5b92": {
+    "active": true,
+    "stage": "criando_plano",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785513994107,
+    "stagesCompleted": [],
+    "task": ""
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::9ae19425354d": {
+    "active": true,
+    "stage": "criando_plano",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": false,
+    "startedAt": 1785514044348,
+    "stagesCompleted": [],
+    "task": ""
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::110e9dc78536": {
+    "active": true,
+    "stage": "criando_plano",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": false,
+    "startedAt": 1785514130829,
+    "stagesCompleted": [],
+    "task": ""
+  },
+  "c:\\users\\mlute\\gerenciar_claude_no_iphone::3ef0349257f5": {
+    "active": true,
+    "stage": "criando_plano",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785514139306,
+    "stagesCompleted": [],
+    "task": ""
+  }
+}

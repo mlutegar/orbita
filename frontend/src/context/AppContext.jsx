@@ -129,7 +129,8 @@ const initialState = {
   backend: 'claude',
   claudeModel: 'claude-sonnet-4-5',
   geminiModel: 'gemini-2.0-flash',
-  pipelinePending: false,  // true quando usuário escolheu "Linha de Produção" antes de abrir projeto
+  pipelinePending: false,      // true quando usuário escolheu "Linha de Produção" antes de abrir projeto
+  pipelineSummaryFirst: false, // true quando usuário quer resumo do projeto antes de planejar
   // ── Grupos de abas (client-side, persistidos no localStorage) ──────────
   tabGroups: initTabGroups(),         // { [groupId]: { id, name, color } }
   tabGroupAssign: initTabGroupAssign(), // { [tabKey]: groupId }
@@ -477,7 +478,13 @@ function _reducer(state, action) {
         const resolvedModel = resolvedBackend === 'antigravity'
           ? (t.gemini_model || m.gemini_model || state.geminiModel)
           : (t.claude_model || m.claude_model || state.claudeModel)
-        newTabs[t.key] = { ...newTabs[t.key], path: t.path, name: t.name, items: t.items || [], busy: !!t.busy, weburl: t.weburl || null, ports: t.ports || [], planOn: !!t.plan, pipeline: newTabs[t.key].pipeline || defaultPipeline(), model: resolvedModel, backend: resolvedBackend, terms: { ...(newTabs[t.key].terms || {}), main: { lines: t.term || (newTabs[t.key].terms?.main?.lines) || [], running: !!t.term_running } }, termRunning: !!t.term_running }
+        // Restaura pipeline: usa o do servidor se o local estiver inativo
+        const localPipeline = newTabs[t.key].pipeline || defaultPipeline()
+        const serverPipeline = t.pipeline && t.pipeline.active
+          ? { ...t.pipeline, _source: 'server', _restored: true }
+          : null
+        const restoredPipeline = localPipeline.active ? localPipeline : (serverPipeline || localPipeline)
+        newTabs[t.key] = { ...newTabs[t.key], path: t.path, name: t.name, items: t.items || [], busy: !!t.busy, weburl: t.weburl || null, ports: t.ports || [], planOn: !!t.plan, pipeline: restoredPipeline, model: resolvedModel, backend: resolvedBackend, terms: { ...(newTabs[t.key].terms || {}), main: { lines: t.term || (newTabs[t.key].terms?.main?.lines) || [], running: !!t.term_running } }, termRunning: !!t.term_running }
         incoming[t.key] = true
       })
 
@@ -601,24 +608,52 @@ function _reducer(state, action) {
     case 'SET_PIPELINE_PENDING':
       return { ...state, pipelinePending: action.value }
 
+    case 'SET_PIPELINE_SUMMARY_FIRST':
+      return { ...state, pipelineSummaryFirst: action.value }
+
+    case 'PIPELINE_CLEAR_SUMMARY_FIRST': {
+      const tab = state.tabs[action.key]
+      if (!tab) return state
+      const pipeline = { ...tab.pipeline, summaryFirst: false }
+      return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, pipeline } } }
+    }
+
     case 'PIPELINE_SET_STAGE': {
       const tab = state.tabs[action.key]
       if (!tab) return state
-      const pipeline = { ...tab.pipeline, stage: action.stage, awaitingAdvance: false }
+      const prev = tab.pipeline?.stage
+      const stagesCompleted = prev && prev !== action.stage
+        ? [...new Set([...(tab.pipeline?.stagesCompleted || []), prev])]
+        : (tab.pipeline?.stagesCompleted || [])
+      const pipeline = { ...tab.pipeline, stage: action.stage, awaitingAdvance: false, stagesCompleted, _source: 'local' }
+      return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, pipeline } } }
+    }
+
+    case 'PIPELINE_SET_TASK': {
+      const tab = state.tabs[action.key]
+      if (!tab) return state
+      const pipeline = { ...tab.pipeline, task: action.task, _source: 'local' }
+      return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, pipeline } } }
+    }
+
+    case 'PIPELINE_RESUME_ACKNOWLEDGED': {
+      const tab = state.tabs[action.key]
+      if (!tab) return state
+      const pipeline = { ...tab.pipeline, _restored: false }
       return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, pipeline } } }
     }
 
     case 'PIPELINE_SET_AWAITING': {
       const tab = state.tabs[action.key]
       if (!tab) return state
-      const pipeline = { ...tab.pipeline, awaitingAdvance: action.value }
+      const pipeline = { ...tab.pipeline, awaitingAdvance: action.value, _source: 'local' }
       return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, pipeline } } }
     }
 
     case 'PIPELINE_SET_SUGGESTIONS': {
       const tab = state.tabs[action.key]
       if (!tab) return state
-      const pipeline = { ...tab.pipeline, suggestions: action.suggestions }
+      const pipeline = { ...tab.pipeline, suggestions: action.suggestions, _source: 'local' }
       return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, pipeline } } }
     }
 
@@ -628,14 +663,34 @@ function _reducer(state, action) {
       const suggestions = (tab.pipeline?.suggestions || []).map(s =>
         s.id === action.id ? { ...s, selected: !s.selected } : s
       )
-      const pipeline = { ...tab.pipeline, suggestions }
+      const pipeline = { ...tab.pipeline, suggestions, _source: 'local' }
       return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, pipeline } } }
     }
 
     case 'PIPELINE_EXIT': {
       const tab = state.tabs[action.key]
       if (!tab) return state
-      return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, pipeline: defaultPipeline() } } }
+      const pipeline = { ...defaultPipeline(), _source: 'local' }
+      return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, pipeline } } }
+    }
+
+    case 'PIPELINE_KICKOFF_DONE': {
+      const tab = state.tabs[action.key]
+      if (!tab) return state
+      const pipeline = { ...tab.pipeline, kickoffDone: true, _source: 'local' }
+      return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, pipeline } } }
+    }
+
+    case 'PIPELINE_SYNC': {
+      // Recebido via broadcast do servidor (outro dispositivo alterou o pipeline)
+      const tab = state.tabs[action.key]
+      if (!tab) return state
+      const incoming = action.pipeline
+      // Se o outro dispositivo já fez kickoff, não perguntar de novo neste dispositivo
+      const pipeline = incoming && incoming.active
+        ? { ...incoming, kickoffDone: incoming.kickoffDone ?? true, _source: 'server' }
+        : { ...defaultPipeline(), _source: 'server' }
+      return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, pipeline } } }
     }
 
     case 'HANDLE_EVENT': {
@@ -651,6 +706,9 @@ function _reducer(state, action) {
           if (sug) next.tagSuggest = sug
         }
         return next
+      }
+      if (m.type === 'pipeline') {
+        return _reducer(state, { type: 'PIPELINE_SYNC', key: m.key, pipeline: m.pipeline })
       }
       if (m.type === 'usage') return { ...state, usageData: { ...state.usageData, ...m } }
       if (m.type === 'model_changed') return { ...state, geminiModel: m.model }
@@ -778,9 +836,11 @@ function _reducer(state, action) {
           // pipeline: preserva estado client-side; se pipelinePending, inicializa pipeline ativo
           let pipeline = existingTab.pipeline || defaultPipeline()
           let pipelinePending = state.pipelinePending
+          let pipelineSummaryFirst = state.pipelineSummaryFirst
           if (state.pipelinePending) {
-            pipeline = { active: true, stage: 'criando_plano', suggestions: [], awaitingAdvance: false }
+            pipeline = { active: true, stage: 'criando_plano', suggestions: [], awaitingAdvance: false, summaryFirst: state.pipelineSummaryFirst, kickoffDone: false, startedAt: Date.now(), stagesCompleted: [], task: '', _source: 'local' }
             pipelinePending = false
+            pipelineSummaryFirst = false
           }
           const updated = { ...existingTab, path: m.path || existingTab.path, name: m.name || existingTab.name, items: m.items || [], busy: !!m.busy, weburl: m.weburl || null, ports: m.ports || existingTab.ports || [], planOn, sessionFiles: [], currentTool: null, projectQuickPrompts: m.project_quick_prompts || [], pipeline, terms: { ...(existingTab.terms || {}), main: { lines: m.term || existingTab.terms?.main?.lines || [], running: m.term_running !== undefined ? !!m.term_running : !!(existingTab.terms?.main?.running) } }, termRunning: m.term_running !== undefined ? !!m.term_running : (existingTab.termRunning || false) }
           newTabs[key] = updated
@@ -800,7 +860,7 @@ function _reducer(state, action) {
             tabGroupAssign2 = { ...tabGroupAssign2, [key]: state.pendingNewGroupId }
             pendingNewGroupId = null
           }
-          return { ...newState, tabs: newTabs, activeKey, screen, openingNew, pipelinePending, pendingNewGroupId, tabGroupAssign: tabGroupAssign2 }
+          return { ...newState, tabs: newTabs, activeKey, screen, openingNew, pipelinePending, pipelineSummaryFirst, pendingNewGroupId, tabGroupAssign: tabGroupAssign2 }
         }
 
         case 'closed': {
@@ -962,6 +1022,23 @@ export function AppProvider({ children }) {
   useEffect(() => {
     try { localStorage.setItem('recentlyClosed', JSON.stringify(state.recentlyClosed || [])) } catch {}
   }, [state.recentlyClosed])
+
+  // Sincroniza pipeline da aba ativa com o servidor sempre que mudar localmente.
+  // Debounce de 300ms para não disparar a cada keystroke.
+  const pipelinePushTimer = useRef(null)
+  useEffect(() => {
+    const key = state.activeKey
+    if (!key) return
+    const pipeline = state.tabs[key]?.pipeline
+    if (!pipeline || pipeline._source !== 'local') return
+    if (pipelinePushTimer.current) clearTimeout(pipelinePushTimer.current)
+    pipelinePushTimer.current = setTimeout(() => {
+      // eslint-disable-next-line no-unused-vars
+      const { _source: _s, ...pipelineToSend } = pipeline  // remove campo interno
+      api('/api/pipeline', { key, pipeline: pipelineToSend }).catch(() => {})
+    }, 300)
+    return () => { if (pipelinePushTimer.current) clearTimeout(pipelinePushTimer.current) }
+  }, [state.activeKey, state.tabs]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Sincroniza a organização (grupos + ordem das abas + aba ativa) com o servidor,
   // para o celular ver o que foi organizado no PC. Só empurra quando a última

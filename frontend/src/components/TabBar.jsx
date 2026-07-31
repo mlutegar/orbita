@@ -74,6 +74,7 @@ export default function TabBar() {
     tabGroups = {}, tabGroupAssign = {}, tabGroupOrder = [], collapsedGroups = [],
     tabTags = {}, tagFilters = {}, recentlyClosed = [], focusMode = false,
   } = state
+  const [newTabSheetOpen, setNewTabSheetOpen] = useState(false)
 
   async function reopenLastClosed() {
     const last = recentlyClosed[0]
@@ -349,9 +350,11 @@ export default function TabBar() {
     dispatch({ type: 'SWITCH_TAB', key })
   }
 
-  function newTab() {
+  function newTab(pipeline = false) {
+    if (pipeline) dispatch({ type: 'SET_PIPELINE_PENDING', value: true })
     dispatch({ type: 'SET_OPENING_NEW', value: true })
     dispatch({ type: 'SET_SCREEN', screen: 'picker' })
+    setNewTabSheetOpen(false)
   }
 
   // ── Sufixo "(2)" para abas do mesmo projeto ─────────────────────────────
@@ -1033,7 +1036,22 @@ export default function TabBar() {
             ↩ {(recentlyClosed[0]?.name || 'aba fechada').slice(0, 20)}
           </button>
         )}
-        <button className="tadd" title="Nova aba" onClick={newTab}>＋</button>
+        <button className="tadd" title="Nova aba" onClick={() => setNewTabSheetOpen(true)}>＋</button>
+        {newTabSheetOpen && (
+          <div className="menu-overlay" onClick={() => setNewTabSheetOpen(false)}>
+            <div className="menu-sheet" onClick={e => e.stopPropagation()}>
+              <div className="menu-handle" />
+              <div className="menu-section-title">Abrir novo projeto como…</div>
+              <button className="menu-item" onClick={() => newTab(false)}>
+                🗨️ Modo Normal
+              </button>
+              <button className="menu-item" onClick={() => newTab(true)}
+                style={{ color: '#d8b4fe' }}>
+                🏭 Linha de Produção
+              </button>
+            </div>
+          </div>
+        )}
         <button
           className={`tadd${sortByStatus ? ' tadd-on' : ''}`}
           title={sortByStatus ? 'Ordenação por status: LIGADA' : 'Ordenar abas por status'}

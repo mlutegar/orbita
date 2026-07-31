@@ -68,7 +68,7 @@ export default function HomeScreen({ active }) {
           <span style={{ fontSize: '22px' }}>🏭</span>
           <span style={{ fontSize: '17px', fontWeight: 700, color: '#d8b4fe' }}>Linha de Produção</span>
           <span style={{ fontSize: '12px', color: '#c084fc', opacity: 0.8, lineHeight: 1.4 }}>
-            Fluxo guiado: Plano → Implementar → Melhorias → Commit/Push
+            Fluxo guiado: Plano → Implementar → Testar → Melhorias → Commit/Push
           </span>
         </button>
 

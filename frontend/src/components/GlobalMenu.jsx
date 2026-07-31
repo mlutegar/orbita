@@ -130,6 +130,11 @@ export default function GlobalMenu() {
         {/* ── Navegação ───────────────────────────────────────── */}
         <div className="menu-section-title">Ir para</div>
         <button className={cls('picker')} role="menuitem" onClick={() => go('picker')}>📂 Projetos</button>
+        <button className="menu-item" role="menuitem" onClick={() => {
+          close()
+          dispatch({ type: 'SET_PIPELINE_PENDING', value: true })
+          dispatch({ type: 'SET_SCREEN', screen: 'picker' })
+        }}>🏭 Linha de Produção</button>
         <button className={cls('session_history')} role="menuitem" onClick={() => go('session_history')}>📚 Sessões anteriores</button>
         <button className={cls('prompt_history')} role="menuitem" onClick={() => go('prompt_history')}>📜 Histórico de prompts</button>
 

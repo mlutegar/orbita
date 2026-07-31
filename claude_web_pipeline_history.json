@@ -1,0 +1,16 @@
+[
+  {
+    "key": "c:\\users\\mlute\\gerenciar_claude_no_iphone::a8381607b83c",
+    "project": "gerenciar_claude_no_iphone",
+    "task": "",
+    "started_at": 1785512977453,
+    "finished_at": 1785514476728,
+    "stages": [
+      "criando_plano",
+      "implementando",
+      "testando",
+      "sugerindo",
+      "melhorias"
+    ]
+  }
+]

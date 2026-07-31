@@ -301,6 +301,8 @@ PROJECT_NOTES_FILE = os.path.join(_HERE, "claude_web_project_notes.json")
 SESSION_META_FILE = os.path.join(_HERE, "claude_web_session_meta.json")
 TERM_OUTPUT_FILE  = os.path.join(_HERE, "claude_web_term_output.json")
 TERM_HIST_FILE    = os.path.join(_HERE, "claude_web_term_history.json")
+PIPELINE_FILE         = os.path.join(_HERE, "claude_web_pipeline.json")
+PIPELINE_HISTORY_FILE = os.path.join(_HERE, "claude_web_pipeline_history.json")
 MAX_RECENTS = 30
 MAX_TRANSCRIPT_ITEMS = 200   # maximo de itens salvos por projeto
 CONTEXT_REPLAY_TURNS = 10   # pares user/assistant repassados ao Claude ao reiniciar sessao
@@ -628,6 +630,52 @@ def save_tags(tags):
         _atomic_write_json(TAGS_FILE, tags)
     except Exception:
         pass
+
+
+# ── Pipeline de produção por aba (sincronizado entre dispositivos) ───────────
+
+def load_pipeline():
+    """Carrega o estado do pipeline por aba (compartilhado entre dispositivos)."""
+    try:
+        with open(PIPELINE_FILE, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        if isinstance(raw, dict):
+            return raw
+        return {}
+    except Exception:
+        return {}
+
+
+def save_pipeline(pipelines):
+    try:
+        _atomic_write_json(PIPELINE_FILE, pipelines)
+    except Exception:
+        pass
+
+
+# ── Histórico de pipelines concluídos ───────────────────────────────────────
+
+def load_pipeline_history():
+    try:
+        with open(PIPELINE_HISTORY_FILE, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        return raw if isinstance(raw, list) else []
+    except Exception:
+        return []
+
+
+def save_pipeline_history(history):
+    try:
+        _atomic_write_json(PIPELINE_HISTORY_FILE, history)
+    except Exception:
+        pass
+
+
+def add_pipeline_history(entry):
+    history = load_pipeline_history()
+    history.insert(0, entry)
+    history = history[:200]  # mantém os 200 mais recentes
+    save_pipeline_history(history)
 
 
 # ── Portas detectadas por projeto ───────────────────────────────────────────
@@ -1026,6 +1074,7 @@ class State:
         self.project_notes = load_project_notes()  # norm(path) -> {notes, shortcuts}
         self.labels = load_labels()           # key(cwd) -> nome customizado do projeto
         self.recents = load_recents()
+        self.pipelines = load_pipeline()      # key -> estado do pipeline (compartilhado entre dispositivos)
         self._prune_tags()                    # remove status de projetos que nao existem mais
         self.usage = load_usage()  # historico total em disco
         self.session_usd = 0.0     # gasto nesta execucao do servidor (zera ao reiniciar)
@@ -2618,6 +2667,7 @@ async def api_events(request):
                         "plan": key in S.plan_tabs,
                         "term": S.term_output.get(_tkey(key, "main"), []),
                         "term_running": _tkey(key, "main") in S.term_procs,
+                        "pipeline": S.pipelines.get(key),
                     })
                 hello_payload = json.dumps({"type": "hello", "tabs": tabs,
                                            "auto": S.auto_on,
@@ -2750,6 +2800,66 @@ async def api_tag_set(request):
     save_tags(S.tags)
     broadcast({"type": "tag", "key": key, "tag": tag or None})
     return JSONResponse({"ok": True})
+
+
+async def api_pipeline_set(request):
+    """Persiste e sincroniza o estado do pipeline entre dispositivos."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    if not key:
+        return JSONResponse({"error": "key obrigatorio"}, status_code=400)
+    pipeline = body.get("pipeline")
+    if pipeline is None:
+        return JSONResponse({"error": "pipeline obrigatorio"}, status_code=400)
+    # Remove campos internos do cliente antes de salvar
+    if isinstance(pipeline, dict):
+        pipeline = {k: v for k, v in pipeline.items() if not k.startswith("_")}
+
+    prev = S.pipelines.get(key, {})
+    prev_stage = prev.get("stage") if prev else None
+    new_stage = pipeline.get("stage") if pipeline else None
+
+    if pipeline and pipeline.get("active"):
+        S.pipelines[key] = pipeline
+    else:
+        S.pipelines.pop(key, None)
+    save_pipeline(S.pipelines)
+    broadcast({"type": "pipeline", "key": key, "pipeline": pipeline if (pipeline and pipeline.get("active")) else None})
+
+    # Feature 8: ntfy quando implementação conclui e entra em modo de teste
+    if new_stage == "testando" and prev_stage != "testando" and NTFY_TOPIC:
+        tab_name = proj_name_for_key(key) if key in S.paths else key.split("::")[-2].split("/")[-1] if "::" in key else key
+        asyncio.create_task(notify(
+            "🧪 Implementação concluída!",
+            f'[{tab_name}] Teste a implementação e confirme no app.',
+            tags="white_check_mark", priority="high"))
+
+    # Feature 5: salvar histórico quando pipeline finaliza
+    if new_stage == "finalizado" and prev_stage != "finalizado":
+        import time as _time
+        tab_name = proj_name_for_key(key) if key in S.paths else key.split("::")[-2].split("/")[-1] if "::" in key else key
+        entry = {
+            "key": key,
+            "project": tab_name,
+            "task": pipeline.get("task", ""),
+            "started_at": pipeline.get("startedAt"),
+            "finished_at": int(_time.time() * 1000),
+            "stages": pipeline.get("stagesCompleted", []),
+        }
+        await asyncio.to_thread(add_pipeline_history, entry)
+        broadcast({"type": "pipeline_history_add", "entry": entry})
+
+    return JSONResponse({"ok": True})
+
+
+async def api_pipeline_history(request):
+    """Retorna o histórico de pipelines concluídos."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    history = await asyncio.to_thread(load_pipeline_history)
+    return JSONResponse({"history": history})
 
 
 async def api_config_get(request):
@@ -3849,6 +3959,8 @@ routes = [
     Route("/api/weburl", api_weburl_set, methods=["POST"]),
     Route("/api/groups", api_groups_set, methods=["POST"]),
     Route("/api/tag", api_tag_set, methods=["POST"]),
+    Route("/api/pipeline", api_pipeline_set, methods=["POST"]),
+    Route("/api/pipeline/history", api_pipeline_history, methods=["GET"]),
     Route("/api/prompt_history", api_prompt_history, methods=["GET"]),
     Route("/api/prompt_history/clear", api_prompt_history_clear, methods=["POST"]),
     Route("/api/ports", api_ports),
@@ -4134,11 +4246,20 @@ def _free_port(port):
 
 
 def main():
-    _free_port(PORT)
+    # Suporte a --port para rodar segunda instância de teste sem parar a principal.
+    # Ex.: python claude_web.py --port 8766
+    _port = PORT
+    if "--port" in sys.argv:
+        try:
+            _port = int(sys.argv[sys.argv.index("--port") + 1])
+        except (ValueError, IndexError):
+            pass
+
+    _free_port(_port)
     _maybe_build_frontend()
-    lan = f"http://{LAN_IP}:{PORT}/?t={TOKEN}"
-    local = f"http://127.0.0.1:{PORT}/?t={TOKEN}"
-    ts = f"http://{TS_IP}:{PORT}/?t={TOKEN}" if TS_IP else None
+    lan = f"http://{LAN_IP}:{_port}/?t={TOKEN}"
+    local = f"http://127.0.0.1:{_port}/?t={TOKEN}"
+    ts = f"http://{TS_IP}:{_port}/?t={TOKEN}" if TS_IP else None
 
     lines = []
     if ts:
@@ -4171,10 +4292,10 @@ def main():
     reload = ("--reload" in sys.argv) or bool(os.environ.get("CLAUDE_WEB_RELOAD"))
     if reload:
         print(" [modo dev: --reload ligado — o servidor reinicia ao salvar]\n")
-        uvicorn.run("claude_web:app", host="0.0.0.0", port=PORT,
+        uvicorn.run("claude_web:app", host="0.0.0.0", port=_port,
                     log_level="warning", reload=True)
     else:
-        uvicorn.run(app, host="0.0.0.0", port=PORT, log_level="warning")
+        uvicorn.run(app, host="0.0.0.0", port=_port, log_level="warning")
 
 
 if __name__ == "__main__":
