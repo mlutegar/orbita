@@ -4136,6 +4136,60 @@ async def _flush_transcripts_loop():
             log.exception("erro no flush de transcripts")
 
 
+async def _frontend_watch_loop():
+    """Monitora frontend/src/ e dispara build automatico quando arquivos mudam."""
+    import asyncio, subprocess
+    src_dir = os.path.join(_HERE, "frontend", "src")
+    static_dir = os.path.join(_HERE, "static", "assets")
+    if not os.path.isdir(src_dir):
+        return  # sem frontend, nada a fazer
+
+    def latest_mtime(d):
+        m = 0.0
+        for root, _dirs, files in os.walk(d):
+            for f in files:
+                try:
+                    m = max(m, os.path.getmtime(os.path.join(root, f)))
+                except Exception:
+                    pass
+        return m
+
+    # mtime inicial do bundle (pode ser 0 se ainda nao existe)
+    last_built = latest_mtime(static_dir) if os.path.isdir(static_dir) else 0.0
+    _building = False
+
+    while True:
+        await asyncio.sleep(2)
+        if _building:
+            continue
+        try:
+            src_mtime = latest_mtime(src_dir)
+            if src_mtime <= last_built:
+                continue
+            _building = True
+            log.info("frontend: mudanca detectada — iniciando build...")
+            npm = "npm.cmd" if os.name == "nt" else "npm"
+            proc = await asyncio.create_subprocess_exec(
+                npm, "run", "build",
+                cwd=os.path.join(_HERE, "frontend"),
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+            )
+            _stdout, _stderr = await proc.communicate()
+            if proc.returncode == 0:
+                last_built = latest_mtime(static_dir) if os.path.isdir(static_dir) else src_mtime
+                log.info("frontend: build concluido com sucesso ✓")
+            else:
+                tail = (_stderr or _stdout or b"").decode("utf-8", errors="replace")[-600:]
+                log.warning("frontend: erro no build:\n%s", tail)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            log.exception("frontend: erro no watch loop")
+        finally:
+            _building = False
+
+
 @asynccontextmanager
 async def lifespan(app):
     import asyncio
@@ -4144,12 +4198,14 @@ async def lifespan(app):
     await restore_open_tabs()
     task = asyncio.create_task(_autosave_loop())
     flush_task = asyncio.create_task(_flush_transcripts_loop())
+    watch_task = asyncio.create_task(_frontend_watch_loop())
     try:
         yield
     finally:
         task.cancel()
         flush_task.cancel()
-        for t in (task, flush_task):
+        watch_task.cancel()
+        for t in (task, flush_task, watch_task):
             try:
                 await t
             except asyncio.CancelledError:

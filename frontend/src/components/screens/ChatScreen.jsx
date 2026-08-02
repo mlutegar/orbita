@@ -16,7 +16,7 @@ import { PortOpenModal } from '../chat/ProjectPortsBar'
 import ProjectPortsBar from '../chat/ProjectPortsBar'
 import PromptHistoryPanel from '../chat/PromptHistoryPanel'
 import FilePreviewModal from '../chat/FilePreviewModal'
-import SessionFilesPanel from '../chat/SessionFilesPanel'
+
 import PipelineStatusBar from '../chat/PipelineStatusBar'
 import SuggestionsPanel from '../chat/SuggestionsPanel'
 import TestModePanel from '../chat/TestModePanel'
@@ -183,6 +183,20 @@ export default function ChatScreen({ active }) {
       api('/api/plan', { key: activeKey, on: false })
     }
     dispatch({ type: 'PIPELINE_EXIT', key: activeKey })
+  }
+
+  function activatePipeline() {
+    if (!activeKey) return
+    const newPipeline = {
+      active: true, stage: 'criando_plano',
+      suggestions: [], awaitingAdvance: false,
+      summaryFirst: false, kickoffDone: false,
+      startedAt: Date.now(), stagesCompleted: [], task: '',
+    }
+    dispatch({ type: 'PIPELINE_ACTIVATE', key: activeKey })
+    dispatch({ type: 'SET_PLAN', key: activeKey, on: true })
+    api('/api/plan', { key: activeKey, on: true })
+    api('/api/pipeline', { key: activeKey, pipeline: newPipeline }).catch(() => {})
   }
 
   function pipelineImplementSelected() {
@@ -720,8 +734,7 @@ export default function ChatScreen({ active }) {
         </div>
       )}
 
-      <PipelineStatusBar onAdvance={advanceToPipeline} onAdvanceRequest={requestAdvanceToPipeline} onExit={exitPipeline} />
-      <SessionFilesPanel />
+      <PipelineStatusBar onAdvance={advanceToPipeline} onAdvanceRequest={requestAdvanceToPipeline} onExit={exitPipeline} onActivate={activatePipeline} />
       <MessageLog ref={logRef} />
       <PermissionPanel />
       <TestModePanel onSuccess={pipelineTestSuccess} onFailure={pipelineTestFailure} />

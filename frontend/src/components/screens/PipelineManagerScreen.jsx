@@ -11,11 +11,10 @@ const STAGES = [
   { key: 'finalizado',    label: 'Finalizar',          icon: '🎉', bg: '#052e16', color: '#86efac', border: '#16a34a' },
 ]
 
-// ── #8: Contador de tempo no estágio atual ────────────────────────────────────
 function useElapsed(startedAt) {
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
-    const id = setInterval(() => setNow(Date.now()), 30000) // atualiza a cada 30s
+    const id = setInterval(() => setNow(Date.now()), 30000)
     return () => clearInterval(id)
   }, [])
   if (!startedAt) return null
@@ -26,7 +25,6 @@ function useElapsed(startedAt) {
   return `${Math.floor(min / 60)}h ${min % 60}min`
 }
 
-// ── #2: Preview da última mensagem do Claude ──────────────────────────────────
 function LastMessagePreview({ items }) {
   const last = [...(items || [])].reverse().find(it => it.type === 'assistant' && it.text)
   if (!last) return null
@@ -49,14 +47,59 @@ function LastMessagePreview({ items }) {
   )
 }
 
-// ── Card de pipeline por projeto ──────────────────────────────────────────────
-function PipelineCard({ tabKey }) {
+// ── Summary bar: chips clicáveis por etapa ────────────────────────────────────
+function SummaryBar({ items, filterStage, onFilter }) {
+  const stageCounts = STAGES.map(s => ({
+    ...s,
+    count: items.filter(([, tab]) => tab.pipeline?.stage === s.key).length,
+  }))
+
+  return (
+    <div style={{
+      display: 'flex', gap: '5px', overflowX: 'auto',
+      paddingBottom: '2px', flexShrink: 0,
+    }}>
+      {stageCounts.map(s => {
+        const isActive = filterStage === s.key
+        return (
+          <button
+            key={s.key}
+            onClick={() => onFilter(isActive ? null : s.key)}
+            style={{
+              display: 'flex', alignItems: 'center', gap: '4px',
+              padding: '4px 9px', borderRadius: '20px', flexShrink: 0,
+              background: isActive ? s.bg : 'rgba(255,255,255,0.04)',
+              border: `1px solid ${isActive ? s.border : 'rgba(255,255,255,0.09)'}`,
+              color: isActive ? s.color : 'var(--muted)',
+              cursor: 'pointer', fontSize: '11px', fontWeight: 600,
+              transition: 'all 0.15s',
+              opacity: s.count === 0 ? 0.4 : 1,
+            }}
+          >
+            <span style={{ fontSize: '12px' }}>{s.icon}</span>
+            <span>{s.label}</span>
+            <span style={{
+              background: isActive ? s.color + '28' : 'rgba(255,255,255,0.08)',
+              color: isActive ? s.color : 'rgba(255,255,255,0.45)',
+              borderRadius: '8px', padding: '0 5px',
+              fontSize: '10px', fontWeight: 700, lineHeight: '16px',
+            }}>{s.count}</span>
+          </button>
+        )
+      })}
+    </div>
+  )
+}
+
+// ── Row compacto de pipeline ──────────────────────────────────────────────────
+function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpand }) {
   const { state, dispatch } = useApp()
   const tab = state.tabs[tabKey]
   const pipeline = tab?.pipeline
   const [failFeedback, setFailFeedback] = useState('')
   const [showFailInput, setShowFailInput] = useState(false)
   const [promptText, setPromptText] = useState('')
+  const [editingStage, setEditingStage] = useState(false)
   const elapsed = useElapsed(pipeline?.startedAt)
 
   if (!tab || !pipeline?.active) return null
@@ -67,28 +110,20 @@ function PipelineCard({ tabKey }) {
   const { awaitingAdvance, suggestions = [] } = pipeline
   const selectedSuggestions = suggestions.filter(s => s.selected)
 
-  // ── Ações ────────────────────────────────────────────────────────────────
   function goToChat() {
     dispatch({ type: 'SWITCH_TAB', key: tabKey })
     dispatch({ type: 'SET_SCREEN', screen: 'chat' })
   }
-
-  // #3: Interromper direto no card
-  function interrupt() {
-    api('/api/interrupt', { key: tabKey }).catch(() => {})
-  }
-
+  function interrupt() { api('/api/interrupt', { key: tabKey }).catch(() => {}) }
   function advanceToPipeline() {
     dispatch({ type: 'PIPELINE_SET_STAGE', key: tabKey, stage: 'implementando' })
     api('/api/plan', { key: tabKey, on: false })
     api('/api/send', { key: tabKey, text: 'Implemente' })
   }
-
   function pipelineTestSuccess() {
     dispatch({ type: 'PIPELINE_SET_STAGE', key: tabKey, stage: 'sugerindo' })
     api('/api/send', { key: tabKey, text: 'Sugere melhorias?' })
   }
-
   function pipelineTestFailure() {
     if (!failFeedback.trim()) return
     const items = tab?.items || []
@@ -104,14 +139,11 @@ function PipelineCard({ tabKey }) {
       '\n\nRevise o plano e proponha uma correção.',
     ].join('')
     api('/api/send', { key: tabKey, text: enriched })
-    setFailFeedback('')
-    setShowFailInput(false)
+    setFailFeedback(''); setShowFailInput(false)
   }
-
   function askHowToTest() {
     api('/api/send', { key: tabKey, text: 'Como eu testo essa funcionalidade no frontend?' })
   }
-
   function pipelineImplementSelected() {
     const selected = (pipeline.suggestions || []).filter(s => s.selected)
     if (!selected.length) return
@@ -119,21 +151,15 @@ function PipelineCard({ tabKey }) {
     dispatch({ type: 'PIPELINE_SET_AWAITING', key: tabKey, value: false })
     api('/api/send', { key: tabKey, text: `Implemente as melhorias: ${list}` })
   }
-
-  function toggleSuggestion(id) {
-    dispatch({ type: 'PIPELINE_TOGGLE_SUGGESTION', key: tabKey, id })
-  }
-
+  function toggleSuggestion(id) { dispatch({ type: 'PIPELINE_TOGGLE_SUGGESTION', key: tabKey, id }) }
   function pipelineNextRound() {
     dispatch({ type: 'PIPELINE_SET_STAGE', key: tabKey, stage: 'sugerindo' })
     api('/api/send', { key: tabKey, text: 'Sugere mais melhorias ou otimizações?' })
   }
-
   function pipelineFinalize() {
     dispatch({ type: 'PIPELINE_SET_STAGE', key: tabKey, stage: 'finalizado' })
     api('/api/send', { key: tabKey, text: 'Finalizado, dê commit em tudo e dê push' })
   }
-
   function exitPipeline() {
     dispatch({ type: 'PIPELINE_EXIT', key: tabKey })
     if (tab?.planOn) {
@@ -141,375 +167,543 @@ function PipelineCard({ tabKey }) {
       api('/api/plan', { key: tabKey, on: false })
     }
   }
-
   function sendFreePrompt() {
     if (!promptText.trim()) return
     api('/api/send', { key: tabKey, text: promptText.trim() })
     setPromptText('')
   }
+  function overrideStage(newStage) {
+    dispatch({ type: 'PIPELINE_SET_STAGE', key: tabKey, stage: newStage })
+    api('/api/pipeline', { key: tabKey, pipeline: { ...pipeline, stage: newStage, awaitingAdvance: false } }).catch(() => {})
+    setEditingStage(false)
+  }
 
   return (
     <div style={{
-      background: 'var(--card)',
-      border: `1px solid ${stage.border}`,
-      borderRadius: '14px',
+      border: `1px solid ${selected ? '#3b82f6' : expanded ? stage.border + '99' : 'rgba(255,255,255,0.07)'}`,
+      borderRadius: '11px',
+      background: selected ? 'rgba(59,130,246,0.05)' : 'var(--card)',
       overflow: 'hidden',
-      display: 'flex',
-      flexDirection: 'column',
+      transition: 'border-color 0.15s',
     }}>
-      {/* ── Cabeçalho ── */}
-      <div style={{
-        background: stage.bg,
-        borderBottom: `1px solid ${stage.border}`,
-        padding: '12px 14px',
-        display: 'flex',
-        flexDirection: 'column',
-        gap: '8px',
-      }}>
-        {/* Linha 1: ícone + nome + badges + botões */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <span style={{ fontSize: '20px', flexShrink: 0 }}>{stage.icon}</span>
-          <div style={{ flex: 1, minWidth: 0 }}>
-            <div style={{ fontSize: '14px', fontWeight: 800, color: stage.color, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {tab.name}
-            </div>
-            <div style={{ fontSize: '11px', color: stage.color, opacity: 0.6, marginTop: '1px', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-              {tab.path || ''}
-            </div>
-          </div>
+      {/* ── Linha compacta ── */}
+      <div
+        style={{
+          display: 'flex', alignItems: 'center', gap: '9px',
+          padding: '9px 11px',
+          cursor: 'pointer',
+          userSelect: 'none',
+        }}
+        onClick={() => onToggleExpand(tabKey)}
+      >
+        {/* Checkbox */}
+        <div
+          onClick={e => { e.stopPropagation(); onToggleSelect(tabKey) }}
+          style={{
+            width: 17, height: 17, borderRadius: '4px', flexShrink: 0,
+            border: `2px solid ${selected ? '#3b82f6' : 'rgba(255,255,255,0.18)'}`,
+            background: selected ? '#3b82f6' : 'transparent',
+            display: 'flex', alignItems: 'center', justifyContent: 'center',
+            cursor: 'pointer', transition: 'all 0.12s',
+            fontSize: '10px', color: '#fff', fontWeight: 700,
+          }}
+        >{selected ? '✓' : ''}</div>
 
-          {/* #3: Botão interromper — só quando busy */}
-          {isBusy && (
-            <button
-              onClick={interrupt}
-              title="Interromper Claude"
-              style={{
-                fontSize: '13px', padding: '4px 10px', borderRadius: '8px',
-                background: '#7f1d1d', color: '#fca5a5',
-                border: '1px solid #ef4444', cursor: 'pointer',
-                fontWeight: 700, flexShrink: 0,
-              }}
-            >■ Stop</button>
-          )}
+        {/* Stage icon */}
+        <span style={{ fontSize: '15px', flexShrink: 0 }}>{stage.icon}</span>
 
-          {tab.permId && !isBusy && (
-            <span style={{
-              fontSize: '11px', padding: '3px 8px', borderRadius: '10px',
-              background: '#7f1d1d', color: '#fca5a5',
-              fontWeight: 600, flexShrink: 0,
-            }}>⚠ permissão</span>
-          )}
-
-          <button
-            onClick={goToChat}
-            style={{
-              fontSize: '12px', padding: '5px 10px', borderRadius: '8px',
-              background: 'rgba(255,255,255,0.08)', color: 'rgba(255,255,255,0.7)',
-              border: '1px solid rgba(255,255,255,0.15)', cursor: 'pointer',
-              whiteSpace: 'nowrap', flexShrink: 0,
-            }}
-          >Chat →</button>
-
-          <button
-            onClick={exitPipeline}
-            title="Cancelar pipeline"
-            style={{
-              fontSize: '12px', padding: '5px 8px', borderRadius: '8px',
-              background: 'transparent', color: 'rgba(255,255,255,0.35)',
-              border: '1px solid rgba(255,255,255,0.1)', cursor: 'pointer',
-              flexShrink: 0,
-            }}
-          >✕</button>
+        {/* Name + path */}
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{
+            fontSize: '13px', fontWeight: 700, color: 'var(--fg)',
+            whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+          }}>{tab.name}</div>
+          <div style={{
+            fontSize: '10px', color: 'var(--muted)', marginTop: '1px',
+            whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis',
+          }}>{tab.path || ''}</div>
         </div>
 
-        {/* Barra de progresso */}
-        <div style={{ display: 'flex', gap: '3px' }}>
+        {/* Progress dots */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '3px', flexShrink: 0 }}>
           {STAGES.map((s, i) => {
             const done = i < stageIdx
             const isActive = i === stageIdx
             return (
-              <div key={s.key} style={{ flex: 1 }}>
-                <div style={{
-                  height: isActive ? '5px' : '3px',
-                  borderRadius: '3px',
-                  background: isActive ? stage.color : done ? 'rgba(255,255,255,0.35)' : 'rgba(255,255,255,0.1)',
-                  transition: 'all 0.3s',
-                }} />
-              </div>
+              <div key={s.key} style={{
+                width: isActive ? 9 : 5, height: isActive ? 9 : 5,
+                borderRadius: '50%',
+                background: isActive ? stage.color : done ? 'rgba(255,255,255,0.38)' : 'rgba(255,255,255,0.1)',
+                transition: 'all 0.3s', flexShrink: 0,
+              }} />
             )
           })}
         </div>
 
-        {/* Etapa + tarefa + #8 tempo */}
-        <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', fontSize: '11px', color: stage.color, opacity: 0.8 }}>
-          <span>Etapa {stageIdx + 1}/{STAGES.length} — {stage.label}</span>
-          {elapsed && (
-            <span style={{ opacity: 0.6, flexShrink: 0 }}>· {elapsed}</span>
+        {/* Stage badge */}
+        <span style={{
+          fontSize: '10px', padding: '2px 7px', borderRadius: '9px',
+          background: stage.bg, color: stage.color,
+          border: `1px solid ${stage.border}`,
+          fontWeight: 600, whiteSpace: 'nowrap', flexShrink: 0,
+        }}>{stage.label}</span>
+
+        {/* Elapsed */}
+        {elapsed && (
+          <span style={{ fontSize: '10px', color: 'var(--muted)', flexShrink: 0, whiteSpace: 'nowrap' }}>
+            {elapsed}
+          </span>
+        )}
+
+        {/* Busy / perm indicators */}
+        {isBusy && <span style={{ fontSize: '11px', flexShrink: 0 }}>⚙️</span>}
+        {tab.permId && !isBusy && <span style={{ fontSize: '11px', color: '#fca5a5', flexShrink: 0 }}>⚠</span>}
+
+        {/* Quick actions — não propagam o expand */}
+        <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }} onClick={e => e.stopPropagation()}>
+          {isBusy && (
+            <button onClick={interrupt} title="Interromper" style={{
+              fontSize: '11px', padding: '3px 8px', borderRadius: '6px',
+              background: '#7f1d1d', color: '#fca5a5',
+              border: '1px solid #ef4444', cursor: 'pointer', fontWeight: 700,
+            }}>■</button>
           )}
-          {pipeline.task && (
-            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', opacity: 0.7 }}>
-              · &quot;{pipeline.task.slice(0, 50)}{pipeline.task.length > 50 ? '…' : ''}&quot;
-            </span>
+
+          {/* #1: Ações inline para testando — sem precisar expandir */}
+          {pipeline.stage === 'testando' && !isBusy && (
+            <>
+              <button
+                onClick={pipelineTestSuccess}
+                title="Funcionou!"
+                style={{
+                  fontSize: '11px', padding: '3px 9px', borderRadius: '6px',
+                  background: '#052e16', color: '#4ade80',
+                  border: '1px solid #16a34a', cursor: 'pointer', fontWeight: 700,
+                }}>✅</button>
+              <button
+                onClick={() => onToggleExpand(tabKey)}
+                title="Não funcionou — expandir para detalhar"
+                style={{
+                  fontSize: '11px', padding: '3px 9px', borderRadius: '6px',
+                  background: '#3b0764', color: '#f472b6',
+                  border: '1px solid #9d174d', cursor: 'pointer', fontWeight: 700,
+                }}>❌</button>
+            </>
           )}
+
+          {/* #1: Ação inline para criando_plano quando aguardando */}
+          {pipeline.stage === 'criando_plano' && awaitingAdvance && !isBusy && (
+            <button
+              onClick={advanceToPipeline}
+              title="Implementar"
+              style={{
+                fontSize: '11px', padding: '3px 9px', borderRadius: '6px',
+                background: '#14532d', color: '#4ade80',
+                border: '1px solid #16a34a', cursor: 'pointer', fontWeight: 700,
+              }}>⚙️ Impl.</button>
+          )}
+
+          {/* #1: Ação inline para finalizado */}
+          {pipeline.stage === 'finalizado' && (
+            <button
+              onClick={exitPipeline}
+              title="Fechar pipeline"
+              style={{
+                fontSize: '11px', padding: '3px 9px', borderRadius: '6px',
+                background: '#052e16', color: '#4ade80',
+                border: '1px solid #16a34a', cursor: 'pointer', fontWeight: 600,
+              }}>Fechar ✓</button>
+          )}
+
+          <button onClick={goToChat} style={{
+            fontSize: '11px', padding: '3px 8px', borderRadius: '6px',
+            background: 'rgba(255,255,255,0.06)', color: 'rgba(255,255,255,0.55)',
+            border: '1px solid rgba(255,255,255,0.1)', cursor: 'pointer',
+          }}>Chat →</button>
+          <button onClick={exitPipeline} title="Cancelar pipeline" style={{
+            fontSize: '11px', padding: '3px 7px', borderRadius: '6px',
+            background: 'transparent', color: 'rgba(255,255,255,0.22)',
+            border: '1px solid rgba(255,255,255,0.07)', cursor: 'pointer',
+          }}>✕</button>
         </div>
+
+        {/* Expand chevron */}
+        <span style={{ fontSize: '10px', color: 'var(--muted)', opacity: 0.5, flexShrink: 0 }}>
+          {expanded ? '▲' : '▼'}
+        </span>
       </div>
 
-      {/* ── Área de ações + preview ── */}
-      <div style={{ padding: '12px 14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+      {/* ── Painel expandido ── */}
+      {expanded && (
+        <div style={{
+          borderTop: `1px solid rgba(255,255,255,0.07)`,
+          padding: '12px 14px',
+          display: 'flex', flexDirection: 'column', gap: '10px',
+          background: 'rgba(0,0,0,0.15)',
+        }}>
 
-        {/* #2: Preview da última mensagem */}
-        <LastMessagePreview items={tab.items} />
+          {/* Stepper horizontal */}
+          <div style={{ display: 'flex', gap: '3px' }}>
+            {STAGES.map((s, i) => {
+              const done = i < stageIdx
+              const isActive = i === stageIdx
+              return (
+                <div key={s.key} style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '3px' }}>
+                  <div style={{
+                    height: '2px', borderRadius: '2px',
+                    background: isActive ? stage.color : done ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.08)',
+                    transition: 'background 0.3s',
+                  }} />
+                  {isActive && (
+                    <div style={{ fontSize: '9px', color: stage.color, fontWeight: 700, opacity: 0.85, whiteSpace: 'nowrap' }}>
+                      {s.label}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
+          </div>
 
-        {/* CRIANDO_PLANO */}
-        {pipeline.stage === 'criando_plano' && (
-          <>
-            {awaitingAdvance && !isBusy ? (
-              <button
-                onClick={advanceToPipeline}
-                style={{
-                  width: '100%', padding: '12px', borderRadius: '10px',
-                  background: '#14532d', color: '#4ade80',
-                  border: '1px solid #16a34a', cursor: 'pointer',
-                  fontWeight: 700, fontSize: '14px',
-                }}
-              >⚙️ Implementar →</button>
-            ) : (
-              <div style={{ display: 'flex', gap: '8px' }}>
-                <input
-                  value={promptText}
-                  onChange={e => setPromptText(e.target.value)}
-                  onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendFreePrompt() } }}
-                  placeholder="Enviar mensagem ao Claude…"
-                  disabled={isBusy}
-                  style={{
-                    flex: 1, padding: '10px 12px', borderRadius: '8px',
-                    background: 'var(--input)', color: 'var(--fg)',
-                    border: '1px solid var(--border)', fontSize: '13px',
-                    outline: 'none', opacity: isBusy ? 0.5 : 1,
-                  }}
-                />
-                <button
-                  onClick={sendFreePrompt}
-                  disabled={!promptText.trim() || isBusy}
-                  style={{
+          {/* Etapa info */}
+          <div style={{ fontSize: '11px', color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: '5px', flexWrap: 'wrap' }}>
+            <span style={{ color: stage.color, fontWeight: 600 }}>Etapa {stageIdx + 1}/{STAGES.length}</span>
+            {elapsed && <span style={{ opacity: 0.55 }}>· {elapsed}</span>}
+            {pipeline.task && (
+              <span style={{ opacity: 0.55 }}>
+                · &quot;{pipeline.task.slice(0, 55)}{pipeline.task.length > 55 ? '…' : ''}&quot;
+              </span>
+            )}
+          </div>
+
+          {/* Preview última mensagem */}
+          <LastMessagePreview items={tab.items} />
+
+          {/* ── Ações por etapa ── */}
+
+          {/* CRIANDO_PLANO */}
+          {pipeline.stage === 'criando_plano' && (
+            <>
+              {awaitingAdvance && !isBusy ? (
+                <div style={{
+                  padding: '12px 14px', borderRadius: '10px',
+                  background: 'rgba(255,255,255,0.03)',
+                  border: '1px solid rgba(255,255,255,0.08)',
+                }}>
+                  <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--fg)', marginBottom: '2px' }}>
+                    Plano pronto
+                  </div>
+                  <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '10px' }}>
+                    Revise o plano no chat e inicie a implementação quando estiver pronto.
+                  </div>
+                  <button onClick={advanceToPipeline} style={{
+                    padding: '9px 18px', borderRadius: '8px',
+                    background: '#14532d', color: '#4ade80',
+                    border: '1px solid #16a34a', cursor: 'pointer',
+                    fontWeight: 700, fontSize: '13px',
+                  }}>Implementar →</button>
+                </div>
+              ) : (
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <input
+                    value={promptText}
+                    onChange={e => setPromptText(e.target.value)}
+                    onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendFreePrompt() } }}
+                    placeholder="Enviar mensagem ao Claude…"
+                    disabled={isBusy}
+                    style={{
+                      flex: 1, padding: '10px 12px', borderRadius: '8px',
+                      background: 'var(--input)', color: 'var(--fg)',
+                      border: '1px solid var(--border)', fontSize: '13px',
+                      outline: 'none', opacity: isBusy ? 0.5 : 1,
+                    }}
+                  />
+                  <button onClick={sendFreePrompt} disabled={!promptText.trim() || isBusy} style={{
                     padding: '10px 14px', borderRadius: '8px',
                     background: promptText.trim() && !isBusy ? '#3b82f6' : 'var(--card2)',
                     color: promptText.trim() && !isBusy ? '#fff' : 'var(--muted)',
                     border: 'none', cursor: promptText.trim() && !isBusy ? 'pointer' : 'not-allowed',
                     fontWeight: 700, fontSize: '14px',
-                  }}
-                >↑</button>
+                  }}>↑</button>
+                </div>
+              )}
+            </>
+          )}
+
+          {/* IMPLEMENTANDO */}
+          {pipeline.stage === 'implementando' && (
+            <div style={{
+              padding: '10px 14px', borderRadius: '10px',
+              background: 'rgba(255,255,255,0.03)',
+              border: '1px solid rgba(255,255,255,0.07)',
+              fontSize: '13px', color: 'var(--muted)',
+            }}>
+              {isBusy ? 'Implementando…' : 'Aguardando implementação…'}
+            </div>
+          )}
+
+          {/* TESTANDO: decision bar */}
+          {pipeline.stage === 'testando' && !showFailInput && (
+            <div style={{
+              padding: '12px 14px', borderRadius: '10px',
+              background: 'rgba(255,255,255,0.03)',
+              border: '1px solid rgba(255,255,255,0.08)',
+            }}>
+              <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--fg)', marginBottom: '2px' }}>
+                Testou no app?
               </div>
-            )}
-          </>
-        )}
-
-        {/* IMPLEMENTANDO */}
-        {pipeline.stage === 'implementando' && (
-          <div style={{ textAlign: 'center', padding: '8px 0', fontSize: '13px', color: '#fdba74', opacity: 0.85 }}>
-            {isBusy ? '⚙️ Claude está implementando…' : '⚙️ Aguardando implementação…'}
-          </div>
-        )}
-
-        {/* TESTANDO: botões */}
-        {pipeline.stage === 'testando' && !showFailInput && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <div style={{ fontSize: '12px', color: '#a78bfa', textAlign: 'center' }}>
-              🧪 Teste a implementação no seu app
+              <div style={{ fontSize: '12px', color: 'var(--muted)', marginBottom: '10px' }}>
+                Sua resposta define a próxima etapa da linha de produção.
+              </div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                <button onClick={pipelineTestSuccess} style={{
+                  padding: '8px 16px', borderRadius: '8px',
+                  background: 'rgba(255,255,255,0.9)', color: '#111',
+                  border: 'none', cursor: 'pointer', fontWeight: 600, fontSize: '13px',
+                }}>Funcionou</button>
+                <button onClick={() => setShowFailInput(true)} style={{
+                  padding: '8px 16px', borderRadius: '8px',
+                  background: 'transparent', color: 'rgba(255,255,255,0.75)',
+                  border: '1px solid rgba(255,255,255,0.15)', cursor: 'pointer',
+                  fontWeight: 500, fontSize: '13px',
+                }}>Não funcionou</button>
+                <button onClick={askHowToTest} disabled={isBusy} style={{
+                  padding: '8px 12px', borderRadius: '8px',
+                  background: 'transparent', color: 'var(--muted)',
+                  border: 'none', cursor: isBusy ? 'not-allowed' : 'pointer',
+                  fontSize: '13px', opacity: isBusy ? 0.4 : 1,
+                }}>Não sei como testar</button>
+              </div>
             </div>
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <button
-                onClick={pipelineTestSuccess}
-                style={{
-                  flex: 1, padding: '11px 0', borderRadius: '10px',
-                  background: '#052e16', color: '#4ade80',
-                  border: '2px solid #16a34a', cursor: 'pointer',
-                  fontWeight: 700, fontSize: '13px',
-                }}
-              >✅ Funcionou!</button>
-              <button
-                onClick={() => setShowFailInput(true)}
-                style={{
-                  flex: 1, padding: '11px 0', borderRadius: '10px',
-                  background: '#3b0764', color: '#f472b6',
-                  border: '2px solid #9d174d', cursor: 'pointer',
-                  fontWeight: 700, fontSize: '13px',
-                }}
-              >❌ Não funcionou</button>
-            </div>
-            <button
-              onClick={askHowToTest}
-              disabled={isBusy}
-              style={{
-                width: '100%', padding: '9px 0', borderRadius: '10px',
-                background: 'rgba(124,58,237,0.12)', color: '#a78bfa',
-                border: '1px solid rgba(124,58,237,0.3)',
-                cursor: isBusy ? 'not-allowed' : 'pointer',
-                fontWeight: 600, fontSize: '13px', opacity: isBusy ? 0.5 : 1,
-              }}
-            >❓ Não sei como testar</button>
-          </div>
-        )}
+          )}
 
-        {/* TESTANDO: feedback de falha */}
-        {pipeline.stage === 'testando' && showFailInput && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-            <div style={{ fontSize: '13px', fontWeight: 700, color: '#f472b6' }}>
-              ❌ Descreva o problema:
-            </div>
-            <textarea
-              value={failFeedback}
-              onChange={e => setFailFeedback(e.target.value)}
-              placeholder="Ex: O botão não aparece, dá erro no console…"
-              autoFocus
-              rows={3}
-              style={{
-                width: '100%', padding: '10px 12px',
-                borderRadius: '8px', resize: 'none',
-                background: 'var(--input)', color: 'var(--fg)',
-                border: '1px solid #7c3aed',
-                fontSize: '13px', lineHeight: 1.5,
-                boxSizing: 'border-box', outline: 'none',
-              }}
-            />
-            <div style={{ display: 'flex', gap: '8px' }}>
-              <button
-                onClick={() => { setShowFailInput(false); setFailFeedback('') }}
+          {/* TESTANDO: feedback de falha */}
+          {pipeline.stage === 'testando' && showFailInput && (
+            <div style={{
+              padding: '12px 14px', borderRadius: '10px',
+              background: 'rgba(255,255,255,0.03)',
+              border: '1px solid rgba(255,255,255,0.08)',
+              display: 'flex', flexDirection: 'column', gap: '8px',
+            }}>
+              <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--fg)' }}>
+                Descreva o problema
+              </div>
+              <textarea
+                value={failFeedback}
+                onChange={e => setFailFeedback(e.target.value)}
+                placeholder="Ex: O botão não aparece, dá erro no console…"
+                autoFocus rows={3}
                 style={{
-                  padding: '9px 14px', borderRadius: '8px',
-                  background: 'var(--card2)', color: 'var(--muted)',
-                  border: '1px solid var(--border)', cursor: 'pointer', fontSize: '13px',
+                  width: '100%', padding: '10px 12px', borderRadius: '8px', resize: 'none',
+                  background: 'var(--input)', color: 'var(--fg)',
+                  border: '1px solid rgba(255,255,255,0.12)',
+                  fontSize: '13px', lineHeight: 1.5, boxSizing: 'border-box', outline: 'none',
                 }}
-              >Voltar</button>
-              <button
-                onClick={pipelineTestFailure}
-                disabled={!failFeedback.trim()}
-                style={{
-                  flex: 1, padding: '9px 0', borderRadius: '8px',
-                  background: failFeedback.trim() ? '#3b0764' : 'var(--card2)',
-                  color: failFeedback.trim() ? '#f472b6' : 'var(--muted)',
-                  border: `1px solid ${failFeedback.trim() ? '#9d174d' : 'var(--border)'}`,
+              />
+              <div style={{ display: 'flex', gap: '8px' }}>
+                <button onClick={() => { setShowFailInput(false); setFailFeedback('') }} style={{
+                  padding: '8px 14px', borderRadius: '8px',
+                  background: 'transparent', color: 'var(--muted)',
+                  border: '1px solid rgba(255,255,255,0.1)', cursor: 'pointer', fontSize: '13px',
+                }}>Voltar</button>
+                <button onClick={pipelineTestFailure} disabled={!failFeedback.trim()} style={{
+                  flex: 1, padding: '8px 0', borderRadius: '8px',
+                  background: failFeedback.trim() ? 'rgba(255,255,255,0.9)' : 'var(--card2)',
+                  color: failFeedback.trim() ? '#111' : 'var(--muted)',
+                  border: 'none',
                   cursor: failFeedback.trim() ? 'pointer' : 'not-allowed',
-                  fontWeight: 700, fontSize: '13px',
-                }}
-              >↩ Tentar com mais info</button>
-            </div>
-          </div>
-        )}
-
-        {/* SUGERINDO */}
-        {pipeline.stage === 'sugerindo' && (
-          <div style={{ textAlign: 'center', padding: '8px 0', fontSize: '13px', color: '#fde68a', opacity: 0.85 }}>
-            {isBusy ? '💡 Claude está sugerindo melhorias…' : '💡 Aguardando sugestões…'}
-          </div>
-        )}
-
-        {/* MELHORIAS: checkboxes */}
-        {pipeline.stage === 'melhorias' && !awaitingAdvance && (
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
-            <div style={{ fontSize: '11px', fontWeight: 700, color: '#a78bfa', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-              Selecione as melhorias:
-            </div>
-            {suggestions.length === 0 ? (
-              <div style={{ fontSize: '12px', color: 'var(--muted)', padding: '8px 0' }}>
-                Nenhuma sugestão — tente pedir manualmente no chat.
+                  fontWeight: 600, fontSize: '13px',
+                }}>Tentar novamente com mais info</button>
               </div>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '2px', maxHeight: '140px', overflowY: 'auto' }}>
-                {suggestions.map(s => (
-                  <button
-                    key={s.id}
-                    onClick={() => toggleSuggestion(s.id)}
-                    style={{
-                      textAlign: 'left', padding: '7px 10px',
-                      background: s.selected ? 'rgba(124,58,237,0.15)' : 'transparent',
-                      borderLeft: s.selected ? '3px solid #7c3aed' : '3px solid transparent',
-                      border: 'none', borderBottom: '1px solid rgba(255,255,255,0.05)',
-                      color: s.selected ? '#d8b4fe' : 'var(--muted)',
+            </div>
+          )}
+
+          {/* SUGERINDO */}
+          {pipeline.stage === 'sugerindo' && (
+            <div style={{
+              padding: '10px 14px', borderRadius: '10px',
+              background: 'rgba(255,255,255,0.03)',
+              border: '1px solid rgba(255,255,255,0.07)',
+              fontSize: '13px', color: 'var(--muted)',
+            }}>
+              {isBusy ? 'Sugerindo melhorias…' : 'Aguardando sugestões…'}
+            </div>
+          )}
+
+          {/* MELHORIAS: checkboxes */}
+          {pipeline.stage === 'melhorias' && !awaitingAdvance && (
+            <div style={{
+              padding: '12px 14px', borderRadius: '10px',
+              background: 'rgba(255,255,255,0.03)',
+              border: '1px solid rgba(255,255,255,0.08)',
+              display: 'flex', flexDirection: 'column', gap: '8px',
+            }}>
+              <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
+                Selecione as melhorias
+              </div>
+              {suggestions.length === 0 ? (
+                <div style={{ fontSize: '12px', color: 'var(--muted)', opacity: 0.7 }}>
+                  Nenhuma sugestão — tente pedir manualmente no chat.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1px', maxHeight: '140px', overflowY: 'auto' }}>
+                  {suggestions.map(s => (
+                    <button key={s.id} onClick={() => toggleSuggestion(s.id)} style={{
+                      textAlign: 'left', padding: '7px 8px',
+                      background: s.selected ? 'rgba(255,255,255,0.06)' : 'transparent',
+                      border: 'none',
+                      borderLeft: `2px solid ${s.selected ? 'rgba(255,255,255,0.4)' : 'transparent'}`,
+                      color: s.selected ? 'var(--fg)' : 'var(--muted)',
                       fontSize: '12px', lineHeight: 1.4, cursor: 'pointer', width: '100%',
+                      borderRadius: '6px',
+                      transition: 'all 0.12s',
+                    }}>
+                      <span style={{ marginRight: '8px', opacity: 0.6 }}>{s.selected ? '☑' : '☐'}</span>
+                      {s.text}
+                    </button>
+                  ))}
+                </div>
+              )}
+              <div style={{ display: 'flex', gap: '8px', paddingTop: '2px' }}>
+                <button onClick={pipelineImplementSelected} disabled={selectedSuggestions.length === 0} style={{
+                  flex: 1, padding: '9px 12px', borderRadius: '8px',
+                  cursor: selectedSuggestions.length ? 'pointer' : 'not-allowed',
+                  background: selectedSuggestions.length ? 'rgba(255,255,255,0.9)' : 'var(--card2)',
+                  color: selectedSuggestions.length ? '#111' : 'var(--muted)',
+                  border: 'none',
+                  fontWeight: 600, fontSize: '13px',
+                }}>
+                  Implementar{selectedSuggestions.length > 0 ? ` (${selectedSuggestions.length})` : ''}
+                </button>
+                <button onClick={pipelineFinalize} style={{
+                  padding: '9px 14px', borderRadius: '8px',
+                  border: '1px solid rgba(255,255,255,0.1)', cursor: 'pointer',
+                  background: 'transparent', color: 'var(--muted)', fontSize: '13px',
+                }}>Pular</button>
+              </div>
+            </div>
+          )}
+
+          {/* MELHORIAS: aguardando advance */}
+          {pipeline.stage === 'melhorias' && awaitingAdvance && (
+            <div style={{
+              padding: '12px 14px', borderRadius: '10px',
+              background: 'rgba(255,255,255,0.03)',
+              border: '1px solid rgba(255,255,255,0.08)',
+            }}>
+              <div style={{ fontSize: '13px', fontWeight: 600, color: '#86efac', marginBottom: '10px' }}>
+                Melhorias implementadas
+              </div>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                <button onClick={pipelineNextRound} style={{
+                  padding: '8px 16px', borderRadius: '8px', cursor: 'pointer',
+                  background: 'transparent', color: 'rgba(255,255,255,0.75)',
+                  border: '1px solid rgba(255,255,255,0.15)', fontSize: '13px', fontWeight: 500,
+                }}>Mais melhorias</button>
+                <button onClick={pipelineFinalize} style={{
+                  padding: '8px 16px', borderRadius: '8px', cursor: 'pointer',
+                  background: 'rgba(255,255,255,0.9)', color: '#111',
+                  border: 'none', fontSize: '13px', fontWeight: 700,
+                }}>Finalizar</button>
+              </div>
+            </div>
+          )}
+
+          {/* FINALIZADO */}
+          {pipeline.stage === 'finalizado' && (
+            <div style={{
+              padding: '12px 14px', borderRadius: '10px',
+              background: 'rgba(255,255,255,0.03)',
+              border: '1px solid rgba(255,255,255,0.08)',
+              display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap',
+            }}>
+              <span style={{ flex: 1, fontSize: '13px', color: '#86efac', fontWeight: 600 }}>
+                Concluído com sucesso
+              </span>
+              <button onClick={exitPipeline} style={{
+                padding: '8px 16px', borderRadius: '8px', cursor: 'pointer',
+                background: 'rgba(255,255,255,0.9)', color: '#111',
+                border: 'none', fontSize: '13px', fontWeight: 600,
+              }}>Fechar</button>
+            </div>
+          )}
+
+          {/* ── Override manual de estágio ── */}
+          <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '10px', marginTop: '2px' }}>
+            {!editingStage ? (
+              <button
+                onClick={() => setEditingStage(true)}
+                style={{
+                  background: 'none', border: 'none', cursor: 'pointer',
+                  fontSize: '11px', color: 'rgba(255,255,255,0.3)',
+                  display: 'flex', alignItems: 'center', gap: '4px',
+                  padding: '2px 0',
+                  transition: 'color 0.15s',
+                }}
+                onMouseEnter={e => e.currentTarget.style.color = 'rgba(255,255,255,0.55)'}
+                onMouseLeave={e => e.currentTarget.style.color = 'rgba(255,255,255,0.3)'}
+              >
+                ✏️ Alterar estágio manualmente
+              </button>
+            ) : (
+              <div style={{
+                border: '1px solid rgba(255,255,255,0.12)',
+                borderRadius: '10px',
+                padding: '10px',
+                background: 'rgba(0,0,0,0.25)',
+              }}>
+                <div style={{
+                  display: 'flex', alignItems: 'center', justifyContent: 'space-between',
+                  marginBottom: '8px',
+                }}>
+                  <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.45)', fontWeight: 600 }}>
+                    Selecione o novo estágio:
+                  </span>
+                  <button
+                    onClick={() => setEditingStage(false)}
+                    style={{
+                      background: 'none', border: 'none', cursor: 'pointer',
+                      fontSize: '13px', color: 'rgba(255,255,255,0.35)', lineHeight: 1, padding: '0 2px',
                     }}
-                  >
-                    <span style={{ marginRight: '8px' }}>{s.selected ? '☑' : '☐'}</span>
-                    {s.text}
-                  </button>
-                ))}
+                  >✕</button>
+                </div>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                  {STAGES.map(s => {
+                    const isCurrent = pipeline.stage === s.key
+                    return (
+                      <button
+                        key={s.key}
+                        onClick={() => !isCurrent && overrideStage(s.key)}
+                        style={{
+                          display: 'flex', alignItems: 'center', gap: '5px',
+                          padding: '6px 11px', borderRadius: '8px',
+                          background: isCurrent ? s.bg : 'rgba(255,255,255,0.04)',
+                          color: isCurrent ? s.color : 'rgba(255,255,255,0.45)',
+                          border: `1px solid ${isCurrent ? s.border : 'rgba(255,255,255,0.1)'}`,
+                          cursor: isCurrent ? 'default' : 'pointer',
+                          fontSize: '12px', fontWeight: isCurrent ? 700 : 500,
+                          transition: 'all 0.15s',
+                          opacity: isCurrent ? 1 : 0.8,
+                        }}
+                        onMouseEnter={e => { if (!isCurrent) { e.currentTarget.style.background = s.bg + '55'; e.currentTarget.style.color = s.color; e.currentTarget.style.borderColor = s.border + '88' } }}
+                        onMouseLeave={e => { if (!isCurrent) { e.currentTarget.style.background = 'rgba(255,255,255,0.04)'; e.currentTarget.style.color = 'rgba(255,255,255,0.45)'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.1)' } }}
+                      >
+                        <span style={{ fontSize: '13px' }}>{s.icon}</span>
+                        <span>{s.label}</span>
+                        {isCurrent && <span style={{ fontSize: '10px', opacity: 0.7 }}>✓</span>}
+                      </button>
+                    )
+                  })}
+                </div>
               </div>
             )}
-            <div style={{ display: 'flex', gap: '8px', marginTop: '4px' }}>
-              <button
-                onClick={pipelineImplementSelected}
-                disabled={selectedSuggestions.length === 0}
-                style={{
-                  flex: 1, padding: '10px',
-                  borderRadius: '10px', border: 'none',
-                  cursor: selectedSuggestions.length ? 'pointer' : 'not-allowed',
-                  background: selectedSuggestions.length ? '#2e1065' : 'var(--card2)',
-                  color: selectedSuggestions.length ? '#c084fc' : 'var(--muted)',
-                  fontWeight: 700, fontSize: '13px',
-                  outline: selectedSuggestions.length ? '1px solid #7c3aed' : 'none',
-                }}
-              >
-                Implementar {selectedSuggestions.length > 0 ? `${selectedSuggestions.length} selecionada${selectedSuggestions.length > 1 ? 's' : ''}` : 'selecionadas'}
-              </button>
-              <button
-                onClick={pipelineFinalize}
-                style={{
-                  padding: '10px 14px', borderRadius: '10px',
-                  border: '1px solid var(--border)', cursor: 'pointer',
-                  background: 'var(--card2)', color: 'var(--muted)', fontSize: '13px',
-                }}
-              >Pular</button>
-            </div>
           </div>
-        )}
-
-        {/* MELHORIAS: aguardando advance */}
-        {pipeline.stage === 'melhorias' && awaitingAdvance && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-            <span style={{ flex: 1, fontSize: '13px', color: '#86efac', fontWeight: 600 }}>
-              ✓ Melhorias implementadas!
-            </span>
-            <button
-              onClick={pipelineNextRound}
-              style={{
-                padding: '8px 14px', borderRadius: '10px', cursor: 'pointer',
-                background: '#422006', color: '#fde68a',
-                border: '1px solid #d97706', fontSize: '13px', fontWeight: 600,
-              }}
-            >Mais melhorias?</button>
-            <button
-              onClick={pipelineFinalize}
-              style={{
-                padding: '8px 14px', borderRadius: '10px', cursor: 'pointer',
-                background: '#052e16', color: '#4ade80',
-                border: '1px solid #16a34a', fontSize: '13px', fontWeight: 700,
-              }}
-            >Finalizar ✓</button>
-          </div>
-        )}
-
-        {/* FINALIZADO */}
-        {pipeline.stage === 'finalizado' && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-            <span style={{ flex: 1, fontSize: '14px', color: '#86efac', fontWeight: 700 }}>
-              🎉 Concluído!
-            </span>
-            <button
-              onClick={exitPipeline}
-              style={{
-                padding: '8px 14px', borderRadius: '10px', cursor: 'pointer',
-                background: '#052e16', color: '#4ade80',
-                border: '1px solid #16a34a', fontSize: '13px', fontWeight: 600,
-              }}
-            >Fechar pipeline</button>
-          </div>
-        )}
-      </div>
+        </div>
+      )}
     </div>
   )
 }
 
-// ── #9: Histórico de pipelines concluídos ────────────────────────────────────
+// ── Histórico de pipelines concluídos ────────────────────────────────────────
 function PipelineHistory() {
   const [history, setHistory] = useState(null)
   const [open, setOpen] = useState(false)
@@ -520,11 +714,7 @@ function PipelineHistory() {
     try {
       const res = await api('/api/pipeline/history')
       setHistory(res.history || [])
-    } catch {
-      setHistory([])
-    } finally {
-      setLoading(false)
-    }
+    } catch { setHistory([]) } finally { setLoading(false) }
   }, [])
 
   function toggle() {
@@ -549,63 +739,43 @@ function PipelineHistory() {
   }
 
   return (
-    <div style={{
-      border: '1px solid var(--border)',
-      borderRadius: '12px',
-      overflow: 'hidden',
-    }}>
-      <button
-        onClick={toggle}
-        style={{
-          width: '100%', display: 'flex', alignItems: 'center', gap: '10px',
-          padding: '12px 14px',
-          background: 'var(--card)', color: 'var(--muted)',
-          border: 'none', cursor: 'pointer', fontSize: '13px', fontWeight: 600,
-          textAlign: 'left',
-        }}
-      >
-        <span style={{ fontSize: '16px' }}>📜</span>
+    <div style={{ border: '1px solid var(--border)', borderRadius: '11px', overflow: 'hidden' }}>
+      <button onClick={toggle} style={{
+        width: '100%', display: 'flex', alignItems: 'center', gap: '10px',
+        padding: '11px 13px', background: 'var(--card)', color: 'var(--muted)',
+        border: 'none', cursor: 'pointer', fontSize: '13px', fontWeight: 600, textAlign: 'left',
+      }}>
+        <span style={{ fontSize: '15px' }}>📜</span>
         <span style={{ flex: 1 }}>Histórico de pipelines concluídos</span>
         {history !== null && (
-          <span style={{ fontSize: '11px', opacity: 0.6 }}>{history.length} registros</span>
+          <span style={{ fontSize: '11px', opacity: 0.5 }}>{history.length} registros</span>
         )}
-        <span style={{ fontSize: '12px', opacity: 0.5 }}>{open ? '▲' : '▼'}</span>
+        <span style={{ fontSize: '11px', opacity: 0.4 }}>{open ? '▲' : '▼'}</span>
       </button>
 
       {open && (
         <div style={{ borderTop: '1px solid var(--border)' }}>
           {loading ? (
-            <div style={{ padding: '16px', textAlign: 'center', fontSize: '13px', color: 'var(--muted)' }}>
-              Carregando…
-            </div>
+            <div style={{ padding: '16px', textAlign: 'center', fontSize: '13px', color: 'var(--muted)' }}>Carregando…</div>
           ) : !history || history.length === 0 ? (
-            <div style={{ padding: '16px', textAlign: 'center', fontSize: '13px', color: 'var(--muted)' }}>
-              Nenhum pipeline concluído ainda.
-            </div>
+            <div style={{ padding: '16px', textAlign: 'center', fontSize: '13px', color: 'var(--muted)' }}>Nenhum pipeline concluído ainda.</div>
           ) : (
             <div style={{ maxHeight: '320px', overflowY: 'auto' }}>
               {[...history].reverse().map((entry, i) => {
                 const dur = formatDuration(entry)
                 const stages = entry.stages_completed || []
                 return (
-                  <div
-                    key={i}
-                    style={{
-                      padding: '10px 14px',
-                      borderBottom: i < history.length - 1 ? '1px solid rgba(255,255,255,0.05)' : 'none',
-                      display: 'flex', flexDirection: 'column', gap: '4px',
-                    }}
-                  >
+                  <div key={i} style={{
+                    padding: '10px 13px',
+                    borderBottom: i < history.length - 1 ? '1px solid rgba(255,255,255,0.05)' : 'none',
+                    display: 'flex', flexDirection: 'column', gap: '4px',
+                  }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       <span style={{ fontSize: '13px', fontWeight: 700, color: '#86efac', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         🎉 {entry.project_name || entry.key || 'Projeto'}
                       </span>
-                      {dur && (
-                        <span style={{ fontSize: '11px', color: 'var(--muted)', flexShrink: 0 }}>⏱ {dur}</span>
-                      )}
-                      <span style={{ fontSize: '11px', color: 'var(--muted)', flexShrink: 0 }}>
-                        {formatDate(entry.finished_at)}
-                      </span>
+                      {dur && <span style={{ fontSize: '11px', color: 'var(--muted)', flexShrink: 0 }}>⏱ {dur}</span>}
+                      <span style={{ fontSize: '11px', color: 'var(--muted)', flexShrink: 0 }}>{formatDate(entry.finished_at)}</span>
                     </div>
                     {entry.task && (
                       <div style={{ fontSize: '12px', color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -620,9 +790,7 @@ function PipelineHistory() {
                             <span key={s} style={{
                               fontSize: '10px', padding: '1px 6px', borderRadius: '6px',
                               background: 'rgba(255,255,255,0.07)', color: 'var(--muted)',
-                            }}>
-                              {st.icon} {st.label}
-                            </span>
+                            }}>{st.icon} {st.label}</span>
                           ) : null
                         })}
                       </div>
@@ -641,85 +809,390 @@ function PipelineHistory() {
 // ── Tela principal ────────────────────────────────────────────────────────────
 export default function PipelineManagerScreen({ active }) {
   const { state, dispatch } = useApp()
-  const { tabs, tabOrder } = state
+  const { tabs, tabOrder, tabGroups, tabGroupAssign, tabGroupOrder } = state
 
-  const activePipelineKeys = tabOrder.filter(key => tabs[key]?.pipeline?.active)
+  const [search, setSearch] = useState('')
+  const [filterStage, setFilterStage] = useState(null)
+  const [groupBy, setGroupBy] = useState('stage') // 'none' | 'stage' | 'group'
+  const [sortBy, setSortBy] = useState('oldest') // 'oldest' | 'newest' | 'stage'
+  const [selectedKeys, setSelectedKeys] = useState(new Set())
+  const [collapsedGroups, setCollapsedGroups] = useState(new Set())
+  const [expandedKeys, setExpandedKeys] = useState(new Set())
+
+  // Todos os projetos com pipeline ativo
+  const allActive = tabOrder
+    .filter(key => tabs[key]?.pipeline?.active)
+    .map(key => [key, tabs[key]])
+
+  // Lista filtrada + ordenada
+  const filtered = allActive
+    .filter(([key, tab]) => {
+      if (filterStage && tab.pipeline?.stage !== filterStage) return false
+      if (search.trim()) {
+        const q = search.toLowerCase()
+        return (tab.name || '').toLowerCase().includes(q) || (tab.path || '').toLowerCase().includes(q)
+      }
+      return true
+    })
+    .sort(([, a], [, b]) => {
+      if (sortBy === 'newest') return (b.pipeline?.startedAt || 0) - (a.pipeline?.startedAt || 0)
+      if (sortBy === 'oldest') return (a.pipeline?.startedAt || 0) - (b.pipeline?.startedAt || 0)
+      if (sortBy === 'stage') return STAGES.findIndex(s => s.key === a.pipeline?.stage) - STAGES.findIndex(s => s.key === b.pipeline?.stage)
+      return 0
+    })
+
+  function toggleExpand(key) {
+    setExpandedKeys(prev => {
+      const next = new Set(prev)
+      next.has(key) ? next.delete(key) : next.add(key)
+      return next
+    })
+  }
+
+  function toggleSelect(key) {
+    setSelectedKeys(prev => {
+      const next = new Set(prev)
+      next.has(key) ? next.delete(key) : next.add(key)
+      return next
+    })
+  }
+
+  function selectAll() { setSelectedKeys(new Set(filtered.map(([k]) => k))) }
+  function clearSelection() { setSelectedKeys(new Set()) }
+
+  function closeSelected() {
+    selectedKeys.forEach(key => dispatch({ type: 'PIPELINE_EXIT', key }))
+    setSelectedKeys(new Set())
+  }
+
+  function toggleGroup(key) {
+    setCollapsedGroups(prev => {
+      const next = new Set(prev)
+      next.has(key) ? next.delete(key) : next.add(key)
+      return next
+    })
+  }
 
   function openPicker() {
     dispatch({ type: 'SET_PIPELINE_PENDING', value: true })
     dispatch({ type: 'SET_SCREEN', screen: 'picker' })
   }
 
+  // Renderiza linhas — flat, agrupado por etapa ou agrupado por grupo de abas
+  function renderRows(items) {
+    // ── Flat ──────────────────────────────────────────────────────────────────
+    if (groupBy === 'none') {
+      return (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+          {items.map(([key]) => (
+            <PipelineRow
+              key={key} tabKey={key}
+              selected={selectedKeys.has(key)}
+              onToggleSelect={toggleSelect}
+              expanded={expandedKeys.has(key)}
+              onToggleExpand={toggleExpand}
+            />
+          ))}
+        </div>
+      )
+    }
+
+    // ── Agrupado por etapa ────────────────────────────────────────────────────
+    if (groupBy === 'stage') {
+      return STAGES.map(stage => {
+        const group = items.filter(([, tab]) => tab.pipeline?.stage === stage.key)
+        if (group.length === 0) return null
+        const isCollapsed = collapsedGroups.has(stage.key)
+        return (
+          <div key={stage.key} style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <button
+              onClick={() => toggleGroup(stage.key)}
+              style={{
+                display: 'flex', alignItems: 'center', gap: '7px',
+                padding: '5px 2px', background: 'transparent', border: 'none',
+                cursor: 'pointer', color: stage.color, fontSize: '12px', fontWeight: 700,
+                textAlign: 'left',
+              }}
+            >
+              <span style={{ fontSize: '10px', opacity: 0.6 }}>{isCollapsed ? '▶' : '▼'}</span>
+              <span style={{ fontSize: '13px' }}>{stage.icon}</span>
+              <span>{stage.label}</span>
+              <span style={{
+                background: stage.bg, color: stage.color,
+                border: `1px solid ${stage.border}`,
+                borderRadius: '9px', padding: '1px 8px', fontSize: '10px', fontWeight: 700,
+              }}>{group.length}</span>
+            </button>
+            {!isCollapsed && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', paddingLeft: '4px' }}>
+                {group.map(([key]) => (
+                  <PipelineRow
+                    key={key} tabKey={key}
+                    selected={selectedKeys.has(key)}
+                    onToggleSelect={toggleSelect}
+                    expanded={expandedKeys.has(key)}
+                    onToggleExpand={toggleExpand}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+        )
+      }).filter(Boolean)
+    }
+
+    // ── Agrupado por grupo de abas ────────────────────────────────────────────
+    if (groupBy === 'group') {
+      const orderedGroupIds = tabGroupOrder || []
+      const sections = orderedGroupIds
+        .map(groupId => {
+          const grp = (tabGroups || {})[groupId]
+          if (!grp) return null
+          const groupItems = items.filter(([key]) => (tabGroupAssign || {})[key] === groupId)
+          if (groupItems.length === 0) return null
+          return { groupId, grp, groupItems }
+        })
+        .filter(Boolean)
+
+      const ungrouped = items.filter(([key]) => !(tabGroupAssign || {})[key])
+
+      const renderSection = (sectionKey, label, color, icon, sectionItems) => {
+        const isCollapsed = collapsedGroups.has(sectionKey)
+        return (
+          <div key={sectionKey} style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+            <button
+              onClick={() => toggleGroup(sectionKey)}
+              style={{
+                display: 'flex', alignItems: 'center', gap: '7px',
+                padding: '5px 2px', background: 'transparent', border: 'none',
+                cursor: 'pointer', fontSize: '12px', fontWeight: 700,
+                textAlign: 'left', color: 'var(--fg)',
+              }}
+            >
+              <span style={{ fontSize: '10px', opacity: 0.4 }}>{isCollapsed ? '▶' : '▼'}</span>
+              {/* Bolinha colorida do grupo */}
+              <span style={{
+                width: 10, height: 10, borderRadius: '50%', flexShrink: 0,
+                background: color,
+                boxShadow: `0 0 0 2px ${color}44`,
+              }} />
+              <span style={{ color: 'var(--fg)' }}>{label}</span>
+              <span style={{
+                background: `${color}22`,
+                color: color,
+                border: `1px solid ${color}55`,
+                borderRadius: '9px', padding: '1px 8px', fontSize: '10px', fontWeight: 700,
+              }}>{sectionItems.length}</span>
+            </button>
+            {!isCollapsed && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '5px', paddingLeft: '4px' }}>
+                {sectionItems.map(([key]) => (
+                  <div key={key} style={{ borderLeft: `2px solid ${color}66`, paddingLeft: '6px' }}>
+                    <PipelineRow
+                      tabKey={key}
+                      selected={selectedKeys.has(key)}
+                      onToggleSelect={toggleSelect}
+                      expanded={expandedKeys.has(key)}
+                      onToggleExpand={toggleExpand}
+                    />
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
+        )
+      }
+
+      return (
+        <>
+          {sections.map(({ groupId, grp, groupItems }) =>
+            renderSection(groupId, grp.name, grp.color || '#6b7280', null, groupItems)
+          )}
+          {ungrouped.length > 0 &&
+            renderSection('__ungrouped__', 'Sem grupo', '#6b7280', null, ungrouped)
+          }
+        </>
+      )
+    }
+
+    return null
+  }
+
   return (
-    <div
-      className={'scr' + (active ? ' on' : '')}
-      id="pipeline-manager"
-    >
-      {/* Cabeçalho */}
+    <div className={'scr' + (active ? ' on' : '')} id="pipeline-manager">
+
+      {/* ── Cabeçalho ── */}
       <div style={{
-        padding: '14px 16px 10px',
+        padding: '12px 14px 10px',
         borderBottom: '1px solid var(--border)',
-        display: 'flex', alignItems: 'center', gap: '10px',
+        display: 'flex', flexDirection: 'column', gap: '9px',
         flexShrink: 0,
       }}>
-        <span style={{ fontSize: '20px' }}>🏭</span>
-        <div style={{ flex: 1 }}>
-          <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--fg)' }}>
-            Linha de Produção
+        {/* Título + botão novo */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+          <span style={{ fontSize: '20px' }}>🏭</span>
+          <div style={{ flex: 1 }}>
+            <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--fg)' }}>Linha de Produção</div>
+            <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '1px' }}>
+              {allActive.length === 0
+                ? 'Nenhum projeto ativo'
+                : `${allActive.length} projeto${allActive.length > 1 ? 's' : ''} em andamento`}
+            </div>
           </div>
-          <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '1px' }}>
-            {activePipelineKeys.length === 0
-              ? 'Nenhum projeto ativo'
-              : `${activePipelineKeys.length} projeto${activePipelineKeys.length > 1 ? 's' : ''} em andamento`}
-          </div>
-        </div>
-        <button
-          onClick={openPicker}
-          style={{
+          <button onClick={openPicker} style={{
             fontSize: '12px', padding: '7px 14px', borderRadius: '10px',
             background: '#1e3a5f', color: '#93c5fd',
-            border: '1px solid #3b82f6', cursor: 'pointer',
-            fontWeight: 700,
-          }}
-        >+ Novo</button>
+            border: '1px solid #3b82f6', cursor: 'pointer', fontWeight: 700,
+          }}>+ Novo</button>
+        </div>
+
+        {allActive.length > 0 && (
+          <>
+            {/* Summary bar */}
+            <SummaryBar items={allActive} filterStage={filterStage} onFilter={setFilterStage} />
+
+            {/* Pesquisa + agrupar */}
+            <div style={{ display: 'flex', gap: '7px', alignItems: 'center' }}>
+              <div style={{ flex: 1, position: 'relative' }}>
+                <span style={{
+                  position: 'absolute', left: '9px', top: '50%', transform: 'translateY(-50%)',
+                  fontSize: '12px', opacity: 0.35, pointerEvents: 'none',
+                }}>🔍</span>
+                <input
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  placeholder="Pesquisar projetos…"
+                  style={{
+                    width: '100%', padding: '7px 28px 7px 28px',
+                    borderRadius: '8px', background: 'var(--input)',
+                    color: 'var(--fg)', border: '1px solid var(--border)',
+                    fontSize: '12px', outline: 'none', boxSizing: 'border-box',
+                  }}
+                />
+                {search && (
+                  <button onClick={() => setSearch('')} style={{
+                    position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)',
+                    background: 'none', border: 'none', color: 'var(--muted)',
+                    cursor: 'pointer', fontSize: '11px', padding: 0, lineHeight: 1,
+                  }}>✕</button>
+                )}
+              </div>
+              {/* Botões de agrupamento: nenhum / por etapa / por grupo */}
+              <div style={{ display: 'flex', borderRadius: '8px', overflow: 'hidden', border: '1px solid var(--border)', flexShrink: 0 }}>
+                {[
+                  { key: 'none',  label: '⊟',   title: 'Sem agrupamento' },
+                  { key: 'stage', label: '⊞ Etapa', title: 'Agrupar por etapa' },
+                  { key: 'group', label: '⊞ Grupo', title: 'Agrupar por grupo de abas' },
+                ].map(opt => (
+                  <button
+                    key={opt.key}
+                    onClick={() => setGroupBy(opt.key)}
+                    title={opt.title}
+                    style={{
+                      padding: '7px 9px', fontSize: '11px',
+                      background: groupBy === opt.key ? '#1e3a5f' : 'var(--card)',
+                      color: groupBy === opt.key ? '#93c5fd' : 'var(--muted)',
+                      border: 'none',
+                      borderRight: opt.key !== 'group' ? '1px solid var(--border)' : 'none',
+                      cursor: 'pointer', fontWeight: 600, whiteSpace: 'nowrap',
+                      transition: 'all 0.15s',
+                    }}
+                  >{opt.label}</button>
+                ))}
+              </div>
+
+              {/* #3: Ordenação */}
+              <select
+                value={sortBy}
+                onChange={e => setSortBy(e.target.value)}
+                style={{
+                  padding: '7px 8px', borderRadius: '8px', fontSize: '11px',
+                  background: 'var(--card)', color: 'var(--muted)',
+                  border: '1px solid var(--border)',
+                  cursor: 'pointer', fontWeight: 600, outline: 'none',
+                  appearance: 'none', WebkitAppearance: 'none',
+                  paddingRight: '22px',
+                  backgroundImage: 'url("data:image/svg+xml,%3Csvg xmlns=\'http://www.w3.org/2000/svg\' width=\'10\' height=\'6\'%3E%3Cpath d=\'M0 0l5 6 5-6z\' fill=\'%23888\'/%3E%3C/svg%3E")',
+                  backgroundRepeat: 'no-repeat',
+                  backgroundPosition: 'right 6px center',
+                }}
+              >
+                <option value="oldest">↑ Mais antigo</option>
+                <option value="newest">↓ Mais recente</option>
+                <option value="stage">≡ Por etapa</option>
+              </select>
+            </div>
+
+            {/* Batch bar */}
+            {selectedKeys.size > 0 && (
+              <div style={{
+                display: 'flex', alignItems: 'center', gap: '7px',
+                padding: '7px 11px', borderRadius: '9px',
+                background: 'rgba(59,130,246,0.08)',
+                border: '1px solid rgba(59,130,246,0.25)',
+              }}>
+                <span style={{ flex: 1, fontSize: '12px', color: '#93c5fd', fontWeight: 600 }}>
+                  {selectedKeys.size} selecionado{selectedKeys.size > 1 ? 's' : ''}
+                </span>
+                <button onClick={selectAll} style={{
+                  fontSize: '11px', padding: '3px 9px', borderRadius: '6px',
+                  background: 'rgba(255,255,255,0.06)', color: 'var(--muted)',
+                  border: '1px solid var(--border)', cursor: 'pointer',
+                }}>Todos ({filtered.length})</button>
+                <button onClick={closeSelected} style={{
+                  fontSize: '11px', padding: '3px 9px', borderRadius: '6px',
+                  background: '#7f1d1d', color: '#fca5a5',
+                  border: '1px solid #ef4444', cursor: 'pointer', fontWeight: 600,
+                }}>✕ Fechar pipeline</button>
+                <button onClick={clearSelection} style={{
+                  fontSize: '11px', padding: '3px 7px', borderRadius: '6px',
+                  background: 'transparent', color: 'var(--muted)',
+                  border: '1px solid var(--border)', cursor: 'pointer',
+                }}>✕</button>
+              </div>
+            )}
+          </>
+        )}
       </div>
 
-      {/* Lista de cards + histórico */}
+      {/* ── Conteúdo ── */}
       <div style={{
         flex: 1, overflowY: 'auto',
-        padding: '14px 12px',
-        display: 'flex', flexDirection: 'column', gap: '14px',
+        padding: '12px',
+        display: 'flex', flexDirection: 'column', gap: '10px',
       }}>
-        {activePipelineKeys.length === 0 ? (
+        {allActive.length === 0 ? (
           <div style={{
             display: 'flex', flexDirection: 'column',
             alignItems: 'center', justifyContent: 'center',
-            gap: '16px', padding: '40px 20px', textAlign: 'center',
+            gap: '12px', padding: '48px 20px', textAlign: 'center',
           }}>
-            <span style={{ fontSize: '48px', opacity: 0.4 }}>🏭</span>
-            <div style={{ fontSize: '15px', fontWeight: 700, color: 'var(--muted)' }}>
+            <span style={{ fontSize: '36px', opacity: 0.25 }}>🏭</span>
+            <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--muted)' }}>
               Nenhum projeto em linha de produção
             </div>
-            <div style={{ fontSize: '13px', color: 'var(--muted)', opacity: 0.7 }}>
+            <div style={{ fontSize: '12px', color: 'var(--muted)', opacity: 0.6, maxWidth: '220px', lineHeight: 1.5 }}>
               Abra um projeto e ative a Linha de Produção para vê-lo aqui.
             </div>
-            <button
-              onClick={openPicker}
-              style={{
-                padding: '12px 24px', borderRadius: '12px',
-                background: '#1e3a5f', color: '#93c5fd',
-                border: '1px solid #3b82f6', cursor: 'pointer',
-                fontWeight: 700, fontSize: '14px', marginTop: '8px',
-              }}
-            >🚀 Iniciar Linha de Produção</button>
+            <button onClick={openPicker} style={{
+              padding: '10px 22px', borderRadius: '9px',
+              background: 'rgba(255,255,255,0.07)', color: 'var(--fg)',
+              border: '1px solid rgba(255,255,255,0.12)', cursor: 'pointer',
+              fontWeight: 600, fontSize: '13px', marginTop: '4px',
+            }}>Iniciar Linha de Produção</button>
+          </div>
+        ) : filtered.length === 0 ? (
+          <div style={{ textAlign: 'center', padding: '24px', fontSize: '13px', color: 'var(--muted)' }}>
+            Nenhum projeto corresponde ao filtro.{' '}
+            <button onClick={() => { setSearch(''); setFilterStage(null) }} style={{
+              background: 'none', border: 'none', color: '#93c5fd',
+              cursor: 'pointer', fontSize: '13px', textDecoration: 'underline',
+            }}>Limpar filtros</button>
           </div>
         ) : (
-          activePipelineKeys.map(key => (
-            <PipelineCard key={key} tabKey={key} />
-          ))
+          renderRows(filtered)
         )}
 
-        {/* #9: Histórico sempre visível no fundo */}
         <PipelineHistory />
       </div>
     </div>

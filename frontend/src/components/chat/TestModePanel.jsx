@@ -29,8 +29,8 @@ export default function TestModePanel({ onSuccess, onFailure }) {
 
   return (
     <div style={{
-      background: '#1a1a2e',
-      borderTop: '2px solid #7c3aed',
+      background: 'var(--card)',
+      borderTop: '2px solid rgba(255,255,255,0.1)',
       padding: '14px 16px',
       display: 'flex',
       flexDirection: 'column',
@@ -39,52 +39,60 @@ export default function TestModePanel({ onSuccess, onFailure }) {
     }}>
       {!showFeedback ? (
         <>
-          <div style={{ fontSize: '13px', fontWeight: 700, color: '#c084fc', textAlign: 'center' }}>
-            🧪 Teste a implementação no seu app
+          {/* Cabeçalho */}
+          <div>
+            <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--fg)', marginBottom: '2px' }}>
+              Testou no app?
+            </div>
+            <div style={{ fontSize: '12px', color: 'var(--muted)', lineHeight: 1.5 }}>
+              Sua resposta define a próxima etapa da linha de produção.
+            </div>
           </div>
-          <div style={{ fontSize: '12px', color: '#a78bfa', textAlign: 'center', opacity: 0.8 }}>
-            Verifique se o que foi implementado está funcionando corretamente
-          </div>
-          <div style={{ display: 'flex', gap: '10px' }}>
+
+          {/* Botões de decisão */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
             <button
               onClick={onSuccess}
               style={{
-                flex: 1, padding: '12px 0', borderRadius: '10px',
-                background: '#052e16', color: '#4ade80',
-                border: '2px solid #16a34a', cursor: 'pointer',
-                fontWeight: 700, fontSize: '14px',
+                padding: '9px 18px', borderRadius: '8px',
+                background: 'rgba(255,255,255,0.9)', color: '#111',
+                border: 'none', cursor: 'pointer',
+                fontWeight: 600, fontSize: '13px',
+                transition: 'background 0.12s',
               }}
             >
-              ✅ Funcionou!
+              Funcionou
             </button>
             <button
               onClick={() => setShowFeedback(true)}
               style={{
-                flex: 1, padding: '12px 0', borderRadius: '10px',
-                background: '#3b0764', color: '#f472b6',
-                border: '2px solid #9d174d', cursor: 'pointer',
-                fontWeight: 700, fontSize: '14px',
+                padding: '9px 18px', borderRadius: '8px',
+                background: 'transparent', color: 'rgba(255,255,255,0.75)',
+                border: '1px solid rgba(255,255,255,0.15)', cursor: 'pointer',
+                fontWeight: 500, fontSize: '13px',
+                transition: 'border-color 0.12s',
               }}
             >
-              ❌ Não funcionou
+              Não funcionou
+            </button>
+            <button
+              onClick={handleAskHowToTest}
+              style={{
+                padding: '9px 12px', borderRadius: '8px',
+                background: 'transparent', color: 'var(--muted)',
+                border: 'none', cursor: 'pointer',
+                fontSize: '13px',
+              }}
+            >
+              Não sei como testar
             </button>
           </div>
-          <button
-            onClick={handleAskHowToTest}
-            style={{
-              width: '100%', padding: '10px 0', borderRadius: '10px',
-              background: 'rgba(124,58,237,0.12)', color: '#a78bfa',
-              border: '1px solid rgba(124,58,237,0.3)', cursor: 'pointer',
-              fontWeight: 600, fontSize: '13px',
-            }}
-          >
-            ❓ Não sei como testar
-          </button>
         </>
       ) : (
         <>
-          <div style={{ fontSize: '13px', fontWeight: 700, color: '#f472b6' }}>
-            ❌ O que aconteceu? Descreva o problema:
+          {/* Feedback de falha */}
+          <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--fg)' }}>
+            Descreva o problema
           </div>
           <textarea
             value={feedback}
@@ -95,8 +103,8 @@ export default function TestModePanel({ onSuccess, onFailure }) {
             style={{
               width: '100%', padding: '10px 12px',
               borderRadius: '8px', resize: 'none',
-              background: '#0f0f1a', color: '#e2e8f0',
-              border: '1px solid #7c3aed',
+              background: 'var(--input)', color: 'var(--fg)',
+              border: '1px solid rgba(255,255,255,0.12)',
               fontSize: '13px', lineHeight: 1.5,
               boxSizing: 'border-box',
               outline: 'none',
@@ -106,9 +114,9 @@ export default function TestModePanel({ onSuccess, onFailure }) {
             <button
               onClick={() => { setShowFeedback(false); setFeedback('') }}
               style={{
-                padding: '10px 16px', borderRadius: '8px',
-                background: 'rgba(255,255,255,0.06)', color: 'rgba(255,255,255,0.5)',
-                border: '1px solid rgba(255,255,255,0.12)', cursor: 'pointer',
+                padding: '9px 16px', borderRadius: '8px',
+                background: 'transparent', color: 'var(--muted)',
+                border: '1px solid rgba(255,255,255,0.1)', cursor: 'pointer',
                 fontSize: '13px',
               }}
             >
@@ -118,15 +126,16 @@ export default function TestModePanel({ onSuccess, onFailure }) {
               onClick={handleFailure}
               disabled={!feedback.trim()}
               style={{
-                flex: 1, padding: '10px 0', borderRadius: '8px',
-                background: feedback.trim() ? '#3b0764' : 'rgba(255,255,255,0.05)',
-                color: feedback.trim() ? '#f472b6' : 'rgba(255,255,255,0.3)',
-                border: `1px solid ${feedback.trim() ? '#9d174d' : 'rgba(255,255,255,0.1)'}`,
+                flex: 1, padding: '9px 0', borderRadius: '8px',
+                background: feedback.trim() ? 'rgba(255,255,255,0.9)' : 'rgba(255,255,255,0.05)',
+                color: feedback.trim() ? '#111' : 'rgba(255,255,255,0.3)',
+                border: 'none',
                 cursor: feedback.trim() ? 'pointer' : 'not-allowed',
-                fontWeight: 700, fontSize: '13px',
+                fontWeight: 600, fontSize: '13px',
+                transition: 'background 0.12s',
               }}
             >
-              ↩ Tentar novamente com mais info
+              Tentar novamente com mais info
             </button>
           </div>
         </>

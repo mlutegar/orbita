@@ -42,6 +42,33 @@
     "fly deploy",
     "docker compose up -d",
     "npm run dev",
+    "cd frontend && npm run dev",
+    "docker compose up -d",
+    "npm run dev",
+    "cd frontend && npm run dev",
+    "docker compose up -d",
+    "npm run dev",
+    "cd frontend && npm run dev",
+    "docker compose up -d",
+    "npm run dev",
+    "cd frontend && npm run dev",
+    "npm run dev",
+    "docker compose up -d",
+    "npm run dev",
+    "docker compose up -d",
+    "cd frontend && npm run dev",
+    "npm run dev",
+    "cd frontend && npm run dev",
+    "npm run dev",
+    "docker compose up -d",
+    "npm run dev",
+    "cd frontend && npm run dev",
+    "docker compose up -d",
+    "npm run dev",
+    "cd frontend && npm run dev",
+    "npm run dev",
+    "docker compose up -d",
+    "npm run dev",
     "cd frontend && npm run dev"
   ],
   "c:\\users\\mlute\\pycharmprojects\\notion": [
@@ -115,5 +142,9 @@
   "c:\\users\\mlute\\pycharmprojects\\capiquest": [
     "git pull",
     "dir"
+  ],
+  "c:\\users\\mlute\\pycharmprojects\\master-landing-page": [
+    "docker compose up --build",
+    "python -m http.server 3028"
   ]
 }

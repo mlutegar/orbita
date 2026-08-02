@@ -95,5 +95,533 @@
       "sugerindo"
     ],
     "task": ""
+  },
+  "c:\\users\\mlute\\gerenciar_claude_no_iphone::daeba4334111": {
+    "active": true,
+    "stage": "testando",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785527459666,
+    "stagesCompleted": [
+      "criando_plano",
+      "implementando"
+    ],
+    "task": ""
+  },
+  "c:\\users\\mlute\\gerenciar_claude_no_iphone::7c44df1d2fb4": {
+    "active": true,
+    "stage": "criando_plano",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785528883740,
+    "stagesCompleted": [],
+    "task": ""
+  },
+  "c:\\users\\mlute\\gerenciar_claude_no_iphone::19667110dc3d": {
+    "active": true,
+    "stage": "criando_plano",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785531235033,
+    "stagesCompleted": [],
+    "task": ""
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::442a2a28aa40": {
+    "active": true,
+    "stage": "testando",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785532815025,
+    "stagesCompleted": [
+      "criando_plano",
+      "implementando"
+    ],
+    "task": "ts-node-dev --respawn --transpile-only src/server.ts\n[INFO] 18:19:45 ts-node-dev ver. 2.0.0 (using ts-node ver. 10.9.2, typescript ver. 5.9.3)\n[mailer] ✅ Backend: SMTP (smtp.gmail.com:587) — remetente: MasterSíndico <mlutegar@gmail.com>\n[sms] TWILIO_* ausente — SMS serão ignorados.\n[18:19:53] INFO: [cron] Job de alertas PlanoDiretor registrado (08:00 diário)\n[18:19:53] INFO: [cron] Job ForumNicheExpiry registrado (09:00 diário)\n[18:19:53] INFO: 🕒 Cron de ITC diário inicializado\n[18:19:53] INFO: [cron:mandato] Job de alertas de mandato registrado (09:00 diário)\n[18:19:53] INFO: Cron de pontuação de empresas inicializado (recálculo diário 03h + milestones views a cada hora)\n[18:19:53] INFO: [cron:solicitacaoExpiry] Job de expiração de solicitações registrado (02:00 diário)\n[18:19:54] INFO: [server] Conexão com o banco estabelecida\n[storage] Não foi possível configurar CORS do bucket S3: AccessDenied: User: arn:aws:iam::538747156110:user/mastersindicos-backend is not authorized to perform: s3:PutBucketCORS on resource: \"arn:aws:s3:::mastersindicos-arquivos\" because no identity-based policy allows the s3:PutBucketCORS action\n    at S3RestXmlProtocol.handleError (C:\\Users\\mlute\\PycharmProjects\\mastersindico\\node_modules\\@aws-sdk\\core\\dist-cjs\\submodules\\protocols\\index.js:1864:27)\n    at processTicksAndRejections (node:internal/process/task_queues:105:5)\n    at S3RestXmlProtocol.deserializeResponse (C:\\Users\\mlute\\PycharmProjects\\mastersindico\\node_modules\\@smithy\\core\\dist-cjs\\submodules\\protocols\\index.js:341:13)\n    at C:\\Users\\mlute\\PycharmProjects\\mastersindico\\node_modules\\@smithy\\core\\dist-cjs\\submodules\\schema\\index.js:25:24\n    at C:\\Users\\mlute\\PycharmProjects\\mastersindico\\node_modules\\@aws-sdk\\middleware-sdk-s3\\dist-cjs\\submodules\\s3\\index.js:367:20\n    at C:\\Users\\mlute\\PycharmProjects\\mastersindico\\node_modules\\@smithy\\core\\dist-cjs\\submodules\\retry\\index.js:172:50\n    at C:\\Users\\mlute\\PycharmProjects\\mastersindico\\node_modules\\@aws-sdk\\checksums\\dist-cjs\\index.js:337:24\n    at C:\\Users\\mlute\\PycharmProjects\\mastersindico\\node_modules\\@aws-sdk\\middleware-sdk-s3\\dist-cjs\\submodules\\s3\\index.js:64:28\n    at C:\\Users\\mlute\\PycharmProjects\\mastersindico\\node_modules\\@aws-sdk\\middleware-sdk-s3\\dist-cjs\\submodules\\s3\\index.js:91:20\n    at C:\\Users\\mlute\\PycharmProjects\\mastersindico\\node_modules\\@aws-sdk\\core\\dist-cjs\\submodules\\client\\index.js:119:26 {\n  '$fault': 'client',\n  '$retryable': undefined,\n  '$metadata': {\n    httpStatusCode: 403,\n    requestId: '9VZCC2HR3BTXGECB',\n    extendedRequestId: 'byoTAwke9YNSgV1ArTzw87GEfzJftX62fSF+mPcy3h0Rkz8dVHKHrPfSo2tbNoHi+YVhfHEm+lTPn3wcPmopqekSY3pdiOH5',\n    cfId: undefined,\n    attempts: 1,\n    totalRetryDelay: 0\n  },\n  Code: 'AccessDenied',\n  RequestId: '9VZCC2HR3BTXGECB',\n  HostId: 'byoTAwke9YNSgV1ArTzw87GEfzJftX62fSF+mPcy3h0Rkz8dVHKHrPfSo2tbNoHi+YVhfHEm+lTPn3wcPmopqekSY3pdiOH5'\n}\n[18:19:54] INFO: [server] running on http://localhost:3333"
+  },
+  "c:\\users\\mlute\\gerenciar_claude_no_iphone::8525214f204e": {
+    "active": true,
+    "stage": "melhorias",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785533367463,
+    "stagesCompleted": [
+      "criando_plano",
+      "sugerindo"
+    ],
+    "task": ""
+  },
+  "c:\\users\\mlute\\gerenciar_claude_no_iphone::372734c0cddb": {
+    "active": true,
+    "stage": "finalizado",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785533900781,
+    "stagesCompleted": [
+      "criando_plano",
+      "testando",
+      "sugerindo",
+      "melhorias"
+    ],
+    "task": "Eu quero que voce mude o design apensas da linha de produção. mude dos banners e das perguntas. tudo relacionada a linha de produção.\n\n\n\nimport { useState } from \"react\";\nimport {\n  FileText,\n  MoreHorizontal,\n  Paperclip,\n  ArrowUp,\n  Check,\n  Terminal,\n} from \"lucide-react\";\n\nconst DEFAULT_STEPS = [\n  \"Planejar\",\n  \"Implementar\",\n  \"Testar\",\n  \"Revisar\",\n  \"Publicar\",\n  \"Monitorar\",\n];\n\nconst DEFAULT_GROUPS = [\n  {\n    title: \"Upload real\",\n    range: \"TC-01 a TC-04\",\n    items: [\n      [\"Abra o app com o servidor rodando\"],\n      [\"Vá em Masterclass › Feed, clique em Postar e abra a aba Foto\"],\n      [\"Selecione arquivos nos formatos e tamanhos descritos\"],\n      [\n        \"Confirme no DevTools que \",\n        { code: \"POST /videos/image-upload-url\" },\n        \" só é chamado quando deve\",\n      ],\n    ],\n  },\n  {\n    title: \"Feed misto\",\n    range: \"TC-05 a TC-07\",\n    items: [\n      [\"Publique ao menos 1 vídeo e 1 imagem\"],\n      [\"Verifique que o card de imagem não tem ícone de play nem badge de duração\"],\n      [\"Role até o fim da lista\"],\n    ],\n  },\n];\n\nconst DEFAULT_FILES = [\n  { name: \"qa-feed-imagens.md\", meta: \"Gerado agora · 4 KB\" },\n];\n\nconst DEFAULT_SUGGESTIONS = [\n  \"Resumir o estado atual\",\n  \"Implementar\",\n  \"Como testo no fluxo\",\n];\n\nfunction Segments({ parts }) {\n  return parts.map((part, i) =>\n    typeof part === \"string\" ? (\n      <span key={i}>{part}</span>\n    ) : (\n      <code\n        key={i}\n        className=\"rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-xs text-zinc-300\"\n      >\n        {part.code}\n      </code>\n    )\n  );\n}\n\nfunction Stepper({ steps, current }) {\n  return (\n    <ol className=\"grid grid-cols-6 gap-1.5\">\n      {steps.map((label, i) => {\n        const done = i < current;\n        const active = i === current;\n        return (\n          <li\n            key={label}\n            aria-current={active ? \"step\" : undefined}\n            className={[\n              \"border-t-2 pt-1.5 text-xs\",\n              done && \"border-emerald-500 text-zinc-400\",\n              active && \"border-violet-400 font-medium text-zinc-100\",\n              !done && !active && \"border-zinc-700 text-zinc-500\",\n            ]\n              .filter(Boolean)\n              .join(\" \")}\n          >\n            {label}\n          </li>\n        );\n      })}\n    </ol>\n  );\n}\n\nfunction FileRow({ file, onOpen }) {\n  return (\n    <div className=\"flex items-center justify-between gap-3 rounded-lg border border-zinc-800 px-3 py-2.5\">\n      <div className=\"flex min-w-0 items-center gap-2.5\">\n        <FileText className=\"h-4 w-4 shrink-0 text-zinc-400\" aria-hidden=\"true\" />\n        <div className=\"min-w-0\">\n          <p className=\"truncate text-sm font-medium text-zinc-100\">{file.name}</p>\n          <p className=\"text-xs text-zinc-500\">{file.meta}</p>\n        </div>\n      </div>\n      <div className=\"flex shrink-0 items-center gap-1\">\n        <button\n          onClick={() => onOpen(file)}\n          className=\"rounded-md border border-zinc-700 px-2.5 py-1 text-xs text-zinc-200 transition-colors hover:bg-zinc-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400\"\n        >\n          Abrir\n        </button>\n        <button\n          aria-label={`Mais ações para ${file.name}`}\n          className=\"rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400\"\n        >\n          <MoreHorizontal className=\"h-4 w-4\" aria-hidden=\"true\" />\n        </button>\n      </div>\n    </div>\n  );\n}\n\nfunction DecisionBar({ decision, onDecide, onReset }) {\n  if (decision) {\n    const copy = {\n      ok: \"Marcado como funcionando. Seguindo para revisar.\",\n      fail: \"Marcado como falha. Vou investigar e voltar com um plano.\",\n      unsure: \"Sem problema. Vou detalhar como testar cada caso.\",\n    }[decision];\n\n    return (\n      <div className=\"flex flex-wrap items-center gap-3\">\n        <span className=\"flex items-center gap-2 text-sm text-zinc-200\">\n          <Check className=\"h-4 w-4 text-emerald-400\" aria-hidden=\"true\" />\n          {copy}\n        </span>\n        <button\n          onClick={onReset}\n          className=\"rounded-md px-2 py-1 text-xs text-zinc-400 underline-offset-4 transition-colors hover:text-zinc-200 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400\"\n        >\n          Desfazer\n        </button>\n      </div>\n    );\n  }\n\n  return (\n    <>\n      <p className=\"text-sm font-medium text-zinc-100\">Testou no app?</p>\n      <p className=\"mt-0.5 text-sm text-zinc-400\">\n        Sua resposta define a próxima etapa da linha de produção.\n      </p>\n      <div className=\"mt-3 flex flex-wrap items-center gap-2\">\n        <button\n          onClick={() => onDecide(\"ok\")}\n          className=\"rounded-lg bg-zinc-100 px-4 py-2 text-sm font-medium text-zinc-900 transition-colors hover:bg-white focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400 focus-visible:ring-offset-2 focus-visible:ring-offset-zinc-900\"\n        >\n          Funcionou\n        </button>\n        <button\n          onClick={() => onDecide(\"fail\")}\n          className=\"rounded-lg border border-zinc-700 px-4 py-2 text-sm text-zinc-200 transition-colors hover:bg-zinc-800 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400\"\n        >\n          Não funcionou\n        </button>\n        <button\n          onClick={() => onDecide(\"unsure\")}\n          className=\"rounded-lg px-3 py-2 text-sm text-zinc-400 transition-colors hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400\"\n        >\n          Não sei como testar\n        </button>\n      </div>\n    </>\n  );\n}\n\nfunction Composer({ suggestions, extraSuggestions, onSend }) {\n  const [value, setValue] = useState(\"\");\n\n  const send = () => {\n    if (!value.trim()) return;\n    onSend(value.trim());\n    setValue(\"\");\n  };\n\n  return (\n    <div className=\"mx-auto w-full max-w-2xl\">\n      <div className=\"mb-2.5 flex flex-wrap gap-1.5\">\n        {suggestions.map((s) => (\n          <button\n            key={s}\n            onClick={() => setValue(s)}\n            className=\"rounded-full border border-zinc-800 px-3 py-1 text-xs text-zinc-400 transition-colors hover:border-zinc-600 hover:text-zinc-200 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400\"\n          >\n            {s}\n          </button>\n        ))}\n        {extraSuggestions > 0 && (\n          <span className=\"rounded-full border border-zinc-800 px-3 py-1 text-xs text-zinc-500\">\n            +{extraSuggestions}\n          </span>\n        )}\n      </div>\n\n      <div className=\"flex items-center gap-2.5 rounded-lg border border-zinc-800 px-3 py-2 focus-within:border-zinc-600\">\n        <button\n          aria-label=\"Anexar arquivo\"\n          className=\"rounded p-1 text-zinc-500 transition-colors hover:text-zinc-300 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400\"\n        >\n          <Paperclip className=\"h-4 w-4\" aria-hidden=\"true\" />\n        </button>\n        <input\n          value={value}\n          onChange={(e) => setValue(e.target.value)}\n          onKeyDown={(e) => {\n            if (e.key === \"Enter\" && !e.shiftKey) {\n              e.preventDefault();\n              send();\n            }\n          }}\n          placeholder=\"Pergunte alguma coisa\"\n          aria-label=\"Mensagem\"\n          className=\"flex-1 bg-transparent text-sm text-zinc-100 placeholder-zinc-500 focus:outline-none\"\n        />\n        <button\n          onClick={send}\n          aria-label=\"Enviar mensagem\"\n          className=\"rounded-md p-1.5 text-zinc-400 transition-colors hover:bg-zinc-800 hover:text-zinc-100 focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-400\"\n        >\n          <ArrowUp className=\"h-4 w-4\" aria-hidden=\"true\" />\n        </button>\n      </div>\n    </div>\n  );\n}\n\nexport default function PipelineQA({\n  project = \"mastersindico\",\n  ports = [3333, 8080],\n  issues = 19,\n  agent = \"Claude\",\n  steps = DEFAULT_STEPS,\n  currentStep = 2,\n  sessionNote = \"Sessão restaurada\",\n  intro = \"Estes casos dependem de UI real, S3 e app nativo, então precisam de teste manual.\",\n  groups = DEFAULT_GROUPS,\n  files = DEFAULT_FILES,\n  suggestions = DEFAULT_SUGGESTIONS,\n  extraSuggestions = 12,\n  onDecision = () => {},\n  onSend = () => {},\n  onOpenFile = () => {},\n}) {\n  const [decision, setDecision] = useState(null);\n\n  const decide = (value) => {\n    setDecision(value);\n    onDecision(value);\n  };\n\n  return (\n    <div className=\"flex h-screen flex-col bg-zinc-950 text-zinc-100 antialiased\">\n      <header className=\"flex items-center justify-between border-b border-zinc-800 px-4 py-2.5\">\n        <div className=\"flex items-center gap-2.5 text-sm\">\n          <Terminal className=\"h-4 w-4 text-zinc-500\" aria-hidden=\"true\" />\n          <span className=\"font-medium\">{project}</span>\n          <span className=\"font-mono text-xs text-zinc-500\">\n            {ports.map((p) => `:${p}`).join(\" · \")}\n          </span>\n        </div>\n        <div className=\"flex items-center gap-2\">\n          {issues > 0 && (\n            <span className=\"rounded-md bg-amber-950 px-2 py-0.5 text-xs text-amber-300\">\n              {issues} detectadas\n            </span>\n          )}\n          <span className=\"text-xs text-zinc-400\">{agent}</span>\n        </div>\n      </header>\n\n      <div className=\"border-b border-zinc-800 px-4 py-3.5\">\n        <div className=\"mb-2.5 flex items-baseline justify-between\">\n          <h1 className=\"text-sm text-zinc-400\">\n            Linha de produção · etapa {currentStep + 1} de {steps.length}\n          </h1>\n          {sessionNote && (\n            <span className=\"text-xs text-zinc-500\">{sessionNote}</span>\n          )}\n        </div>\n        <Stepper steps={steps} current={currentStep} />\n      </div>\n\n      <main className=\"flex-1 overflow-y-auto px-4 py-5\">\n        <div className=\"mx-auto w-full max-w-2xl\">\n          <p className=\"mb-4 text-sm text-zinc-400\">{intro}</p>\n\n          {groups.map((group) => (\n            <section key={group.title} className=\"mb-5\">\n              <h2 className=\"mb-1.5 text-sm font-medium text-zinc-100\">\n                {group.title}{\" \"}\n                <span className=\"font-mono text-xs font-normal text-zinc-500\">\n                  {group.range}\n                </span>\n              </h2>\n              <ol className=\"list-decimal space-y-1 pl-5 text-sm leading-relaxed text-zinc-400 marker:text-zinc-600\">\n                {group.items.map((parts, i) => (\n                  <li key={i}>\n                    <Segments parts={parts} />\n                  </li>\n                ))}\n              </ol>\n            </section>\n          ))}\n\n          <div className=\"space-y-2\">\n            {files.map((file) => (\n              <FileRow key={file.name} file={file} onOpen={onOpenFile} />\n            ))}\n          </div>\n        </div>\n      </main>\n\n      <div className=\"border-t border-zinc-800 bg-zinc-900 px-4 py-4\">\n        <div className=\"mx-auto w-full max-w-2xl\">\n          <DecisionBar\n            decision={decision}\n            onDecide={decide}\n            onReset={() => setDecision(null)}\n          />\n        </div>\n      </div>\n\n      <div className=\"border-t border-zinc-800 px-4 py-3.5\">\n        <Composer\n          suggestions={suggestions}\n          extraSuggestions={extraSuggestions}\n          onSend={onSend}\n        />\n      </div>\n    </div>\n  );\n}"
+  },
+  "c:\\users\\mlute\\gerenciar_claude_no_iphone::27ef6c51b269": {
+    "active": true,
+    "stage": "criando_plano",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": false,
+    "startedAt": 1785535410971,
+    "stagesCompleted": [],
+    "task": ""
+  },
+  "c:\\users\\mlute\\gerenciar_claude_no_iphone::f8f15494a2af": {
+    "active": true,
+    "stage": "melhorias",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785535436141,
+    "stagesCompleted": [
+      "criando_plano",
+      "implementando",
+      "testando",
+      "sugerindo"
+    ],
+    "task": ""
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::bfd71c2adab0": {
+    "active": true,
+    "stage": "melhorias",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785536909296,
+    "stagesCompleted": [
+      "criando_plano",
+      "implementando",
+      "testando",
+      "sugerindo"
+    ],
+    "task": "estabelecida\n[storage] Não foi possível configurar CORS do bucket S3: AccessDenied: User: arn:aws:iam::538747156110:user/mastersindicos-backend is not authorized to perform: s3:PutBucketCORS on resource: \"arn:aws:s3:::mastersindicos-arquivos\" because no identity-based policy allows the s3:PutBucketCORS action\n    at S3RestXmlProtocol.handleError (C:\\Users\\mlute\\PycharmProjects\\mastersindico\\node_modules\\@aws-sdk\\core\\dist-cjs\\submodules\\protocols\\index.js:1864:27)\n    at processTicksAndRejections (node:internal/process/task_queues:105:5)\n    at S3RestXmlProtocol.deserializeResponse (C:\\Users\\mlute\\PycharmProjects\\mastersindico\\node_modules\\@smithy\\core\\dist-cjs\\submodules\\protocols\\index.js:341:13)\n    at C:\\Users\\mlute\\PycharmProjects\\mastersindico\\node_modules\\@smithy\\core\\dist-cjs\\submodules\\schema\\index.js:25:24\n    at C:\\Users\\mlute\\PycharmProjects\\mastersindico\\node_modules\\@aws-sdk\\middleware-sdk-s3\\dist-cjs\\submodules\\s3\\index.js:367:20\n    at C:\\Users\\mlute\\PycharmProjects\\mastersindico\\node_modules\\@smithy\\core\\dist-cjs\\submodules\\retry\\index.js:172:50\n    at C:\\Users\\mlute\\PycharmProjects\\mastersindico\\node_modules\\@aws-sdk\\checksums\\dist-cjs\\index.js:337:24\n    at C:\\Users\\mlute\\PycharmProjects\\mastersindico\\node_modules\\@aws-sdk\\middleware-sdk-s3\\dist-cjs\\submodules\\s3\\index.js:64:28\n    at C:\\Users\\mlute\\PycharmProjects\\mastersindico\\node_modules\\@aws-sdk\\middleware-sdk-s3\\dist-cjs\\submodules\\s3\\index.js:91:20\n    at C:\\Users\\mlute\\PycharmProjects\\mastersindico\\node_modules\\@aws-sdk\\core\\dist-cjs\\submodules\\client\\index.js:119:26 {\n  '$fault': 'client',\n  '$retryable': undefined,\n  '$metadata': {\n    httpStatusCode: 403,\n    requestId: 'TNHQC2H0EHSVSMX7',\n    extendedRequestId: '5OTQ8qm14UhEpOyr4YdYv/+kcFpk/sQ829/Mraeojzsl9e8CyWIvnH9MOlT99JoI6QmFMmogqVDJNQ6sGA1FtTfHC621v/3/',\n    cfId: undefined,\n    attempts: 1,\n    totalRetryDelay: 0\n  },\n  Code: 'AccessDenied',\n  RequestId: 'TNHQC2H0EHSVSMX7',\n  HostId: '5OTQ8qm14UhEpOyr4YdYv/+kcFpk/sQ829/Mraeojzsl9e8CyWIvnH9MOlT99JoI6QmFMmogqVDJNQ6sGA1FtTfHC621v/3/'\n}\n[19:27:45] INFO: [server] running on http://localhost:3333"
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::60be43af5497": {
+    "active": true,
+    "stage": "criando_plano",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785539713246,
+    "stagesCompleted": [],
+    "task": "Eu quero que o botao adicionar pro sindico que aparece no mobile seja um botao de adicionar video e nao curso. video no feed,"
+  },
+  "c:\\users\\mlute\\pycharmprojects\\master-landing-page::112d7f513774": {
+    "active": true,
+    "stage": "criando_plano",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": false,
+    "startedAt": 1785594506942,
+    "stagesCompleted": [],
+    "task": ""
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::3ee21bdeb01a": {
+    "active": true,
+    "stage": "criando_plano",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785596378404,
+    "stagesCompleted": [],
+    "task": "Fui subir um post:\n\napi.ts:216 Fetch terminou o carregamento:     POST \"    http://100.118.191.64:8080/api/v1/videos/image-upload-url\".  \n(anônimo) @ api.ts:216\n(anônimo) @ videos.ts:340\n(anônimo) @ mutation.ts:174\n(anônimo) @ retryer.ts:153\n(anônimo) @ retryer.ts:218\nexecute @ mutation.ts:213\nawait in execute\nmutate @ mutationObserver.ts:125\n(anônimo) @ PostVideoDialog.tsx:180\ncallCallback @ react-dom.development.js:4164\ninvokeGuardedCallbackDev @ react-dom.development.js:4213\ninvokeGuardedCallback @ react-dom.development.js:4277\ninvokeGuardedCallbackAndCatchFirstError @ react-dom.development.js:4291\nexecuteDispatch @ react-dom.development.js:9041\nprocessDispatchQueueItemsInOrder @ react-dom.development.js:9073\nprocessDispatchQueue @ react-dom.development.js:9086\ndispatchEventsForPlugins @ react-dom.development.js:9097\n(anônimo) @ react-dom.development.js:9288\nbatchedUpdates$1 @ react-dom.development.js:26179\nbatchedUpdates @ react-dom.development.js:3991\ndispatchEventForPluginEventSystem @ react-dom.development.js:9287\ndispatchEventWithEnableCapturePhaseSelectiveHydrationWithoutDiscreteEventReplay @ react-dom.development.js:6465\ndispatchEvent @ react-dom.development.js:6457\ndispatchDiscreteEvent @ react-dom.development.js:6430\nvideos.ts:215 XHR terminou o carregamento:     PUT \"    https://mastersindicos-arquivos.s3.sa-east-1.amazonaws.com/images/fd5db5f7-9f55-417e-a51e-a9d6ff020a23/4cb116bf-b58b-4726-a071-1f1ee5797843.jpg?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Content-Sha256=UNSIGNED-PAYLOAD&X-Amz-Credential=AKIAX236VG2HOWN5LE7R%2F20260801%2Fsa-east-1%2Fs3%2Faws4_request&X-Amz-Date=20260801T145812Z&X-Amz-Expires=600&X-Amz-Signature=4e29125bff883b0972b4dc86936700700018477bd7eafc55d20ece2eac878003&X-Amz-SignedHeaders=content-length%3Bhost&x-id=PutObject\".  \n(anônimo) @ videos.ts:215\nputToS3 @ videos.ts:200\n(anônimo) @ videos.ts:345\nawait in (anônimo)\n(anônimo) @ mutation.ts:174\n(anônimo) @ retryer.ts:153\n(anônimo) @ retryer.ts:218\nexecute @ mutation.ts:213\nawait in execute\nmutate @ mutationObserver.ts:125\n(anônimo) @ PostVideoDialog.tsx:180\ncallCallback @ react-dom.development.js:4164\ninvokeGuardedCallbackDev @ react-dom.development.js:4213\ninvokeGuardedCallback @ react-dom.development.js:4277\ninvokeGuardedCallbackAndCatchFirstError @ react-dom.development.js:4291\nexecuteDispatch @ react-dom.development.js:9041\nprocessDispatchQueueItemsInOrder @ react-dom.development.js:9073\nprocessDispatchQueue @ react-dom.development.js:9086\ndispatchEventsForPlugins @ react-dom.development.js:9097\n(anônimo) @ react-dom.development.js:9288\nbatchedUpdates$1 @ react-dom.development.js:26179\nbatchedUpdates @ react-dom.development.js:3991\ndispatchEventForPluginEventSystem @ react-dom.development.js:9287\ndispatchEventWithEnableCapturePhaseSelectiveHydrationWithoutDiscreteEventReplay @ react-dom.development.js:6465\ndispatchEvent @ react-dom.development.js:6457\ndispatchDiscreteEvent @ react-dom.development.js:6430\napi.ts:216  POST http://100.118.191.64:8080/api/v1/videos 500 (Internal Server Error)\n(anônimo) @ api.ts:216\n(anônimo) @ videos.ts:347\nawait in (anônimo)\n(anônimo) @ mutation.ts:174\n(anônimo) @ retryer.ts:153\n(anônimo) @ retryer.ts:218\nexecute @ mutation.ts:213\nawait in execute\nmutate @ mutationObserver.ts:125\n(anônimo) @ PostVideoDialog.tsx:180\ncallCallback @ react-dom.development.js:4164\ninvokeGuardedCallbackDev @ react-dom.development.js:4213\ninvokeGuardedCallback @ react-dom.development.js:4277\ninvokeGuardedCallbackAndCatchFirstError @ react-dom.development.js:4291\nexecuteDispatch @ react-dom.development.js:9041\nprocessDispatchQueueItemsInOrder @ react-dom.development.js:9073\nprocessDispatchQueue @ react-dom.development.js:9086\ndispatchEventsForPlugins @ react-dom.development.js:9097\n(anônimo) @ react-dom.development.js:9288\nbatchedUpdates$1 @ react-dom.development.js:26179\nbatchedUpdates @ react-dom.development.js:3991\ndispatchEventForPluginEventSystem @ react-dom.development.js:9287\ndispatchEventWithEnableCapturePhaseSelectiveHydrationWithoutDiscreteEventReplay @ react-dom.development.js:6465\ndispatchEvent @ react-dom.development.js:6457\ndispatchDiscreteEvent @ react-dom.development.js:6430\napi.ts:216 Fetch falha ao carregar:     POST \"    http://100.118.191.64:8080/api/v1/videos\".  \n\n{\n    \"status\": \"error\",\n    \"message\": \"Erro interno do servidor\",\n    \"prisma\": {\n        \"code\": \"P2022\",\n        \"meta\": {\n            \"modelName\": \"Video\",\n            \"column\": \"videos.tipo\"\n        }\n    }\n}\n\nURL da Solicitação\nhttp://100.118.191.64:8080/api/v1/videos\nMétodo de Solicitação\nPOST\nCódigo de Status\n500 Internal Server Error\nEndereço Remoto\n100.118.191.64:8080\nPolítica de referenciador\nstrict-origin-when-cross-origin"
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::513e43f1deb6": {
+    "active": true,
+    "stage": "melhorias",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785668978058,
+    "stagesCompleted": [
+      "criando_plano",
+      "implementando",
+      "testando",
+      "sugerindo"
+    ],
+    "task": "http://100.118.191.64:8080/video/cmsbp6wgn000172v7p6dx3jcp\n\neu postei uma imagem, eu clico nele e abre um player de video. mas é imagem"
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::0a85c28a954e": {
+    "active": true,
+    "stage": "melhorias",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785670163951,
+    "stagesCompleted": [
+      "criando_plano",
+      "implementando",
+      "testando",
+      "sugerindo"
+    ],
+    "task": "1) **MVP: Botão \"Analisar com IA\" + Resultado Textual**: Criar o fluxo completo mínimo viável de análise de propostas com IA. Backend: instalar @anthropic-ai/sdk, adicionar ANTHROPIC_API_KEY nas env vars, criar o model PropostaAnaliseIA no Prisma (propostaId, analise JSON, criadoEm, modelo), rodar migration, criar src/services/ia.service.ts com função analisarProposta(propostaId) que busca a proposta, monta prompt com os campos da ConnectProposta e retorna análise em JSON. Criar action analisarPropostaIA em src/controllers/connect.controller.ts e rota POST /connect/propostas/:id/analisar em src/routes/connect.ts (autorizado para síndico). Frontend: criar hook useAnalisarProposta (useMutation) em frontend/src/lib/api/connect.ts chamando POST /connect/propostas/:id/analisar. Em OportunidadeDetalhe.tsx adicionar botão \"Analisar com IA\" em cada card de proposta com spinner durante loading e exibição do texto de análise retornado pela API.\n- Pedido:\nImplemente o MVP da feature de análise de proposta com IA no projeto MasterSíndico.\n\nBACKEND:\n1. Instale @anthropic-ai/sdk no package.json do backend.\n2. Adicione a variável ANTHROPIC_API_KEY ao .env e documente no README.\n3. No prisma/schema.prisma adicione o model:\n   ```prisma\n   model PropostaAnaliseIA {\n     id         String          @id @default(uuid())\n     propostaId String          @unique\n     proposta   ConnectProposta @relation(fields: [propostaId], references: [id])\n     analise    Json\n     modelo     String          @default(\"claude-sonnet-4-5\")\n     criadoEm   DateTime        @default(now())\n   }\n   ```\n   Adicione também o campo `analisesIA PropostaAnaliseIA?` na relação inversa em ConnectProposta.\n4. Rode `npx prisma migrate dev --name add_proposta_analise_ia`.\n5. Crie `src/services/ia.service.ts` com:\n   - Função `analisarProposta(propostaId: string, userId: string): Promise<object>`\n   - Busca a ConnectProposta pelo id verificando que o userId é o síndico da oportunidade (`oportunidade.sindico.id === userId`)\n   - Monta prompt com: valor, prazo, compreensaoNecessidade, solucaoProposta, riscos, resultadosEsperados, diferencialEmpresa, modalidadeContratacao, formaPagamento1, formaPagamento2, formaPagamento3\n   - Chama Anthropic claude-sonnet-4-5, pede retorno em JSON com campos: `resumo` (string), `pontosFavoraveis` (string[]), `pontosDeAtencao` (string[]), `recomendacao` (\"aceitar\" | \"rejeitar\" | \"negociar\"), `justificativa` (string)\n   - Salva resultado no model PropostaAnaliseIA e retorna o objeto `analise`\n6. Crie action `analisarPropostaIA(req, res)` em `src/controllers/connect.controller.ts` que chama ia.service.ts e retorna `{ analise }`.\n7. Em `src/routes/connect.ts` adicione:\n   ```ts\n   router.post('/propostas/:id/analisar', authorize(['sindico', 'admin']), connectController.analisarPropostaIA)\n   ```\n\nFRONTEND:\n8. Em `frontend/src/lib/api/connect.ts` adicione:\n   ```ts\n   export function useAnalisarProposta() {\n     return useMutation({\n       mutationFn: (propostaId: string) =>\n         api.post(`/connect/propostas/${propostaId}/analisar`).then(r => r.data.analise)\n     })\n   }\n   ```\n9. Em `frontend/src/pages/connect/sindico/OportunidadeDetalhe.tsx`:\n   - Importe `useAnalisarProposta` e adicione o hook\n   - Para cada proposta no mapa de propostas, adicione um botão \"Analisar com IA\" (ícone `Sparkles` do lucide-react, variante outline)\n   - Ao clicar, chame `mutate(proposta.id)` e armazene o resultado em estado local por propostaId\n   - Exiba `Loader2` animado durante `isPending`\n   - Exiba `analise.resumo` em um `<p>` e `analise.recomendacao` em um `<Badge>` após o resultado\n- Implementação:\n\n---"
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::b526fd7af93d": {
+    "active": true,
+    "stage": "testando",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785671920259,
+    "stagesCompleted": [
+      "criando_plano",
+      "implementando"
+    ],
+    "task": "2) **Componente Estruturado de Análise + Cache + Robustez**: Refinar o resultado da IA com componente visual rico e adicionar cache para evitar chamadas redundantes. Backend: antes de chamar a API de IA, verificar se já existe PropostaAnaliseIA para aquela proposta e retornar do banco. Adicionar rate limiting (máx 10 análises por hora por userId) e tratamento de erros com mensagem amigável. Refinar prompt para retornar também score (0–10) e riscos[]. Frontend: criar componente standalone PropostaAnaliseIA.tsx em frontend/src/components/connect/ e hook useGetAnaliseIA para carregar análise existente ao abrir a proposta.\n- Pedido:\nRefine a feature de análise de IA adicionando cache, robustez e componente visual estruturado.\n\nBACKEND — `src/services/ia.service.ts`:\n1. No início de `analisarProposta()`, verifique:\n   ```ts\n   const existente = await prisma.propostaAnaliseIA.findUnique({ where: { propostaId } })\n   if (existente) return existente.analise\n   ```\n2. Atualize o prompt para pedir também: `score` (número de 0 a 10 representando a qualidade geral da proposta) e `riscos` (string[] com riscos identificados). O JSON esperado agora é:\n   ```json\n   { \"score\": 8, \"resumo\": \"...\", \"pontosFavoraveis\": [], \"pontosDeAtencao\": [], \"riscos\": [], \"recomendacao\": \"aceitar\", \"justificativa\": \"...\" }\n   ```\n3. Envolva a chamada à API Anthropic em try/catch. Em caso de erro lance `AppError` com mensagem `\"Não foi possível gerar a análise no momento. Tente novamente em instantes.\"` e status 503.\n4. Adicione rate limiting em memória:\n   ```ts\n   const rateLimitMap = new Map<string, number[]>()\n   // Antes de chamar a IA, verificar se userId tem mais de 10 entradas na última hora\n   ```\n5. Adicione endpoint `GET /connect/propostas/:id/analise` em `src/routes/connect.ts` que busca a análise existente no banco sem chamar a IA.\n\nFRONTEND — novo componente:\n6. Crie `frontend/src/components/connect/PropostaAnaliseIA.tsx`:\n   ```tsx\n   // Props: analise: { score: number; resumo: string; pontosFavoraveis: string[]; pontosDeAtencao: string[]; riscos: string[]; recomendacao: \"aceitar\"|\"rejeitar\"|\"negociar\"; justificativa: string }\n   ```\n   Layout com Shadcn/ui `Card`:\n   - Header: título \"Análise de IA\" + badge colorido do score (0-4 → vermelho, 5-7 → amarelo, 8-10 → verde) usando `cn()` de `@/lib/utils`\n   - Badge de recomendação: `aceitar`=verde, `negociar`=amarelo, `rejeitar`=vermelho\n   - Seção \"Pontos Favoráveis\": lista com ícone `CheckCircle2` (verde) do lucide-react\n   - Seção \"Pontos de Atenção\": lista com ícone `AlertCircle` (amarelo)\n   - Seção \"Riscos\": lista com ícone `XCircle` (vermelho), só exibida se `riscos.length > 0`\n   - Seção \"Justificativa\": parágrafo com texto da justificativa\n\n7. Em `frontend/src/lib/api/connect.ts` adicione:\n   ```ts\n   export function useGetAnaliseIA(propostaId: string) {\n     return useQuery({\n       queryKey: ['analise-ia', propostaId],\n       queryFn: () => api.get(`/connect/propostas/${propostaId}/analise`).then(r => r.data.analise),\n       enabled: !!propostaId,\n       retry: false,\n     })\n   }\n   ```\n8. Em `OportunidadeDetalhe.tsx`:\n   - Use `useGetAnaliseIA` para pré-carregar análise existente ao montar o componente\n   - Substitua a exibição textual simples pelo componente `<PropostaAnaliseIA analise={resultado} />`\n   - Se já houver análise no banco, exiba-a imediatamente sem precisar clicar no botão\n- Implementação:\n\n---"
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::f84642a3545e": {
+    "active": true,
+    "stage": "testando",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785672487110,
+    "stagesCompleted": [
+      "criando_plano",
+      "implementando"
+    ],
+    "task": "1) **Dashboard Admin — Visão Geral, Sidebar e Página Inicial**: Criar o endpoint de overview e a página /admin/dashboard com 8 StatCards. O Dashboard deve ser o primeiro item do sidebar e a primeira página que o admin acessa ao fazer login.\n- Pedido:\n**Backend:** Crie `src/controllers/adminAnalytics.controller.ts` com a função `overview()` usando `Promise.all` de múltiplos `prisma.user.count()` e `prisma.condominio.count()` retornando: `totalUsuarios`, `usuariosAtivos`, `usuariosNovosHoje`, `usuariosPremium` (plan in base/plus/pro), `trialAtivos`, `planosCancelados`, `emailsVerificados`, `taxaEmailVerificado`, `totalCondominios`, `condominiosAtivos`, `novosEsteMes`, `novosMesAnterior`, `crescimentoUsuarios` (%), `porRole[]`, `porPlano[]`. Crie `src/routes/adminAnalytics.ts` com `router.use(authenticate, authorize('admin'))` e `GET /admin/analytics/overview`. Registre em `src/app.ts` com `app.use('/api/v1', adminAnalyticsRoutes)`. **Frontend:** Crie `frontend/src/lib/api/adminAnalytics.ts` com `useAdminOverview()` (React Query, staleTime: 60_000). Crie `frontend/src/pages/admin/Dashboard.tsx` com `PageHeader` (eyebrow='Admin', title='Dashboard') e grid `grid-cols-2 md:grid-cols-4` de 8 `StatCard` reutilizando o padrão de `frontend/src/pages/admin/lms/Analiticas.tsx` — cada card com ícone HeroIcon, label, valor formatado e `tendencia` no card de novos usuários. Skeleton `animate-pulse` durante loading. Em `frontend/src/App.tsx` adicione `<Route path=\"/admin/dashboard\" element={<AdminDashboard />} />` e altere o redirect de `/admin` para `/admin/dashboard`. **Sidebar e navegação** em `frontend/src/lib/roles.ts`: 1) altere `ROLE_HOME.admin` de `'/admin/lms'` para `'/admin/dashboard'`; 2) adicione nova seção `{ label: 'Visão Geral', items: [{ to: '/admin/dashboard', label: 'Dashboard', icon: ChartBarIcon }] }` como **primeira seção** de `SIDEBAR_BY_ROLE['admin']` (antes de 'Gestão'); 3) substitua o primeiro item de `BOTTOM_NAV_BY_ROLE['admin']` por `{ to: '/admin/dashboard', label: 'Dashboard', icon: ChartBarIcon }`.\n- Implementação:"
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::da640fc4cc78": {
+    "active": true,
+    "stage": "testando",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785677273799,
+    "stagesCompleted": [
+      "criando_plano",
+      "implementando"
+    ],
+    "task": "1) **Botão de Ajuda + Modal de Tutorial**: Criar a infraestrutura central do sistema de tutoriais — model TutorialVideo, endpoint de leitura por slug, componente HelpButton reutilizável e TutorialModal com player inteligente (HLS ou iframe).\n- Pedido:\n**Backend:** crie o model Prisma `TutorialVideo` com campos: `id` (cuid), `slug` (String @unique — ex: 'feed', 'assembleia'), `titulo` (String), `videoUrl` (String? — URL CloudFront/S3 ou YouTube/Vimeo), `s3Key` (String? @unique), `status` (enum `TutorialStatus`: PUBLICADO, RASCUNHO), `criadoEm` (DateTime @default(now())). Rode `prisma migrate dev`. Crie `src/services/tutorial.service.ts` com a função `getTutorialBySlug(slug)` que retorna o tutorial apenas se `status === PUBLICADO`, ou `null` se não encontrado/rascunho. Crie `src/controllers/tutorial.controller.ts` com `getBySlug` (chama o service, retorna 200 com `{ slug, titulo, videoUrl }` ou 204 se null). Crie `src/routes/tutoriais.ts` com `GET /tutoriais/:slug` protegido por `authenticate` (middleware de `src/middlewares/auth.ts`). Registre a rota em `src/app.ts`. **Frontend:** crie `frontend/src/lib/api/tutoriais.ts` com: tipo `Tutorial { slug: string; titulo: string; videoUrl: string }`, query key factory `tutorialKey(slug)`, hook `useTutorial(slug: string)` usando `useQuery` que chama `GET /tutoriais/${slug}` e retorna `Tutorial | null` (trata 204 como null). Crie `frontend/src/components/HelpButton.tsx`: recebe prop `slug: string`, internamente chama `useTutorial(slug)`, se `data === null` retorna `null` (sem renderização), se `data` existe renderiza botão circular com `QuestionMarkCircleIcon` (Heroicons 20px), tooltip 'Ver tutorial', ao clicar abre `TutorialModal`. Crie `frontend/src/components/TutorialModal.tsx`: recebe `tutorial: Tutorial`, renderiza `Dialog` do shadcn/ui com `DialogHeader` (titulo), corpo com player — se `videoUrl` contém '.m3u8' ou domínio CloudFront usa `HlsPlayer` de `frontend/src/components/video/HlsPlayer.tsx`, caso contrário usa `<iframe>` (padrão de `Aula.tsx`); `DialogFooter` com botão Fechar.\n- Implementação:"
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::c6c5138a117e": {
+    "active": true,
+    "stage": "criando_plano",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785678764705,
+    "stagesCompleted": [],
+    "task": "# Título\nMS-001\n\n## Status\nA fazer\n\n## Título\nErro ao enviar Connect Me pelo link compartilhado\n\n## Épico\nConnect Me & Propostas\n\n## Tema\nBug\n\n## Prioridade\nAlta\n\n## Estimativa\n3\n\n## Descrição\nAo enviar um Connect Me para o síndico através do link compartilhado, o sistema exibe erro e o envio falha.\n\n## Critérios de Aceite\n• Connect Me enviado pelo link compartilhado é concluído sem erro\n• Síndico recebe/visualiza o Connect Me\n• Sem mensagens de erro no fluxo\n\n## Prompt Sugerido\nInvestigue e corrija o erro ao enviar um Connect Me para o síndico via link compartilhado; garanta o envio ponta a ponta e o recebimento pelo destinatário.\n\n## Sugestões de Melhoria\nAdicionar tratamento de erro amigável e log para rastrear falhas de envio.\n\n## Área do Teste\nFluxo Connect Me via link compartilhável do perfil do síndico.\n\n## Pedido\nSindico\n\n![imagem](https://ioeqzahlbihvdceywkhp.supabase.co/storage/v1/object/public/taskor-uploads/projects/9c98586f-365e-4e53-a38e-1bbbde98095d/images/f369f990-0958-43b9-bf24-67b675dca589.png)"
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::e2e65938893f": {
+    "active": true,
+    "stage": "criando_plano",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785679744821,
+    "stagesCompleted": [],
+    "task": "# Título\nMS-002\n\n## Status\nA fazer\n\n## Título\nPrazos 3d/5d/10d/15d clicáveis como botões\n\n## Épico\nInterface & UX\n\n## Tema\nUI\n\n## Prioridade\nMédia\n\n## Estimativa\n2\n\n## Descrição\nOs prazos 3d/5d/10d/15d não são clicáveis. Transformá-los em botões e dar mais destaque visual.\n\n## Critérios de Aceite\n• Cada prazo (3d/5d/10d/15d) é um botão clicável\n• Ação do botão aplica/filtra o prazo correspondente\n• Maior destaque visual (contraste/estado ativo)\n\n## Prompt Sugerido\nTransforme os prazos 3d/5d/10d/15d em botões clicáveis com destaque visual e estado selecionado.\n\n## Sugestões de Melhoria\nIndicar visualmente o prazo atualmente selecionado.\n\n## Área do Teste\nTela onde os prazos são exibidos.\n\n## Pedido\nSindico\n\n![imagem](https://ioeqzahlbihvdceywkhp.supabase.co/storage/v1/object/public/taskor-uploads/projects/9c98586f-365e-4e53-a38e-1bbbde98095d/images/b2864506-7783-43f6-ba1a-ccdeb806452f.png)"
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::cac6a57ba375": {
+    "active": true,
+    "stage": "criando_plano",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785679861045,
+    "stagesCompleted": [],
+    "task": ""
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::bbaaf4ec8f3a": {
+    "active": true,
+    "stage": "melhorias",
+    "suggestions": [
+      {
+        "id": 0,
+        "text": "`useRegistrosPendentesCount` e `useLocacoesPendentesCount` recebem `role === \"syndic\"` como `enabled` ✓",
+        "selected": false
+      },
+      {
+        "id": 1,
+        "text": "`useMinhasReservasPendentesCount` — sem guard de role (ver item 1)",
+        "selected": false
+      }
+    ],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785682105224,
+    "stagesCompleted": [
+      "criando_plano",
+      "implementando",
+      "testando",
+      "sugerindo"
+    ],
+    "task": "api.ts:229  GET http://100.118.191.64:8080/api/v1/plano-diretor/ocultos 429 (Too Many Requests)\n(anônimo) @ api.ts:229\nqueryFn @ planoDiretor.ts:121\n(anônimo) @ query.ts:457\n(anônimo) @ retryer.ts:153\n(anônimo) @ retryer.ts:199\nPromise.then\n(anônimo) @ retryer.ts:195\nPromise.catch\n(anônimo) @ retryer.ts:160\n(anônimo) @ retryer.ts:199\nPromise.then\n(anônimo) @ retryer.ts:195\nPromise.catch\n(anônimo) @ retryer.ts:160\n(anônimo) @ retryer.ts:218\nfetch @ query.ts:576\n(anônimo) @ queryObserver.ts:333\nonSubscribe @ queryObserver.ts:104\nsubscribe @ subscribable.ts:11\n(anônimo) @ useBaseQuery.ts:100\nsubscribeToStore @ react-dom.development.js:16139\ncommitHookEffectListMount @ react-dom.development.js:23189\ncommitPassiveMountOnFiber @ react-dom.development.js:24965\ncommitPassiveMountEffects_complete @ react-dom.development.js:24930\ncommitPassiveMountEffects_begin @ react-dom.development.js:24917\ncommitPassiveMountEffects @ react-dom.development.js:24905\nflushPassiveEffectsImpl @ react-dom.development.js:27078\nflushPassiveEffects @ react-dom.development.js:27023\nperformSyncWorkOnRoot @ react-dom.development.js:26115\nflushSyncCallbacks @ react-dom.development.js:12042\ncommitRootImpl @ react-dom.development.js:26998\ncommitRoot @ react-dom.development.js:26721\nfinishConcurrentRender @ react-dom.development.js:26020\nperformConcurrentWorkOnRoot @ react-dom.development.js:25848\nworkLoop @ scheduler.development.js:266\nflushWork @ scheduler.development.js:239\n(anônimo) @ scheduler.development.js:533\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nrequestHostCallback @ scheduler.development.js:588\nunstable_scheduleCallback @ scheduler.development.js:441\nscheduleCallback$1 @ react-dom.development.js:27576\nensureRootIsScheduled @ react-dom.development.js:25722\nscheduleUpdateOnFiber @ react-dom.development.js:25570\ndispatchSetState @ react-dom.development.js:16708\n(anônimo) @ index.tsx:808\nstartTransition @ react.development.js:2433\nnewState @ index.tsx:808\npush @ history.ts:664\n(anônimo) @ hooks.tsx:243\nevent @ index.tsx:1452\nhandleClick @ index.tsx:1027\ncallCallback @ react-dom.development.js:4164\ninvokeGuardedCallbackDev @ react-dom.development.js:4213\ninvokeGuardedCallback @ react-dom.development.js:4277\ninvokeGuardedCallbackAndCatchFirstError @ react-dom.development.js:4291\nexecuteDispatch @ react-dom.development.js:9041\nprocessDispatchQueueItemsInOrder @ react-dom.development.js:9073\nprocessDispatchQueue @ react-dom.development.js:9086\ndispatchEventsForPlugins @ react-dom.development.js:9097\nanonymousCallbackTo: batchedUpdates @ react-dom.development.js:9288\nbatchedUpdates$1 @ react-dom.development.js:26179\nbatchedUpdates @ react-dom.development.js:3991\ndispatchEventForPluginEventSystem @ react-dom.development.js:9287\ndispatchEventWithEnableCapturePhaseSelectiveHydrationWithoutDiscreteEventReplay @ react-dom.development.js:6465\ndispatchEvent @ react-dom.development.js:6457\ndispatchDiscreteEvent @ react-dom.development.js:6430\n11Fetch falha ao carregar:     GET \"    <URL>\".  \napi.ts:229  GET http://100.118.191.64:8080/api/v1/compliance/resumo 429 (Too Many Requests)\n(anônimo) @ api.ts:229\n(anônimo) @ compliance.ts:250\n(anônimo) @ query.ts:457\n(anônimo) @ retryer.ts:153\n(anônimo) @ retryer.ts:199\nPromise.then\n(anônimo) @ retryer.ts:195\nPromise.catch\n(anônimo) @ retryer.ts:160\n(anônimo) @ retryer.ts:199\nPromise.then\n(anônimo) @ retryer.ts:195\nPromise.catch\n(anônimo) @ retryer.ts:160\n(anônimo) @ retryer.ts:199\nPromise.then\n(anônimo) @ retryer.ts:195\nPromise.catch\n(anônimo) @ retryer.ts:160\n(anônimo) @ retryer.ts:218\nfetch @ query.ts:576\n(anônimo) @ queryObserver.ts:333\nonSubscribe @ queryObserver.ts:104\nsubscribe @ subscribable.ts:11\n(anônimo) @ useBaseQuery.ts:100\nsubscribeToStore @ react-dom.development.js:16139\ncommitHookEffectListMount @ react-dom.development.js:23189\ncommitPassiveMountOnFiber @ react-dom.development.js:24965\ncommitPassiveMountEffects_complete @ react-dom.development.js:24930\ncommitPassiveMountEffects_begin @ react-dom.development.js:24917\ncommitPassiveMountEffects @ react-dom.development.js:24905\nflushPassiveEffectsImpl @ react-dom.development.js:27078\nflushPassiveEffects @ react-dom.development.js:27023\nperformSyncWorkOnRoot @ react-dom.development.js:26115\nflushSyncCallbacks @ react-dom.development.js:12042\ncommitRootImpl @ react-dom.development.js:26998\ncommitRoot @ react-dom.development.js:26721\nfinishConcurrentRender @ react-dom.development.js:26020\nperformConcurrentWorkOnRoot @ react-dom.development.js:25848\nworkLoop @ scheduler.development.js:266\nflushWork @ scheduler.development.js:239\n(anônimo) @ scheduler.development.js:533\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nrequestHostCallback @ scheduler.development.js:588\nunstable_scheduleCallback @ scheduler.development.js:441\nscheduleCallback$1 @ react-dom.development.js:27576\nensureRootIsScheduled @ react-dom.development.js:25722\nscheduleUpdateOnFiber @ react-dom.development.js:25570\ndispatchSetState @ react-dom.development.js:16708\nanonymousCallbackTo: useCallback @ AuthContext.tsx:74\nanonymousCallbackTo: useCallback @ AuthContext.tsx:190\nawait in anonymousCallbackTo: useCallback\n(anônimo) @ Login.tsx:32\ncallCallback @ react-dom.development.js:4164\ninvokeGuardedCallbackDev @ react-dom.development.js:4213\ninvokeGuardedCallback @ react-dom.development.js:4277\ninvokeGuardedCallbackAndCatchFirstError @ react-dom.development.js:4291\nexecuteDispatch @ react-dom.development.js:9041\nprocessDispatchQueueItemsInOrder @ react-dom.development.js:9073\nprocessDispatchQueue @ react-dom.development.js:9086\ndispatchEventsForPlugins @ react-dom.development.js:9097\nanonymousCallbackTo: batchedUpdates @ react-dom.development.js:9288\nbatchedUpdates$1 @ react-dom.development.js:26179\nbatchedUpdates @ react-dom.development.js:3991\ndispatchEventForPluginEventSystem @ react-dom.development.js:9287\ndispatchEventWithEnableCapturePhaseSelectiveHydrationWithoutDiscreteEventReplay @ react-dom.development.js:6465\ndispatchEvent @ react-dom.development.js:6457\ndispatchDiscreteEvent @ react-dom.development.js:6430\n(anônimo) @ Login.tsx:83\nsetTimeout\n(anônimo) @ Login.tsx:82\n(anônimo) @ DevLoginShortcuts.tsx:74\ncallCallback @ react-dom.development.js:4164\ninvokeGuardedCallbackDev @ react-dom.development.js:4213\ninvokeGuardedCallback @ react-dom.development.js:4277\ninvokeGuardedCallbackAndCatchFirstError @ react-dom.development.js:4291\nexecuteDispatch @ react-dom.development.js:9041\nprocessDispatchQueueItemsInOrder @ react-dom.development.js:9073\nprocessDispatchQueue @ react-dom.development.js:9086\ndispatchEventsForPlugins @ react-dom.development.js:9097\nanonymousCallbackTo: batchedUpdates @ react-dom.development.js:9288\nbatchedUpdates$1 @ react-dom.development.js:26179\nbatchedUpdates @ react-dom.development.js:3991\ndispatchEventForPluginEventSystem @ react-dom.development.js:9287\ndispatchEventWithEnableCapturePhaseSelectiveHydrationWithoutDiscreteEventReplay @ react-dom.development.js:6465\ndispatchEvent @ react-dom.development.js:6457\ndispatchDiscreteEvent @ react-dom.development.js:6430\napi.ts:229  GET http://100.118.191.64:8080/api/v1/compliance/pendencias 429 (Too Many Requests)\n(anônimo) @ api.ts:229\n(anônimo) @ compliance.ts:126\n(anônimo) @ query.ts:457\n(anônimo) @ retryer.ts:153\n(anônimo) @ retryer.ts:199\nPromise.then\n(anônimo) @ retryer.ts:195\nPromise.catch\n(anônimo) @ retryer.ts:160\n(anônimo) @ retryer.ts:199\nPromise.then\n(anônimo) @ retryer.ts:195\nPromise.catch\n(anônimo) @ retryer.ts:160\n(anônimo) @ retryer.ts:199\nPromise.then\n(anônimo) @ retryer.ts:195\nPromise.catch\n(anônimo) @ retryer.ts:160\n(anônimo) @ retryer.ts:218\nfetch @ query.ts:576\n(anônimo) @ queryObserver.ts:333\nonSubscribe @ queryObserver.ts:104\nsubscribe @ subscribable.ts:11\n(anônimo) @ useBaseQuery.ts:100\nsubscribeToStore @ react-dom.development.js:16139\ncommitHookEffectListMount @ react-dom.development.js:23189\ncommitPassiveMountOnFiber @ react-dom.development.js:24965\ncommitPassiveMountEffects_complete @ react-dom.development.js:24930\ncommitPassiveMountEffects_begin @ react-dom.development.js:24917\ncommitPassiveMountEffects @ react-dom.development.js:24905\nflushPassiveEffectsImpl @ react-dom.development.js:27078\nflushPassiveEffects @ react-dom.development.js:27023\nperformSyncWorkOnRoot @ react-dom.development.js:26115\nflushSyncCallbacks @ react-dom.development.js:12042\ncommitRootImpl @ react-dom.development.js:26998\ncommitRoot @ react-dom.development.js:26721\nfinishConcurrentRender @ react-dom.development.js:26020\nperformConcurrentWorkOnRoot @ react-dom.development.js:25848\nworkLoop @ scheduler.development.js:266\nflushWork @ scheduler.development.js:239\n(anônimo) @ scheduler.development.js:533\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nrequestHostCallback @ scheduler.development.js:588\nunstable_scheduleCallback @ scheduler.development.js:441\nscheduleCallback$1 @ react-dom.development.js:27576\nensureRootIsScheduled @ react-dom.development.js:25722\nscheduleUpdateOnFiber @ react-dom.development.js:25570\ndispatchSetState @ react-dom.development.js:16708\nanonymousCallbackTo: useCallback @ AuthContext.tsx:74\nanonymousCallbackTo: useCallback @ AuthContext.tsx:190\nawait in anonymousCallbackTo: useCallback\n(anônimo) @ Login.tsx:32\ncallCallback @ react-dom.development.js:4164\ninvokeGuardedCallbackDev @ react-dom.development.js:4213\ninvokeGuardedCallback @ react-dom.development.js:4277\ninvokeGuardedCallbackAndCatchFirstError @ react-dom.development.js:4291\nexecuteDispatch @ react-dom.development.js:9041\nprocessDispatchQueueItemsInOrder @ react-dom.development.js:9073\nprocessDispatchQueue @ react-dom.development.js:9086\ndispatchEventsForPlugins @ react-dom.development.js:9097\nanonymousCallbackTo: batchedUpdates @ react-dom.development.js:9288\nbatchedUpdates$1 @ react-dom.development.js:26179\nbatchedUpdates @ react-dom.development.js:3991\ndispatchEventForPluginEventSystem @ react-dom.development.js:9287\ndispatchEventWithEnableCapturePhaseSelectiveHydrationWithoutDiscreteEventReplay @ react-dom.development.js:6465\ndispatchEvent @ react-dom.development.js:6457\ndispatchDiscreteEvent @ react-dom.development.js:6430\n(anônimo) @ Login.tsx:83\nsetTimeout\n(anônimo) @ Login.tsx:82\n(anônimo) @ DevLoginShortcuts.tsx:74\ncallCallback @ react-dom.development.js:4164\ninvokeGuardedCallbackDev @ react-dom.development.js:4213\ninvokeGuardedCallback @ react-dom.development.js:4277\ninvokeGuardedCallbackAndCatchFirstError @ react-dom.development.js:4291\nexecuteDispatch @ react-dom.development.js:9041\nprocessDispatchQueueItemsInOrder @ react-dom.development.js:9073\nprocessDispatchQueue @ react-dom.development.js:9086\ndispatchEventsForPlugins @ react-dom.development.js:9097\nanonymousCallbackTo: batchedUpdates @ react-dom.development.js:9288\nbatchedUpdates$1 @ react-dom.development.js:26179\nbatchedUpdates @ react-dom.development.js:3991\ndispatchEventForPluginEventSystem @ react-dom.development.js:9287\ndispatchEventWithEnableCapturePhaseSelectiveHydrationWithoutDiscreteEventReplay @ react-dom.development.js:6465\ndispatchEvent @ react-dom.development.js:6457\ndispatchDiscreteEvent @ react-dom.development.js:6430\napi.ts:229  GET http://100.118.191.64:8080/api/v1/compliance/verificacao-status 429 (Too Many Requests)\n(anônimo) @ api.ts:229\n(anônimo) @ sindicoVerificacao.ts:78\n(anônimo) @ query.ts:457\n(anônimo) @ retryer.ts:153\n(anônimo) @ retryer.ts:199\nPromise.then\n(anônimo) @ retryer.ts:195\nPromise.catch\n(anônimo) @ retryer.ts:160\n(anônimo) @ retryer.ts:199\nPromise.then\n(anônimo) @ retryer.ts:195\nPromise.catch\n(anônimo) @ retryer.ts:160\n(anônimo) @ retryer.ts:199\nPromise.then\n(anônimo) @ retryer.ts:195\nPromise.catch\n(anônimo) @ retryer.ts:160\n(anônimo) @ retryer.ts:218\nfetch @ query.ts:576\n(anônimo) @ queryObserver.ts:333\nonSubscribe @ queryObserver.ts:104\nsubscribe @ subscribable.ts:11\n(anônimo) @ useBaseQuery.ts:100\nsubscribeToStore @ react-dom.development.js:16139\ncommitHookEffectListMount @ react-dom.development.js:23189\ncommitPassiveMountOnFiber @ react-dom.development.js:24965\ncommitPassiveMountEffects_complete @ react-dom.development.js:24930\ncommitPassiveMountEffects_begin @ react-dom.development.js:24917\ncommitPassiveMountEffects @ react-dom.development.js:24905\nflushPassiveEffectsImpl @ react-dom.development.js:27078\nflushPassiveEffects @ react-dom.development.js:27023\nperformSyncWorkOnRoot @ react-dom.development.js:26115\nflushSyncCallbacks @ react-dom.development.js:12042\ncommitRootImpl @ react-dom.development.js:26998\ncommitRoot @ react-dom.development.js:26721\nfinishConcurrentRender @ react-dom.development.js:26020\nperformConcurrentWorkOnRoot @ react-dom.development.js:25848\nworkLoop @ scheduler.development.js:266\nflushWork @ scheduler.development.js:239\n(anônimo) @ scheduler.development.js:533\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nrequestHostCallback @ scheduler.development.js:588\nunstable_scheduleCallback @ scheduler.development.js:441\nscheduleCallback$1 @ react-dom.development.js:27576\nensureRootIsScheduled @ react-dom.development.js:25722\nscheduleUpdateOnFiber @ react-dom.development.js:25570\ndispatchSetState @ react-dom.development.js:16708\nanonymousCallbackTo: useCallback @ AuthContext.tsx:74\nanonymousCallbackTo: useCallback @ AuthContext.tsx:190\nawait in anonymousCallbackTo: useCallback\n(anônimo) @ Login.tsx:32\ncallCallback @ react-dom.development.js:4164\ninvokeGuardedCallbackDev @ react-dom.development.js:4213\ninvokeGuardedCallback @ react-dom.development.js:4277\ninvokeGuardedCallbackAndCatchFirstError @ react-dom.development.js:4291\nexecuteDispatch @ react-dom.development.js:9041\nprocessDispatchQueueItemsInOrder @ react-dom.development.js:9073\nprocessDispatchQueue @ react-dom.development.js:9086\ndispatchEventsForPlugins @ react-dom.development.js:9097\nanonymousCallbackTo: batchedUpdates @ react-dom.development.js:9288\nbatchedUpdates$1 @ react-dom.development.js:26179\nbatchedUpdates @ react-dom.development.js:3991\ndispatchEventForPluginEventSystem @ react-dom.development.js:9287\ndispatchEventWithEnableCapturePhaseSelectiveHydrationWithoutDiscreteEventReplay @ react-dom.development.js:6465\ndispatchEvent @ react-dom.development.js:6457\ndispatchDiscreteEvent @ react-dom.development.js:6430\n(anônimo) @ Login.tsx:83\nsetTimeout\n(anônimo) @ Login.tsx:82\n(anônimo) @ DevLoginShortcuts.tsx:74\ncallCallback @ react-dom.development.js:4164\ninvokeGuardedCallbackDev @ react-dom.development.js:4213\ninvokeGuardedCallback @ react-dom.development.js:4277\ninvokeGuardedCallbackAndCatchFirstError @ react-dom.development.js:4291\nexecuteDispatch @ react-dom.development.js:9041\nprocessDispatchQueueItemsInOrder @ react-dom.development.js:9073\nprocessDispatchQueue @ react-dom.development.js:9086\ndispatchEventsForPlugins @ react-dom.development.js:9097\nanonymousCallbackTo: batchedUpdates @ react-dom.development.js:9288\nbatchedUpdates$1 @ react-dom.development.js:26179\nbatchedUpdates @ react-dom.development.js:3991\ndispatchEventForPluginEventSystem @ react-dom.development.js:9287\ndispatchEventWithEnableCapturePhaseSelectiveHydrationWithoutDiscreteEventReplay @ react-dom.development.js:6465\ndispatchEvent @ react-dom.development.js:6457\ndispatchDiscreteEvent @ react-dom.development.js:6430\napi.ts:229  GET http://100.118.191.64:8080/api/v1/recebidos 429 (Too Many Requests)\n(anônimo) @ api.ts:229\n(anônimo) @ connect.ts:100\n(anônimo) @ query.ts:457\n(anônimo) @ retryer.ts:153\n(anônimo) @ retryer.ts:199\nPromise.then\n(anônimo) @ retryer.ts:195\nPromise.catch\n(anônimo) @ retryer.ts:160\n(anônimo) @ retryer.ts:199\nPromise.then\n(anônimo) @ retryer.ts:195\nPromise.catch\n(anônimo) @ retryer.ts:160\n(anônimo) @ retryer.ts:199\nPromise.then\n(anônimo) @ retryer.ts:195\nPromise.catch\n(anônimo) @ retryer.ts:160\n(anônimo) @ retryer.ts:218\nfetch @ query.ts:576\n(anônimo) @ queryObserver.ts:333\nonSubscribe @ queryObserver.ts:104\nsubscribe @ subscribable.ts:11\n(anônimo) @ useBaseQuery.ts:100\nsubscribeToStore @ react-dom.development.js:16139\ncommitHookEffectListMount @ react-dom.development.js:23189\ncommitPassiveMountOnFiber @ react-dom.development.js:24965\ncommitPassiveMountEffects_complete @ react-dom.development.js:24930\ncommitPassiveMountEffects_begin @ react-dom.development.js:24917\ncommitPassiveMountEffects @ react-dom.development.js:24905\nflushPassiveEffectsImpl @ react-dom.development.js:27078\nflushPassiveEffects @ react-dom.development.js:27023\nperformSyncWorkOnRoot @ react-dom.development.js:26115\nflushSyncCallbacks @ react-dom.development.js:12042\ncommitRootImpl @ react-dom.development.js:26998\ncommitRoot @ react-dom.development.js:26721\nfinishConcurrentRender @ react-dom.development.js:26020\nperformConcurrentWorkOnRoot @ react-dom.development.js:25848\nworkLoop @ scheduler.development.js:266\nflushWork @ scheduler.development.js:239\n(anônimo) @ scheduler.development.js:533\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nrequestHostCallback @ scheduler.development.js:588\nunstable_scheduleCallback @ scheduler.development.js:441\nscheduleCallback$1 @ react-dom.development.js:27576\nensureRootIsScheduled @ react-dom.development.js:25722\nscheduleUpdateOnFiber @ react-dom.development.js:25570\ndispatchSetState @ react-dom.development.js:16708\nanonymousCallbackTo: useCallback @ AuthContext.tsx:74\nanonymousCallbackTo: useCallback @ AuthContext.tsx:190\nawait in anonymousCallbackTo: useCallback\n(anônimo) @ Login.tsx:32\ncallCallback @ react-dom.development.js:4164\ninvokeGuardedCallbackDev @ react-dom.development.js:4213\ninvokeGuardedCallback @ react-dom.development.js:4277\ninvokeGuardedCallbackAndCatchFirstError @ react-dom.development.js:4291\nexecuteDispatch @ react-dom.development.js:9041\nprocessDispatchQueueItemsInOrder @ react-dom.development.js:9073\nprocessDispatchQueue @ react-dom.development.js:9086\ndispatchEventsForPlugins @ react-dom.development.js:9097\nanonymousCallbackTo: batchedUpdates @ react-dom.development.js:9288\nbatchedUpdates$1 @ react-dom.development.js:26179\nbatchedUpdates @ react-dom.development.js:3991\ndispatchEventForPluginEventSystem @ react-dom.development.js:9287\ndispatchEventWithEnableCapturePhaseSelectiveHydrationWithoutDiscreteEventReplay @ react-dom.development.js:6465\ndispatchEvent @ react-dom.development.js:6457\ndispatchDiscreteEvent @ react-dom.development.js:6430\n(anônimo) @ Login.tsx:83\nsetTimeout\n(anônimo) @ Login.tsx:82\n(anônimo) @ DevLoginShortcuts.tsx:74\ncallCallback @ react-dom.development.js:4164\ninvokeGuardedCallbackDev @ react-dom.development.js:4213\ninvokeGuardedCallback @ react-dom.development.js:4277\ninvokeGuardedCallbackAndCatchFirstError @ react-dom.development.js:4291\nexecuteDispatch @ react-dom.development.js:9041\nprocessDispatchQueueItemsInOrder @ react-dom.development.js:9073\nprocessDispatchQueue @ react-dom.development.js:9086\ndispatchEventsForPlugins @ react-dom.development.js:9097\nanonymousCallbackTo: batchedUpdates @ react-dom.development.js:9288\nbatchedUpdates$1 @ react-dom.development.js:26179\nbatchedUpdates @ react-dom.development.js:3991\ndispatchEventForPluginEventSystem @ react-dom.development.js:9287\ndispatchEventWithEnableCapturePhaseSelectiveHydrationWithoutDiscreteEventReplay @ react-dom.development.js:6465\ndispatchEvent @ react-dom.development.js:6457\ndispatchDiscreteEvent @ react-dom.development.js:6430\napi.ts:229  GET http://100.118.191.64:8080/api/v1/vinculos/minhas-solicitacoes 429 (Too Many Requests)\n(anônimo) @ api.ts:229\n(anônimo) @ vinculos.ts:171\n(anônimo) @ query.ts:457\n(anônimo) @ retryer.ts:153\n(anônimo) @ retryer.ts:199\nPromise.then\n(anônimo) @ retryer.ts:195\nPromise.catch\n(anônimo) @ retryer.ts:160\n(anônimo) @ retryer.ts:199\nPromise.then\n(anônimo) @ retryer.ts:195\nPromise.catch\n(anônimo) @ retryer.ts:160\n(anônimo) @ retryer.ts:199\nPromise.then\n(anônimo) @ retryer.ts:195\nPromise.catch\n(anônimo) @ retryer.ts:160\n(anônimo) @ retryer.ts:218\nfetch @ query.ts:576\n(anônimo) @ queryObserver.ts:333\nonSubscribe @ queryObserver.ts:104\nsubscribe @ subscribable.ts:11\n(anônimo) @ useBaseQuery.ts:100\nsubscribeToStore @ react-dom.development.js:16139\ncommitHookEffectListMount @ react-dom.development.js:23189\ncommitPassiveMountOnFiber @ react-dom.development.js:24965\ncommitPassiveMountEffects_complete @ react-dom.development.js:24930\ncommitPassiveMountEffects_begin @ react-dom.development.js:24917\ncommitPassiveMountEffects @ react-dom.development.js:24905\nflushPassiveEffectsImpl @ react-dom.development.js:27078\nflushPassiveEffects @ react-dom.development.js:27023\nperformSyncWorkOnRoot @ react-dom.development.js:26115\nflushSyncCallbacks @ react-dom.development.js:12042\ncommitRootImpl @ react-dom.development.js:26998\ncommitRoot @ react-dom.development.js:26721\nfinishConcurrentRender @ react-dom.development.js:26020\nperformConcurrentWorkOnRoot @ react-dom.development.js:25848\nworkLoop @ scheduler.development.js:266\nflushWork @ scheduler.development.js:239\n(anônimo) @ scheduler.development.js:533\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nperformWorkUntilDeadline @ scheduler.development.js:538\npostMessage\nschedulePerformWorkUntilDeadline @ scheduler.development.js:574\nrequestHostCallback @ scheduler.development.js:588\nunstable_scheduleCallback @ scheduler.development.js:441\nscheduleCallback$1 @ react-dom.development.js:27576\nensureRootIsScheduled @ react-dom.development.js:25722\nscheduleUpdateOnFiber @ react-dom.development.js:25570\ndispatchSetState @ react-dom.development.js:16708\nanonymousCallbackTo: useCallback @ AuthContext.tsx:74\nanonymousCallbackTo: useCallback @ AuthContext.tsx:190\nawait in anonymousCallbackTo: useCallback\n(anônimo) @ Login.tsx:32\ncallCallback @ react-dom.development.js:4164\ninvokeGuardedCallbackDev @ react-dom.development.js:4213\ninvokeGuardedCallback @ react-dom.development.js:4277\ninvokeGuardedCallbackAndCatchFirstError @ react-dom.development.js:4291\nexecuteDispatch @ react-dom.development.js:9041\nprocessDispatchQueueItemsInOrder @ react-dom.development.js:9073\nprocessDispatchQueue @ react-dom.development.js:9086\ndispatchEventsForPlugins @ react-dom.development.js:9097\nanonymousCallbackTo: batchedUpdates @ react-dom.development.js:9288\nbatchedUpdates$1 @ react-dom.development.js:26179\nbatchedUpdates @ react-dom.development.js:3991\ndispatchEventForPluginEventSystem @ react-dom.development.js:9287\ndispatchEventWithEnableCapturePhaseSelectiveHydrationWithoutDiscreteEventReplay @ react-dom.development.js:6465\ndispatchEvent @ react-dom.development.js:6457\ndispatchDiscreteEvent @ react-dom.development.js:6430\n(anônimo) @ Login.tsx:83\nsetTimeout\n(anônimo) @ Login.tsx:82\n(anônimo) @ DevLoginShortcuts.tsx:74\ncallCallback @ react-dom.development.js:4164\ninvokeGuardedCallbackDev @ react-dom.development.js:4213\ninvokeGuardedCallback @ react-dom.development.js:4277\ninvokeGuardedCallbackAndCatchFirstError @ react-dom.development.js:4291\nexecuteDispatch @ react-dom.development.js:9041\nprocessDispatchQueueItemsInOrder @ react-dom.development.js:9073\nprocessDispatchQueue @ react-dom.development.js:9086\ndispatchEventsForPlugins @ react-dom.development.js:9097\nanonymousCallbackTo: batchedUpdates @ react-dom.development.js:9288\nbatchedUpdates$1 @ react-dom.development.js:26179\nbatchedUpdates @ react-dom.development.js:3991\ndispatchEventForPluginEventSystem @ react-dom.development.js:9287\ndispatchEventWithEnableCapturePhaseSelectiveHydrationWithoutDiscreteEventReplay @ react-dom.development.js:6465\ndispatchEvent @ react-dom.development.js:6457\ndispatchDiscreteEvent @ react-dom.development.js:6430\napi.ts:229  GET http://100.118.191.64:8080/api/v1/condominios/cmr5vqkts0005o09zzvbt6lu6/reservas?status=pendente 429 (Too Many Requests)\n(anônimo) @ api.ts:229\n(anônimo) @ reservas.ts:193\n(anônimo) @ query.ts:457\n(anônimo) @ retryer.ts:153\n(anônimo) @ retryer.ts:199\nPromise.then\n(anônimo) @ retryer.ts:195\nPromise.catch\n(anônimo) @ retryer.ts:160\n(anônimo) @ retryer.ts:199\nPromise.then\n(anônimo) @ retryer.ts:195\nPromise.catch\n(anônimo) @ retryer.ts:160\n(anônimo) @ retryer.ts:199\nPromise.then\n(anônimo) @ retryer.ts:195\nPromise.catch\n(anônimo) @ retryer.ts:160\n(anônimo) @ retryer.ts:218\nfetch @ query.ts:576\n(anônimo) @ queryObserver.ts:333\nsetOptions @ queryObserver.ts:194\n(anônimo) @ useBaseQuery.ts:116\ncommitHookEffectListMount @ react-dom.development.js:23189\ncommitPassiveMountOnFiber @ react-dom.development.js:24965\ncommitPassiveMountEffects_complete @ react-dom.development.js:24930\ncommitPassiveMountEffects_begin @ react-dom.development.js:24917\ncommitPassiveMountEffects @ react-dom.development.js:24905\nflushPassiveEffectsImpl @ react-dom.development.js:27078\nflushPassiveEffects @ react-dom.development.js:27023\ncommitRootImpl @ react-dom.development.js:26974\ncommitRoot @ react-dom.development.js:26721\nperformSyncWorkOnRoot @ react-dom.development.js:26156\nflushSyncCallbacks @ react-dom.development.js:12042\n(anônimo) @ react-dom.development.js:25690\nsetTimeout\ndefaultScheduler @ notifyManager.ts:13\nflush @ notifyManager.ts:39\nbatch @ notifyManager.ts:58\nQuery.#dispatch @ query.ts:655\nQuery.setData @ query.ts:223\nQueryClient.setQueryData @ queryClient.ts:208\n(anônimo) @ condominioMorador.ts:138\nMutation.execute @ mutation.ts:203\nawait in Mutation.execute\nMutationObserver.mutate @ mutationObserver.ts:125\n(anônimo) @ Central.tsx:352\n(anônimo) @ CondominiosList.tsx:96\ncallCallback @ react-dom.development.js:4164\ninvokeGuardedCallbackDev @ react-dom.development.js:4213\ninvokeGuardedCallback @ react-dom.development.js:4277\ninvokeGuardedCallbackAndCatchFirstError @ react-dom.development.js:4291\nexecuteDispatch @ react-dom.development.js:9041\nprocessDispatchQueueItemsInOrder @ react-dom.development.js:9073\nprocessDispatchQueue @ react-dom.development.js:9086\ndispatchEventsForPlugins @ react-dom.development.js:9097\nanonymousCallbackTo: batchedUpdates @ react-dom.development.js:9288\nbatchedUpdates$1 @ react-dom.development.js:26179\nbatchedUpdates @ react-dom.development.js:3991\ndispatchEventForPluginEventSystem @ react-dom.development.js:9287\ndispatchEventWithEnableCapturePhaseSelectiveHydrationWithoutDiscreteEventReplay @ react-dom.development.js:6465\ndispatchEvent @ react-dom.development.js:6457\ndispatchDiscreteEvent @ react-dom.development.js:6430\napi.ts:229  GET http://100.118.191.64:8080/api/v1/condominios/cmr5vqkts0005o09zzvbt6lu6/financeiro/debitos 429 (Too Many Requests)\n(anônimo) @ api.ts:229\n(anônimo) @ debitoUnidade.ts:46\n(anônimo) @ debitoUnidade.ts:73\n(anônimo) @ query.ts:457\n(anônimo) @ retryer.ts:153\n(anônimo) @ retryer.ts:199\nPromise.then\n(anônimo) @ retryer.ts:195\nPromise.catch\n(anônimo) @ retryer.ts:160\n(anônimo) @ retryer.ts:199\nPromise.then\n(anônimo) @ retryer.ts:195\nPromise.catch\n(anônimo) @ retryer.ts:160\n(anônimo) @ retryer.ts:199\nPromise.then\n(anônimo) @ retryer.ts:195\nPromise.catch\n(anônimo) @ retryer.ts:160\n(anônimo) @ retryer.ts:218\nfetch @ query.ts:576\n(anônimo) @ queryObserver.ts:333\nsetOptions @ queryObserver.ts:194\n(anônimo) @ useBaseQuery.ts:116\ncommitHookEffectListMount @ react-dom.development.js:23189\ncommitPassiveMountOnFiber @ react-dom.development.js:24965\ncommitPassiveMountEffects_complete @ react-dom.development.js:24930\ncommitPassiveMountEffects_begin @ react-dom.development.js:24917\ncommitPassiveMountEffects @ react-dom.development.js:24905\nflushPassiveEffectsImpl @ react-dom.development.js:27078\nflushPassiveEffects @ react-dom.development.js:27023\ncommitRootImpl @ react-dom.development.js:26974\ncommitRoot @ react-dom.development.js:26721\nperformSyncWorkOnRoot @ react-dom.development.js:26156\nflushSyncCallbacks @ react-dom.development.js:12042\n(anônimo) @ react-dom.development.js:25690\nsetTimeout\ndefaultScheduler @ notifyManager.ts:13\nflush @ notifyManager.ts:39\nbatch @ notifyManager.ts:58\nQuery.#dispatch @ query.ts:655\nQuery.setData @ query.ts:223\nQueryClient.setQueryData @ queryClient.ts:208\n(anônimo) @ condominioMorador.ts:138\nMutation.execute @ mutation.ts:203\nawait in Mutation.execute\nMutationObserver.mutate @ mutationObserver.ts:125\n(anônimo) @ Central.tsx:352\n(anônimo) @ CondominiosList.tsx:96\ncallCallback @ react-dom.development.js:4164\ninvokeGuardedCallbackDev @ react-dom.development.js:4213\ninvokeGuardedCallback @ react-dom.development.js:4277\ninvokeGuardedCallbackAndCatchFirstError @ react-dom.development.js:4291\nexecuteDispatch @ react-dom.development.js:9041\nprocessDispatchQueueItemsInOrder @ react-dom.development.js:9073\nprocessDispatchQueue @ react-dom.development.js:9086\ndispatchEventsForPlugins @ react-dom.development.js:9097\nanonymousCallbackTo: batchedUpdates @ react-dom.development.js:9288\nbatchedUpdates$1 @ react-dom.development.js:26179\nbatchedUpdates @ react-dom.development.js:3991\ndispatchEventForPluginEventSystem @ react-dom.development.js:9287\ndispatchEventWithEnableCapturePhaseSelectiveHydrationWithoutDiscreteEventReplay @ react-dom.development.js:6465\ndispatchEvent @ react-dom.development.js:6457\ndispatchDiscreteEvent @ react-dom.development.js:6430\napi.ts:229  GET http://100.118.191.64:8080/api/v1/condominios/cmr5vqkts0005o09zzvbt6lu6/sustentabilidade 429 (Too Many Requests)\n(anônimo) @ api.ts:229\n(anônimo) @ sustentabilidade.ts:31\n(anônimo) @ query.ts:457\n(anônimo) @ retryer.ts:153\n(anônimo) @ retryer.ts:199\nPromise.then\n(anônimo) @ retryer.ts:195\nPromise.catch\n(anônimo) @ retryer.ts:160\n(anônimo) @ retryer.ts:199\nPromise.then\n(anônimo) @ retryer.ts:195\nPromise.catch\n(anônimo) @ retryer.ts:160\n(anônimo) @ retryer.ts:199\nPromise.then\n(anônimo) @ retryer.ts:195\nPromise.catch\n(anônimo) @ retryer.ts:160\n(anônimo) @ retryer.ts:218\nfetch @ query.ts:576\n(anônimo) @ queryObserver.ts:333\nsetOptions @ queryObserver.ts:194\n(anônimo) @ useBaseQuery.ts:116\ncommitHookEffectListMount @ react-dom.development.js:23189\ncommitPassiveMountOnFiber @ react-dom.development.js:24965\ncommitPassiveMountEffects_complete @ react-dom.development.js:24930\ncommitPassiveMountEffects_begin @ react-dom.development.js:24917\ncommitPassiveMountEffects @ react-dom.development.js:24905\nflushPassiveEffectsImpl @ react-dom.development.js:27078\nflushPassiveEffects @ react-dom.development.js:27023\ncommitRootImpl @ react-dom.development.js:26974\ncommitRoot @ react-dom.development.js:26721\nperformSyncWorkOnRoot @ react-dom.development.js:26156\nflushSyncCallbacks @ react-dom.development.js:12042\n(anônimo) @ react-dom.development.js:25690\nsetTimeout\ndefaultScheduler @ notifyManager.ts:13\nflush @ notifyManager.ts:39\nbatch @ notifyManager.ts:58\nQuery.#dispatch @ query.ts:655\nQuery.setData @ query.ts:223\nQueryClient.setQueryData @ queryClient.ts:208\n(anônimo) @ condominioMorador.ts:138\nMutation.execute @ mutation.ts:203\nawait in Mutation.execute\nMutationObserver.mutate @ mutationObserver.ts:125\n(anônimo) @ Central.tsx:352\n(anônimo) @ CondominiosList.tsx:96\ncallCallback @ react-dom.development.js:4164\ninvokeGuardedCallbackDev @ react-dom.development.js:4213\ninvokeGuardedCallback @ react-dom.development.js:4277\ninvokeGuardedCallbackAndCatchFirstError @ react-dom.development.js:4291\nexecuteDispatch @ react-dom.development.js:9041\nprocessDispatchQueueItemsInOrder @ react-dom.development.js:9073\nprocessDispatchQueue @ react-dom.development.js:9086\ndispatchEventsForPlugins @ react-dom.development.js:9097\nanonymousCallbackTo: batchedUpdates @ react-dom.development.js:9288\nbatchedUpdates$1 @ react-dom.development.js:26179\nbatchedUpdates @ react-dom.development.js:3991\ndispatchEventForPluginEventSystem @ react-dom.development.js:9287\ndispatchEventWithEnableCapturePhaseSelectiveHydrationWithoutDiscreteEventReplay @ react-dom.development.js:6465\ndispatchEvent @ react-dom.development.js:6457\ndispatchDiscreteEvent @ react-dom.development.js:6430\napi.ts:229  GET http://100.118.191.64:8080/api/v1/condominios/cmr5vqkts0005o09zzvbt6lu6/plano-diretor 429 (Too Many Requests)\n\nhttp://100.118.191.64:8080/sindico/plano-diretor"
+  },
+  "c:\\users\\mlute\\gerenciar_claude_no_iphone::22081c61384b": {
+    "active": true,
+    "stage": "testando",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785684718653,
+    "stagesCompleted": [
+      "criando_plano",
+      "implementando"
+    ],
+    "task": ""
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::efd1292c6327": {
+    "active": true,
+    "stage": "criando_plano",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785686922805,
+    "stagesCompleted": [],
+    "task": "eu tento acessar o site no taislace mas so fica carregando nao entra"
+  },
+  "c:\\users\\mlute\\gerenciar_claude_no_iphone::8b1cbc94a5a3": {
+    "active": true,
+    "stage": "criando_plano",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": false,
+    "startedAt": 1785687000332,
+    "stagesCompleted": [],
+    "task": ""
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::b41607f281c3": {
+    "active": true,
+    "stage": "testando",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785687007712,
+    "stagesCompleted": [
+      "criando_plano",
+      "implementando"
+    ],
+    "task": ""
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::e84ee98b85fa": {
+    "active": true,
+    "stage": "testando",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785689108553,
+    "stagesCompleted": [],
+    "task": ""
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::352c634b127b": {
+    "active": true,
+    "stage": "testando",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785693039520,
+    "stagesCompleted": [
+      "criando_plano",
+      "implementando"
+    ],
+    "task": "# Título\nMS-003\n\n## Status\nA fazer\n\n## Título\nHistórico jurídico: controle de visibilidade (síndico / todos)\n\n## Épico\nDocumentos & Jurídico\n\n## Tema\nFeature\n\n## Prioridade\nMédia\n\n## Estimativa\n3\n\n## Descrição\nNo histórico jurídico, a visibilidade de cada item deve poder ser definida como 'apenas síndico' ou 'todos' (incluindo moradores).\n\n## Critérios de Aceite\n• Opção de visibilidade com dois níveis: 'Apenas síndico' e 'Todos (inclui moradores)'\n• Itens marcados como 'apenas síndico' não aparecem para moradores\n• Configuração persiste por item\n\n## Prompt Sugerido\nNo histórico jurídico, adicione um controle de visibilidade por item com as opções 'Apenas síndico' e 'Todos (inclui moradores)', respeitando a visibilidade na exibição para moradores.\n\n## Sugestões de Melhoria\nÍcone indicando o nível de visibilidade em cada registro.\n\n## Área do Teste\nHistórico jurídico (visões de síndico e de morador).\n\n## Pedido\nSindico\n\n![imagem](https://ioeqzahlbihvdceywkhp.supabase.co/storage/v1/object/public/taskor-uploads/projects/9c98586f-365e-4e53-a38e-1bbbde98095d/images/f932bcb5-6e55-4280-8b83-7a2bbe76bff1.png)"
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::36d765cd9e39": {
+    "active": true,
+    "stage": "criando_plano",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785693282962,
+    "stagesCompleted": [],
+    "task": "# Título\nMS-004\n\n## Status\nA fazer\n\n## Título\nMasterclass: restringir conteúdos ao síndico e corrigir mensagens\n\n## Épico\nMasterclass & Conteúdos\n\n## Tema\nFeature / Bug\n\n## Prioridade\nMédia\n\n## Estimativa\n3\n\n## Descrição\nNa Masterclass, liberar apenas para o síndico: vídeos institucionais/educativos, ebooks e treinamentos. Retirar 'cursos especializados'. Corrigir mensagens: em Treinamentos aparece 'ver planos' e em Ebook aparece 'em breve'.\n\n## Critérios de Aceite\n• Síndico acessa vídeos institucionais/educativos, ebooks e treinamentos\n• 'Cursos especializados' removidos da visão do síndico\n• Treinamentos abrem o conteúdo (sem 'ver planos')\n• Ebook abre o conteúdo (sem 'em breve')\n\n## Prompt Sugerido\nNa Masterclass do síndico, libere vídeos institucionais/educativos, ebooks e treinamentos; remova 'cursos especializados'; corrija as mensagens indevidas ('ver planos' em treinamentos e 'em breve' em ebook).\n\n## Sugestões de Melhoria\nRevisar as regras de acesso por perfil para evitar mensagens de bloqueio equivocadas.\n\n## Área do Teste\nMasterclass (perfil síndico): treinamentos, ebooks, vídeos.\n\n## Pedido\nSindico\n\n![imagem](https://ioeqzahlbihvdceywkhp.supabase.co/storage/v1/object/public/taskor-uploads/projects/9c98586f-365e-4e53-a38e-1bbbde98095d/images/6d6885a6-257a-4c99-ac44-d1a794ec79cf.png)"
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::eb5acdedf8f6": {
+    "active": true,
+    "stage": "criando_plano",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785693843752,
+    "stagesCompleted": [],
+    "task": "# Título\nMS-005\n\n## Status\nA fazer\n\n## Título\nDocumentos: síndico só pode arquivar (não remover)\n\n## Épico\nDocumentos & Jurídico\n\n## Tema\nRegra de Negócio\n\n## Prioridade\nAlta\n\n## Estimativa\n2\n\n## Descrição\nEm Documentos, o síndico não pode remover arquivos, apenas arquivar.\n\n## Critérios de Aceite\n• Ação de remover/excluir indisponível para o síndico em Documentos\n• Ação 'Arquivar' disponível e funcional\n• Arquivos arquivados permanecem recuperáveis\n\n## Prompt Sugerido\nEm Documentos, remova a ação de excluir para o síndico e mantenha apenas 'Arquivar'.\n\n## Sugestões de Melhoria\nVer MS-006 (regra global de não-exclusão).\n\n## Área do Teste\nMódulo Documentos (perfil síndico).\n\n## Pedido\nSindico\n\n![imagem](https://ioeqzahlbihvdceywkhp.supabase.co/storage/v1/object/public/taskor-uploads/projects/9c98586f-365e-4e53-a38e-1bbbde98095d/images/0bed41c1-a99b-45b9-965d-62d5ca5e46b4.png)"
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::f36461046053": {
+    "active": true,
+    "stage": "criando_plano",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": false,
+    "startedAt": 1785694313707,
+    "stagesCompleted": [],
+    "task": ""
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::da9b1d15b11b": {
+    "active": true,
+    "stage": "criando_plano",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785694658686,
+    "stagesCompleted": [],
+    "task": "# Título\nMS-006\n\n## Status\nA fazer\n\n## Título\nRegra global: nada é excluído, apenas arquivado ou retificado\n\n## Épico\nPlataforma (Regras Gerais)\n\n## Tema\nRegra de Negócio\n\n## Prioridade\nAlta\n\n## Estimativa\n5\n\n## Descrição\nNenhum item pode ser removido/apagado na plataforma. Toda operação destrutiva deve ser substituída por 'Arquivar' ou 'Retificar', preservando o registro original.\n\n## Critérios de Aceite\n• Nenhuma tela oferece exclusão definitiva\n• 'Arquivar' e 'Retificar' disponíveis onde aplicável\n• Histórico/original preservado após retificação\n\n## Prompt Sugerido\nSubstitua todas as exclusões definitivas da plataforma por arquivamento/retificação, preservando o registro original e mantendo trilha de auditoria.\n\n## Sugestões de Melhoria\nPadronizar componente de arquivar/retificar reutilizável; registrar autor e data de cada ação.\n\n## Área do Teste\nVarredura em todos os módulos com ações destrutivas.\n\n## Pedido\nSindico"
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::cbd0af33a6e6": {
+    "active": true,
+    "stage": "testando",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785694902701,
+    "stagesCompleted": [
+      "criando_plano",
+      "implementando"
+    ],
+    "task": "# Título\nMS-007\n\n## Status\nA fazer\n\n## Título\nMenu Gestão: 'Controle de validades' e 'Mandato' abrem tela errada\n\n## Épico\nGestão & Governança\n\n## Tema\nBug\n\n## Prioridade\nMédia\n\n## Estimativa\n2\n\n## Descrição\nAo clicar em 'Controle de validades' e em 'Mandato' no menu Gestão, o sistema navega para o dashboard de governança em vez da tela correta.\n\n## Critérios de Aceite\n• 'Controle de validades' abre a tela de controle de validades\n• 'Mandato' abre a tela de mandato\n• Nenhum redirecionamento indevido ao dashboard de governança\n\n## Prompt Sugerido\nCorrija a navegação dos itens 'Controle de validades' e 'Mandato' do menu Gestão para suas telas corretas.\n\n## Sugestões de Melhoria\nRevisar rotas do menu Gestão para outros itens.\n\n## Área do Teste\nMenu Gestão.\n\n## Pedido\nSindico\n\n![imagem](https://ioeqzahlbihvdceywkhp.supabase.co/storage/v1/object/public/taskor-uploads/projects/9c98586f-365e-4e53-a38e-1bbbde98095d/images/20613734-e242-4714-baa6-257ce880bd9e.png)"
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::3a08cbdd0ea6": {
+    "active": true,
+    "stage": "testando",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785695347604,
+    "stagesCompleted": [
+      "criando_plano",
+      "implementando"
+    ],
+    "task": "# Título\nMS-008\n\n## Status\nA fazer\n\n## Título\nMedição de água e luz: água não aparece\n\n## Épico\nGestão & Governança\n\n## Tema\nBug\n\n## Prioridade\nMédia\n\n## Estimativa\n3\n\n## Descrição\nAo acessar 'Medição de água e luz', apenas 'Luz' é exibida; 'Água' não aparece.\n\n## Critérios de Aceite\n• Seção de Água é exibida junto com Luz\n• Dados/campos de água carregam corretamente\n• Paridade de funcionalidades entre água e luz\n\n## Prompt Sugerido\nCorrija a tela de Medição de água e luz para exibir também a seção de Água com paridade em relação à de Luz.\n\n## Sugestões de Melhoria\nValidar cálculos e histórico de consumo de água.\n\n## Área do Teste\nMedição de água e luz.\n\n## Pedido\nSindico\n\n![imagem](https://ioeqzahlbihvdceywkhp.supabase.co/storage/v1/object/public/taskor-uploads/projects/9c98586f-365e-4e53-a38e-1bbbde98095d/images/71c48963-881f-4bd6-917f-bfb21a8cc16c.png)"
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::222f6cbce25a": {
+    "active": true,
+    "stage": "testando",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785695636935,
+    "stagesCompleted": [
+      "criando_plano",
+      "implementando"
+    ],
+    "task": "# Título\nMS-009\n\n## Status\nA fazer\n\n## Título\nCorrigir o termo 'compliance'\n\n## Épico\nPlataforma (Regras Gerais)\n\n## Tema\nConteúdo\n\n## Prioridade\nBaixa\n\n## Estimativa\n1\n\n## Descrição\nCorrigir a palavra/termo 'compliance' onde aparece (grafia/rótulo).\n\n## Critérios de Aceite\n• Termo corrigido em todas as ocorrências indicadas\n• Consistência de nomenclatura na interface\n\n## Prompt Sugerido\nCorrija o termo 'compliance' onde aparece, padronizando a nomenclatura na interface.\n\n## Sugestões de Melhoria\nAlinhar com o cliente o termo final desejado (PT-BR).\n\n## Área do Teste\nTelas onde o termo aparece.\n\n## Pedido\nSindico\n\n![imagem](https://ioeqzahlbihvdceywkhp.supabase.co/storage/v1/object/public/taskor-uploads/projects/9c98586f-365e-4e53-a38e-1bbbde98095d/images/1c1fb58e-ea5d-411c-ab3f-a632ed70f9b2.png)"
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::046be230d393": {
+    "active": true,
+    "stage": "testando",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785695885158,
+    "stagesCompleted": [
+      "criando_plano",
+      "implementando"
+    ],
+    "task": "# Título\nMS-010\n\n## Status\nA fazer\n\n## Título\nRemover 'limite de uso' de funções ilimitadas\n\n## Épico\nConnect Me & Propostas\n\n## Tema\nBug\n\n## Prioridade\nAlta\n\n## Estimativa\n3\n\n## Descrição\nMensagens de 'limite de uso' aparecem indevidamente em funções que são ilimitadas: ao enviar Connect Me / ver perfil institucional da empresa em Propostas; ao clicar em Oportunidade; e no card Conexão (ex.: '5/2 interações').\n\n## Critérios de Aceite\n• Nenhuma mensagem de limite em Connect Me / perfil institucional / propostas\n• Sem limite em Oportunidade\n• Card Conexão sem contador/limite de interações\n• Funções operam sem bloqueio por limite\n\n## Prompt Sugerido\nRemova as travas e mensagens de 'limite de uso' das funções ilimitadas: Connect Me/perfil institucional em Propostas, Oportunidade e card Conexão.\n\n## Sugestões de Melhoria\nVerificar se há flag de plano/limite global aplicada por engano ao perfil do síndico.\n\n## Área do Teste\nConnect Me, Propostas, Oportunidade, card Conexão.\n\n## Pedido\nSindico\n\n![imagem](https://ioeqzahlbihvdceywkhp.supabase.co/storage/v1/object/public/taskor-uploads/projects/9c98586f-365e-4e53-a38e-1bbbde98095d/images/37f39f87-2c0d-4e2b-996c-95e9ef147a64.png)\n\n![imagem](https://ioeqzahlbihvdceywkhp.supabase.co/storage/v1/object/public/taskor-uploads/projects/9c98586f-365e-4e53-a38e-1bbbde98095d/images/4be6aa5e-d0a1-4dbc-8f46-2e95d7c15f26.png)\n\n![imagem](https://ioeqzahlbihvdceywkhp.supabase.co/storage/v1/object/public/taskor-uploads/projects/9c98586f-365e-4e53-a38e-1bbbde98095d/images/5ba596b5-ea1d-407f-baea-d786ec0aafc7.png)\n\n![imagem](https://ioeqzahlbihvdceywkhp.supabase.co/storage/v1/object/public/taskor-uploads/projects/9c98586f-365e-4e53-a38e-1bbbde98095d/images/1f297d2e-bb0e-40b2-bfdc-0a4524e65a9a.png)"
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::c0cac2a44224": {
+    "active": true,
+    "stage": "implementando",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785696253017,
+    "stagesCompleted": [
+      "criando_plano"
+    ],
+    "task": "# Título\nMS-011\n\n## Status\nA fazer\n\n## Título\nPropostas: 'Reprovar proposta' + aba 'Propostas reprovadas'\n\n## Épico\nConnect Me & Propostas\n\n## Tema\nFeature\n\n## Prioridade\nMédia\n\n## Estimativa\n3\n\n## Descrição\nAo lado de 'Fechar negócio', incluir a ação 'Reprovar proposta' e criar uma aba 'Propostas reprovadas'.\n\n## Critérios de Aceite\n• Botão 'Reprovar proposta' ao lado de 'Fechar negócio'\n• Proposta reprovada vai para a aba 'Propostas reprovadas'\n• Aba lista as propostas reprovadas\n\n## Prompt Sugerido\nAdicione a ação 'Reprovar proposta' ao lado de 'Fechar negócio' e crie a aba 'Propostas reprovadas' listando as reprovadas.\n\n## Sugestões de Melhoria\nPermitir motivo da reprovação (opcional).\n\n## Área do Teste\nTela de propostas.\n\n## Pedido\nSindico\n\n![imagem](https://ioeqzahlbihvdceywkhp.supabase.co/storage/v1/object/public/taskor-uploads/projects/9c98586f-365e-4e53-a38e-1bbbde98095d/images/35ec1c33-c9fc-482f-a046-9d5f6b34a2bb.png)"
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::c70e014f98af": {
+    "active": true,
+    "stage": "implementando",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785696749555,
+    "stagesCompleted": [
+      "criando_plano"
+    ],
+    "task": "# Título\nMS-012\n\n## Status\nA fazer\n\n## Título\nAjustar valor exibido no card\n\n## Épico\nConnect Me & Propostas\n\n## Tema\nBug / UI\n\n## Prioridade\nMédia\n\n## Estimativa\n1\n\n## Descrição\nCorrigir o valor exibido no card (valor incorreto/mal formatado).\n\n## Critérios de Aceite\n• Valor correto e formatado exibido no card\n• Consistente com o valor de origem\n\n## Prompt Sugerido\nAjuste o valor exibido no card para refletir o valor correto e formatado.\n\n## Sugestões de Melhoria\nPadronizar formatação monetária (R$).\n\n## Área do Teste\nCard indicado.\n\n## Pedido\nSindico\n\n![imagem](https://ioeqzahlbihvdceywkhp.supabase.co/storage/v1/object/public/taskor-uploads/projects/9c98586f-365e-4e53-a38e-1bbbde98095d/images/53bf300e-fa87-4190-8a04-0a030e7f22f0.png)"
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::475d5278c7a8": {
+    "active": true,
+    "stage": "implementando",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785696952905,
+    "stagesCompleted": [
+      "criando_plano"
+    ],
+    "task": "# Título\nMS-013\n\n## Status\nA fazer\n\n## Título\nEscopo do 'Connect Me síndico' para externos\n\n## Épico\nConnect Me & Propostas\n\n## Tema\nRegra de Negócio\n\n## Prioridade\nMédia\n\n## Estimativa\n2\n\n## Descrição\nO 'Connect Me síndico' destina-se a externos: quem preencheu no link compartilhável do perfil institucional ou quem visualizou o síndico no ITC. Garantir que o público/entrada esteja correto.\n\n## Critérios de Aceite\n• Connect Me síndico disponível para os externos previstos (link institucional / ITC)\n• Origem do contato corretamente identificada\n• Fluxo não expõe função a público indevido\n\n## Prompt Sugerido\nGaranta que o 'Connect Me síndico' seja acionável apenas por externos vindos do link compartilhável do perfil institucional ou do ITC, identificando a origem.\n\n## Sugestões de Melhoria\nConfirmar com o cliente as regras exatas de origem.\n\n## Área do Teste\nConnect Me síndico (origem link institucional / ITC).\n\n## Pedido\nSindico\n\n![imagem](https://ioeqzahlbihvdceywkhp.supabase.co/storage/v1/object/public/taskor-uploads/projects/9c98586f-365e-4e53-a38e-1bbbde98095d/images/02d5f1ff-2d23-4c4a-8ffd-e3c3d01c4de8.png)"
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::4c66f0ffeb20": {
+    "active": true,
+    "stage": "implementando",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785697448357,
+    "stagesCompleted": [
+      "criando_plano"
+    ],
+    "task": "# Título\nMS-014\n\n## Status\nA fazer\n\n## Título\nBanco de Talentos do síndico igual ao das empresas\n\n## Épico\nComunidade & Talentos\n\n## Tema\nFeature\n\n## Prioridade\nMédia\n\n## Estimativa\n3\n\n## Descrição\nO Banco de Talentos do síndico está totalmente diferente do das empresas; deve ser igual ao das empresas.\n\n## Critérios de Aceite\n• Banco de Talentos do síndico reutiliza o mesmo layout/funcionalidades do de empresas\n• Paridade de campos, filtros e ações\n\n## Prompt Sugerido\nReaproveite o Banco de Talentos das empresas no perfil do síndico, garantindo paridade de layout e funcionalidades.\n\n## Sugestões de Melhoria\nComponentizar para manutenção única.\n\n## Área do Teste\nBanco de Talentos (síndico vs empresa).\n\n## Pedido\nSindico\n\n![imagem](https://ioeqzahlbihvdceywkhp.supabase.co/storage/v1/object/public/taskor-uploads/projects/9c98586f-365e-4e53-a38e-1bbbde98095d/images/f9b3a3ab-d35f-4538-bbbc-1049c0af25f1.png)"
+  },
+  "c:\\users\\mlute\\pycharmprojects\\mastersindico::ed27530adcef": {
+    "active": true,
+    "stage": "criando_plano",
+    "suggestions": [],
+    "awaitingAdvance": false,
+    "summaryFirst": false,
+    "kickoffDone": true,
+    "startedAt": 1785697743450,
+    "stagesCompleted": [],
+    "task": "# Título\nMS-015\n\n## Status\nA fazer\n\n## Título\nOportunidade direta: propostas + 'Criar enquete' para votação\n\n## Épico\nConnect Me & Propostas\n\n## Tema\nFeature\n\n## Prioridade\nAlta\n\n## Estimativa\n5\n\n## Descrição\nPara cada Oportunidade direta aberta, listar abaixo as propostas enviadas e um botão 'Criar enquete' para o síndico selecionar e compartilhar propostas com os moradores para votação. A escolha da empresa deve estar vinculada à proposta e ao acesso ao perfil institucional da empresa, para que os moradores votem com critério.\n\n## Critérios de Aceite\n• Propostas enviadas listadas sob cada Oportunidade direta\n• Botão 'Criar enquete' permite selecionar propostas e compartilhar para votação\n• Voto vinculado à proposta e com acesso ao perfil institucional da empresa\n• Moradores conseguem votar\n\n## Prompt Sugerido\nEm cada Oportunidade direta, liste as propostas enviadas e adicione 'Criar enquete' para o síndico selecionar/compartilhar propostas para votação dos moradores, vinculando o voto à proposta e ao perfil institucional da empresa.\n\n## Sugestões de Melhoria\nDefinir quórum/prazo da enquete; exibir resultado ao síndico.\n\n## Área do Teste\nOportunidade direta; enquete; visão do morador.\n\n## Pedido\nSindico\n\n![imagem](https://ioeqzahlbihvdceywkhp.supabase.co/storage/v1/object/public/taskor-uploads/projects/9c98586f-365e-4e53-a38e-1bbbde98095d/images/78bcafb8-5416-4424-a04c-f6476659e56b.png)\n\n![imagem](https://ioeqzahlbihvdceywkhp.supabase.co/storage/v1/object/public/taskor-uploads/projects/9c98586f-365e-4e53-a38e-1bbbde98095d/images/e6d1b420-2e01-472e-84de-61c4c839b8c3.png)"
   }
 }

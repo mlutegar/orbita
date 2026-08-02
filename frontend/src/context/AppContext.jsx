@@ -685,6 +685,19 @@ function _reducer(state, action) {
       return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, pipeline } } }
     }
 
+    case 'PIPELINE_ACTIVATE': {
+      const tab = state.tabs[action.key]
+      if (!tab) return state
+      const pipeline = {
+        active: true, stage: 'criando_plano',
+        suggestions: [], awaitingAdvance: false,
+        summaryFirst: false, kickoffDone: false,
+        startedAt: Date.now(), stagesCompleted: [],
+        task: '', _source: 'local',
+      }
+      return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, pipeline } } }
+    }
+
     case 'PIPELINE_KICKOFF_DONE': {
       const tab = state.tabs[action.key]
       if (!tab) return state

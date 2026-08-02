@@ -6,7 +6,7 @@ import { haptic } from '../utils/haptics'
 import { copyToClipboard } from '../utils/clipboard'
 import useSwipeClose from '../hooks/useSwipeClose'
 import useTabActions from '../hooks/useTabActions'
-import { PanelLeft, Plus, X } from 'lucide-react'
+import { PanelLeft, Plus, X, Search } from 'lucide-react'
 
 // Mapeia tag/busy → cor do dot de status no novo design
 function resolveTabDot(tb, tag, isActive) {
@@ -84,10 +84,16 @@ export default function TabBar() {
   const { state, dispatch } = useApp()
   const {
     tabs, tabOrder, activeKey, usageData, tabDrafts,
-    tabGroups = {}, tabGroupAssign = {}, tabGroupOrder = [], collapsedGroups = [],
+    tabGroups = {}, tabGroupAssign = {}, tabGroupOrder = [],
+    // eslint-disable-next-line no-unused-vars
+    collapsedGroups = [],
     tabTags = {}, tagFilters = {}, recentlyClosed = [], focusMode = false,
   } = state
   const [newTabSheetOpen, setNewTabSheetOpen] = useState(false)
+  const [overflowOpen, setOverflowOpen] = useState(false)
+  const [overflowSearch, setOverflowSearch] = useState('')
+  const overflowRef = useRef(null)
+  const overflowBtnRef = useRef(null)
 
   async function reopenLastClosed() {
     const last = recentlyClosed[0]
@@ -246,7 +252,9 @@ export default function TabBar() {
   const groupRenameInputRef = useRef(null)
 
   const tabbarRef = useRef(null)
+  // eslint-disable-next-line no-unused-vars
   const [canScrollLeft, setCanScrollLeft] = useState(false)
+  // eslint-disable-next-line no-unused-vars
   const [canScrollRight, setCanScrollRight] = useState(false)
 
   // Context menu: { x, y, tabKey? } ou { x, y, groupId? }
@@ -335,6 +343,23 @@ export default function TabBar() {
       document.removeEventListener('touchstart', close)
     }
   }, [!!ctxMenu])
+
+  // ── Fechar painel overflow ao clicar fora ──────────────────────────────
+  useEffect(() => {
+    if (!overflowOpen) return
+    const close = (e) => {
+      if (overflowRef.current?.contains(e.target)) return
+      if (overflowBtnRef.current?.contains(e.target)) return
+      setOverflowOpen(false)
+      setOverflowSearch('')
+    }
+    document.addEventListener('mousedown', close)
+    document.addEventListener('touchstart', close)
+    return () => {
+      document.removeEventListener('mousedown', close)
+      document.removeEventListener('touchstart', close)
+    }
+  }, [overflowOpen])
 
   // ── Funções de scroll ──────────────────────────────────────────────────
   // eslint-disable-next-line no-unused-vars
@@ -542,6 +567,7 @@ export default function TabBar() {
     const t = tabTags[k]
     return t ? (STATUS_SORT_RANK[t] ?? 3) : 3
   }
+  // eslint-disable-next-line no-unused-vars
   function orderTabs(keys) {
     if (!sortByStatus) return keys
     return keys
@@ -561,27 +587,7 @@ export default function TabBar() {
   // hooks não podem ser condicionais/pulados entre renders).
   if (focusMode) return null
 
-  // ── Segmentos visuais ───────────────────────────────────────────────────
-  const ungroupedKeys = orderTabs(tabOrder.filter(k => {
-    const gid = tabGroupAssign[k]
-    return !gid || !tabGroups[gid]
-  }))
-
-  const groupSegments = tabGroupOrder
-    .filter(gid => tabGroups[gid])
-    .map(gid => {
-      const allTabs = orderTabs(tabOrder.filter(k => tabGroupAssign[k] === gid))
-      const hiddenTags = tagFilters[gid] || []
-      // Oculta abas cujas tags estão filtradas — mas nunca esconde a aba ativa.
-      const groupTabs = hiddenTags.length
-        ? allTabs.filter(k => k === activeKey || !hiddenTags.includes(tabTags[k]))
-        : allTabs
-      return {
-        gid, group: tabGroups[gid], groupTabs,
-        collapsed: collapsedGroups.includes(gid),
-        hiddenCount: allTabs.length - groupTabs.length,
-      }
-    })
+  // (ungroupedKeys e groupSegments foram substituídos por visibleTabKeys/hiddenTabCount abaixo)
 
   // Contagem global de status (para o resumo no topo).
   // eslint-disable-next-line no-unused-vars
@@ -607,7 +613,7 @@ export default function TabBar() {
 
     const baseCls = [
       'tab', // mantém para querySelector do drag-drop
-      'group flex min-w-0 shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm transition-colors',
+      'group flex min-w-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm transition-colors',
       'focus:outline-none cursor-pointer select-none',
       isActive
         ? 'bg-zinc-800 text-zinc-100'
@@ -685,7 +691,8 @@ export default function TabBar() {
     )
   }
 
-  // ── Render do chip de grupo ─────────────────────────────────────────────
+  // ── Render do chip de grupo (mantido para contexto/menus futuros) ───────
+  // eslint-disable-next-line no-unused-vars
   function renderGroupChip(gid, group, tabCount, collapsed, hiddenCount = 0) {
     return (
       <div
@@ -1023,17 +1030,186 @@ export default function TabBar() {
   // eslint-disable-next-line no-unused-vars
   const totalCost = Object.values(usageData.tab_usd || {}).reduce((s, v) => s + (Number(v) || 0), 0)
 
+  // ── Janela de 3 abas visíveis centrada na aba ativa ────────────────────
+  const MAX_VISIBLE = 3
+  const computeVisibleTabKeys = () => {
+    if (tabOrder.length <= MAX_VISIBLE) return tabOrder
+    const activeIdx = tabOrder.indexOf(activeKey)
+    if (activeIdx === -1) return tabOrder.slice(0, MAX_VISIBLE)
+    let start = Math.max(0, activeIdx - 1)
+    let end = start + MAX_VISIBLE
+    if (end > tabOrder.length) { end = tabOrder.length; start = Math.max(0, end - MAX_VISIBLE) }
+    return tabOrder.slice(start, end)
+  }
+  const visibleTabKeys = computeVisibleTabKeys()
+  const hiddenTabCount = tabOrder.length - visibleTabKeys.length
+
+  // ── Painel de overflow com todas as abas ───────────────────────────────
+  function renderOverflowPanel() {
+    const query = overflowSearch.toLowerCase().trim()
+    const filtered = tabOrder.filter(k => {
+      if (!query) return true
+      return (tabs[k]?.name || '').toLowerCase().includes(query)
+    })
+    const ungroupedFiltered = filtered.filter(k => {
+      const gid = tabGroupAssign[k]
+      return !gid || !tabGroups[gid]
+    })
+    const groupedFiltered = tabGroupOrder
+      .filter(gid => tabGroups[gid])
+      .map(gid => ({
+        gid,
+        group: tabGroups[gid],
+        keys: filtered.filter(k => tabGroupAssign[k] === gid),
+      }))
+      .filter(g => g.keys.length > 0)
+
+    return (
+      <div
+        ref={overflowRef}
+        style={{
+          position: 'absolute',
+          top: 'calc(100% + 6px)',
+          left: '50%',
+          transform: 'translateX(-50%)',
+          zIndex: 300,
+          background: 'rgb(24 24 27)',
+          border: '1px solid rgb(63 63 70)',
+          borderRadius: 10,
+          padding: 8,
+          minWidth: 240,
+          maxWidth: 320,
+          maxHeight: '70vh',
+          overflowY: 'auto',
+          boxShadow: '0 8px 32px rgba(0,0,0,0.5)',
+        }}
+        onMouseDown={e => e.stopPropagation()}
+        onTouchStart={e => e.stopPropagation()}
+      >
+        {/* Campo de busca */}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8, padding: '5px 8px', background: 'rgb(39 39 42)', borderRadius: 7 }}>
+          <Search size={13} style={{ color: 'rgb(113 113 122)', flexShrink: 0 }} />
+          <input
+            autoFocus
+            value={overflowSearch}
+            onChange={e => setOverflowSearch(e.target.value)}
+            placeholder="Buscar aba…"
+            style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', fontSize: 13, color: 'rgb(228 228 231)' }}
+            onKeyDown={e => { if (e.key === 'Escape') { setOverflowOpen(false); setOverflowSearch('') } }}
+          />
+          {overflowSearch && (
+            <button
+              onClick={() => setOverflowSearch('')}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'rgb(113 113 122)', padding: 0, display: 'flex' }}
+            >
+              <X size={12} />
+            </button>
+          )}
+        </div>
+
+        {/* Abas sem grupo */}
+        {ungroupedFiltered.map(k => {
+          const tb = tabs[k]
+          if (!tb) return null
+          const isActive = k === activeKey
+          const dot = resolveTabDot(tb, tabTags[k], isActive)
+          return (
+            <button
+              key={k}
+              onClick={() => { switchTab(k); setOverflowOpen(false); setOverflowSearch('') }}
+              style={{
+                display: 'flex', alignItems: 'center', gap: 8,
+                width: '100%', padding: '7px 8px', borderRadius: 7,
+                background: isActive ? 'rgb(39 39 42)' : 'transparent',
+                border: 'none', cursor: 'pointer', textAlign: 'left',
+                color: isActive ? 'rgb(228 228 231)' : 'rgb(161 161 170)',
+                fontSize: 13,
+              }}
+              className={!isActive ? 'hover:bg-zinc-800 hover:text-zinc-200' : ''}
+            >
+              <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dot}`} style={{ width: 6, height: 6, flexShrink: 0 }} />
+              <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {displayName(k)}
+              </span>
+              {tabTags[k] && (
+                <span style={{ fontSize: 10, color: TAG_META[tabTags[k]]?.color, flexShrink: 0 }}>
+                  {TAG_META[tabTags[k]]?.label}
+                </span>
+              )}
+            </button>
+          )
+        })}
+
+        {/* Abas agrupadas */}
+        {groupedFiltered.map(({ gid, group, keys }) => (
+          <React.Fragment key={gid}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 8px 3px', marginTop: ungroupedFiltered.length > 0 ? 4 : 0 }}>
+              <span style={{ width: 8, height: 8, borderRadius: '50%', background: group.color, flexShrink: 0 }} />
+              <span style={{ fontSize: 11, fontWeight: 600, color: 'rgb(113 113 122)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                {group.name}
+              </span>
+            </div>
+            {keys.map(k => {
+              const tb = tabs[k]
+              if (!tb) return null
+              const isActive = k === activeKey
+              const dot = resolveTabDot(tb, tabTags[k], isActive)
+              return (
+                <button
+                  key={k}
+                  onClick={() => { switchTab(k); setOverflowOpen(false); setOverflowSearch('') }}
+                  style={{
+                    display: 'flex', alignItems: 'center', gap: 8,
+                    width: '100%', padding: '7px 8px 7px 16px', borderRadius: 7,
+                    background: isActive ? 'rgb(39 39 42)' : 'transparent',
+                    border: 'none', cursor: 'pointer', textAlign: 'left',
+                    color: isActive ? 'rgb(228 228 231)' : 'rgb(161 161 170)',
+                    fontSize: 13,
+                    borderLeft: `2px solid ${group.color}`,
+                    marginLeft: 8,
+                  }}
+                  className={!isActive ? 'hover:bg-zinc-800 hover:text-zinc-200' : ''}
+                >
+                  <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dot}`} style={{ width: 6, height: 6, flexShrink: 0 }} />
+                  <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {displayName(k)}
+                  </span>
+                  {tabTags[k] && (
+                    <span style={{ fontSize: 10, color: TAG_META[tabTags[k]]?.color, flexShrink: 0 }}>
+                      {TAG_META[tabTags[k]]?.label}
+                    </span>
+                  )}
+                </button>
+              )
+            })}
+          </React.Fragment>
+        ))}
+
+        {filtered.length === 0 && (
+          <div style={{ padding: '12px 8px', textAlign: 'center', color: 'rgb(82 82 91)', fontSize: 13 }}>
+            Nenhuma aba encontrada
+          </div>
+        )}
+      </div>
+    )
+  }
 
   return (
-    <div className="tabbar-wrap on" style={{ flexDirection: 'column' }}>
+    <div className="tabbar-wrap on" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
       {/* ── Linha principal de abas ────────────────────────────────────── */}
       <div
-        className="flex items-center gap-1 px-2 py-1.5"
+        className="flex items-center gap-1 pr-2 pl-0 py-1.5"
         style={{ borderBottom: '1px solid rgb(39 39 42)', background: 'rgb(9 9 11)', minHeight: 40 }}
       >
         {/* Botão de toggle do sidebar */}
         <button
-          onClick={() => dispatch({ type: 'SET_SIDEBAR' })}
+          onClick={() => {
+            if (window.innerWidth < 900) {
+              dispatch({ type: 'SIDEBAR_TOGGLE' })
+            } else {
+              dispatch({ type: 'SET_SIDEBAR' })
+            }
+          }}
           title="Alternar painel lateral"
           aria-label="Alternar painel lateral"
           className="shrink-0 rounded-md p-1.5 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-300 focus:outline-none"
@@ -1042,45 +1218,49 @@ export default function TabBar() {
           <PanelLeft size={16} />
         </button>
 
-        {/* Abas com scroll horizontal + grupos */}
-        <div style={{ flex: 1, minWidth: 0, position: 'relative' }}>
-          {/* Gradiente esquerda */}
-          {canScrollLeft && (
-            <div style={{ position: 'absolute', left: 0, top: 0, bottom: 0, width: 28, pointerEvents: 'none', background: 'linear-gradient(to right, rgb(9 9 11) 40%, transparent)', zIndex: 2 }} />
-          )}
-          {/* Gradiente direita */}
-          {canScrollRight && (
-            <div style={{ position: 'absolute', right: 0, top: 0, bottom: 0, width: 28, pointerEvents: 'none', background: 'linear-gradient(to left, rgb(9 9 11) 40%, transparent)', zIndex: 2 }} />
-          )}
-        <div
-          className="tabbar flex items-center gap-1 overflow-x-auto"
-          ref={tabbarRef}
-          style={{ scrollbarWidth: 'none', WebkitOverflowScrolling: 'touch' }}
-        >
-          {/* Abas sem grupo */}
-          {ungroupedKeys.map(k => renderTab(k, null))}
+        {/* Abas visíveis — overflow:hidden garante que não extravasem para fora */}
+        <div style={{ flex: 1, minWidth: 0, overflow: 'hidden', display: 'flex', alignItems: 'center', gap: 4 }}>
+          {visibleTabKeys.map(k => {
+            const gid = tabGroupAssign[k]
+            const groupColor = (gid && tabGroups[gid]) ? tabGroups[gid].color : null
+            return renderTab(k, groupColor)
+          })}
+        </div>
 
-          {/* Grupos com suas abas */}
-          {groupSegments.map(({ gid, group, groupTabs, collapsed: grpCollapsed, hiddenCount }) => (
-            <React.Fragment key={gid}>
-              {renderGroupChip(gid, group, groupTabs.length, grpCollapsed, hiddenCount)}
-              {!grpCollapsed && groupTabs.map(k => renderTab(k, group.color))}
-            </React.Fragment>
-          ))}
-
-          {/* Aba fechada recentemente */}
-          {recentlyClosed.length > 0 && (
+        {/* Botão +N — fora do container overflow:hidden para dropdown não ser cortado */}
+        {hiddenTabCount > 0 && (
+          <div style={{ position: 'relative', flexShrink: 0 }}>
             <button
-              onClick={reopenLastClosed}
-              title={'↩ Reabrir: ' + (recentlyClosed[0]?.name || 'aba fechada')}
-              className="shrink-0 rounded-md border border-zinc-800 px-2 py-1 text-xs text-zinc-500 hover:border-zinc-700 hover:text-zinc-300 transition-colors focus:outline-none"
-              style={{ background: 'transparent', cursor: 'pointer', whiteSpace: 'nowrap' }}
+              ref={overflowBtnRef}
+              onClick={() => { setOverflowOpen(v => !v); setOverflowSearch('') }}
+              title={`${hiddenTabCount} aba(s) oculta(s) — clique para ver todas`}
+              style={{
+                padding: '3px 9px', borderRadius: 8, fontSize: 12, fontWeight: 600,
+                background: overflowOpen ? 'rgb(63 63 70)' : 'rgb(39 39 42)',
+                border: '1px solid rgb(63 63 70)',
+                color: 'rgb(161 161 170)', cursor: 'pointer',
+                transition: 'background 0.15s, color 0.15s',
+                whiteSpace: 'nowrap',
+              }}
+              className="hover:bg-zinc-700 hover:text-zinc-200"
             >
-              ↩ {(recentlyClosed[0]?.name || 'aba').slice(0, 14)}
+              +{hiddenTabCount}
             </button>
-          )}
-        </div>
-        </div>
+            {overflowOpen && renderOverflowPanel()}
+          </div>
+        )}
+
+        {/* Aba fechada recentemente */}
+        {recentlyClosed.length > 0 && (
+          <button
+            onClick={reopenLastClosed}
+            title={'↩ Reabrir: ' + (recentlyClosed[0]?.name || 'aba fechada')}
+            className="shrink-0 rounded-md border border-zinc-800 px-2 py-1 text-xs text-zinc-500 hover:border-zinc-700 hover:text-zinc-300 transition-colors focus:outline-none"
+            style={{ background: 'transparent', cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 }}
+          >
+            ↩ {(recentlyClosed[0]?.name || 'aba').slice(0, 14)}
+          </button>
+        )}
 
         {/* Nova aba */}
         <button

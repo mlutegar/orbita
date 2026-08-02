@@ -18,7 +18,6 @@ import SessionHistoryScreen from './components/screens/SessionHistoryScreen'
 import TerminalScreen from './components/screens/TerminalScreen'
 import FileDownloadScreen from './components/screens/FileDownloadScreen'
 import PipelineManagerScreen from './components/screens/PipelineManagerScreen'
-import BottomNav from './components/chat/BottomNav'
 import GlobalMenu from './components/GlobalMenu'
 import Sidebar from './components/Sidebar'
 import useViewportHeight from './hooks/useViewportHeight'
@@ -112,7 +111,6 @@ function AppInner() {
         <FileDownloadScreen active={state.screen === 'file_download'} />
         <PipelineManagerScreen active={state.screen === 'pipeline_manager'} />
       </div>
-      <BottomNav />
       </div>
       <GlobalMenu />
       <UsagePanel />

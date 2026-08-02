@@ -2713,39 +2713,68 @@ body.light .ov-badge-cost {
   .term-input-row button { min-height: 44px; min-width: 52px; font-size: 15px; padding: 8px 16px; }
 }
 
-/* ── #5 Painel de arquivos da sessão ──────────────────────────────────────── */
-.session-files-panel {
-  background: var(--card2);
-  border-bottom: 1px solid var(--border);
-  font-size: 13px;
+/* ── #5 Chip de arquivos da sessão ────────────────────────────────────────── */
+.sf-wrap {
+  position: relative;
+  display: inline-block;
+  padding: 3px 10px;
 }
-.session-files-header {
-  width: 100%;
-  display: flex;
+.sf-chip {
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 7px 14px;
-  background: none;
-  border: none;
-  color: var(--muted);
-  font-size: 12px;
-  cursor: pointer;
-  text-align: left;
-}
-.session-files-header:hover { color: var(--fg); }
-.session-files-list {
-  padding: 2px 14px 8px;
-  display: flex;
-  flex-direction: column;
   gap: 4px;
+  padding: 2px 8px;
+  background: none;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  color: var(--muted);
+  font-size: 11px;
+  cursor: pointer;
+  transition: color .15s, border-color .15s, background .15s;
+  line-height: 1.4;
 }
-.session-file-row {
+.sf-chip:hover,
+.sf-chip--open {
+  color: var(--fg);
+  border-color: var(--muted);
+  background: var(--card2);
+}
+.sf-count {
+  font-weight: 600;
+}
+.sf-popover {
+  position: absolute;
+  bottom: calc(100% + 2px);
+  left: 10px;
+  background: var(--card2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  padding: 8px 0;
+  min-width: 210px;
+  max-width: 300px;
+  z-index: 60;
+  box-shadow: 0 6px 24px rgba(0,0,0,.35);
+}
+.sf-popover-title {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: .04em;
+  padding: 0 12px 6px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 4px;
+}
+.sf-row {
   display: flex;
   align-items: center;
   gap: 6px;
+  padding: 4px 12px;
 }
-.session-file-icon { font-size: 12px; flex-shrink: 0; }
-.session-file-name {
+.sf-row:hover { background: var(--hover); }
+.sf-row--plan { opacity: .85; }
+.sf-icon { font-size: 12px; flex-shrink: 0; }
+.sf-name {
   flex: 1;
   font-size: 12px;
   color: var(--blue);
@@ -2754,9 +2783,9 @@ body.light .ov-badge-cost {
   overflow: hidden;
   text-overflow: ellipsis;
 }
-.session-file-name:hover { text-decoration: underline; }
-.session-file-dl {
-  font-size: 14px;
+.sf-name:hover { text-decoration: underline; }
+.sf-dl {
+  font-size: 13px;
   color: var(--muted);
   text-decoration: none;
   padding: 2px 4px;
@@ -2764,7 +2793,17 @@ body.light .ov-badge-cost {
   flex-shrink: 0;
   transition: color .15s;
 }
-.session-file-dl:hover { color: var(--blue); }
+.sf-dl:hover { color: var(--blue); }
+
+/* modo inline (dentro do GlobalMenu) */
+.sf-inline { width: 100%; }
+.sf-row--inline {
+  padding: 10px 20px;
+  cursor: default;
+}
+.sf-row--inline:hover { background: var(--hover); }
+.sf-row--inline .sf-name { cursor: pointer; font-size: 13px; }
+.sf-row--inline .sf-dl { font-size: 15px; }
 
 /* ── #6 Botão Editar/Reenviar nas mensagens do usuário ───────────────────── */
 .msg.user { position: relative; padding-right: 36px; }

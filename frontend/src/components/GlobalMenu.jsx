@@ -2,6 +2,7 @@ import React, { useEffect, useRef } from 'react'
 import { useApp } from '../context/AppContext'
 import { useUiActions } from '../context/UiActionsContext'
 import { T } from '../api'
+import SessionFilesPanel from './chat/SessionFilesPanel'
 import useSwipeClose from '../hooks/useSwipeClose'
 import useInstallPrompt from '../hooks/useInstallPrompt'
 import useChatActions from '../hooks/useChatActions'
@@ -121,6 +122,7 @@ export default function GlobalMenu() {
             >
               📤 Exportar conversa (.md)
             </a>
+            <SessionFilesPanel inline onAction={close} />
             <button className="menu-item menu-item--danger" role="menuitem" onClick={() => { close(); closeTab() }}>
               ✕ Fechar esta aba
             </button>
