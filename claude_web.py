@@ -241,7 +241,7 @@ import uvicorn
 try:
     from google.antigravity import Agent, LocalAgentConfig
     HAS_ANTIGRAVITY = True
-except ImportError:
+except Exception:
     HAS_ANTIGRAVITY = False
 
 from claude_agent_sdk import (
@@ -2525,24 +2525,8 @@ async def api_shutdown(request):
     return JSONResponse({"ok": True})
 
 
-_IMPROVE_SYSTEM = """\
-Você é um assistente especialista em reescrever prompts para o Claude.
-
-Sua tarefa é receber um texto — que pode ter vindo de gravação de voz (com erros, \
-frases incompletas ou coloquiais) ou digitação rápida — e devolver uma versão \
-melhorada, clara e objetiva, mantendo exatamente a intenção original do usuário.
-
-Regras:
-- Corrija erros de transcrição de voz, gramática e pontuação
-- Mantenha o mesmo idioma do texto original (português ou inglês)
-- Seja direto: não acrescente explicações, floreios ou contexto que não estava no original
-- Preserve termos técnicos, nomes de arquivos, variáveis e comandos exatamente como estão
-- Se o texto já estiver bem escrito, devolva-o com ajustes mínimos
-- Responda APENAS com o texto melhorado, sem aspas, sem prefixos como "Prompt:" ou qualquer comentário
-"""
-
 async def api_improve_prompt(request):
-    """Melhora um prompt usando Claude Haiku (rápido, baixo custo).
+    """Melhora um prompt usando 'claude --print' (mesmo CLI configurado localmente).
     Útil para limpar transcrições de voz ou clarear mensagens rascunhadas."""
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
@@ -2553,16 +2537,31 @@ async def api_improve_prompt(request):
     if len(text) > 4000:
         return JSONResponse({"error": "texto muito longo (máx 4000 chars)"}, status_code=400)
     try:
-        import anthropic as _anthropic
-        client = _anthropic.AsyncAnthropic()
-        msg = await client.messages.create(
-            model="claude-haiku-4-5",
-            max_tokens=1024,
-            system=_IMPROVE_SYSTEM,
-            messages=[{"role": "user", "content": text}],
+        claude_cmd = shutil.which("claude") or "claude"
+        prompt = (
+            "Melhore o texto a seguir. Regras: corrija erros de transcrição de voz, "
+            "gramática e pontuação; mantenha o mesmo idioma; preserve termos técnicos, "
+            "nomes de arquivos e variáveis exatamente como estão; seja direto, sem "
+            "acrescentar explicações ou contexto que não estava no original; se já estiver "
+            "bem escrito, devolva com ajustes mínimos. "
+            "Responda APENAS com o texto melhorado, sem aspas, sem prefixos.\n\n"
+            f"Texto:\n{text}"
         )
-        improved = msg.content[0].text.strip()
+        proc = await asyncio.create_subprocess_exec(
+            claude_cmd, "--print",
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        stdout, _ = await asyncio.wait_for(
+            proc.communicate(prompt.encode("utf-8")), timeout=30
+        )
+        improved = stdout.decode("utf-8", errors="replace").strip()
+        if not improved:
+            return JSONResponse({"ok": False, "error": "Resposta vazia do Claude"}, status_code=500)
         return JSONResponse({"ok": True, "improved": improved})
+    except asyncio.TimeoutError:
+        return JSONResponse({"ok": False, "error": "Timeout (30s)"}, status_code=500)
     except Exception as e:
         log.exception("erro api_improve_prompt")
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
@@ -4248,10 +4247,10 @@ def _maybe_build_frontend():
         capture_output=True, text=True, encoding="utf-8", errors="replace"
     )
     if result.returncode == 0:
-        print("✓ Build do frontend concluído.\n")
+        print("[OK] Build do frontend concluido.\n")
     else:
         tail = (result.stderr or result.stdout or "")[-600:]
-        print(f"⚠️  Erro no build do frontend:\n{tail}\n")
+        print(f"[!] Erro no build do frontend:\n{tail}\n")
 
 
 def _free_port(port):
@@ -4290,7 +4289,7 @@ def _free_port(port):
             except ValueError:
                 pass
     for pid in pids:
-        print(f"⚠️  Porta {port} ocupada por instancia antiga (PID {pid}) — encerrando...")
+        print(f"[!] Porta {port} ocupada por instancia antiga (PID {pid}) - encerrando...")
         try:
             subprocess.run(["taskkill", "/PID", str(pid), "/F"],
                            capture_output=True, check=False)

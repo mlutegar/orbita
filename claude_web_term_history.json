@@ -69,6 +69,14 @@
     "npm run dev",
     "docker compose up -d",
     "npm run dev",
+    "cd frontend && npm run dev",
+    "npm run dev",
+    "cd frontend && npm run dev",
+    "docker compose up -d",
+    "npm run dev",
+    "cd frontend && npm run dev",
+    "docker compose up -d",
+    "npm run dev",
     "cd frontend && npm run dev"
   ],
   "c:\\users\\mlute\\pycharmprojects\\notion": [
@@ -146,5 +154,14 @@
   "c:\\users\\mlute\\pycharmprojects\\master-landing-page": [
     "docker compose up --build",
     "python -m http.server 3028"
+  ],
+  "c:\\users\\mlute\\pycharmprojects\\formulario_ibmec": [
+    "npm run dev",
+    "dir",
+    "cd ibmec && dir",
+    "cd ibmec && npm run dev",
+    "cd ibmec python manage.py runserver 8006",
+    "cd ibmec && python manage.py runserver 8006",
+    "cd ibmec && npm run dev"
   ]
 }

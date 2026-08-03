@@ -227,26 +227,25 @@ export default function Sidebar() {
     closeMobile()
   }
 
-  // Emoji discreto por fase do pipeline
-  const PIPELINE_STAGE_EMOJI = {
-    criando_plano: '📋',
-    implementando:  '⚙️',
-    testando:       '🧪',
-    sugerindo:      '💡',
-    melhorias:      '✅',
-    finalizado:     '🎉',
+  // Cor por fase do pipeline (usada no dot da aba)
+  const PIPELINE_STAGE_COLOR = {
+    criando_plano: '#93c5fd',
+    implementando:  '#fdba74',
+    testando:       '#c084fc',
+    sugerindo:      '#fde68a',
+    melhorias:      '#d8b4fe',
+    finalizado:     '#86efac',
   }
 
   function tabDotStyle(tb, isActive) {
     if (tb.busy) return { cls: 'bg-emerald-400', color: null }
+    if (tb.pipeline?.active && tb.pipeline?.stage) {
+      const c = PIPELINE_STAGE_COLOR[tb.pipeline.stage]
+      if (c) return { cls: '', color: c }
+    }
     if (tb.unread && !isActive) return { cls: 'bg-emerald-400', color: null }
     if (tb.permId && !isActive) return { cls: 'bg-amber-400', color: null }
     return { cls: isActive ? 'bg-zinc-500' : 'bg-zinc-700', color: null }
-  }
-
-  function pipelineEmoji(tb) {
-    if (!tb.pipeline?.active || !tb.pipeline?.stage) return null
-    return PIPELINE_STAGE_EMOJI[tb.pipeline.stage] || '▶'
   }
 
   // ── Render de uma linha de aba (reutilizado em grouped e ungrouped) ────
@@ -255,7 +254,7 @@ export default function Sidebar() {
     if (!tb) return null
     const isActive = key === activeKey
     const cost = (usageData.tab_usd || {})[key]
-    const { cls: dotCls } = tabDotStyle(tb, isActive)
+    const { cls: dotCls, color: dotColor } = tabDotStyle(tb, isActive)
     const isHov = hoveredTabKey === key
     const isDragging = dragTabKey === key
     const isDragOver = dragOverTabKey === key && dragTabKey !== key
@@ -313,7 +312,7 @@ export default function Sidebar() {
         >
           <span
             className={`shrink-0 rounded-full ${dotCls}`}
-            style={{ width: indented ? 5 : 6, height: indented ? 5 : 6, flexShrink: 0 }}
+            style={{ width: indented ? 5 : 6, height: indented ? 5 : 6, flexShrink: 0, ...(dotColor ? { background: dotColor } : {}) }}
           />
           {renamingTabKey === key ? (
             <input
@@ -338,7 +337,7 @@ export default function Sidebar() {
               onDoubleClick={e => { e.stopPropagation(); startTabRename(key, e) }}
               style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'text' }}
             >
-              {pipelineEmoji(tb) ? `${pipelineEmoji(tb)} ` : tb.busy ? '⏳ ' : tb.unread && !isActive ? '🟢 ' : tb.permId && !isActive ? '⚠ ' : ''}
+              {tb.busy ? '⏳ ' : tb.unread && !isActive ? '🟢 ' : tb.permId && !isActive ? '⚠ ' : ''}
               {tb.name}
             </span>
           )}

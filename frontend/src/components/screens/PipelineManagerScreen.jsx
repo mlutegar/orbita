@@ -292,7 +292,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
           )}
 
           {/* #1: Ação inline para criando_plano quando aguardando */}
-          {pipeline.stage === 'criando_plano' && awaitingAdvance && !isBusy && (
+          {pipeline.stage === 'criando_plano' && !isBusy && (
             <button
               onClick={advanceToPipeline}
               title="Implementar"
@@ -383,7 +383,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
           {/* CRIANDO_PLANO */}
           {pipeline.stage === 'criando_plano' && (
             <>
-              {awaitingAdvance && !isBusy ? (
+              {!isBusy ? (
                 <div style={{
                   padding: '12px 14px', borderRadius: '10px',
                   background: 'rgba(255,255,255,0.03)',

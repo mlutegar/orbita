@@ -60,6 +60,25 @@ export default function ChatScreen({ active }) {
   useWakeLock(!!activeTab?.busy)
   useBusyNotification(!!activeTab?.busy, activeTab?.name)
 
+  // ── Auto-nomear aba na primeira resposta do Claude ───────────────────────
+  useEffect(() => {
+    if (!activeKey || !activeTab) return
+    const items = activeTab.items || []
+    const firstUser = items.find(it => it.type === 'user')
+    const hasAssistant = items.some(it => it.type === 'assistant')
+    // Só activa após o Claude responder pela 1ª vez
+    if (!firstUser?.text || !hasAssistant) return
+    // Só auto-nomeia uma vez por tab (guarda no localStorage)
+    const lsKey = 'tab_auto_named_' + activeKey
+    if (localStorage.getItem(lsKey)) return
+    localStorage.setItem(lsKey, '1')
+    // Gera nome: 1ª linha do 1º prompt, limitado a 40 chars
+    let name = firstUser.text.split('\n')[0].trim().replace(/\s+/g, ' ')
+    if (name.length > 40) name = name.slice(0, 40).trimEnd() + '…'
+    if (!name) return
+    api('/api/rename', { key: activeKey, label: name }).catch(() => {})
+  }, [activeTab?.items?.length, activeKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
   // ── Repetir última tarefa (#2) ───────────────────────────────────────────
   function repeatLastTask() {
     const items = activeTab?.items || []

@@ -318,7 +318,12 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
           <button className="lp-item" onClick={async () => { await copyText(); setLongPressMenu(false) }}>
             📋 Copiar
           </button>
-          {item.text && (
+          {item.type === MSG_TYPE.USER && item.text && (
+            <button className="lp-item" onClick={() => { editAndResend(); setLongPressMenu(false) }}>
+              ✏️ Editar e reenviar
+            </button>
+          )}
+          {item.type !== MSG_TYPE.USER && item.text && (
             <button className="lp-item" onClick={() => { editAndResend(); setLongPressMenu(false) }}>
               ↩ Usar como prompt
             </button>

@@ -29,6 +29,8 @@ export default function InputBar() {
   const { activeKey, tabs, stagedFiles, prefillInput, sseDisconnected, quickPrompts } = state
   const activeTab = activeKey ? tabs[activeKey] : null
   const { openTerminal } = useTabActions()
+  const pipeline = activeTab?.pipeline
+  const isPipelineKickoff = pipeline?.active && pipeline.stage === 'criando_plano' && !pipeline.kickoffDone
 
   const [text, setText] = useState('')
   const [slashOpen, setSlashOpen] = useState(false)
@@ -114,7 +116,15 @@ export default function InputBar() {
     if (prefillInput !== null) {
       setText(prefillInput)
       dispatch({ type: 'SET_PREFILL', text: null })
-      setTimeout(() => autoResize(), 0)
+      setTimeout(() => {
+        autoResize()
+        // Foca e posiciona cursor no fim — essencial no mobile
+        const el = textareaRef.current
+        if (el) {
+          el.focus()
+          el.setSelectionRange(prefillInput.length, prefillInput.length)
+        }
+      }, 50)
     }
   }, [prefillInput, dispatch, autoResize])
 
@@ -342,6 +352,10 @@ export default function InputBar() {
     if (paths.length) body.file_paths = paths
     stagedFiles.forEach(f => { if (f.previewUrl) URL.revokeObjectURL(f.previewUrl) })
     dispatch({ type: 'CLEAR_STAGED_FILES' })
+    if (isPipelineKickoff && t) {
+      dispatch({ type: 'PIPELINE_SET_TASK', key: activeKey, task: t })
+      dispatch({ type: 'PIPELINE_KICKOFF_DONE', key: activeKey })
+    }
     haptic()
     api('/api/send', body)
       .then(r => {
@@ -522,7 +536,8 @@ export default function InputBar() {
                 overflowY: 'auto',
               }}
               placeholder={
-                voiceActive ? '🎤 gravando...'
+                isPipelineKickoff ? '🏭 Descreva o que você quer implementar...'
+                  : voiceActive ? '🎤 gravando...'
                   : voiceTranscribing ? '⏳ transcrevendo...'
                   : busy ? 'escreva para enfileirar...'
                   : 'Pergunte alguma coisa'

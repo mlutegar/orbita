@@ -84,7 +84,7 @@ export default function PipelineStatusBar({ onAdvance, onAdvanceRequest, onExit,
         </div>
 
         {/* Botão "Implementar →" — só em criando_plano aguardando */}
-        {pipeline.awaitingAdvance && pipeline.stage === 'criando_plano' && (
+        {pipeline.stage === 'criando_plano' && !tab?.busy && (
           <button
             onClick={onAdvanceRequest || onAdvance}
             style={{

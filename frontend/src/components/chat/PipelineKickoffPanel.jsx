@@ -4,17 +4,14 @@ import { api } from '../../api'
 
 export default function PipelineKickoffPanel() {
   const { state, dispatch } = useApp()
-  const { activeKey, tabs } = state
-  const tab = activeKey ? tabs[activeKey] : null
-  const pipeline = tab?.pipeline
-
+  const { activeKey } = state
   const [phase, setPhase] = useState('question') // 'question' | 'task'
   const [taskText, setTaskText] = useState('')
 
-  // Só mostra quando pipeline acabou de iniciar e ainda não enviou tarefa
-  if (!pipeline?.active || pipeline.stage !== 'criando_plano' || pipeline.kickoffDone) return null
-
-  function chooseResume() {
+  // Modal desativado — indicação feita pelo placeholder do InputBar
+  return null
+  /* eslint-disable no-unreachable */
+  function chooseResume() { // NOSONAR
     // Vai resumo → fecha painel e envia prompt de resumo
     dispatch({ type: 'PIPELINE_KICKOFF_DONE', key: activeKey })
     api('/api/send', {
