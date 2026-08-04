@@ -77,6 +77,15 @@
     "cd frontend && npm run dev",
     "docker compose up -d",
     "npm run dev",
+    "cd frontend && npm run dev",
+    "npm run dev",
+    "npx prisma generate",
+    "npm run dev",
+    "cd frontend && npm run dev",
+    "docker compose up -d",
+    "npm run dev",
+    "cd frontend && npm run dev",
+    "npm run dev",
     "cd frontend && npm run dev"
   ],
   "c:\\users\\mlute\\pycharmprojects\\notion": [
@@ -163,5 +172,8 @@
     "cd ibmec python manage.py runserver 8006",
     "cd ibmec && python manage.py runserver 8006",
     "cd ibmec && npm run dev"
+  ],
+  "c:\\users\\mlute\\gerenciar_claude_no_iphone": [
+    "git add ."
   ]
 }
