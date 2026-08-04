@@ -26,6 +26,8 @@ claude_web_tags.json
 claude_web_project_notes.json
 claude_web_term_output.json
 claude_web_crashes.log
+claude_web_port_history.json
+claude_web_term_history.json
 
 # Arquivos temporários de escrita atômica e backups
 *.tmp
