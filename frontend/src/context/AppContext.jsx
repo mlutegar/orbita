@@ -128,6 +128,7 @@ const initialState = {
   sseDisconnected: false,
   focusMode: false,  // oculta TabBar para leitura sem distração
   tabDrafts: {},   // key -> bool: aba tem rascunho não enviado
+  tabServerDrafts: {},   // key -> string: rascunho sincronizado do servidor (entre dispositivos)
   backend: 'claude',
   claudeModel: 'claude-sonnet-4-5',
   geminiModel: 'gemini-2.0-flash',
@@ -369,6 +370,10 @@ function _reducer(state, action) {
 
     case 'SET_THEME': {
       try { localStorage.setItem('theme', action.theme) } catch {}
+      // Sincroniza com outros dispositivos (a menos que a mudança já veio do servidor)
+      if (!action.fromServer) {
+        api('/api/theme', { theme: action.theme }).catch(() => {})
+      }
       return { ...state, theme: action.theme }
     }
 
@@ -482,7 +487,7 @@ function _reducer(state, action) {
 
       ;(m.tabs || []).forEach(t => {
         if (!newTabs[t.key]) {
-          newTabs[t.key] = { key: t.key, path: '', name: '', items: [], busy: false, weburl: null, ports: [], permId: null, permName: '', permSummary: '', unread: false, currentTool: null, sessionFiles: [], pipeline: defaultPipeline(), terms: {}, termRunning: false }
+          newTabs[t.key] = { key: t.key, path: '', name: '', items: [], busy: false, weburl: null, ports: [], permId: null, permName: '', permSummary: '', unread: false, currentTool: null, sessionFiles: [], pipeline: defaultPipeline(), terms: {}, termRunning: false, browserOpen: false, browserUrl: '' }
           if (!newTabOrder.includes(t.key)) newTabOrder.push(t.key)
         }
         const resolvedBackend = t.backend || m.backend || state.backend || 'claude'
@@ -565,6 +570,13 @@ function _reducer(state, action) {
         if (validKeys.has(k)) cleanTags[k] = t
       })
 
+      // Rascunhos do servidor: restaura o que estava sendo digitado em cada aba
+      const tabServerDrafts = { ...state.tabServerDrafts }
+      ;(m.tabs || []).forEach(t => {
+        if (t.draft) tabServerDrafts[t.key] = t.draft
+        else delete tabServerDrafts[t.key]
+      })
+
       return {
         ...state,
         tabs: newTabs,
@@ -582,6 +594,7 @@ function _reducer(state, action) {
         tabGroupAssign: cleanAssign,
         _groupsSource: srvHasGroups ? 'server' : 'local',
         tabTags: cleanTags,
+        tabServerDrafts,
         tsIp: m.ts_ip || state.tsIp || null,
         lanIp: m.lan_ip || state.lanIp || null,
       }
@@ -698,6 +711,18 @@ function _reducer(state, action) {
       return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, pipeline } } }
     }
 
+    case 'BROWSER_TOGGLE': {
+      const tab = state.tabs[action.key]
+      if (!tab) return state
+      return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, browserOpen: !tab.browserOpen } } }
+    }
+
+    case 'BROWSER_URL': {
+      const tab = state.tabs[action.key]
+      if (!tab) return state
+      return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, browserUrl: action.url } } }
+    }
+
     case 'PIPELINE_KICKOFF_DONE': {
       const tab = state.tabs[action.key]
       if (!tab) return state
@@ -720,6 +745,11 @@ function _reducer(state, action) {
     case 'HANDLE_EVENT': {
       const { m } = action
       if (m.type === 'auto') return { ...state, autoOn: !!m.on, ...(m.level ? { autoLevel: m.level } : {}) }
+      if (m.type === 'theme') {
+        // Tema mudado em outro dispositivo — aplica localmente sem rebroadcast
+        try { localStorage.setItem('theme', m.theme) } catch {}
+        return { ...state, theme: m.theme }
+      }
       if (m.type === 'plan') {
         const tab = state.tabs[m.key]
         if (!tab) return state
@@ -839,7 +869,7 @@ function _reducer(state, action) {
       const key = m.key
       if (!key) return state
 
-      const existingTab = state.tabs[key] || { key, path: '', name: '', items: [], busy: false, weburl: null, ports: [], permId: null, permName: '', permSummary: '', unread: false, currentTool: null, sessionFiles: [], pipeline: defaultPipeline(), terms: {}, termRunning: false }
+      const existingTab = state.tabs[key] || { key, path: '', name: '', items: [], busy: false, weburl: null, ports: [], permId: null, permName: '', permSummary: '', unread: false, currentTool: null, sessionFiles: [], pipeline: defaultPipeline(), terms: {}, termRunning: false, browserOpen: false, browserUrl: '' }
       let newTabs = { ...state.tabs }
       let newTabOrder = [...state.tabOrder]
       if (!newTabs[key]) newTabOrder = [...newTabOrder, key]
@@ -866,7 +896,7 @@ function _reducer(state, action) {
             pipelinePending = false
             pipelineSummaryFirst = false
           }
-          const updated = { ...existingTab, path: m.path || existingTab.path, name: m.name || existingTab.name, items: m.items || [], busy: !!m.busy, weburl: m.weburl || null, ports: m.ports || existingTab.ports || [], planOn, sessionFiles: [], currentTool: null, projectQuickPrompts: m.project_quick_prompts || [], pipeline, terms: { ...(existingTab.terms || {}), main: { lines: m.term || existingTab.terms?.main?.lines || [], running: m.term_running !== undefined ? !!m.term_running : !!(existingTab.terms?.main?.running) } }, termRunning: m.term_running !== undefined ? !!m.term_running : (existingTab.termRunning || false) }
+          const updated = { ...existingTab, path: m.path || existingTab.path, name: m.name || existingTab.name, items: m.items || [], busy: !!m.busy, weburl: m.weburl || null, ports: m.ports || existingTab.ports || [], planOn, sessionFiles: [], currentTool: null, projectQuickPrompts: m.project_quick_prompts || [], pipeline, firstMessage: m.first_message || existingTab.firstMessage || null, terms: { ...(existingTab.terms || {}), main: { lines: m.term || existingTab.terms?.main?.lines || [], running: m.term_running !== undefined ? !!m.term_running : !!(existingTab.terms?.main?.running) } }, termRunning: m.term_running !== undefined ? !!m.term_running : (existingTab.termRunning || false) }
           newTabs[key] = updated
           let activeKey = state.activeKey
           let screen = state.screen
@@ -950,9 +980,22 @@ function _reducer(state, action) {
         }
 
         case 'weburl': {
-          const updated = { ...existingTab, weburl: m.url }
+          const updated = {
+            ...existingTab,
+            weburl: m.url,
+            // Pré-preenche o browserUrl se ainda não foi definido pelo usuário
+            browserUrl: existingTab.browserUrl || m.url || '',
+          }
           newTabs[key] = updated
           return { ...newState, tabs: newTabs }
+        }
+
+        case 'draft': {
+          // Sincroniza rascunho entre dispositivos — InputBar reage a tabServerDrafts
+          const tabServerDrafts = { ...state.tabServerDrafts }
+          if (m.text) tabServerDrafts[key] = m.text
+          else delete tabServerDrafts[key]
+          return { ...newState, tabServerDrafts }
         }
 
         default: {
@@ -1066,8 +1109,15 @@ export function AppProvider({ children }) {
 
   // Sincroniza a organização (grupos + ordem das abas + aba ativa) com o servidor,
   // para o celular ver o que foi organizado no PC. Só empurra quando a última
-  // alteração foi local ('_groupsSource'), evitando eco. Debounce de 500ms.
+  // alteração foi local ('_groupsSource'), evitando eco. Debounce de 300ms.
+  //
+  // IMPORTANTE: usamos refs para o payload e para a flag "dirty" para evitar
+  // que o cleanup do useEffect cancele o timer quando _groupsSource flipa para
+  // 'server' (e.g. ao reconectar SSE) — sem isso, a mudança se perdia.
   const groupPushTimer = useRef(null)
+  const groupsPushDirty = useRef(false)
+  const groupsPayloadRef = useRef(null)
+
   const buildGroupsPayload = useCallback(() => ({
     groups: state.tabGroups || {},
     assign: state.tabGroupAssign || {},
@@ -1077,13 +1127,24 @@ export function AppProvider({ children }) {
     active_key: state.activeKey || null,
   }), [state.tabGroups, state.tabGroupAssign, state.tabGroupOrder, state.collapsedGroups, state.tabOrder, state.activeKey])
 
+  // Mantém o ref de payload sempre atualizado com o estado mais recente.
+  useEffect(() => {
+    groupsPayloadRef.current = buildGroupsPayload()
+  }, [buildGroupsPayload])
+
+  // Quando há mudança local, marca dirty e agenda push via debounce.
+  // O timer lê do ref (não da closure) para ter sempre o payload mais recente,
+  // e a flag dirty garante o push mesmo que _groupsSource tenha flipado.
   useEffect(() => {
     if (state._groupsSource !== 'local') return
+    groupsPushDirty.current = true
     if (groupPushTimer.current) clearTimeout(groupPushTimer.current)
     groupPushTimer.current = setTimeout(() => {
-      api('/api/groups', buildGroupsPayload()).catch(() => {})
-    }, 500)
-    return () => { if (groupPushTimer.current) clearTimeout(groupPushTimer.current) }
+      if (!groupsPushDirty.current) return
+      groupsPushDirty.current = false
+      api('/api/groups', groupsPayloadRef.current || buildGroupsPayload()).catch(() => {})
+    }, 300)
+    // Sem cleanup que cancele o timer: queremos que o push sempre aconteça.
   }, [state._groupsSource, buildGroupsPayload])
 
   // Garante o último estado ao fechar/ocultar a aba (sendBeacon não é cancelado

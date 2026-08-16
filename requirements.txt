@@ -16,3 +16,6 @@ claude-agent-sdk>=0.1
 # anthropic           # botao "melhorar prompt"
 # openai-whisper      # transcricao de audio gravado pelo celular
 # httpx               # proxy de URLs (cai para urllib se ausente)
+# python-docx         # extrair texto de arquivos .docx (Word)
+# openpyxl            # extrair texto de arquivos .xlsx (Excel)
+# python-pptx         # extrair texto de apresentações .pptx (PowerPoint)

@@ -4,15 +4,17 @@
  * Mantendo tudo aqui, o texto do tooltip nunca diverge do atalho real.
  */
 export const SHORTCUTS = {
-  togglePlan:    { combo: 'Alt+P',      label: 'Plan mode (ligar/desligar)' },
-  nextTab:       { combo: 'Ctrl+Tab',   label: 'Próxima aba' },
+  togglePlan:    { combo: 'Alt+P',          label: 'Plan mode (ligar/desligar)' },
+  nextTab:       { combo: 'Ctrl+Tab',       label: 'Próxima aba' },
   prevTab:       { combo: 'Ctrl+Shift+Tab', label: 'Aba anterior' },
-  newTab:        { combo: 'Ctrl+T',     label: 'Nova aba' },
-  toggleSidebar: { combo: 'Ctrl+B',     label: 'Mostrar/ocultar sidebar' },
-  openMenu:      { combo: 'Ctrl+K',     label: 'Abrir/fechar menu' },
-  settings:      { combo: 'Ctrl+,',     label: 'Configurações' },
-  interrupt:     { combo: 'Esc',        label: 'Interromper' },
-  send:          { combo: 'Ctrl+Enter', label: 'Enviar prompt' },
+  newTab:        { combo: 'Ctrl+T',         label: 'Nova aba' },
+  toggleSidebar: { combo: 'Ctrl+B',         label: 'Mostrar/ocultar sidebar' },
+  openMenu:      { combo: 'Ctrl+K',         label: 'Abrir/fechar menu' },
+  settings:      { combo: 'Ctrl+,',         label: 'Configurações' },
+  interrupt:     { combo: 'Esc',            label: 'Interromper' },
+  send:          { combo: 'Ctrl+Enter',     label: 'Enviar prompt' },
+  focusMode:     { combo: 'Ctrl+Shift+F',   label: 'Modo sem distrações' },
+  searchChat:    { combo: 'Ctrl+F',         label: 'Buscar na conversa' },
 }
 
 /** Monta um texto de tooltip anexando o atalho, ex.: "Interromper (Esc)". */

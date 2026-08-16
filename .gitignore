@@ -28,6 +28,10 @@ claude_web_term_output.json
 claude_web_crashes.log
 claude_web_port_history.json
 claude_web_term_history.json
+claude_web_pipeline.json
+claude_web_pipeline_history.json
+claude_web_drafts.json
+claude_web_transcripts_archive.json
 
 # Arquivos temporários de escrita atômica e backups
 *.tmp

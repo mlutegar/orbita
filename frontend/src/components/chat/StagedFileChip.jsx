@@ -1,4 +1,4 @@
-import React from 'react'
+import React, { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { abortUpload } from '../../utils/uploads'
 
@@ -6,10 +6,26 @@ function fileIcon(name, type) {
   if (!name) return '📎'
   if (type?.startsWith('image/')) return '🖼️'
   if (type === 'application/pdf' || name.endsWith('.pdf')) return '📄'
-  if (name.match(/\.(js|ts|jsx|tsx|py|rb|go|java|c|cpp|cs|rs|swift)$/i)) return '💻'
-  if (name.match(/\.(json|yaml|yml|toml|xml|env)$/i)) return '⚙️'
-  if (name.match(/\.(md|txt|log)$/i)) return '📝'
+  if (name.match(/\.(js|ts|jsx|tsx|py|rb|go|java|c|cpp|cs|rs|swift|kt|php|sh|bash|sql|r)$/i)) return '💻'
+  if (name.match(/\.(json|yaml|yml|toml|xml|env|ini|cfg)$/i)) return '⚙️'
+  if (name.match(/\.(md|txt|log|html|css)$/i)) return '📝'
+  if (name.match(/\.(zip|rar|7z|tar|gz|bz2)$/i)) return '🗜️'
+  if (name.match(/\.(docx?|xlsx?|pptx?|odt|ods)$/i)) return '📋'
   return '📎'
+}
+
+function fileTypeLabel(name, type) {
+  if (!name) return 'Arquivo'
+  if (type?.startsWith('image/')) return 'Imagem'
+  if (name.endsWith('.pdf')) return 'PDF'
+  if (name.match(/\.(zip|rar|7z|tar|gz)$/i)) return 'Arquivo compactado'
+  if (name.match(/\.(docx?)$/i)) return 'Documento Word'
+  if (name.match(/\.(xlsx?)$/i)) return 'Planilha Excel'
+  if (name.match(/\.(pptx?)$/i)) return 'Apresentação PowerPoint'
+  if (name.match(/\.(js|ts|jsx|tsx|py|rb|go|java|c|cpp|cs|rs|swift|kt|php|sh|sql)$/i)) return 'Código-fonte'
+  if (name.match(/\.(md|txt|log)$/i)) return 'Texto'
+  if (name.match(/\.(json|yaml|yml|toml|xml)$/i)) return 'Config / dados'
+  return 'Arquivo'
 }
 
 function formatSize(bytes) {
@@ -38,6 +54,11 @@ export default function StagedFileChip() {
         const size = formatSize(f.size)
         const tooBig = f.size > 10 * 1024 * 1024
         const pct = typeof f.progress === 'number' ? f.progress : 0
+        const tooltip = [
+          fileTypeLabel(f.name, f.type),
+          size ? `${size}` : '',
+          tooBig ? '⚠️ arquivo grande' : '',
+        ].filter(Boolean).join(' · ')
         return (
           <div
             key={f.id}
@@ -46,6 +67,7 @@ export default function StagedFileChip() {
               (f.loading ? ' filechip--loading' : '') +
               (!f.loading && tooBig ? ' filechip--warn' : '')
             }
+            title={tooltip}
           >
             {f.previewUrl
               ? <img className="chipthumb" src={f.previewUrl} alt="" />

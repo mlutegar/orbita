@@ -14,6 +14,10 @@ export default function useTabActions() {
     const tb = tabs[key]
     if (!tb) return
     if (tb.busy && !confirm('Esta aba está ocupada (Claude trabalhando). Fechar mesmo assim?')) return
+    const userMsgs = (tb.items || []).filter(i => i.type === 'user').length
+    if (userMsgs > 0 && !confirm(
+      `Fechar "${tb.name}"?\n\nEsta conversa tem ${userMsgs} mensagem${userMsgs > 1 ? 's' : ''} — o histórico será perdido.`
+    )) return
     api('/api/close', { key }).catch(() => {})
   }
 

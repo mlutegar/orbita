@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react'
+import React, { useState, useRef, useEffect, useCallback } from 'react'
 import { useApp } from '../../context/AppContext'
 import { api, apiFetch } from '../../api'
 import { copyToClipboard } from '../../utils/clipboard'
@@ -7,13 +7,62 @@ import { copyToClipboard } from '../../utils/clipboard'
  * Exibe as portas detectadas do projeto ativo como chips clicáveis.
  * Clicar numa porta abre um mini-modal: PC (localhost) ou Mobile (Tailscale).
  * Quando nenhuma porta é encontrada, mostra botão "+ porta" para entrada manual.
+ *
+ * Melhorias incluídas:
+ * 1. Copiar URL mobile direto no modal
+ * 2. Remover porta individual com undo toast
+ * 3. Histórico + detecção automática de portas
+ * 4. Health indicator com cor no chip inteiro
+ * 5. Auto-detectar ao abrir aba sem portas
+ * 6. Notificar (vibrar + toast) quando porta volta online
+ * 7. Porta favorita (⭐) salva em localStorage
+ * 8. Apelido para porta salvo em localStorage
+ * 9. Reordenar com setas ← → no modo edição
+ * 10. Nome do serviço por porta conhecida
  */
 
-export function PortOpenModal({ port, tsIp, lanIp, onClose }) {
+// ─── Mapa de portas conhecidas → nome do serviço ─────────────────────────────
+const SERVICE_NAMES = {
+  80: 'HTTP', 443: 'HTTPS', 1080: 'SOCKS', 2222: 'SSH-Alt', 3000: 'React/Node',
+  3001: 'React', 3306: 'MySQL', 4000: 'Phoenix', 4200: 'Angular',
+  5000: 'Flask', 5001: 'Python', 5173: 'Vite', 5432: 'PostgreSQL',
+  6379: 'Redis', 7000: 'Cassandra', 8000: 'FastAPI/Django', 8001: 'API',
+  8080: 'HTTP-Alt', 8081: 'HTTP-Alt', 8083: 'HTTP-Alt', 8443: 'HTTPS-Alt',
+  8888: 'Jupyter', 9000: 'PHP-FPM', 9200: 'Elasticsearch', 27017: 'MongoDB'
+}
+
+// ─── Helpers de localStorage para metadados de porta ─────────────────────────
+function getAllMeta() {
+  try { return JSON.parse(localStorage.getItem('portMeta') || '{}') } catch { return {} }
+}
+function getPortMeta(projectKey, port) {
+  return getAllMeta()[projectKey]?.[String(port)] || {}
+}
+function setPortMetaField(projectKey, port, fields) {
+  const all = getAllMeta()
+  if (!all[projectKey]) all[projectKey] = {}
+  all[projectKey][String(port)] = { ...all[projectKey][String(port)], ...fields }
+  localStorage.setItem('portMeta', JSON.stringify(all))
+}
+function removePortMeta(projectKey, port) {
+  const all = getAllMeta()
+  if (all[projectKey]) delete all[projectKey][String(port)]
+  localStorage.setItem('portMeta', JSON.stringify(all))
+}
+function renamePortMeta(projectKey, oldPort, newPort) {
+  const all = getAllMeta()
+  if (all[projectKey]?.[String(oldPort)]) {
+    all[projectKey][String(newPort)] = all[projectKey][String(oldPort)]
+    delete all[projectKey][String(oldPort)]
+    localStorage.setItem('portMeta', JSON.stringify(all))
+  }
+}
+
+// ─── Modal de abertura de porta ───────────────────────────────────────────────
+export function PortOpenModal({ port, tsIp, lanIp, label, onClose }) {
   const ref = useRef(null)
   const [copied, setCopied] = useState(false)
 
-  // Fecha ao clicar fora
   useEffect(() => {
     function onDown(e) {
       if (ref.current && !ref.current.contains(e.target)) onClose()
@@ -26,7 +75,6 @@ export function PortOpenModal({ port, tsIp, lanIp, onClose }) {
     }
   }, [onClose])
 
-  // Fecha com Escape
   useEffect(() => {
     function onKey(e) { if (e.key === 'Escape') onClose() }
     window.addEventListener('keydown', onKey)
@@ -40,35 +88,34 @@ export function PortOpenModal({ port, tsIp, lanIp, onClose }) {
     onClose()
   }
 
-  // Melhoria 1: copiar URL mobile (ou local se não houver)
-  async function handleCopy() {
-    const url = mobileIp ? `http://${mobileIp}:${port}` : `http://localhost:${port}`
+  async function handleCopy(url) {
     const ok = await copyToClipboard(url)
-    if (ok) {
-      setCopied(true)
-      setTimeout(() => setCopied(false), 1500)
-    }
+    if (ok) { setCopied(true); setTimeout(() => setCopied(false), 1500) }
   }
+
+  const localUrl = `http://localhost:${port}`
+  const mobileUrl = mobileIp ? `http://${mobileIp}:${port}` : null
+  const serviceName = SERVICE_NAMES[port]
 
   return (
     <div className="port-modal-overlay">
       <div className="port-modal" ref={ref}>
-        <div className="port-modal-title">🔌 Abrir :{port}</div>
-        <button
-          className="port-modal-btn"
-          onClick={() => open(`http://localhost:${port}`)}
-        >
+        <div className="port-modal-title">
+          🔌 {label ? `${label} (:${port})` : `:${port}`}
+          {serviceName && <span style={{ fontSize: 11, color: 'var(--muted)', marginLeft: 6 }}>{serviceName}</span>}
+        </div>
+        <button className="port-modal-btn" onClick={() => open(localUrl)}>
           <span className="port-modal-icon">💻</span>
           <span>
             <div className="port-modal-label">Computador</div>
-            <div className="port-modal-sub">localhost:{port}</div>
+            <div className="port-modal-sub">{localUrl}</div>
           </span>
         </button>
         <button
           className="port-modal-btn"
           disabled={!mobileIp}
           title={!mobileIp ? 'Tailscale / LAN não detectado' : ''}
-          onClick={() => mobileIp && open(`http://${mobileIp}:${port}`)}
+          onClick={() => mobileUrl && open(mobileUrl)}
         >
           <span className="port-modal-icon">📱</span>
           <span>
@@ -76,23 +123,37 @@ export function PortOpenModal({ port, tsIp, lanIp, onClose }) {
               Mobile {tsIp ? '(Tailscale)' : lanIp ? '(LAN)' : ''}
             </div>
             <div className="port-modal-sub">
-              {mobileIp ? `${mobileIp}:${port}` : 'Tailscale não detectado'}
+              {mobileUrl || 'Tailscale não detectado'}
             </div>
           </span>
         </button>
-        {/* Melhoria 1: botão copiar URL */}
-        <button
-          className={`port-copy-btn${copied ? ' copied' : ''}`}
-          onClick={handleCopy}
-        >
-          {copied ? '✓ Copiado' : `📋 Copiar URL ${mobileIp ? 'mobile' : 'local'}`}
-        </button>
+
+        {/* Cópia rápida de URLs */}
+        <div style={{ display: 'flex', gap: 6, marginTop: 4 }}>
+          <button
+            className={`port-copy-btn${copied === 'local' ? ' copied' : ''}`}
+            onClick={() => handleCopy(localUrl)}
+            style={{ flex: 1 }}
+          >
+            {copied === 'local' ? '✓ Copiado' : '📋 Copiar local'}
+          </button>
+          {mobileUrl && (
+            <button
+              className={`port-copy-btn${copied === 'mobile' ? ' copied' : ''}`}
+              onClick={() => handleCopy(mobileUrl)}
+              style={{ flex: 1 }}
+            >
+              {copied === 'mobile' ? '✓ Copiado' : '📋 Copiar mobile'}
+            </button>
+          )}
+        </div>
         <button className="port-modal-close" onClick={onClose}>✕ Fechar</button>
       </div>
     </div>
   )
 }
 
+// ─── Componente principal ─────────────────────────────────────────────────────
 export default function ProjectPortsBar() {
   const { state, dispatch } = useApp()
   const { activeKey, tabs, tsIp, lanIp } = state
@@ -100,28 +161,56 @@ export default function ProjectPortsBar() {
   const tab = tabs[activeKey]
   const ports = tab?.ports || []
 
+  // ── Estados básicos ──
   const [adding, setAdding] = useState(false)
   const [inputVal, setInputVal] = useState('')
   const [saving, setSaving] = useState(false)
-  const [openModal, setOpenModal] = useState(null) // porta aberta no modal
+  const [openModal, setOpenModal] = useState(null)
   const inputRef = useRef(null)
 
-  // Melhoria 4: health das portas
-  const [portHealth, setPortHealth] = useState({}) // { [port]: true|false|undefined }
+  // ── Modo edição ──
+  const [editing, setEditing] = useState(false)
+  const [editingPort, setEditingPort] = useState(null)
+  const [editVal, setEditVal] = useState('')
+  const editInputRef = useRef(null)
 
-  // Melhoria 3: histórico de portas
+  // ── Edição de apelido ──
+  const [editingLabel, setEditingLabel] = useState(null) // porta cujo label está sendo editado
+  const [labelVal, setLabelVal] = useState('')
+  const labelInputRef = useRef(null)
+
+  // ── Health das portas ──
+  const [portHealth, setPortHealth] = useState({})
+  const prevHealthRef = useRef({})
+
+  // ── Histórico e detecção ──
   const [portHistory, setPortHistory] = useState([])
-
-  // Melhoria 3: detectar portas em execução
   const [detecting, setDetecting] = useState(false)
-  const [detected, setDetected] = useState(null) // null | porta[]
+  const [detected, setDetected] = useState(null)
 
-  // foca o input quando abre
+  // ── Undo toast de remoção ──
+  const [undoState, setUndoState] = useState(null) // { port, timer }
+
+  // ── Toast de porta online ──
+  const [onlineToast, setOnlineToast] = useState(null) // [port, ...]
+
+  // ── Metadados (label, favorite) lidos do localStorage ──
+  const [portMeta, setPortMetaState] = useState({})
+
+  // Recarrega metadados quando portas ou projeto mudam
   useEffect(() => {
-    if (adding && inputRef.current) inputRef.current.focus()
-  }, [adding])
+    if (!activeKey) return
+    const meta = {}
+    ports.forEach(p => { meta[p] = getPortMeta(activeKey, p) })
+    setPortMetaState(meta)
+  }, [activeKey, ports.join(',')])
 
-  // Melhoria 3: busca histórico ao abrir input
+  // ── Foca inputs quando abrem ──
+  useEffect(() => { if (adding && inputRef.current) inputRef.current.focus() }, [adding])
+  useEffect(() => { if (editingPort !== null && editInputRef.current) editInputRef.current.focus() }, [editingPort])
+  useEffect(() => { if (editingLabel !== null && labelInputRef.current) labelInputRef.current.focus() }, [editingLabel])
+
+  // ── Histórico ao abrir input de adição ──
   useEffect(() => {
     if (!adding || !activeKey) return
     apiFetch('/api/ports/history?key=' + encodeURIComponent(activeKey))
@@ -130,14 +219,26 @@ export default function ProjectPortsBar() {
       .catch(() => {})
   }, [adding, activeKey])
 
-  // Melhoria 4: busca health ao montar / trocar de aba
+  // ── Health polling + notificação quando porta volta online ──
   useEffect(() => {
     if (!activeKey) return
     let alive = true
     function fetchHealth() {
       apiFetch('/api/ports/health?key=' + encodeURIComponent(activeKey))
         .then(r => r.json())
-        .then(j => { if (alive) setPortHealth(j.health || {}) })
+        .then(j => {
+          if (!alive) return
+          const newHealth = j.health || {}
+          // Detecta portas que voltaram online
+          const cameOnline = Object.entries(newHealth)
+            .filter(([p, online]) => online && prevHealthRef.current[String(p)] === false)
+            .map(([p]) => Number(p))
+          if (cameOnline.length > 0) notifyPortsOnline(cameOnline)
+          prevHealthRef.current = Object.fromEntries(
+            Object.entries(newHealth).map(([p, v]) => [String(p), v])
+          )
+          setPortHealth(newHealth)
+        })
         .catch(() => {})
     }
     fetchHealth()
@@ -145,7 +246,49 @@ export default function ProjectPortsBar() {
     return () => { alive = false; clearInterval(tid) }
   }, [activeKey])
 
-  // Melhoria 3: detectar portas
+  // ── Auto-detectar ao abrir aba SEM portas ──
+  useEffect(() => {
+    if (!activeKey || ports.length > 0) return
+    let cancelled = false
+    apiFetch('/api/ports/detect?key=' + encodeURIComponent(activeKey))
+      .then(r => r.json())
+      .then(j => {
+        if (cancelled) return
+        const found = (j.ports || []).filter(p => !ports.includes(p))
+        if (found.length > 0) setDetected(found)
+      })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [activeKey])
+
+  // ── Notificação de porta online ──
+  function notifyPortsOnline(ps) {
+    if (navigator.vibrate) navigator.vibrate([100, 50, 100])
+    if (Notification.permission === 'granted') {
+      new Notification('Porta online! 🟢', {
+        body: `${ps.map(p => ':' + p).join(', ')} voltou a responder`,
+        icon: '/favicon.ico'
+      })
+    }
+    setOnlineToast(ps)
+    setTimeout(() => setOnlineToast(null), 5000)
+  }
+
+  // ── Pedir permissão de notificação ao entrar em modo edição ──
+  function enterEditing() {
+    setEditing(true)
+    if (Notification.permission === 'default') {
+      Notification.requestPermission().catch(() => {})
+    }
+  }
+
+  // ── Salvar lista de portas via API ──
+  async function savePorts(newPorts) {
+    await api('/api/ports/project', { key: activeKey, ports: newPorts })
+    dispatch({ type: 'UPDATE_TAB_PORTS', key: activeKey, ports: newPorts })
+  }
+
+  // ── Detectar portas manualmente ──
   async function handleDetect() {
     if (!activeKey) return
     setDetecting(true)
@@ -158,46 +301,29 @@ export default function ProjectPortsBar() {
     setDetecting(false)
   }
 
-  // Melhoria 3: salvar portas detectadas
+  // ── Salvar portas detectadas ──
   async function saveDetected() {
-    if (!detected || !detected.length) { setDetected(null); return }
+    if (!detected?.length) { setDetected(null); return }
     const merged = [...new Set([...ports, ...detected])]
     setSaving(true)
-    try {
-      await api('/api/ports/project', { key: activeKey, ports: merged })
-      dispatch({ type: 'UPDATE_TAB_PORTS', key: activeKey, ports: merged })
-    } catch {}
+    try { await savePorts(merged) } catch {}
     setSaving(false)
     setDetected(null)
   }
 
+  // ── Adicionar porta(s) manualmente ──
   async function handleSave() {
     const raw = inputVal.trim()
     if (!raw) { setAdding(false); return }
-
-    // aceita "3000", "3000,8080", "3000 8080"
     const parsed = raw
       .split(/[\s,;]+/)
       .map(s => parseInt(s, 10))
       .filter(n => !isNaN(n) && n > 0 && n < 65536)
-
     if (!parsed.length) { setAdding(false); setInputVal(''); return }
-
-    // Mantém portas existentes + adiciona novas (portas manuais nunca somem)
-    const existing = ports || []
-    const merged = [...new Set([...existing, ...parsed])]
-
+    const merged = [...new Set([...ports, ...parsed])]
     setSaving(true)
-    try {
-      await api('/api/ports/project', { key: activeKey, ports: merged })
-      dispatch({ type: 'UPDATE_TAB_PORTS', key: activeKey, ports: merged })
-    } catch (e) {
-      console.error('Erro ao salvar portas:', e)
-    } finally {
-      setSaving(false)
-      setAdding(false)
-      setInputVal('')
-    }
+    try { await savePorts(merged) } catch (e) { console.error(e) }
+    finally { setSaving(false); setAdding(false); setInputVal('') }
   }
 
   function handleKeyDown(e) {
@@ -205,39 +331,136 @@ export default function ProjectPortsBar() {
     if (e.key === 'Escape') { setAdding(false); setInputVal('') }
   }
 
-  // Melhoria 2: remover porta individual
+  // ── Remover porta com undo ──
   async function removePort(port) {
-    const newPorts = ports.filter(p => p !== port)
-    try {
-      await api('/api/ports/project', { key: activeKey, ports: newPorts })
-      dispatch({ type: 'UPDATE_TAB_PORTS', key: activeKey, ports: newPorts })
-    } catch (e) {
-      console.error('Erro ao remover porta:', e)
+    // Cancela undo anterior se existir
+    if (undoState) {
+      clearTimeout(undoState.timer)
+      setUndoState(null)
     }
+    const newPorts = ports.filter(p => p !== port)
+    try { await savePorts(newPorts) } catch (e) { console.error(e); return }
+    // Agenda limpeza de metadados após undo expirar
+    const timer = setTimeout(() => {
+      removePortMeta(activeKey, port)
+      setUndoState(null)
+    }, 4000)
+    setUndoState({ port, timer })
   }
 
-  // Melhoria 4: ponto de health
-  function HealthDot({ port }) {
+  async function undoRemove() {
+    if (!undoState) return
+    clearTimeout(undoState.timer)
+    const restored = [...ports, undoState.port]
+    try { await savePorts(restored) } catch {}
+    setUndoState(null)
+  }
+
+  // ── Editar número da porta ──
+  async function handleEditSave() {
+    const raw = editVal.trim()
+    const parsed = parseInt(raw, 10)
+    if (!raw || isNaN(parsed) || parsed <= 0 || parsed >= 65536) {
+      setEditingPort(null); setEditVal(''); return
+    }
+    if (parsed !== editingPort) {
+      const newPorts = ports.map(p => p === editingPort ? parsed : p)
+      const deduped = [...new Set(newPorts)]
+      renamePortMeta(activeKey, editingPort, parsed)
+      try { await savePorts(deduped) } catch (e) { console.error(e) }
+    }
+    setEditingPort(null); setEditVal('')
+  }
+
+  function handleEditKeyDown(e) {
+    if (e.key === 'Enter') handleEditSave()
+    if (e.key === 'Escape') { setEditingPort(null); setEditVal('') }
+  }
+
+  function startEditPort(port) {
+    setEditingPort(port)
+    setEditVal(String(port))
+    setEditingLabel(null)
+  }
+
+  // ── Editar apelido da porta ──
+  function startEditLabel(port) {
+    setEditingLabel(port)
+    setLabelVal(portMeta[port]?.label || '')
+    setEditingPort(null)
+  }
+
+  function saveLabelEdit() {
+    if (editingLabel === null) return
+    const trimmed = labelVal.trim()
+    setPortMetaField(activeKey, editingLabel, { label: trimmed || undefined })
+    setPortMetaState(prev => ({
+      ...prev,
+      [editingLabel]: { ...prev[editingLabel], label: trimmed || undefined }
+    }))
+    setEditingLabel(null)
+    setLabelVal('')
+  }
+
+  function handleLabelKeyDown(e) {
+    if (e.key === 'Enter') saveLabelEdit()
+    if (e.key === 'Escape') { setEditingLabel(null); setLabelVal('') }
+  }
+
+  // ── Favoritar porta ──
+  function toggleFavorite(port) {
+    const current = portMeta[port]?.favorite
+    const newVal = !current
+    setPortMetaField(activeKey, port, { favorite: newVal })
+    setPortMetaState(prev => ({ ...prev, [port]: { ...prev[port], favorite: newVal } }))
+  }
+
+  // ── Reordenar porta (mover esquerda/direita) ──
+  async function movePort(port, dir) {
+    const idx = ports.indexOf(port)
+    if (idx === -1) return
+    const newIdx = idx + dir
+    if (newIdx < 0 || newIdx >= ports.length) return
+    const newPorts = [...ports]
+    ;[newPorts[idx], newPorts[newIdx]] = [newPorts[newIdx], newPorts[idx]]
+    try { await savePorts(newPorts) } catch {}
+  }
+
+  // ── Sugestão de nome do serviço ──
+  function getChipLabel(port) {
+    const meta = portMeta[port]
+    if (meta?.label) return meta.label
+    return SERVICE_NAMES[port] || null
+  }
+
+  // ── Cor do chip com base no health ──
+  function getChipStyle(port) {
     const status = portHealth[port]
-    if (status === undefined) return <span className="port-health-dot" style={{ background: 'var(--gray2)' }} title="Verificando…" />
-    return <span className="port-health-dot" style={{ background: status ? 'var(--green)' : 'var(--red)' }} title={status ? 'Online' : 'Offline'} />
+    if (status === true) return { background: 'rgba(34,197,94,0.12)', borderColor: 'rgba(34,197,94,0.4)' }
+    if (status === false) return { background: 'rgba(239,68,68,0.1)', borderColor: 'rgba(239,68,68,0.35)' }
+    return {}
   }
 
-  // Melhoria 6: banner de sugestão de porta
+  // ── Sugestões de porta ──
   const portSuggestions = state.portSuggestions || {}
   const suggestedPorts = portSuggestions[activeKey]
 
   async function saveSuggested() {
     if (!suggestedPorts) return
     const merged = [...new Set([...ports, ...suggestedPorts])]
-    try {
-      await api('/api/ports/project', { key: activeKey, ports: merged })
-      dispatch({ type: 'UPDATE_TAB_PORTS', key: activeKey, ports: merged })
-    } catch {}
+    try { await savePorts(merged) } catch {}
     dispatch({ type: 'DISMISS_PORT_SUGGESTION', key: activeKey })
   }
 
-  // Render do input de adicionar porta com histórico
+  // ── Health dot ──
+  function HealthDot({ port }) {
+    const status = portHealth[port]
+    const bg = status === undefined ? 'var(--gray2)' : status ? 'var(--green)' : 'var(--red)'
+    const title = status === undefined ? 'Verificando…' : status ? 'Online' : 'Offline'
+    return <span className="port-health-dot" style={{ background: bg }} title={title} />
+  }
+
+  // ── Input de adição com histórico ──
   function renderAddInput() {
     return (
       <>
@@ -250,18 +473,10 @@ export default function ProjectPortsBar() {
           onKeyDown={handleKeyDown}
           disabled={saving}
         />
-        <button
-          className="project-ports-save-btn"
-          onClick={handleSave}
-          disabled={saving}
-        >
+        <button className="project-ports-save-btn" onClick={handleSave} disabled={saving}>
           {saving ? '…' : '✓'}
         </button>
-        <button
-          className="project-ports-cancel-btn"
-          onClick={() => { setAdding(false); setInputVal('') }}
-          disabled={saving}
-        >
+        <button className="project-ports-cancel-btn" onClick={() => { setAdding(false); setInputVal('') }} disabled={saving}>
           ✕
         </button>
         {portHistory.length > 0 && (
@@ -282,46 +497,28 @@ export default function ProjectPortsBar() {
     )
   }
 
-  // Projeto sem porta conhecida → botão de adicionar
+  // ─── Render: sem portas ───────────────────────────────────────────────────
   if (!ports.length) {
     return (
       <div className="project-ports-bar" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
-        {/* Melhoria 6: banner de sugestão */}
-        {suggestedPorts && suggestedPorts.length > 0 && (
+        {suggestedPorts?.length > 0 && (
           <div className="port-suggestion-banner">
             <span>🔍 Porta {suggestedPorts.map(p => `:${p}`).join(', ')} detectada na conversa</span>
-            <button
-              style={{ background: 'var(--blue)', color: '#fff', border: 'none', borderRadius: 8, padding: '3px 10px', cursor: 'pointer', fontSize: 12 }}
-              onClick={saveSuggested}
-            >Salvar</button>
-            <button
-              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', fontSize: 13 }}
-              onClick={() => dispatch({ type: 'DISMISS_PORT_SUGGESTION', key: activeKey })}
-            >✕</button>
+            <button style={{ background: 'var(--blue)', color: '#fff', border: 'none', borderRadius: 8, padding: '3px 10px', cursor: 'pointer', fontSize: 12 }} onClick={saveSuggested}>Salvar</button>
+            <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', fontSize: 13 }} onClick={() => dispatch({ type: 'DISMISS_PORT_SUGGESTION', key: activeKey })}>✕</button>
           </div>
         )}
-        {/* Melhoria 3: banner de detecção */}
-        {detected && detected.length > 0 && (
+        {detected?.length > 0 && (
           <div className="port-suggestion-banner">
             <span>🔍 Porta(s) em execução: {detected.map(p => `:${p}`).join(', ')}</span>
-            <button
-              style={{ background: 'var(--blue)', color: '#fff', border: 'none', borderRadius: 8, padding: '3px 10px', cursor: 'pointer', fontSize: 12 }}
-              onClick={saveDetected}
-              disabled={saving}
-            >Salvar</button>
-            <button
-              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', fontSize: 13 }}
-              onClick={() => setDetected(null)}
-            >✕</button>
+            <button style={{ background: 'var(--blue)', color: '#fff', border: 'none', borderRadius: 8, padding: '3px 10px', cursor: 'pointer', fontSize: 12 }} onClick={saveDetected} disabled={saving}>Salvar</button>
+            <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', fontSize: 13 }} onClick={() => setDetected(null)}>✕</button>
           </div>
         )}
         {detected !== null && detected.length === 0 && (
           <div className="port-suggestion-banner">
             <span style={{ color: 'var(--muted)' }}>Nenhuma porta em execução detectada.</span>
-            <button
-              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', fontSize: 13 }}
-              onClick={() => setDetected(null)}
-            >✕</button>
+            <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', fontSize: 13 }} onClick={() => setDetected(null)}>✕</button>
           </div>
         )}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -332,20 +529,10 @@ export default function ProjectPortsBar() {
             </>
           ) : (
             <>
-              <button
-                className="project-ports-add-btn"
-                onClick={() => setAdding(true)}
-                title="Definir porta do projeto manualmente"
-              >
+              <button className="project-ports-add-btn" onClick={() => setAdding(true)} title="Definir porta manualmente">
                 🔌 + porta
               </button>
-              {/* Melhoria 3: botão detectar */}
-              <button
-                className="port-detect-btn"
-                onClick={handleDetect}
-                disabled={detecting}
-                title="Detectar portas em execução"
-              >
+              <button className="port-detect-btn" onClick={handleDetect} disabled={detecting} title="Detectar portas em execução">
                 {detecting ? '⏳' : '🔍 Detectar'}
               </button>
             </>
@@ -355,90 +542,199 @@ export default function ProjectPortsBar() {
     )
   }
 
+  // ─── Render: com portas ───────────────────────────────────────────────────
   return (
     <div className="project-ports-bar" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
-      {/* Melhoria 6: banner de sugestão */}
-      {suggestedPorts && suggestedPorts.length > 0 && (
-        <div className="port-suggestion-banner">
-          <span>🔍 Porta {suggestedPorts.map(p => `:${p}`).join(', ')} detectada na conversa</span>
-          <button
-            style={{ background: 'var(--blue)', color: '#fff', border: 'none', borderRadius: 8, padding: '3px 10px', cursor: 'pointer', fontSize: 12 }}
-            onClick={saveSuggested}
-          >Salvar</button>
-          <button
-            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', fontSize: 13 }}
-            onClick={() => dispatch({ type: 'DISMISS_PORT_SUGGESTION', key: activeKey })}
-          >✕</button>
+
+      {/* Toast: porta voltou online */}
+      {onlineToast && (
+        <div className="port-online-toast">
+          🟢 {onlineToast.map(p => `:${p}`).join(', ')} online!
+          <button onClick={() => setOnlineToast(null)}>✕</button>
         </div>
       )}
+
+      {/* Toast: undo remoção */}
+      {undoState && (
+        <div className="port-undo-toast">
+          <span>:{undoState.port} removida</span>
+          <button className="port-undo-btn" onClick={undoRemove}>↩ Desfazer</button>
+          <button onClick={() => { clearTimeout(undoState.timer); removePortMeta(activeKey, undoState.port); setUndoState(null) }}>✕</button>
+        </div>
+      )}
+
+      {/* Sugestão da conversa */}
+      {suggestedPorts?.length > 0 && (
+        <div className="port-suggestion-banner">
+          <span>🔍 Porta {suggestedPorts.map(p => `:${p}`).join(', ')} detectada na conversa</span>
+          <button style={{ background: 'var(--blue)', color: '#fff', border: 'none', borderRadius: 8, padding: '3px 10px', cursor: 'pointer', fontSize: 12 }} onClick={saveSuggested}>Salvar</button>
+          <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', fontSize: 13 }} onClick={() => dispatch({ type: 'DISMISS_PORT_SUGGESTION', key: activeKey })}>✕</button>
+        </div>
+      )}
+
+      {/* Lista de chips */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
         <span className="project-ports-label">🔌</span>
-        {ports.map(port => (
-          /* Melhoria 2: chip com botão ✕ + Melhoria 4: dot de health */
-          <span key={port} className="project-ports-chip-wrap" style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
-            <HealthDot port={port} />
-            <button
-              className="project-ports-chip"
-              onClick={() => setOpenModal(port)}
-              title={`Abrir :${port}`}
-            >
-              :{port}
-              <button
-                className="port-chip-remove"
-                onClick={e => { e.stopPropagation(); removePort(port) }}
-                title={`Remover porta ${port}`}
-              >✕</button>
-            </button>
-          </span>
-        ))}
-        <button
-          className="project-ports-add-btn project-ports-add-btn--inline"
-          onClick={() => setAdding(true)}
-          title="Adicionar outra porta"
-        >
-          +
-        </button>
-        {/* Melhoria 3: botão detectar */}
-        <button
-          className="port-detect-btn"
-          onClick={handleDetect}
-          disabled={detecting}
-          title="Detectar portas em execução"
-        >
-          {detecting ? '⏳' : '🔍'}
-        </button>
+
+        {ports.map((port, idx) => {
+          const meta = portMeta[port] || {}
+          const chipLabel = getChipLabel(port)
+          const isFav = !!meta.favorite
+          const chipStyle = getChipStyle(port)
+          const isEditingThisPort = editing && editingPort === port
+          const isEditingThisLabel = editing && editingLabel === port
+
+          return (
+            <span key={port} className="project-ports-chip-wrap" style={{ display: 'inline-flex', flexDirection: 'column', alignItems: 'center', gap: 2 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                <HealthDot port={port} />
+
+                {isEditingThisPort ? (
+                  /* Input de edição do número */
+                  <input
+                    ref={editInputRef}
+                    className="port-chip-edit-input"
+                    value={editVal}
+                    onChange={e => setEditVal(e.target.value)}
+                    onKeyDown={handleEditKeyDown}
+                    onBlur={handleEditSave}
+                    style={{ width: 56, fontSize: 12, padding: '2px 4px', borderRadius: 6, border: '1px solid var(--blue)', background: 'var(--bg2)', color: 'var(--fg)' }}
+                  />
+                ) : (
+                  <button
+                    className={`project-ports-chip${editing ? ' project-ports-chip--editing' : ''}${isFav ? ' project-ports-chip--fav' : ''}`}
+                    style={chipStyle}
+                    onClick={() => editing ? startEditPort(port) : setOpenModal(port)}
+                    title={editing ? `Clique para editar número` : `Abrir :${port}`}
+                  >
+                    {isFav && <span style={{ fontSize: 9, marginRight: 2 }}>⭐</span>}
+                    :{port}
+                    <button
+                      className="port-chip-remove"
+                      onClick={e => { e.stopPropagation(); removePort(port) }}
+                      title={`Remover porta ${port}`}
+                      style={editing ? { opacity: 1 } : undefined}
+                    >✕</button>
+                  </button>
+                )}
+              </span>
+
+              {/* Apelido / nome do serviço */}
+              {isEditingThisLabel ? (
+                <input
+                  ref={labelInputRef}
+                  className="port-label-input"
+                  value={labelVal}
+                  placeholder="apelido"
+                  onChange={e => setLabelVal(e.target.value)}
+                  onKeyDown={handleLabelKeyDown}
+                  onBlur={saveLabelEdit}
+                  style={{ width: 64, fontSize: 10, padding: '1px 4px', borderRadius: 4, border: '1px solid var(--blue)', background: 'var(--bg2)', color: 'var(--fg)', textAlign: 'center' }}
+                />
+              ) : chipLabel ? (
+                <span
+                  className="port-service-name"
+                  onClick={() => editing && startEditLabel(port)}
+                  title={editing ? 'Clique para editar apelido' : chipLabel}
+                  style={{ cursor: editing ? 'pointer' : 'default' }}
+                >
+                  {chipLabel}
+                </span>
+              ) : editing ? (
+                <span
+                  className="port-service-name port-service-name--empty"
+                  onClick={() => startEditLabel(port)}
+                  title="Adicionar apelido"
+                >
+                  + apelido
+                </span>
+              ) : null}
+
+              {/* Controles de edição: favorito + setas */}
+              {editing && !isEditingThisPort && !isEditingThisLabel && (
+                <span style={{ display: 'flex', gap: 2, fontSize: 11 }}>
+                  <button
+                    className="port-ctrl-btn"
+                    onClick={() => toggleFavorite(port)}
+                    title={isFav ? 'Remover favorito' : 'Marcar como favorito'}
+                  >{isFav ? '⭐' : '☆'}</button>
+                  <button
+                    className="port-ctrl-btn"
+                    onClick={() => movePort(port, -1)}
+                    disabled={idx === 0}
+                    title="Mover para esquerda"
+                  >←</button>
+                  <button
+                    className="port-ctrl-btn"
+                    onClick={() => movePort(port, 1)}
+                    disabled={idx === ports.length - 1}
+                    title="Mover para direita"
+                  >→</button>
+                </span>
+              )}
+            </span>
+          )
+        })}
+
+        {/* Botões de controle da barra */}
+        {!editing && (
+          <button
+            className="project-ports-add-btn project-ports-add-btn--inline"
+            onClick={() => setAdding(true)}
+            title="Adicionar porta"
+          >+</button>
+        )}
+
+        {editing ? (
+          <button
+            className="port-edit-done-btn"
+            onClick={() => { setEditing(false); setEditingPort(null); setEditVal(''); setEditingLabel(null) }}
+            title="Concluir edição"
+          >✓ Concluir</button>
+        ) : (
+          <button
+            className="port-edit-toggle-btn"
+            onClick={enterEditing}
+            title="Editar / remover portas"
+          >✏️</button>
+        )}
+
+        {!editing && (
+          <button className="port-detect-btn" onClick={handleDetect} disabled={detecting} title="Detectar portas em execução">
+            {detecting ? '⏳' : '🔍'}
+          </button>
+        )}
       </div>
-      {/* Melhoria 3: banner de detecção (quando há portas já) */}
+
+      {/* Banner de detecção */}
       {detected !== null && (
         <div className="port-suggestion-banner">
           {detected.length > 0 ? (
             <>
               <span>🔍 Detectadas: {detected.map(p => `:${p}`).join(', ')}</span>
-              <button
-                style={{ background: 'var(--blue)', color: '#fff', border: 'none', borderRadius: 8, padding: '3px 10px', cursor: 'pointer', fontSize: 12 }}
-                onClick={saveDetected}
-                disabled={saving}
-              >Salvar</button>
+              <button style={{ background: 'var(--blue)', color: '#fff', border: 'none', borderRadius: 8, padding: '3px 10px', cursor: 'pointer', fontSize: 12 }} onClick={saveDetected} disabled={saving}>Salvar</button>
             </>
           ) : (
             <span style={{ color: 'var(--muted)' }}>Nenhuma nova porta detectada.</span>
           )}
-          <button
-            style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', fontSize: 13 }}
-            onClick={() => setDetected(null)}
-          >✕</button>
+          <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', fontSize: 13 }} onClick={() => setDetected(null)}>✕</button>
         </div>
       )}
-      {adding && (
+
+      {/* Input inline de adição */}
+      {adding && !editing && (
         <div className="project-ports-inline-add">
           {renderAddInput()}
         </div>
       )}
+
+      {/* Modal de abertura */}
       {openModal !== null && (
         <PortOpenModal
           port={openModal}
           tsIp={tsIp}
           lanIp={lanIp}
+          label={portMeta[openModal]?.label}
           onClose={() => setOpenModal(null)}
         />
       )}

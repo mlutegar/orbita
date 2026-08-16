@@ -211,6 +211,17 @@ import time
 import codecs
 import shutil
 import re
+
+
+def get_claude_cmd():
+    """Retorna o caminho correto do executável claude em qualquer plataforma.
+
+    No Windows o CLI é instalado como script npm (.cmd) e shutil.which()
+    sem extensão falha em create_subprocess_exec (WinError 193).
+    """
+    if sys.platform == "win32":
+        return shutil.which("claude.cmd") or shutil.which("claude") or "claude"
+    return shutil.which("claude") or "claude"
 import json
 import base64
 import socket
@@ -272,6 +283,21 @@ except NameError:
 UPLOAD_TMP_DIR = os.path.join(tempfile.gettempdir(), "claude_web_uploads")
 os.makedirs(UPLOAD_TMP_DIR, exist_ok=True)
 
+MAX_UPLOAD_SIZE = 30 * 1024 * 1024  # 30 MB por arquivo
+
+_ALLOWED_UPLOAD_EXTS = {
+    ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp",
+    ".md", ".txt", ".csv", ".json", ".py", ".js", ".ts", ".jsx", ".tsx",
+    ".html", ".css", ".xml", ".yaml", ".yml", ".toml",
+    ".sh", ".bash", ".zsh", ".log", ".ini", ".cfg", ".env",
+    ".rs", ".go", ".java", ".c", ".cpp", ".h", ".hpp",
+    ".rb", ".php", ".swift", ".kt", ".r", ".sql",
+    # Arquivos compactados
+    ".zip", ".rar", ".7z", ".tar", ".gz",
+    # Documentos Office
+    ".docx", ".doc", ".xlsx", ".xls", ".pptx", ".ppt",
+}
+
 
 def prune_old_uploads(max_age_hours=24):
     """Remove anexos temporarios antigos que nunca foram enviados ao Claude."""
@@ -303,10 +329,14 @@ TERM_OUTPUT_FILE  = os.path.join(_HERE, "claude_web_term_output.json")
 TERM_HIST_FILE    = os.path.join(_HERE, "claude_web_term_history.json")
 PIPELINE_FILE         = os.path.join(_HERE, "claude_web_pipeline.json")
 PIPELINE_HISTORY_FILE = os.path.join(_HERE, "claude_web_pipeline_history.json")
+DRAFTS_FILE           = os.path.join(_HERE, "claude_web_drafts.json")
+TRANSCRIPTS_ARCHIVE_FILE = os.path.join(_HERE, "claude_web_transcripts_archive.json")
 MAX_RECENTS = 30
 MAX_TRANSCRIPT_ITEMS = 200   # maximo de itens salvos por projeto
 CONTEXT_REPLAY_TURNS = 10   # pares user/assistant repassados ao Claude ao reiniciar sessao
 MAX_PROMPT_HISTORY_ITEMS = 300  # maximo de prompts salvos por projeto
+HELLO_ITEMS = 100            # mensagens enviadas no hello (carregamento inicial da aba)
+TRANSCRIPT_ARCHIVE_DAYS = 30 # sessoes sem atividade ha N dias sao arquivadas (fora da memoria)
 
 def load_config():
     global BACKEND, AUTO_APROVAR, NTFY_TOPIC, NTFY_SERVER
@@ -495,6 +525,26 @@ def load_transcripts():
         return {}
 
 
+def _smart_truncate(items, limit):
+    """Trunca a lista de itens preservando TODAS as mensagens do usuário.
+
+    Quando o total ultrapassa `limit`, descarta itens de assistant/sys/error
+    mais antigos primeiro — nunca descarta mensagens do usuário, pois elas
+    definem o contexto da conversa e são exibidas como âncoras históricas.
+    """
+    if len(items) <= limit:
+        return items
+    user_items = [i for i in items if i.get("type") == "user"]
+    non_user = [i for i in items if i.get("type") != "user"]
+    # Quantos non-user cabem junto com todos os user?
+    slots = max(0, limit - len(user_items))
+    trimmed_non_user = non_user[-slots:] if slots > 0 else []
+    # Intercala mantendo ordem cronológica original
+    user_set = set(id(i) for i in user_items)
+    result = [i for i in items if id(i) in user_set or i in trimmed_non_user]
+    return result[-limit:]
+
+
 def save_transcripts(transcripts):
     """Persiste os historicos em disco (trunca cada projeto em MAX_TRANSCRIPT_ITEMS)."""
     try:
@@ -502,7 +552,7 @@ def save_transcripts(transcripts):
         for key, items in transcripts.items():
             # Nao salva itens de ferramenta/resultado — so o essencial pra leitura
             keep = [i for i in items if i.get("type") in ("user", "assistant", "sys", "error")]
-            out[key] = keep[-MAX_TRANSCRIPT_ITEMS:]
+            out[key] = _smart_truncate(keep, MAX_TRANSCRIPT_ITEMS)
         _atomic_write_json(TRANSCRIPTS_FILE, out)
     except Exception:
         pass
@@ -543,6 +593,58 @@ def save_prompt_history(history):
         _atomic_write_json(PROMPT_HISTORY_FILE, out)
     except Exception:
         pass
+
+
+def load_drafts():
+    """Carrega rascunhos nao enviados (sync entre dispositivos)."""
+    try:
+        with open(DRAFTS_FILE, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return {}
+
+
+def save_drafts(drafts):
+    """Persiste rascunhos em disco."""
+    try:
+        _atomic_write_json(DRAFTS_FILE, drafts)
+    except Exception:
+        pass
+
+
+def archive_old_transcripts(transcripts, session_meta):
+    """Move sessoes inativas ha mais de TRANSCRIPT_ARCHIVE_DAYS dias para arquivo.
+
+    Reduz o uso de memoria sem apagar historico — o arquivo permanece em disco.
+    Retorna o dicionario de transcripts com apenas as sessoes ativas.
+    """
+    import time
+    cutoff = time.time() - TRANSCRIPT_ARCHIVE_DAYS * 24 * 3600
+    to_archive = {}
+    active = {}
+    for key, items in transcripts.items():
+        meta = session_meta.get(key, {})
+        last_active = meta.get("last_active", 0)
+        if last_active and last_active < cutoff and key not in active:
+            to_archive[key] = items
+        else:
+            active[key] = items
+    if to_archive:
+        try:
+            existing = {}
+            try:
+                with open(TRANSCRIPTS_ARCHIVE_FILE, "r", encoding="utf-8") as f:
+                    existing = json.load(f)
+            except Exception:
+                pass
+            existing.update(to_archive)
+            _atomic_write_json(TRANSCRIPTS_ARCHIVE_FILE, existing)
+            log.info("archive_old_transcripts: %d sessoes arquivadas", len(to_archive))
+        except Exception:
+            log.exception("archive_old_transcripts: erro ao arquivar")
+        # Remove do arquivo principal de transcripts para manter leve
+        _atomic_write_json(TRANSCRIPTS_FILE, active)
+    return active
 
 
 def record_prompt(key, path, text):
@@ -1063,9 +1165,10 @@ class State:
         self.subscribers = set()   # filas asyncio para SSE
         self.pending = {}          # id -> Future (permissoes)
         self.pending_info = {}     # id -> {name, summary, key} p/ reenviar
-        self.transcripts = load_transcripts()  # key(cwd) -> lista de eventos (restaurado do disco)
-        self.prompt_history = load_prompt_history()  # key(cwd) -> lista de prompts enviados (restaurado do disco)
         self.session_meta = load_session_meta()  # key -> {created_at, last_active, path, name}
+        _raw_transcripts = load_transcripts()
+        self.transcripts = archive_old_transcripts(_raw_transcripts, self.session_meta)
+        self.prompt_history = load_prompt_history()  # key(cwd) -> lista de prompts enviados (restaurado do disco)
         self.weburls = load_weburls()         # key(cwd) -> URL do front (persistida em disco)
         self.groups = load_groups()           # grupos de abas (compartilhado entre dispositivos)
         self.tags = load_tags()               # key -> status da aba (compartilhado entre dispositivos)
@@ -1086,6 +1189,7 @@ class State:
         # Modo de planejamento: quando ON, bloqueia automaticamente qualquer
         # ferramenta que nao seja somente-leitura (sem popup de permissao).
         self.plan_tabs = set()       # keys das abas com plan mode ativo (por aba)
+        self.drafts = load_drafts()  # key -> texto rascunho ainda não enviado (sync entre dispositivos, persistido)
         # Nivel de auto-aprovacao em tempo real (perguntar / edicoes / tudo).
         # Substitui AUTO_APROVAR em runtime sem precisar reiniciar.
         self._auto_level = AUTO_APROVAR  # herda o valor do arquivo de config
@@ -1143,11 +1247,24 @@ def broadcast(ev):
         S.subscribers.discard(q)
 
 
+_warned_near_limit: set = set()
+
 def record(key, ev):
     ev.setdefault("ts", time.time())  # timestamp para busca e preview
     S.transcripts.setdefault(key, []).append(ev)
+    # Avisa quando o histórico visual está prestes a ser truncado
+    n = len(S.transcripts[key])
+    warn_at = MAX_TRANSCRIPT_ITEMS - 20
+    if n == warn_at and key not in _warned_near_limit:
+        _warned_near_limit.add(key)
+        S.transcripts[key].append({
+            "type": "sys",
+            "text": f"⚠️ O histórico visual desta sessão está quase cheio ({n}/{MAX_TRANSCRIPT_ITEMS} mensagens). "
+                    "Mensagens antigas (exceto as suas) serão descartadas da tela, mas o Claude mantém o contexto completo.",
+            "ts": time.time(),
+        })
     if len(S.transcripts[key]) > MAX_TRANSCRIPT_ITEMS:
-        S.transcripts[key] = S.transcripts[key][-MAX_TRANSCRIPT_ITEMS:]
+        S.transcripts[key] = _smart_truncate(S.transcripts[key], MAX_TRANSCRIPT_ITEMS)
 
 
 _transcripts_dirty = False
@@ -1171,6 +1288,12 @@ def flush_transcripts(force=False):
 def emit(key, ev):
     """Guarda no historico do projeto E manda pra tela (marcando a aba)."""
     ev.setdefault("key", key)
+    # Salva a primeira mensagem do usuário nos metadados da sessão
+    if ev.get("type") == "user":
+        meta = S.session_meta.get(key)
+        if meta is not None and meta.get("first_message") is None:
+            meta["first_message"] = ev.get("text", "")
+            save_session_meta(S.session_meta)
     record(key, ev)
     broadcast(ev)
     # Persiste em disco so para tipos que valem a pena guardar (nao tool/result intermediarios)
@@ -1185,7 +1308,7 @@ def register_session_meta(key, cwd, name):
     """Registra ou atualiza metadados de uma sessao (criacao e atividade)."""
     now = time.time()
     if key not in S.session_meta:
-        S.session_meta[key] = {"created_at": now, "last_active": now, "path": cwd, "name": name}
+        S.session_meta[key] = {"created_at": now, "last_active": now, "path": cwd, "name": name, "first_message": None}
     else:
         S.session_meta[key]["last_active"] = now
         S.session_meta[key]["path"] = cwd
@@ -1307,8 +1430,11 @@ async def _antigravity_session_loop(key, cwd):
                 item = await queue.get()
                 if item is None:          # sentinela — fechar sessão
                     break
-                text, display_text = item
-                emit(key, {"type": "user", "text": display_text or text})
+                text, display_text, file_names = item if len(item) == 3 else (*item, None)
+                user_emit_ag = {"type": "user", "text": text}
+                if file_names:
+                    user_emit_ag["file_names"] = file_names
+                emit(key, user_emit_ag)
                 S.busy[key] = True
                 broadcast({"type": "busy", "busy": True, "key": key})
                 completed_last = False
@@ -1382,19 +1508,20 @@ async def open_session_antigravity(cwd, session_id=None, reset=False):
                    "ports": S.project_ports.get(cwd, []),
                    "items": S.transcripts.get(key, []),
                    "plan": key in S.plan_tabs,
-                   "project_quick_prompts": project_quick_prompts_for(cwd)})
+                   "project_quick_prompts": project_quick_prompts_for(cwd),
+                   "first_message": S.session_meta.get(key, {}).get("first_message")})
     except Exception as e:
         log.exception("erro open_session_antigravity")
         broadcast({"type": "error", "key": key if 'key' in dir() else norm(cwd), "text": f"Nao consegui abrir: {e!r}"})
 
-async def run_send_antigravity(text, key, display_text=None):
+async def run_send_antigravity(text, key, display_text=None, file_names=None):
     """Enfileira a mensagem para a sessão persistente do Gemini."""
     client_state = S.clients.get(key)
     if not client_state or client_state.get("type") != "antigravity":
         return
     queue = client_state.get("queue")
     if queue:
-        await queue.put((text, display_text))
+        await queue.put((text, display_text, file_names))
 async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
     try:
         if session_id is None:
@@ -1485,7 +1612,8 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
                    "ports": S.project_ports.get(path_key, []),
                    "items": S.transcripts.get(key, []),
                    "plan": key in S.plan_tabs,
-                   "project_quick_prompts": project_quick_prompts_for(cwd)})
+                   "project_quick_prompts": project_quick_prompts_for(cwd),
+                   "first_message": S.session_meta.get(key, {}).get("first_message")})
     except Exception as e:
         log.exception("erro open_session")
         broadcast({"type": "error", "key": key if 'key' in dir() else norm(cwd),
@@ -1543,10 +1671,10 @@ async def _reconnect_client(key):
         return None
 
 
-async def run_send(text, key, display_text=None):
+async def run_send(text, key, display_text=None, file_names=None):
     lock = S.send_locks.setdefault(key, asyncio.Lock())
     async with lock:
-        await _run_send_locked(text, key, display_text=display_text)
+        await _run_send_locked(text, key, display_text=display_text, file_names=file_names)
 
 
 def _build_context_prefix(key: str) -> str:
@@ -1577,7 +1705,7 @@ def _build_context_prefix(key: str) -> str:
     return "\n".join(lines)
 
 
-async def _run_send_locked(text, key, display_text=None):
+async def _run_send_locked(text, key, display_text=None, file_names=None):
     path = S.paths.get(key, "")
     client = S.clients.get(key)
     if not client:
@@ -1596,7 +1724,10 @@ async def _run_send_locked(text, key, display_text=None):
             text = prefix + "\n\n" + text
             emit(key, {"type": "sys", "text": "↩️ Contexto anterior repassado ao Claude automaticamente."})
     # Salva sempre o texto original (sem o prefixo) no transcript visual.
-    emit(key, {"type": "user", "text": display_text or original_text})
+    user_emit = {"type": "user", "text": original_text}
+    if file_names:
+        user_emit["file_names"] = file_names
+    emit(key, user_emit)
     touch_session_meta(key)
     S.busy[key] = True
     broadcast({"type": "busy", "busy": True, "key": key})
@@ -2222,16 +2353,15 @@ async def api_send(request):
 
     # Monta texto para o Claude e texto de exibicao (transcript)
     claude_parts = []
-    display_parts = []
+    file_names = []
     if text:
         claude_parts.append(text)
-        display_parts.append(text)
     for fp in file_paths:
         fname = os.path.basename(fp)
+        file_names.append(fname)
         mime = mimetypes.guess_type(fp)[0] or "application/octet-stream"
         content = _extract_file_content(fp, fname, mime)
         claude_parts.append(content)
-        display_parts.append(f"📎 {fname}")
         # Imagens sao lidas depois pelo Claude (Read), entao ficam em disco.
         # Para PDFs/texto o conteudo ja foi extraido inline: apaga o temporario.
         is_image = mime.startswith("image/") or fp.lower().endswith(
@@ -2243,7 +2373,6 @@ async def api_send(request):
                 pass
 
     claude_text = "\n\n".join(claude_parts)
-    display_text = "\n".join(display_parts)
 
     # Comando shell: mensagens começando com "!" rodam direto no terminal
     if text.startswith("!"):
@@ -2260,9 +2389,9 @@ async def api_send(request):
 
     if claude_text:
         if BACKEND == "antigravity":
-            asyncio.create_task(run_send_antigravity(claude_text, key, display_text=display_text))
+            asyncio.create_task(run_send_antigravity(claude_text, key, file_names=file_names or None))
         else:
-            asyncio.create_task(run_send(claude_text, key, display_text=display_text))
+            asyncio.create_task(run_send(claude_text, key, file_names=file_names or None))
     return JSONResponse({"ok": True})
 
 
@@ -2387,6 +2516,36 @@ async def api_plan(request):
     return JSONResponse({"ok": True, "key": key, "on": on})
 
 
+async def api_theme(request):
+    """Sincroniza o tema (dark/light) entre todos os dispositivos conectados."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    theme = body.get("theme", "dark")
+    if theme not in ("dark", "light"):
+        return JSONResponse({"error": "tema invalido"}, status_code=400)
+    broadcast({"type": "theme", "theme": theme})
+    return JSONResponse({"ok": True})
+
+
+async def api_draft(request):
+    """Salva ou limpa o rascunho de uma aba e faz broadcast para outros dispositivos."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    text = body.get("text", "")
+    if not key:
+        return JSONResponse({"error": "key ausente"}, status_code=400)
+    if text:
+        S.drafts[key] = text
+    else:
+        S.drafts.pop(key, None)
+    save_drafts(S.drafts)
+    broadcast({"type": "draft", "key": key, "text": text})
+    return JSONResponse({"ok": True})
+
+
 def _deny_pending(key=None):
     """Nega permissoes pendentes (de uma aba especifica, ou todas)."""
     acted = False
@@ -2500,6 +2659,7 @@ async def api_close(request):
     S.tab_usd.pop(key, None)
     S.send_locks.pop(key, None)  # libera o lock serializado desta aba
     S.plan_tabs.discard(key)   # garante que plan mode não vaza ao fechar a aba
+    S.drafts.pop(key, None)    # limpa rascunho ao fechar a aba
     # Só mata o terminal se não restar outra aba aberta no mesmo projeto
     proj = _proj(key)
     if not any(_proj(k) == proj for k in S.paths if k != key):
@@ -2537,7 +2697,7 @@ async def api_improve_prompt(request):
     if len(text) > 4000:
         return JSONResponse({"error": "texto muito longo (máx 4000 chars)"}, status_code=400)
     try:
-        claude_cmd = shutil.which("claude") or "claude"
+        claude_cmd = get_claude_cmd()
         prompt = (
             "Melhore o texto a seguir. Regras: corrija erros de transcrição de voz, "
             "gramática e pontuação; mantenha o mesmo idioma; preserve termos técnicos, "
@@ -2583,8 +2743,7 @@ async def api_usage_plan(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     try:
-        # No Windows, subprocess precisa do .cmd explícito
-        claude_cmd = shutil.which("claude") or "claude"
+        claude_cmd = get_claude_cmd()
         proc = await asyncio.create_subprocess_exec(
             claude_cmd, "--print",
             stdin=asyncio.subprocess.PIPE,
@@ -2662,11 +2821,12 @@ async def api_events(request):
                         "busy": S.busy.get(key, False),
                         "weburl": S.weburls.get(key),
                         "ports": S.project_ports.get(norm(cwd), []),
-                        "items": S.transcripts.get(key, [])[-50:],
+                        "items": S.transcripts.get(key, [])[-HELLO_ITEMS:],
                         "plan": key in S.plan_tabs,
                         "term": S.term_output.get(_tkey(key, "main"), []),
                         "term_running": _tkey(key, "main") in S.term_procs,
                         "pipeline": S.pipelines.get(key),
+                        "draft": S.drafts.get(key, ""),
                     })
                 hello_payload = json.dumps({"type": "hello", "tabs": tabs,
                                            "auto": S.auto_on,
@@ -2912,19 +3072,115 @@ def _extract_file_content(file_path: str, filename: str, mime: str) -> str:
         except Exception as e:
             return f"[Erro ao ler PDF {filename}: {e}]"
 
-    # --- Binários não suportados (archives, executáveis, mídia, Office, etc.) ---
+    # --- ZIP: lista conteúdo e extrai arquivos de texto internos ---
+    if ext == ".zip":
+        try:
+            import zipfile as _zipfile
+            _TEXT_EXTS = {
+                ".txt", ".md", ".json", ".csv", ".py", ".js", ".ts", ".jsx", ".tsx",
+                ".html", ".css", ".xml", ".yaml", ".yml", ".toml", ".sh", ".bash",
+                ".java", ".go", ".rs", ".rb", ".php", ".swift", ".kt", ".sql",
+                ".ini", ".cfg", ".env", ".log", ".c", ".cpp", ".h", ".hpp",
+            }
+            with _zipfile.ZipFile(file_path) as zf:
+                names = zf.namelist()
+                listing = "\n".join(names[:300])
+                extracted = []
+                for name in names:
+                    item_ext = os.path.splitext(name)[1].lower()
+                    if item_ext in _TEXT_EXTS:
+                        try:
+                            info = zf.getinfo(name)
+                            if info.file_size <= 150_000:  # max 150 KB por arquivo interno
+                                content = zf.read(name).decode("utf-8", errors="replace")
+                                extracted.append(f"=== {name} ===\n{content}")
+                        except Exception:
+                            pass
+            result = f"[ZIP: {filename} — {len(names)} arquivo(s)]\n\nÍndice:\n{listing}"
+            if extracted:
+                result += "\n\n--- Arquivos de texto extraídos ---\n\n" + "\n\n".join(extracted)
+            return result
+        except Exception as e:
+            return f"[Erro ao abrir ZIP {filename}: {e}]"
+
+    # --- DOCX: extrai texto dos parágrafos ---
+    if ext == ".docx":
+        try:
+            import docx as _docx
+            doc = _docx.Document(file_path)
+            paragraphs = [p.text for p in doc.paragraphs if p.text.strip()]
+            text = "\n".join(paragraphs)
+            return f"[Documento Word: {filename}]\n\n{text}"
+        except ImportError:
+            return (f"[Documento Word: {filename} — {file_path}]\n"
+                    "Para extrair texto de .docx, instale: pip install python-docx")
+        except Exception as e:
+            return f"[Erro ao ler .docx {filename}: {e}]"
+
+    # --- DOC (legado): difícil sem LibreOffice ---
+    if ext == ".doc":
+        return (f"[Documento Word legado (.doc): {filename}]\n"
+                "O formato .doc antigo não é suportado para extração automática. "
+                "Converta para .docx ou .txt para melhor suporte.\n"
+                f"Caminho: {file_path}")
+
+    # --- XLSX / XLS: extrai conteúdo das planilhas ---
+    if ext in (".xlsx", ".xls"):
+        try:
+            import openpyxl as _openpyxl
+            wb = _openpyxl.load_workbook(file_path, read_only=True, data_only=True)
+            sheets_text = []
+            for sheet_name in wb.sheetnames:
+                ws = wb[sheet_name]
+                rows = []
+                for row in ws.iter_rows(values_only=True):
+                    row_vals = [str(c) if c is not None else "" for c in row]
+                    if any(v.strip() for v in row_vals):
+                        rows.append("\t".join(row_vals))
+                    if len(rows) >= 1000:  # limita a 1000 linhas por aba
+                        rows.append("... (truncado)")
+                        break
+                if rows:
+                    sheets_text.append(f"=== Aba: {sheet_name} ===\n" + "\n".join(rows))
+            wb.close()
+            return f"[Planilha: {filename}]\n\n" + "\n\n".join(sheets_text)
+        except ImportError:
+            return (f"[Planilha: {filename} — {file_path}]\n"
+                    "Para extrair texto de planilhas .xlsx, instale: pip install openpyxl")
+        except Exception as e:
+            return f"[Erro ao ler planilha {filename}: {e}]"
+
+    # --- PPTX: extrai texto dos slides ---
+    if ext in (".pptx", ".ppt"):
+        try:
+            from pptx import Presentation as _Presentation
+            prs = _Presentation(file_path)
+            slides_text = []
+            for i, slide in enumerate(prs.slides, 1):
+                texts = []
+                for shape in slide.shapes:
+                    if hasattr(shape, "text") and shape.text.strip():
+                        texts.append(shape.text.strip())
+                if texts:
+                    slides_text.append(f"=== Slide {i} ===\n" + "\n".join(texts))
+            return f"[Apresentação: {filename} — {len(prs.slides)} slide(s)]\n\n" + "\n\n".join(slides_text)
+        except ImportError:
+            return (f"[Apresentação: {filename} — {file_path}]\n"
+                    "Para extrair texto de .pptx, instale: pip install python-pptx")
+        except Exception as e:
+            return f"[Erro ao ler apresentação {filename}: {e}]"
+
+    # --- Binários não suportados (executáveis, mídia, etc.) ---
     _BINARY_EXTS = {
-        ".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz", ".zst",
+        ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz", ".zst",
         ".exe", ".dll", ".so", ".bin", ".dat", ".iso", ".img", ".dmg",
         ".mp3", ".mp4", ".avi", ".mov", ".mkv", ".wav", ".ogg", ".flac", ".m4a",
-        ".xls", ".xlsx", ".doc", ".docx", ".ppt", ".pptx", ".odt", ".ods",
+        ".odt", ".ods",
         ".db", ".sqlite", ".sqlite3", ".wasm", ".class", ".pyc",
     }
     _BINARY_MIMES = {
-        "application/zip", "application/x-rar-compressed", "application/x-7z-compressed",
+        "application/x-rar-compressed", "application/x-7z-compressed",
         "application/x-tar", "application/gzip", "application/octet-stream",
-        "application/vnd.ms-excel", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        "application/msword", "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         "application/vnd.ms-powerpoint",
         "application/vnd.openxmlformats-officedocument.presentationml.presentation",
         "audio/mpeg", "audio/wav", "audio/ogg", "video/mp4", "video/x-msvideo",
@@ -2932,7 +3188,7 @@ def _extract_file_content(file_path: str, filename: str, mime: str) -> str:
     if ext in _BINARY_EXTS or mime in _BINARY_MIMES:
         return (f"[Arquivo binário não suportado: {filename}]\n"
                 "Este tipo de arquivo não pode ser lido como texto. "
-                "Tipos suportados: imagens (png/jpg/gif/webp), PDF, "
+                "Tipos suportados: imagens, PDF, ZIP, DOCX, XLSX, "
                 "texto, código, CSV, JSON, Markdown.")
 
     # --- Texto / Markdown / código ---
@@ -2957,19 +3213,18 @@ async def api_upload(request):
         prune_old_uploads()
         filename = file.filename or "arquivo"
         suffix = os.path.splitext(filename)[1].lower()
-        _ALLOWED_UPLOAD_EXTS = {
-            ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp",
-            ".md", ".txt", ".csv", ".json", ".py", ".js", ".ts",
-            ".html", ".css", ".xml", ".yaml", ".yml", ".toml",
-            ".sh", ".bash", ".zsh", ".log", ".ini", ".cfg", ".env",
-            ".rs", ".go", ".java", ".c", ".cpp", ".h", ".hpp",
-            ".rb", ".php", ".swift", ".kt", ".r", ".sql",
-        }
         if suffix and suffix not in _ALLOWED_UPLOAD_EXTS:
             return JSONResponse(
                 {"error": f"Tipo de arquivo não suportado: {suffix or filename}. "
-                           "Envie imagens, PDF, texto ou código-fonte."},
+                           "Envie imagens, PDF, ZIP, DOCX, XLSX, texto ou código-fonte."},
                 status_code=415,
+            )
+        # Verifica tamanho via Content-Length antes de gravar em disco
+        content_length = request.headers.get("content-length")
+        if content_length and int(content_length) > MAX_UPLOAD_SIZE + 8192:  # 8 KB de overhead do multipart
+            return JSONResponse(
+                {"error": f"Arquivo muito grande. Máximo permitido: 30 MB."},
+                status_code=413,
             )
         safe_name = f"{secrets.token_hex(4)}_{filename}"
         tmp_path = os.path.join(UPLOAD_TMP_DIR, safe_name)
@@ -3920,6 +4175,62 @@ async def api_sessions_export(request):
     )
 
 
+async def api_fetch_url(request):
+    """Faz fetch do conteúdo de uma URL e retorna como texto para anexar ao chat."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    try:
+        body = await request.json()
+        url = (body.get("url") or "").strip()
+        if not url:
+            return JSONResponse({"error": "url ausente"}, status_code=400)
+        if not url.startswith(("http://", "https://")):
+            return JSONResponse({"error": "URL inválida (use http:// ou https://)"}, status_code=400)
+
+        headers = {"User-Agent": "Mozilla/5.0 (compatible; ClaudeWeb/1.0)"}
+        try:
+            import httpx as _httpx
+            async with _httpx.AsyncClient(follow_redirects=True, timeout=15) as client:
+                resp = await client.get(url, headers=headers)
+                raw = resp.content
+                content_type = resp.headers.get("content-type", "")
+        except ImportError:
+            import urllib.request as _ur
+            req = _ur.Request(url, headers=headers)
+            with _ur.urlopen(req, timeout=15) as r:
+                raw = r.read()
+                content_type = r.headers.get("Content-Type", "")
+
+        # Extrai texto de HTML
+        text_content = raw.decode("utf-8", errors="replace")
+        if "html" in content_type.lower():
+            # Remove scripts, styles e tags HTML de forma simples
+            import re as _re
+            text_content = _re.sub(r'<(script|style)[^>]*>.*?</(script|style)>', '', text_content, flags=_re.DOTALL | _re.IGNORECASE)
+            text_content = _re.sub(r'<[^>]+>', ' ', text_content)
+            text_content = _re.sub(r'[ \t]+', ' ', text_content)
+            text_content = _re.sub(r'\n{3,}', '\n\n', text_content).strip()
+
+        if len(text_content) > 50_000:
+            text_content = text_content[:50_000] + "\n\n... [conteúdo truncado em 50.000 caracteres]"
+
+        from urllib.parse import urlparse as _urlparse
+        domain = _urlparse(url).netloc
+        result = f"[Conteúdo de URL: {url}]\n\n{text_content}"
+
+        # Salva como arquivo temporário para ser enviado como anexo
+        import secrets as _sec
+        fname = f"{_sec.token_hex(4)}_url_{domain[:30].replace('.', '_')}.txt"
+        tmp_path = os.path.join(UPLOAD_TMP_DIR, fname)
+        with open(tmp_path, "w", encoding="utf-8") as f:
+            f.write(result)
+
+        return JSONResponse({"ok": True, "path": tmp_path, "name": f"url_{domain}.txt"})
+    except Exception as e:
+        log.exception("erro api_fetch_url")
+        return JSONResponse({"error": str(e)}, status_code=500)
+
+
 routes = [
     Route("/", home),
     Route("/{name:str}", pwa_file),
@@ -3937,11 +4248,14 @@ routes = [
     Route("/api/project-notes", api_project_notes_get, methods=["GET"]),
     Route("/api/project-notes", api_project_notes_set, methods=["POST"]),
     Route("/api/upload", api_upload, methods=["POST"]),
+    Route("/api/fetch_url", api_fetch_url, methods=["POST"]),
     Route("/api/transcribe", api_transcribe, methods=["POST"]),
     Route("/api/paste", api_paste, methods=["POST"]),
     Route("/api/permission", api_permission, methods=["POST"]),
     Route("/api/auto", api_auto, methods=["POST"]),
     Route("/api/plan", api_plan, methods=["POST"]),
+    Route("/api/draft", api_draft, methods=["POST"]),
+    Route("/api/theme", api_theme, methods=["POST"]),
     Route("/api/clear", api_clear, methods=["POST"]),
     Route("/api/close", api_close, methods=["POST"]),
     Route("/api/interrupt", api_interrupt, methods=["POST"]),

@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, lazy, Suspense } from 'react'
 import { AppProvider, useApp } from './context/AppContext'
 import { UiActionsProvider } from './context/UiActionsContext'
 import useSSE from './hooks/useSSE'
@@ -10,18 +10,20 @@ import HomeScreen from './components/screens/HomeScreen'
 import PickerScreen from './components/screens/PickerScreen'
 import SettingsScreen from './components/screens/SettingsScreen'
 import ChatScreen from './components/screens/ChatScreen'
-import PortsScreen from './components/screens/PortsScreen'
-import ProjectPortsManagerScreen from './components/screens/ProjectPortsManagerScreen'
-import PromptHistoryScreen from './components/screens/PromptHistoryScreen'
-import OverviewScreen from './components/screens/OverviewScreen'
-import SessionHistoryScreen from './components/screens/SessionHistoryScreen'
 import TerminalScreen from './components/screens/TerminalScreen'
-import FileDownloadScreen from './components/screens/FileDownloadScreen'
-import PipelineManagerScreen from './components/screens/PipelineManagerScreen'
 import GlobalMenu from './components/GlobalMenu'
 import Sidebar from './components/Sidebar'
 import useViewportHeight from './hooks/useViewportHeight'
 import useKeyboardShortcuts from './hooks/useKeyboardShortcuts'
+
+// Telas menos usadas carregadas sob demanda (reduz bundle inicial)
+const PortsScreen            = lazy(() => import('./components/screens/PortsScreen'))
+const ProjectPortsManagerScreen = lazy(() => import('./components/screens/ProjectPortsManagerScreen'))
+const PromptHistoryScreen    = lazy(() => import('./components/screens/PromptHistoryScreen'))
+const OverviewScreen         = lazy(() => import('./components/screens/OverviewScreen'))
+const SessionHistoryScreen   = lazy(() => import('./components/screens/SessionHistoryScreen'))
+const FileDownloadScreen     = lazy(() => import('./components/screens/FileDownloadScreen'))
+const PipelineManagerScreen  = lazy(() => import('./components/screens/PipelineManagerScreen'))
 
 function SSEListener() {
   useSSE()
@@ -63,16 +65,16 @@ function AppInner() {
     const costStr = sessionUsd > 0 ? ` · $${sessionUsd.toFixed(3)}` : ''
     if (tab?.name) {
       const prefix = tab.busy ? '⏳ ' : tab.permId ? '⚠️ ' : ''
-      document.title = prefix + tab.name + costStr + ' — Claude'
+      document.title = prefix + tab.name + costStr + ' — Órbita'
     } else {
-      document.title = 'Claude' + costStr
+      document.title = 'Órbita' + costStr
     }
   }, [state.activeKey, state.tabs, state.usageData])
 
   return (
     <>
       <SSEListener />
-      <Sidebar />
+      {!state.focusMode && <Sidebar />}
       <div className="main-col">
       <TabBar />
       <Toast />
@@ -101,15 +103,17 @@ function AppInner() {
         <HomeScreen active={state.screen === 'home'} />
         <PickerScreen active={state.screen === 'picker'} />
         <SettingsScreen active={state.screen === 'settings'} />
-        <PortsScreen active={state.screen === 'ports'} />
-        <ProjectPortsManagerScreen active={state.screen === 'project_ports'} />
-        <PromptHistoryScreen active={state.screen === 'prompt_history'} />
         <ChatScreen active={state.screen === 'chat'} />
-        <OverviewScreen active={state.screen === 'overview'} />
-        <SessionHistoryScreen active={state.screen === 'session_history'} />
         <TerminalScreen active={state.screen === 'terminal'} />
-        <FileDownloadScreen active={state.screen === 'file_download'} />
-        <PipelineManagerScreen active={state.screen === 'pipeline_manager'} />
+        <Suspense fallback={null}>
+          <PortsScreen active={state.screen === 'ports'} />
+          <ProjectPortsManagerScreen active={state.screen === 'project_ports'} />
+          <PromptHistoryScreen active={state.screen === 'prompt_history'} />
+          <OverviewScreen active={state.screen === 'overview'} />
+          <SessionHistoryScreen active={state.screen === 'session_history'} />
+          <FileDownloadScreen active={state.screen === 'file_download'} />
+          <PipelineManagerScreen active={state.screen === 'pipeline_manager'} />
+        </Suspense>
       </div>
       </div>
       <GlobalMenu />

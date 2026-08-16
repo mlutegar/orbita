@@ -498,10 +498,10 @@ export default function Sidebar() {
           flexShrink: 0,
         }}
       >
-        <span style={{ fontSize: 18, flexShrink: 0, color: 'rgb(249 115 22)' }}>◆</span>
+        <span style={{ fontSize: 18, flexShrink: 0 }}>🪐</span>
         {!collapsed && (
-          <span style={{ flex: 1, fontWeight: 600, fontSize: 14, color: 'rgb(228 228 231)' }}>
-            Claude
+          <span style={{ flex: 1, fontWeight: 700, fontSize: 14, color: 'rgb(228 228 231)', letterSpacing: '0.03em' }}>
+            Órbita
           </span>
         )}
         {!collapsed && (

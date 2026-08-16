@@ -1,12 +1,17 @@
 import React, { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { api } from '../../api'
+import useIsMobile from '../../hooks/useIsMobile'
 
 export default function QuickPromptsBar() {
+  const isMobile = useIsMobile()
   const { state, dispatch } = useApp()
   const { quickPrompts, activeKey, tabs } = state
   const activeTab = activeKey ? tabs[activeKey] : null
   const [paletteOpen, setPaletteOpen] = useState(false)
+
+  if (isMobile) return null
+  if (state.focusMode) return null
 
   // Prompts específicos do projeto sobrescrevem os globais se definidos
   const projectPrompts = activeTab?.projectQuickPrompts || []

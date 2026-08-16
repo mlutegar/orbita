@@ -9,10 +9,11 @@ import useTabActions from '../hooks/useTabActions'
 import { PanelLeft, Plus, X, Search } from 'lucide-react'
 
 // Mapeia tag/busy → cor do dot de status no novo design
-function resolveTabDot(tb, tag, isActive) {
+function resolveTabDot(tb, tag, isActive, hasDraft) {
   if (tb?.busy) return 'bg-emerald-400'
   if (tb?.permId && !isActive) return 'bg-amber-400'
   if (tb?.unread && !isActive) return 'bg-emerald-400'
+  if (hasDraft && !isActive) return 'bg-blue-400'
   if (tag === 'implementando' || tag === 'planejando') return 'bg-amber-400'
   if (tag === 'testando' || tag === 'pensando melhorias' || tag === 'melhorando') return 'bg-amber-400'
   if (tag === 'finalizado') return 'bg-emerald-400'
@@ -83,7 +84,7 @@ function ThemeToggle() {
 export default function TabBar() {
   const { state, dispatch } = useApp()
   const {
-    tabs, tabOrder, activeKey, usageData, tabDrafts,
+    tabs, tabOrder, activeKey, usageData, tabDrafts, tabServerDrafts = {},
     tabGroups = {}, tabGroupAssign = {}, tabGroupOrder = [],
     // eslint-disable-next-line no-unused-vars
     collapsedGroups = [],
@@ -593,6 +594,14 @@ export default function TabBar() {
   // eslint-disable-next-line no-unused-vars
   const globalStatusCounts = countStatuses(tabOrder)
 
+  // ── Detecta se uma aba está "antiga" (sem atividade há mais de 7 dias) ──
+  function tabIsOld(k) {
+    const items = tabs[k]?.items || []
+    const lastTs = [...items].reverse().find(i => i.ts)?.ts
+    if (!lastTs) return false
+    return (Date.now() / 1000 - lastTs) > 7 * 24 * 3600
+  }
+
   // ── Render de uma aba ───────────────────────────────────────────────────
   function renderTab(k, groupColor) {
     const tb = tabs[k]
@@ -600,16 +609,19 @@ export default function TabBar() {
     const isActive = k === activeKey
     const isDragging = k === dragKey.current
     const hasDraft = !isActive && tabDrafts?.[k]
+    const hasRemoteDraft = !isActive && !!tabServerDrafts?.[k]
     const tabCost = (usageData.tab_usd || {})[k]
+    const isOld = !isActive && tabIsOld(k)
 
     // Prefixo de emoji para badges de estado (manter para a lógica de exibição)
     let pre = ''
     if (tb.busy) pre = '⏳ '
     else if (tb.unread && !isActive) pre = '🟢 '
     else if (tb.permId && !isActive) pre = '⚠ '
+    else if (hasRemoteDraft) pre = '✏️ '  // outro dispositivo está digitando nesta aba
     else if (hasDraft) pre = '✏️ '
 
-    const dotColor = resolveTabDot(tb, tabTags[k], isActive)
+    const dotColor = resolveTabDot(tb, tabTags[k], isActive, hasDraft || hasRemoteDraft)
 
     const baseCls = [
       'tab', // mantém para querySelector do drag-drop
@@ -622,13 +634,20 @@ export default function TabBar() {
       k === armedKey ? 'opacity-60' : '',
     ].filter(Boolean).join(' ')
 
+    // Tooltip: nome + primeira mensagem + custo
+    const tooltipParts = [tb.name]
+    if (tb.firstMessage) tooltipParts.push(`💬 "${tb.firstMessage.slice(0, 80)}${tb.firstMessage.length > 80 ? '…' : ''}"`)
+    if (tabCost > 0) tooltipParts.push(`💰 gasto: ${formatCost(tabCost)}`)
+    if (isOld) tooltipParts.push('🕰 conversa antiga (>7 dias)')
+    const tabTitle = tooltipParts.join('\n')
+
     return (
       <div
         key={k}
         className={baseCls}
         data-key={k}
         draggable
-        title={tabCost > 0 ? `${tb.name} — gasto: ${formatCost(tabCost)}` : tb.name}
+        title={tabTitle}
         style={groupColor ? { '--group-color': groupColor, borderLeft: `2px solid ${groupColor}`, paddingLeft: '8px' } : undefined}
         onClick={() => { if (!dragKey.current) switchTab(k) }}
         onContextMenu={e => openTabCtx(e, k)}
@@ -660,19 +679,31 @@ export default function TabBar() {
             onClick={e => e.stopPropagation()}
           />
         ) : (
-          <span
-            className="truncate max-w-[9rem]"
-            onDoubleClick={e => { e.stopPropagation(); startRename(k) }}
-            title="Duplo clique para renomear"
-          >
-            {pre + displayName(k)}
-            {tb.ports && tb.ports.length > 0 && (
-              <span className="tab-port-dot" title={tb.ports.map(p => ':' + p).join(', ')}>🔌</span>
+          <>
+            <span
+              className="truncate max-w-[9rem]"
+              onDoubleClick={e => { e.stopPropagation(); startRename(k) }}
+              title="Duplo clique para renomear"
+            >
+              {pre + displayName(k)}
+              {tb.ports && tb.ports.length > 0 && (
+                <span className="tab-port-dot" title={tb.ports.map(p => ':' + p).join(', ')}>🔌</span>
+              )}
+              {tb.termRunning && (
+                <span className="tab-term-dot" title="Terminal rodando"> ●</span>
+              )}
+            </span>
+            {/* Badge de custo da sessão */}
+            {tabCost > 0 && (
+              <span className="tab-cost-badge" title={`Gasto desta sessão: ${formatCost(tabCost)}`}>
+                {formatCost(tabCost)}
+              </span>
             )}
-            {tb.termRunning && (
-              <span className="tab-term-dot" title="Terminal rodando"> ●</span>
+            {/* Badge de sessão antiga (>7 dias sem atividade) */}
+            {isOld && (
+              <span className="tab-old-badge" title="Sem atividade há mais de 7 dias">🕰</span>
             )}
-          </span>
+          </>
         )}
 
         {/* Botão fechar — sempre visível na aba ativa, hover nas outras */}
@@ -1049,7 +1080,9 @@ export default function TabBar() {
     const query = overflowSearch.toLowerCase().trim()
     const filtered = tabOrder.filter(k => {
       if (!query) return true
-      return (tabs[k]?.name || '').toLowerCase().includes(query)
+      const name = (tabs[k]?.name || '').toLowerCase()
+      const first = (tabs[k]?.firstMessage || '').toLowerCase()
+      return name.includes(query) || first.includes(query)
     })
     const ungroupedFiltered = filtered.filter(k => {
       const gid = tabGroupAssign[k]
@@ -1128,8 +1161,15 @@ export default function TabBar() {
               className={!isActive ? 'hover:bg-zinc-800 hover:text-zinc-200' : ''}
             >
               <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dot}`} style={{ width: 6, height: 6, flexShrink: 0 }} />
-              <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {displayName(k)}
+              <span style={{ flex: 1, overflow: 'hidden', minWidth: 0 }}>
+                <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                  {displayName(k)}
+                </span>
+                {tabs[k]?.firstMessage && (
+                  <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 11, color: 'rgb(82 82 91)', fontStyle: 'italic' }}>
+                    {tabs[k].firstMessage.slice(0, 60)}{tabs[k].firstMessage.length > 60 ? '…' : ''}
+                  </span>
+                )}
               </span>
               {tabTags[k] && (
                 <span style={{ fontSize: 10, color: TAG_META[tabTags[k]]?.color, flexShrink: 0 }}>
@@ -1171,8 +1211,15 @@ export default function TabBar() {
                   className={!isActive ? 'hover:bg-zinc-800 hover:text-zinc-200' : ''}
                 >
                   <span className={`h-1.5 w-1.5 shrink-0 rounded-full ${dot}`} style={{ width: 6, height: 6, flexShrink: 0 }} />
-                  <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                    {displayName(k)}
+                  <span style={{ flex: 1, overflow: 'hidden', minWidth: 0 }}>
+                    <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      {displayName(k)}
+                    </span>
+                    {tb.firstMessage && (
+                      <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 11, color: 'rgb(82 82 91)', fontStyle: 'italic' }}>
+                        {tb.firstMessage.slice(0, 60)}{tb.firstMessage.length > 60 ? '…' : ''}
+                      </span>
+                    )}
                   </span>
                   {tabTags[k] && (
                     <span style={{ fontSize: 10, color: TAG_META[tabTags[k]]?.color, flexShrink: 0 }}>

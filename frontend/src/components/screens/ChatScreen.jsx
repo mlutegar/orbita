@@ -22,6 +22,7 @@ import SuggestionsPanel from '../chat/SuggestionsPanel'
 import TestModePanel from '../chat/TestModePanel'
 import PipelineKickoffPanel from '../chat/PipelineKickoffPanel'
 import PromptJumpPanel from '../chat/PromptJumpPanel'
+import BrowserPanel from '../BrowserPanel'
 import { parseSuggestions } from '../../utils/parseSuggestions'
 import { uploadWithProgress, registerUpload, finishUpload } from '../../utils/uploads'
 import useChatActions from '../../hooks/useChatActions'
@@ -59,25 +60,6 @@ export default function ChatScreen({ active }) {
   const activeTab = activeKey ? tabs[activeKey] : null
   useWakeLock(!!activeTab?.busy)
   useBusyNotification(!!activeTab?.busy, activeTab?.name)
-
-  // ── Auto-nomear aba na primeira resposta do Claude ───────────────────────
-  useEffect(() => {
-    if (!activeKey || !activeTab) return
-    const items = activeTab.items || []
-    const firstUser = items.find(it => it.type === 'user')
-    const hasAssistant = items.some(it => it.type === 'assistant')
-    // Só activa após o Claude responder pela 1ª vez
-    if (!firstUser?.text || !hasAssistant) return
-    // Só auto-nomeia uma vez por tab (guarda no localStorage)
-    const lsKey = 'tab_auto_named_' + activeKey
-    if (localStorage.getItem(lsKey)) return
-    localStorage.setItem(lsKey, '1')
-    // Gera nome: 1ª linha do 1º prompt, limitado a 40 chars
-    let name = firstUser.text.split('\n')[0].trim().replace(/\s+/g, ' ')
-    if (name.length > 40) name = name.slice(0, 40).trimEnd() + '…'
-    if (!name) return
-    api('/api/rename', { key: activeKey, label: name }).catch(() => {})
-  }, [activeTab?.items?.length, activeKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Repetir última tarefa (#2) ───────────────────────────────────────────
   function repeatLastTask() {
@@ -351,16 +333,31 @@ export default function ChatScreen({ active }) {
     }
   }
 
+  // ── Swipe down para sair do focus mode ────────────────────────────────────
+  const swipeTouchY = React.useRef(null)
+  function onSwipeTouchStart(e) {
+    if (!focusMode) return
+    swipeTouchY.current = e.touches[0]?.clientY ?? null
+  }
+  function onSwipeTouchEnd(e) {
+    if (!focusMode || swipeTouchY.current === null) return
+    const dy = (e.changedTouches[0]?.clientY ?? 0) - swipeTouchY.current
+    swipeTouchY.current = null
+    if (dy > 60) dispatch({ type: 'TOGGLE_FOCUS_MODE' })
+  }
+
   return (
     <div
       className={'scr' + (active ? ' on' : '')}
       id="chat"
       style={{ position: 'relative' }}
+      onTouchStart={onSwipeTouchStart}
+      onTouchEnd={onSwipeTouchEnd}
     >
       <PipelineKickoffPanel />
       <PromptHistoryPanel />
       {/* ── Barra de contexto (nova) ───────────────────────────────────── */}
-      <div
+      {!focusMode && <div
         className="flex shrink-0 items-center gap-2 px-3 py-2 text-sm"
         style={{ borderBottom: '1px solid rgb(39 39 42)', background: 'rgb(9 9 11)', minHeight: 38 }}
       >
@@ -500,6 +497,21 @@ export default function ChatScreen({ active }) {
               </span>
             )}
 
+            {/* Browser por aba */}
+            <button
+              className="mode-chip shrink-0"
+              onClick={() => activeKey && dispatch({ type: 'BROWSER_TOGGLE', key: activeKey })}
+              title={activeTab?.browserOpen ? 'Fechar browser' : 'Abrir browser'}
+              style={{
+                fontSize: '13px', padding: '2px 7px',
+                opacity: activeTab?.browserOpen ? 1 : 0.7,
+                background: activeTab?.browserOpen ? 'rgba(52,211,153,0.12)' : undefined,
+                color: activeTab?.browserOpen ? 'rgb(52 211 153)' : undefined,
+              }}
+            >
+              🌐
+            </button>
+
             {/* Mais opções ⋯ */}
             <button
               className="mode-chip shrink-0"
@@ -511,7 +523,7 @@ export default function ChatScreen({ active }) {
             </button>
           </>
         )}
-      </div>
+      </div>}
 
       {/* ── Sheet de gerenciamento de portas ───────────────────────────── */}
       {addPortOpen && (
@@ -630,6 +642,18 @@ export default function ChatScreen({ active }) {
               >
                 🔭 {focusMode ? 'Desativar focus mode' : 'Ativar focus mode (oculta abas)'}
               </button>
+
+              {activeKey && (activeTab?.items || []).length > 0 && (
+                <a
+                  className="menu-item"
+                  href={`/api/sessions/export?key=${encodeURIComponent(activeKey)}&t=${encodeURIComponent(T)}`}
+                  download
+                  onClick={() => setMoreOpen(false)}
+                  style={{ textDecoration: 'none', color: 'inherit', display: 'flex', alignItems: 'center', gap: 8 }}
+                >
+                  💾 Exportar conversa (.md)
+                </a>
+              )}
             </div>
           </div>
         )
@@ -754,21 +778,33 @@ export default function ChatScreen({ active }) {
       )}
 
       <PipelineStatusBar onAdvance={advanceToPipeline} onAdvanceRequest={requestAdvanceToPipeline} onExit={exitPipeline} onActivate={activatePipeline} />
+      {(() => {
+        const _items = activeTab?.items || []
+        const _hasUser = _items.some(it => it.type === 'user')
+        const _hint = activeTab?.firstMessage
+        return !_hasUser && _hint ? (
+          <div className="first-msg-hint">
+            <span>💬 Esta conversa começou com:</span>
+            <em>"{_hint}"</em>
+          </div>
+        ) : null
+      })()}
       <MessageLog ref={logRef} />
+      <BrowserPanel />
       <PermissionPanel />
       <TestModePanel onSuccess={pipelineTestSuccess} onFailure={pipelineTestFailure} />
-      <SuggestionsPanel
+      {!focusMode && <SuggestionsPanel
         onImplement={pipelineImplementSelected}
         onNextRound={pipelineNextRound}
         onFinalize={pipelineFinalize}
-      />
+      />}
       <QuickPromptsBar />
       <StagedFileChip />
       <InputBar />
       <FilePreviewModal />
 
       {/* ── Status bar (rodapé) ────────────────────────────────────────── */}
-      {(() => {
+      {!focusMode && (() => {
         const sessionCost = (usageData?.tab_usd || {})[activeKey] || 0
         return (
           <div

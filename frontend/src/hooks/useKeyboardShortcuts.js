@@ -67,6 +67,12 @@ export default function useKeyboardShortcuts() {
         dispatch({ type: 'SET_MENU', open: !state.menuOpen })
         return
       }
+      // ── Ctrl+Shift+F → modo sem distrações ────────────────────────────
+      if (e.shiftKey && k === 'f') {
+        e.preventDefault()
+        dispatch({ type: 'TOGGLE_FOCUS_MODE' })
+        return
+      }
       if (k === 'h') {
         e.preventDefault()
         dispatch({ type: 'SET_PROMPT_HISTORY', open: !state.promptHistoryOpen })

@@ -4,7 +4,7 @@ import { api, T } from '../../api'
 import { haptic } from '../../utils/haptics'
 import { withShortcut } from '../../hooks/shortcuts'
 import { uploadWithProgress, registerUpload, finishUpload } from '../../utils/uploads'
-import { Paperclip, ArrowUp, Terminal as TerminalIcon, Sparkles, ListPlus } from 'lucide-react'
+import { Paperclip, ArrowUp, Terminal as TerminalIcon, Sparkles, ListPlus, Maximize2, Minimize2 } from 'lucide-react'
 import useTabActions from '../../hooks/useTabActions'
 
 // Limites de anexos
@@ -26,7 +26,7 @@ const MEDIA_RECORDER_SUPPORTED = !!(navigator.mediaDevices && navigator.mediaDev
 
 export default function InputBar() {
   const { state, dispatch } = useApp()
-  const { activeKey, tabs, stagedFiles, prefillInput, sseDisconnected, quickPrompts } = state
+  const { activeKey, tabs, stagedFiles, prefillInput, sseDisconnected, quickPrompts, focusMode, tabServerDrafts } = state
   const activeTab = activeKey ? tabs[activeKey] : null
   const { openTerminal } = useTabActions()
   const pipeline = activeTab?.pipeline
@@ -39,15 +39,24 @@ export default function InputBar() {
   // ── Voz (MediaRecorder → Whisper) ────────────────────────────────────────
   const [voiceActive, setVoiceActive]       = useState(false)
   const [voiceTranscribing, setVoiceTranscribing] = useState(false)
-  const [voiceError, setVoiceError]         = useState(null)
+  // ── Slash dropdown: índice selecionado pelo teclado ───────────────────────
+  const [slashIndex, setSlashIndex] = useState(-1)
   const mediaRecorderRef = useRef(null)
   const audioChunksRef   = useRef([])
   const textBeforeVoice  = useRef(null)
   // ── Melhorar prompt ───────────────────────────────────────────────────────
   const [improving, setImproving] = useState(false)
-  const [improveError, setImproveError] = useState(null)
+  // ── Erro unificado (voz + improve prompt) ─────────────────────────────────
+  const [inputError, setInputError] = useState(null)
+  const showError = (msg) => {
+    setInputError(msg)
+    setTimeout(() => setInputError(null), 5000)
+  }
   const fileInputRef = useRef(null)
   const textareaRef = useRef(null)
+  // ── Sync de rascunho entre dispositivos ──────────────────────────────────────
+  const draftSyncTimerRef = useRef(null)       // debounce timer para POST /api/draft
+  const lastServerDraftRef = useRef('')        // último valor recebido do servidor (para evitar loop)
 
   // ── Rascunho por aba ────────────────────────────────────────────────────────
   const prevKeyRef = useRef(activeKey)
@@ -75,7 +84,7 @@ export default function InputBar() {
     }
 
     // Restaura rascunho e fila da nova aba
-    // Prioridade: pending_send (envio que foi interrompido) > draft normal
+    // Prioridade: pending_send > draft local > draft do servidor > template
     const pending = activeKey
       ? (() => { try { return localStorage.getItem(`pending_send_${activeKey}`) } catch { return null } })()
       : null
@@ -84,23 +93,41 @@ export default function InputBar() {
       setText(pending)
       dispatch({ type: 'SET_FLASH', flash: { text: '⚠ Mensagem anterior não foi enviada — restaurada', kind: 'err' } })
     } else {
-      const draft = activeKey
+      const localDraft = activeKey
         ? (() => { try { return localStorage.getItem(`draft_${activeKey}`) || '' } catch { return '' } })()
         : ''
+      const serverDraft = (tabServerDrafts && activeKey) ? (tabServerDrafts[activeKey] || '') : ''
+      // Prefere o local (mais recente neste dispositivo), com fallback pro servidor
+      const draft = localDraft || serverDraft
       if (draft) {
         setText(draft)
+        lastServerDraftRef.current = serverDraft
       } else {
         // Sem rascunho: restaura template de tarefa da aba, se houver (#3)
         const template = activeKey
           ? (() => { try { return localStorage.getItem(`tab_template_${activeKey}`) || '' } catch { return '' } })()
           : ''
         setText(template)
+        lastServerDraftRef.current = ''
       }
     }
     setQueue(loadQueue(activeKey))
     prevKeyRef.current = activeKey
     setTimeout(() => autoResize(), 0)
   }, [activeKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Recebe rascunho do servidor em tempo real (outro dispositivo está digitando) ──
+  useEffect(() => {
+    if (!activeKey) return
+    const serverDraft = (tabServerDrafts && tabServerDrafts[activeKey]) || ''
+    if (serverDraft === lastServerDraftRef.current) return  // sem mudança real
+    lastServerDraftRef.current = serverDraft
+    // Só preenche se o campo local estiver vazio (não interrompe quem está digitando)
+    if (!text) {
+      setText(serverDraft)
+      setTimeout(() => autoResize(), 0)
+    }
+  }, [tabServerDrafts, activeKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Ao focar (teclado abrindo no celular), garante que o campo suba pra logo
   // acima do teclado depois da animação do teclado.
@@ -157,12 +184,10 @@ export default function InputBar() {
         setText(newText)
         setTimeout(() => autoResize(), 0)
       } else {
-        setVoiceError(j.error || 'Erro na transcrição')
-        setTimeout(() => setVoiceError(null), 5000)
+        showError(j.error || 'Erro na transcrição')
       }
     } catch (err) {
-      setVoiceError('Falha na transcrição: ' + err.message)
-      setTimeout(() => setVoiceError(null), 5000)
+      showError('Falha na transcrição: ' + err.message)
     } finally {
       setVoiceTranscribing(false)
     }
@@ -237,7 +262,6 @@ export default function InputBar() {
     // Para a gravação se estiver ativa antes de melhorar
     if (voiceActive) { stopVoice() }
     setImproving(true)
-    setImproveError(null)
     try {
       const r = await fetch('/api/improve_prompt?t=' + encodeURIComponent(T), {
         method: 'POST',
@@ -250,11 +274,10 @@ export default function InputBar() {
         textBeforeVoice.current = j.improved
         setTimeout(() => { autoResize(); textareaRef.current?.focus() }, 0)
       } else {
-        setImproveError(j.error || 'Erro ao melhorar prompt')
+        showError(j.error || 'Erro ao melhorar prompt')
       }
     } catch (err) {
-      setImproveError('Falha na conexão: ' + err.message)
-      setTimeout(() => setImproveError(null), 4000)
+      showError('Falha na conexão: ' + err.message)
     } finally {
       setImproving(false)
     }
@@ -285,6 +308,15 @@ export default function InputBar() {
 
   function removeFromQueue(idx) {
     const next = queue.filter((_, i) => i !== idx)
+    setQueue(next)
+    saveQueue(activeKey, next)
+  }
+
+  function moveQueue(from, to) {
+    if (to < 0 || to >= queue.length) return
+    const next = [...queue]
+    const [item] = next.splice(from, 1)
+    next.splice(to, 0, item)
     setQueue(next)
     saveQueue(activeKey, next)
   }
@@ -342,8 +374,11 @@ export default function InputBar() {
     }
     // Salva backup antes de limpar — recuperável se o envio falhar
     try { localStorage.setItem(`pending_send_${activeKey}`, t || '') } catch {}
-    // Limpa rascunho salvo ao enviar
+    // Limpa rascunho salvo ao enviar (local + servidor)
     try { localStorage.removeItem(`draft_${activeKey}`) } catch {}
+    if (draftSyncTimerRef.current) clearTimeout(draftSyncTimerRef.current)
+    api('/api/draft', { key: activeKey, text: '' })
+    lastServerDraftRef.current = ''
     setText('')
     setTimeout(() => autoResize(), 0)
     const body = { key: activeKey }
@@ -431,20 +466,130 @@ export default function InputBar() {
     }
   }
 
-  const estTokens = text.length > 0 ? Math.max(1, Math.round(text.length / 4)) : 0
+  // Estimativa mais precisa: conta palavras × 1.3 (melhor que length/4)
+  const estTokens = text.trim().length > 0
+    ? Math.max(1, Math.round(text.trim().split(/\s+/).length * 1.3))
+    : 0
 
   const canEnqueue = text.trim().length > 0
 
   const canSend = !busy && activeTab?.path
 
+  // ── Drag & drop de arquivos ────────────────────────────────────────────────
+  const [dragOver, setDragOver] = useState(false)
+
+  function handleDragOver(e) {
+    e.preventDefault()
+    if (!activeTab) return
+    setDragOver(true)
+  }
+  function handleDragLeave(e) {
+    // Só remove o highlight quando realmente sair do elemento (não de filho)
+    if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(false)
+  }
+  function handleDrop(e) {
+    e.preventDefault()
+    setDragOver(false)
+    if (!activeTab || busy) return
+    const files = Array.from(e.dataTransfer.files || [])
+    if (!files.length) return
+    const existing = stagedFiles
+    let slots = MAX_FILES - existing.length
+    const seen = new Set(existing.map(f => f.name + '|' + f.size))
+    for (const file of files) {
+      const key = file.name + '|' + file.size
+      if (seen.has(key)) { flashErr('Anexo repetido: ' + file.name); continue }
+      if (file.size > MAX_SIZE) { flashErr('Arquivo muito grande (máx 30 MB): ' + file.name); continue }
+      if (slots <= 0) { flashErr('Máximo de ' + MAX_FILES + ' anexos'); break }
+      seen.add(key)
+      slots--
+      startUpload(file, '/api/upload')
+    }
+  }
+
+  // ── Detecta URL colada no textarea e oferece fetch ─────────────────────────
+  const [urlFetching, setUrlFetching] = useState(false)
+  const [pendingUrl, setPendingUrl] = useState(null)
+
+  async function fetchUrl(url) {
+    if (urlFetching) return
+    setUrlFetching(true)
+    setPendingUrl(null)
+    try {
+      const r = await fetch('/api/fetch_url?t=' + encodeURIComponent(T), {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url }),
+      })
+      const j = await r.json()
+      if (j.ok) {
+        dispatch({ type: 'ADD_STAGED_FILE', file: {
+          id: 'url_' + Date.now(), name: j.name, size: 0, type: 'text/plain',
+          path: j.path, loading: false, progress: 100, previewUrl: null,
+        } })
+        dispatch({ type: 'SET_FLASH', flash: { text: '🌐 URL anexada como texto', kind: 'ok' } })
+      } else {
+        flashErr(j.error || 'Erro ao buscar URL')
+      }
+    } catch (err) {
+      flashErr('Falha ao buscar URL: ' + err.message)
+    } finally {
+      setUrlFetching(false)
+    }
+  }
+
+  function onTextareaChange(e) {
+    const val = e.target.value
+    setText(val)
+    setTimeout(() => autoResize(), 0)
+    // Detecta se o texto inteiro é uma URL e oferece fetch
+    const trimmed = val.trim()
+    if (/^https?:\/\/\S{10,}$/.test(trimmed)) {
+      setPendingUrl(trimmed)
+    } else {
+      setPendingUrl(null)
+    }
+  }
+
   return (
-    <div className="send-wrap" style={{ paddingBottom: 0 }}>
+    <div
+      className="send-wrap"
+      style={{ paddingBottom: 0, position: 'relative', ...(dragOver ? { outline: '2px dashed rgb(34 197 94)', outlineOffset: -2, borderRadius: 8 } : {}) }}
+      onDragOver={handleDragOver}
+      onDragLeave={handleDragLeave}
+      onDrop={handleDrop}
+    >
+      {dragOver && (
+        <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.6)', borderRadius: 8, zIndex: 10, pointerEvents: 'none' }}>
+          <span style={{ fontSize: 28 }}>📎</span>
+          <span style={{ color: 'white', marginLeft: 8, fontWeight: 600, fontSize: 15 }}>Solte para anexar</span>
+        </div>
+      )}
       {/* ── Fila de prompts ── */}
       {queue.length > 0 && (
         <div className="prompt-queue">
           <span className="prompt-queue-label">Fila</span>
           {queue.map((item, i) => (
             <div key={i} className="prompt-queue-chip" title={item}>
+              {/* Botões de reordenação ↑↓ */}
+              {queue.length > 1 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
+                  <button
+                    className="prompt-queue-remove"
+                    onClick={() => moveQueue(i, i - 1)}
+                    disabled={i === 0}
+                    title="Mover para cima"
+                    style={{ fontSize: 9, padding: '0 2px', opacity: i === 0 ? 0.3 : 1, lineHeight: 1 }}
+                  >▲</button>
+                  <button
+                    className="prompt-queue-remove"
+                    onClick={() => moveQueue(i, i + 1)}
+                    disabled={i === queue.length - 1}
+                    title="Mover para baixo"
+                    style={{ fontSize: 9, padding: '0 2px', opacity: i === queue.length - 1 ? 0.3 : 1, lineHeight: 1 }}
+                  >▼</button>
+                </div>
+              )}
               <button className="prompt-queue-use" onClick={() => dequeue(i)}>
                 <span className="prompt-queue-text">{item}</span>
               </button>
@@ -458,25 +603,32 @@ export default function InputBar() {
       {slashOpen && (() => {
         const query = text.slice(1).toLowerCase()
         const allPrompts = (activeTab?.projectQuickPrompts?.length ? activeTab.projectQuickPrompts : quickPrompts) || []
-        const filtered = allPrompts.filter(p => !query || p.toLowerCase().includes(query))
+        const filtered = allPrompts.filter(p => !query || p.toLowerCase().includes(query)).slice(0, 8)
         if (!filtered.length) return null
         return (
           <div className="px-3" style={{ maxWidth: 768, margin: '0 auto', width: '100%' }}>
             <div style={{ border: '1px solid rgb(63 63 70)', borderRadius: 10, background: 'rgb(24 24 27)', overflow: 'hidden', marginBottom: 6, maxHeight: 220, overflowY: 'auto' }}>
               <div style={{ padding: '6px 12px 4px', fontSize: 11, color: 'rgb(82 82 91)', borderBottom: '1px solid rgb(39 39 42)', fontWeight: 600 }}>
-                / Snippets
+                / Snippets <span style={{ fontWeight: 400 }}>— ↑↓ navegar · Enter selecionar · Esc fechar</span>
               </div>
-              {filtered.slice(0, 8).map((p, i) => (
+              {filtered.map((p, i) => (
                 <button
                   key={i}
+                  data-slash-idx={i}
                   onMouseDown={e => {
                     e.preventDefault() // não perde foco do textarea
                     setText(p)
                     setSlashOpen(false)
+                    setSlashIndex(-1)
                     setTimeout(() => { autoResize && autoResize() }, 0)
                   }}
-                  style={{ display: 'block', width: '100%', textAlign: 'left', background: 'transparent', border: 'none', cursor: 'pointer', padding: '8px 12px', fontSize: 13, color: 'rgb(212 212 216)' }}
-                  className="hover:bg-zinc-800 transition-colors focus:outline-none"
+                  onMouseEnter={() => setSlashIndex(i)}
+                  style={{
+                    display: 'block', width: '100%', textAlign: 'left', border: 'none', cursor: 'pointer',
+                    padding: '8px 12px', fontSize: 13, color: 'rgb(212 212 216)',
+                    background: i === slashIndex ? 'rgb(39 39 42)' : 'transparent',
+                  }}
+                  className="transition-colors focus:outline-none"
                 >
                   {p.length > 60 ? p.slice(0, 59) + '…' : p}
                 </button>
@@ -497,12 +649,54 @@ export default function InputBar() {
           onFocus={e => e.currentTarget.style.borderColor = 'rgb(82 82 91)'}
           onBlur={e => e.currentTarget.style.borderColor = 'rgb(63 63 70)'}
         >
+          {/* Banner: rascunho de outro dispositivo disponível */}
+          {(() => {
+            const serverDraft = (tabServerDrafts && activeKey) ? (tabServerDrafts[activeKey] || '') : ''
+            const showConflict = serverDraft && text && serverDraft !== text && serverDraft !== lastServerDraftRef.current
+            if (!showConflict) return null
+            return (
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 4px 6px', fontSize: 12, color: 'rgb(161 161 170)' }}>
+                <span>✏️ Outro dispositivo tem um rascunho diferente</span>
+                <button
+                  onClick={() => {
+                    setText(serverDraft)
+                    lastServerDraftRef.current = serverDraft
+                    setTimeout(() => autoResize(), 0)
+                  }}
+                  style={{ background: 'rgb(63 63 70)', color: 'rgb(228 228 231)', border: 'none', borderRadius: 6, padding: '2px 8px', cursor: 'pointer', fontWeight: 600, fontSize: 12 }}
+                >
+                  ↩ Carregar
+                </button>
+              </div>
+            )
+          })()}
+
+          {/* Banner: URL detectada — oferecer fetch */}
+          {pendingUrl && (
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 4px 6px', fontSize: 12, color: 'rgb(161 161 170)' }}>
+              <span>🌐 URL detectada — anexar como texto?</span>
+              <button
+                onClick={() => fetchUrl(pendingUrl)}
+                disabled={urlFetching}
+                style={{ background: 'var(--green, rgb(34 197 94))', color: '#000', border: 'none', borderRadius: 6, padding: '2px 8px', cursor: 'pointer', fontWeight: 600, fontSize: 12 }}
+              >
+                {urlFetching ? '⏳' : '+ Anexar'}
+              </button>
+              <button
+                onClick={() => setPendingUrl(null)}
+                style={{ background: 'transparent', border: 'none', color: 'rgb(113 113 122)', cursor: 'pointer', padding: '2px 4px' }}
+              >
+                ✕
+              </button>
+            </div>
+          )}
+
           {/* Textarea */}
           <div style={{ position: 'relative' }}>
             <textarea
               ref={textareaRef}
               id="entry"
-              rows={2}
+              rows={focusMode ? 1 : 2}
               autoComplete="off"
               value={text}
               onFocus={onInputFocus}
@@ -513,8 +707,48 @@ export default function InputBar() {
                 autoResize()
                 // Slash command: abre dropdown quando texto começa com /
                 setSlashOpen(val.startsWith('/') && val.length >= 1)
+                // Detecta URL colada sozinha no campo
+                const trimmed = val.trim()
+                if (/^https?:\/\/\S{10,}$/.test(trimmed)) setPendingUrl(trimmed)
+                else setPendingUrl(null)
+                // Sync do rascunho entre dispositivos (debounce 600ms)
+                if (activeKey) {
+                  if (draftSyncTimerRef.current) clearTimeout(draftSyncTimerRef.current)
+                  draftSyncTimerRef.current = setTimeout(() => {
+                    api('/api/draft', { key: activeKey, text: val })
+                  }, 600)
+                }
               }}
               onKeyDown={e => {
+                // Navegação no dropdown de slash commands
+                if (slashOpen) {
+                  const allPrompts = (activeTab?.projectQuickPrompts?.length ? activeTab.projectQuickPrompts : quickPrompts) || []
+                  const query = text.slice(1).toLowerCase()
+                  const filtered = allPrompts.filter(p => !query || p.toLowerCase().includes(query)).slice(0, 8)
+                  if (e.key === 'ArrowDown') {
+                    e.preventDefault()
+                    setSlashIndex(i => Math.min(i + 1, filtered.length - 1))
+                    return
+                  }
+                  if (e.key === 'ArrowUp') {
+                    e.preventDefault()
+                    setSlashIndex(i => Math.max(i - 1, 0))
+                    return
+                  }
+                  if (e.key === 'Enter' && slashIndex >= 0 && filtered[slashIndex]) {
+                    e.preventDefault()
+                    setText(filtered[slashIndex])
+                    setSlashOpen(false)
+                    setSlashIndex(-1)
+                    setTimeout(() => autoResize(), 0)
+                    return
+                  }
+                  if (e.key === 'Escape') {
+                    setSlashOpen(false)
+                    setSlashIndex(-1)
+                    return
+                  }
+                }
                 if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
                   e.preventDefault()
                   if (voiceActive) stopVoice()
@@ -560,7 +794,7 @@ export default function InputBar() {
               ref={fileInputRef}
               type="file"
               multiple
-              accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.bmp,.md,.txt,.csv,.json,.py,.js,.ts,.html,.css"
+              accept=".pdf,.png,.jpg,.jpeg,.gif,.webp,.bmp,.md,.txt,.csv,.json,.py,.js,.ts,.jsx,.tsx,.html,.css,.zip,.docx,.doc,.xlsx,.xls,.pptx,.xml,.yaml,.yml,.toml,.sh,.bash,.rb,.go,.java,.rs,.php,.swift,.kt,.sql"
               style={{ display: 'none' }}
               onChange={uploadFile}
             />
@@ -628,6 +862,17 @@ export default function InputBar() {
 
             <div style={{ flex: 1 }} />
 
+            {/* Botão sem distrações */}
+            <button
+              onClick={() => dispatch({ type: 'TOGGLE_FOCUS_MODE' })}
+              title={focusMode ? 'Sair do modo sem distrações' : 'Sem distrações'}
+              type="button"
+              className="hover:text-zinc-300 transition-colors focus:outline-none"
+              style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '3px', display: 'flex', alignItems: 'center', color: focusMode ? 'rgb(251 146 60)' : 'rgb(113 113 122)' }}
+            >
+              {focusMode ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+            </button>
+
             {/* Botão enviar */}
             <button
               onClick={() => { if (voiceActive) stopVoice(); sendMsg() }}
@@ -646,13 +891,13 @@ export default function InputBar() {
         </div>
       </div>
 
-      {(voiceError || improveError) && (
+      {inputError && (
         <div
           className="voice-error"
-          onClick={() => { setVoiceError(null); setImproveError(null) }}
+          onClick={() => setInputError(null)}
           title="Clique para fechar"
         >
-          {voiceError || improveError}
+          {inputError}
           <span className="voice-error-close">✕</span>
         </div>
       )}

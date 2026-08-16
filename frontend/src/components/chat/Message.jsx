@@ -1,4 +1,4 @@
-import React, { useState, useRef, forwardRef, memo, lazy, Suspense } from 'react'
+import React, { useState, useRef, useEffect, forwardRef, memo, lazy, Suspense } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useApp, MSG_TYPE } from '../../context/AppContext'
@@ -99,6 +99,7 @@ const IMAGE_EXT = /\.(png|jpg|jpeg|gif|webp|bmp|svg)$/i
 function FileActions({ filePath, tabKey, toolName }) {
   const { invoke } = useUiActions()
   const [imgExpanded, setImgExpanded] = useState(false)
+  const [lightboxOpen, setLightboxOpen] = useState(false)
   const [sharing, setSharing]         = useState(false)
   if (!filePath || !tabKey) return null
   const fileName = filePath.replace(/\\/g, '/').split('/').pop()
@@ -208,11 +209,43 @@ function FileActions({ filePath, tabKey, toolName }) {
             src={downloadUrl}
             alt={fileName}
             className="file-inline-img"
-            onClick={() => invoke('openFilePreview', filePath, tabKey, fileName)}
+            style={{ cursor: 'zoom-in' }}
+            onClick={() => setLightboxOpen(true)}
           />
         </div>
       )}
+      {lightboxOpen && <ImageLightbox src={downloadUrl} alt={fileName} onClose={() => setLightboxOpen(false)} />}
     </span>
+  )
+}
+
+// ── Lightbox: modal de imagem em tela cheia ──────────────────────────────────
+function ImageLightbox({ src, alt, onClose }) {
+  useEffect(() => {
+    function onKey(e) { if (e.key === 'Escape') onClose() }
+    document.addEventListener('keydown', onKey)
+    return () => document.removeEventListener('keydown', onKey)
+  }, [onClose])
+
+  return (
+    <div
+      onClick={onClose}
+      style={{
+        position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.92)', zIndex: 9999,
+        display: 'flex', alignItems: 'center', justifyContent: 'center',
+      }}
+    >
+      <button
+        onClick={onClose}
+        style={{ position: 'absolute', top: 16, right: 16, background: 'rgba(255,255,255,0.15)', border: 'none', borderRadius: '50%', width: 36, height: 36, cursor: 'pointer', color: 'white', fontSize: 18, lineHeight: 1 }}
+      >✕</button>
+      <img
+        src={src}
+        alt={alt}
+        onClick={e => e.stopPropagation()}
+        style={{ maxWidth: '95vw', maxHeight: '90vh', objectFit: 'contain', borderRadius: 8, boxShadow: '0 8px 32px rgba(0,0,0,0.6)' }}
+      />
+    </div>
   )
 }
 
@@ -277,12 +310,8 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
   }
 
   function editAndResend() {
-    // TODO: restaurar anexos junto com o texto — as mensagens do tipo 'user'
-    // não armazenam os paths dos arquivos anexados (são enviados ao servidor e
-    // não ficam no estado cliente). Para implementar: o backend precisaria
-    // devolver os file_paths na mensagem 'user', e aqui dispatcharia também
-    // { type: 'ADD_STAGED_FILE', file: ... } para cada arquivo.
-    dispatch({ type: 'SET_PREFILL', text: item.text })
+    // Preenche o input apenas com o texto (sem os nomes de arquivo, que são exibidos separadamente)
+    dispatch({ type: 'SET_PREFILL', text: item.text || '' })
   }
 
   // ── Long-press para menu de ações rápidas (#6) ───────────────────────────
@@ -368,10 +397,22 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
             className="relative max-w-lg rounded-xl px-4 py-2.5 group"
             style={{ background: 'rgb(39 39 42)' }}
           >
-            <p className="text-sm leading-relaxed" style={{ color: 'rgb(228 228 231)', margin: 0 }}>
+            <p className="text-sm leading-relaxed" style={{ color: 'rgb(228 228 231)', margin: 0, whiteSpace: 'pre-wrap' }}>
               {item.text}
             </p>
-            {item.file_path && (
+            {/* Arquivos anexados (emitidos pelo backend como file_names) */}
+            {Array.isArray(item.file_names) && item.file_names.length > 0 && (
+              <div className="mt-1.5 flex flex-wrap gap-1">
+                {item.file_names.map((fname, i) => (
+                  <span key={i} className="flex items-center gap-1 text-xs px-1.5 py-0.5 rounded" style={{ background: 'rgb(63 63 70)', color: 'rgb(161 161 170)' }}>
+                    <Paperclip size={10} />
+                    {fname}
+                  </span>
+                ))}
+              </div>
+            )}
+            {/* Retrocompat: item.file_path antigo (campo único) */}
+            {!item.file_names && item.file_path && (
               <span className="mt-1.5 flex items-center gap-1.5 text-xs" style={{ color: 'rgb(113 113 122)' }}>
                 <Paperclip size={12} />
                 {item.file_path.split(/[\\/]/).pop()}

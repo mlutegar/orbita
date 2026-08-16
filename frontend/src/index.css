@@ -3688,6 +3688,123 @@ a.menu-item {
 }
 .project-ports-chip:hover .port-chip-remove { opacity: 1; }
 .port-chip-remove:hover { color: var(--red); }
+
+/* Sempre visível em touch (sem hover) */
+@media (hover: none) {
+  .port-chip-remove { opacity: 1; }
+}
+
+/* Chip no modo edição */
+.project-ports-chip--editing {
+  border-color: var(--blue);
+  cursor: text;
+}
+
+/* Chip favorito */
+.project-ports-chip--fav {
+  border-color: rgba(234,179,8,0.5);
+}
+
+/* Botões de controle de edição */
+.port-edit-toggle-btn {
+  background: none;
+  border: none;
+  cursor: pointer;
+  font-size: 14px;
+  padding: 2px 4px;
+  border-radius: 6px;
+  opacity: 0.6;
+  transition: opacity .15s;
+}
+.port-edit-toggle-btn:hover { opacity: 1; }
+.port-edit-done-btn {
+  background: var(--blue);
+  color: #fff;
+  border: none;
+  border-radius: 8px;
+  padding: 3px 10px;
+  font-size: 11px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+/* Nome do serviço / apelido abaixo do chip */
+.port-service-name {
+  font-size: 10px;
+  color: var(--muted);
+  text-align: center;
+  max-width: 72px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  line-height: 1.2;
+}
+.port-service-name--empty {
+  color: var(--blue);
+  opacity: 0.7;
+  cursor: pointer;
+}
+
+/* Botões de controle (setas, favorito) no modo edição */
+.port-ctrl-btn {
+  background: none;
+  border: 1px solid var(--border, rgba(255,255,255,.12));
+  border-radius: 4px;
+  color: var(--muted);
+  cursor: pointer;
+  font-size: 11px;
+  padding: 1px 4px;
+  line-height: 1.4;
+  transition: color .12s, border-color .12s;
+}
+.port-ctrl-btn:hover:not(:disabled) { color: var(--fg); border-color: var(--blue); }
+.port-ctrl-btn:disabled { opacity: 0.3; cursor: default; }
+
+/* Toast: porta voltou online */
+.port-online-toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(34,197,94,0.15);
+  border: 1px solid rgba(34,197,94,0.4);
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 12px;
+  color: var(--fg);
+  animation: fadeSlideIn .25s ease;
+}
+.port-online-toast button {
+  background: none; border: none; cursor: pointer;
+  color: var(--muted); font-size: 13px; padding: 0 2px;
+}
+
+/* Toast: undo remoção */
+.port-undo-toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: rgba(239,68,68,0.1);
+  border: 1px solid rgba(239,68,68,0.3);
+  border-radius: 8px;
+  padding: 5px 10px;
+  font-size: 12px;
+  color: var(--fg);
+  animation: fadeSlideIn .2s ease;
+}
+.port-undo-toast button {
+  background: none; border: none; cursor: pointer;
+  color: var(--muted); font-size: 13px; padding: 0 2px;
+}
+.port-undo-btn {
+  color: var(--blue) !important;
+  font-weight: 600;
+  font-size: 12px !important;
+}
+
+@keyframes fadeSlideIn {
+  from { opacity: 0; transform: translateY(-4px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
 .port-health-dot {
   width: 6px; height: 6px;
   border-radius: 50%;
@@ -4038,4 +4155,46 @@ a.menu-item {
     max-height: 80vh;
   }
   .prompt-history-panel { align-items: center; }
+}
+
+/* ── Badge de custo da sessão na aba ──────────────────────────────── */
+.tab-cost-badge {
+  font-size: 0.65rem;
+  font-weight: 600;
+  color: rgba(251, 191, 36, 0.75);
+  background: rgba(251, 191, 36, 0.08);
+  border: 1px solid rgba(251, 191, 36, 0.2);
+  border-radius: 4px;
+  padding: 0 4px;
+  flex-shrink: 0;
+  line-height: 1.5;
+  letter-spacing: 0.01em;
+}
+
+/* ── Badge de sessão antiga (>7 dias) ─────────────────────────────── */
+.tab-old-badge {
+  font-size: 0.7rem;
+  opacity: 0.5;
+  flex-shrink: 0;
+}
+
+/* ── Hint de primeira mensagem (sessão sem histórico) ─────────────── */
+.first-msg-hint {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin: 12px 14px 4px;
+  padding: 10px 14px;
+  background: rgba(255,255,255,0.04);
+  border-left: 3px solid rgba(255,255,255,0.18);
+  border-radius: 8px;
+  font-size: 0.8rem;
+  color: rgba(255,255,255,0.4);
+}
+.first-msg-hint span { font-size: 0.75rem; letter-spacing: 0.01em; }
+.first-msg-hint em {
+  font-style: italic;
+  color: rgba(255,255,255,0.62);
+  font-size: 0.85rem;
+  word-break: break-word;
 }
