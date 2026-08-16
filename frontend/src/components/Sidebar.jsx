@@ -408,7 +408,22 @@ export default function Sidebar() {
           {/* Remover do grupo */}
           {ctxCurrentGroup && (
             <button
-              onClick={() => { dispatch({ type: 'GROUP_ASSIGN_TAB', tabKey: ctxTabKey, groupId: null }); closeCtxMenu() }}
+              onClick={() => {
+                const prevGroupId = ctxCurrentGroup
+                dispatch({ type: 'GROUP_ASSIGN_TAB', tabKey: ctxTabKey, groupId: null })
+                dispatch({
+                  type: 'SET_FLASH',
+                  flash: {
+                    text: 'Aba removida do grupo',
+                    duration: 4000,
+                    action: {
+                      label: 'Desfazer',
+                      fn: () => dispatch({ type: 'GROUP_ASSIGN_TAB', tabKey: ctxTabKey, groupId: prevGroupId }),
+                    },
+                  },
+                })
+                closeCtxMenu()
+              }}
               style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '6px 12px', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', color: 'rgb(161 161 170)', fontSize: 12 }}
               className="hover:bg-zinc-800"
             >
@@ -721,7 +736,10 @@ export default function Sidebar() {
                           {group.name}
                         </span>
                       )}
-                      <span style={{ fontSize: 10, color: 'rgb(82 82 91)', flexShrink: 0 }}>{groupKeys.length}</span>
+                      {groupKeys.length === 0
+                        ? <span style={{ fontSize: 10, color: 'rgb(63 63 70)', flexShrink: 0, fontStyle: 'italic' }}>vazio</span>
+                        : <span style={{ fontSize: 10, color: 'rgb(82 82 91)', flexShrink: 0 }}>{groupKeys.length}</span>
+                      }
                       {isCollapsed
                         ? <ChevronRight size={12} style={{ color: 'rgb(82 82 91)', flexShrink: 0 }} />
                         : <ChevronDown size={12} style={{ color: 'rgb(82 82 91)', flexShrink: 0 }} />

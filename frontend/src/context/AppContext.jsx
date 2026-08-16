@@ -214,7 +214,9 @@ function _reducer(state, action) {
       return { ...state, focusMode: !state.focusMode }
 
     case 'SET_OPENING_NEW':
-      return { ...state, openingNew: action.value }
+      // Ao cancelar abertura de nova aba, limpa o grupo pendente para não
+      // associar acidentalmente a próxima aba aberta por outro motivo.
+      return { ...state, openingNew: action.value, pendingNewGroupId: action.value ? state.pendingNewGroupId : null }
 
     case 'UPSERT_TAB': {
       const tabs = { ...state.tabs, [action.tab.key]: action.tab }
@@ -392,7 +394,9 @@ function _reducer(state, action) {
       const collapsedGroups = assignedGroup
         ? (state.collapsedGroups || []).filter(g => g !== assignedGroup)
         : (state.collapsedGroups || [])
-      return { ...state, tabs, activeKey: key, openingNew: false, toastKey, screen: 'chat', collapsedGroups }
+      // SWITCH_TAB vem do picker ao escolher aba existente — cancela grupo pendente.
+      const pendingNewGroupId = null
+      return { ...state, tabs, activeKey: key, openingNew: false, toastKey, screen: 'chat', collapsedGroups, pendingNewGroupId }
     }
 
     // ── Grupos de abas ───────────────────────────────────────────────────
@@ -1058,6 +1062,17 @@ export function AppProvider({ children }) {
   const [state, dispatch] = useReducer(reducer, initialState)
 
   // Persiste activeKey, tabOrder e grupos no localStorage
+  // Limpeza única dos keys legados 'tab_auto_named_*' que foram criados pelo
+  // antigo mecanismo de auto-nomeação (removido). Não causam problema, mas
+  // acumulam no localStorage indefinidamente.
+  useEffect(() => {
+    try {
+      Object.keys(localStorage)
+        .filter(k => k.startsWith('tab_auto_named_'))
+        .forEach(k => localStorage.removeItem(k))
+    } catch {}
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     try { localStorage.setItem('activeKey', state.activeKey || '') } catch {}
   }, [state.activeKey])
@@ -1118,14 +1133,21 @@ export function AppProvider({ children }) {
   const groupsPushDirty = useRef(false)
   const groupsPayloadRef = useRef(null)
 
+  // Refs para valores que mudam com frequência (troca de aba) mas não devem
+  // recriar buildGroupsPayload nem acionar o debounce de sincronização.
+  const tabOrderRef = useRef(state.tabOrder)
+  const activeKeyRef = useRef(state.activeKey)
+  useEffect(() => { tabOrderRef.current = state.tabOrder }, [state.tabOrder])
+  useEffect(() => { activeKeyRef.current = state.activeKey }, [state.activeKey])
+
   const buildGroupsPayload = useCallback(() => ({
     groups: state.tabGroups || {},
     assign: state.tabGroupAssign || {},
     order: state.tabGroupOrder || [],
     collapsed: state.collapsedGroups || [],
-    tab_order: state.tabOrder || [],
-    active_key: state.activeKey || null,
-  }), [state.tabGroups, state.tabGroupAssign, state.tabGroupOrder, state.collapsedGroups, state.tabOrder, state.activeKey])
+    tab_order: tabOrderRef.current || [],      // lido via ref — não recria o callback
+    active_key: activeKeyRef.current || null,  // lido via ref — não recria o callback
+  }), [state.tabGroups, state.tabGroupAssign, state.tabGroupOrder, state.collapsedGroups])
 
   // Mantém o ref de payload sempre atualizado com o estado mais recente.
   useEffect(() => {
