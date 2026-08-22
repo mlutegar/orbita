@@ -19,7 +19,7 @@ function estimateTokens(text) {
  *  - onClose: fn     — fecha o modal
  */
 export default function ContextModal({ tabKey, onClose }) {
-  const { state } = useApp()
+  const { state, dispatch } = useApp()
   const { contexts, tabs } = state
   const tab = tabs[tabKey]
   const tabPath = tab?.path || ''
