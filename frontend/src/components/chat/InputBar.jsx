@@ -26,11 +26,32 @@ const MEDIA_RECORDER_SUPPORTED = !!(navigator.mediaDevices && navigator.mediaDev
 
 export default function InputBar() {
   const { state, dispatch } = useApp()
-  const { activeKey, tabs, stagedFiles, prefillInput, sseDisconnected, quickPrompts, focusMode, tabServerDrafts } = state
+  const { activeKey, tabs, stagedFiles, prefillInput, sseDisconnected, quickPrompts, focusMode, tabServerDrafts, contexts = { global: [], projects: {}, sessions: {} }, backend } = state
   const activeTab = activeKey ? tabs[activeKey] : null
   const { openTerminal } = useTabActions()
   const pipeline = activeTab?.pipeline
   const isPipelineKickoff = pipeline?.active && pipeline.stage === 'criando_plano' && !pipeline.kickoffDone
+
+  // ── Contextos ativos para a aba atual ─────────────────────────────────────
+  const activeContexts = (() => {
+    if (!activeKey || !activeTab) return []
+    const tabPathNorm = (activeTab.path || '').toLowerCase().replace(/\//g, '\\')
+    const projectEntry = Object.entries(contexts.projects || {}).find(([np]) => np.toLowerCase() === tabPathNorm)
+    const isGemini = backend === 'antigravity' || (activeTab.model || '').toLowerCase().includes('gemini')
+    const modelOk = c => {
+      const mf = c.model_filter || 'all'
+      if (mf === 'all') return true
+      if (mf === 'claude' && !isGemini) return true
+      if (mf === 'gemini' && isGemini) return true
+      return false
+    }
+    const all = [
+      ...(contexts.global || []).filter(c => c.enabled && modelOk(c)).map(c => ({ ...c, _scope: 'global' })),
+      ...(projectEntry ? projectEntry[1].filter(c => c.enabled && modelOk(c)).map(c => ({ ...c, _scope: 'projeto' })) : []),
+      ...((contexts.sessions || {})[activeKey] || []).filter(c => c.enabled && modelOk(c)).map(c => ({ ...c, _scope: 'sessão' })),
+    ]
+    return all
+  })()
 
   const [text, setText] = useState('')
   const [slashOpen, setSlashOpen] = useState(false)
@@ -538,19 +559,6 @@ export default function InputBar() {
     }
   }
 
-  function onTextareaChange(e) {
-    const val = e.target.value
-    setText(val)
-    setTimeout(() => autoResize(), 0)
-    // Detecta se o texto inteiro é uma URL e oferece fetch
-    const trimmed = val.trim()
-    if (/^https?:\/\/\S{10,}$/.test(trimmed)) {
-      setPendingUrl(trimmed)
-    } else {
-      setPendingUrl(null)
-    }
-  }
-
   return (
     <div
       className="send-wrap"
@@ -779,6 +787,24 @@ export default function InputBar() {
             />
           </div>
 
+          {/* Chip de contextos ativos */}
+          {activeContexts.length > 0 && (
+            <div className="ctx-inputbar-chip-row">
+              <span className="ctx-inputbar-chip" title={activeContexts.map(c => `[${c._scope}] ${c.name || 'sem nome'}`).join('\n')}>
+                📌 {activeContexts.length} contexto{activeContexts.length > 1 ? 's' : ''} ativo{activeContexts.length > 1 ? 's' : ''}
+              </span>
+              {text.startsWith('//') && (
+                <span className="ctx-inputbar-bypass">⏭ bypass ativo</span>
+              )}
+            </div>
+          )}
+          {/* Dica de bypass quando começa com // mas sem contextos ativos */}
+          {!activeContexts.length && text.startsWith('//') && (
+            <div className="ctx-inputbar-chip-row">
+              <span className="ctx-inputbar-bypass">⏭ nenhum contexto ativo para ignorar</span>
+            </div>
+          )}
+
           {/* Linha de ações */}
           <div className="flex items-center gap-2 pt-1">
             {/* Anexar arquivo */}
@@ -877,7 +903,12 @@ export default function InputBar() {
             <button
               onClick={() => { if (voiceActive) stopVoice(); sendMsg() }}
               disabled={!canSend && !busy}
-              title={!activeTab?.path ? 'Aguardando aba carregar...' : withShortcut('Enviar', 'send')}
+              title={!activeTab?.path
+                ? 'Aguardando aba carregar...'
+                : activeContexts.length > 0 && !text.startsWith('//')
+                  ? `${withShortcut('Enviar', 'send')}\n\n📌 Será injetado antes da mensagem:\n${activeContexts.map(c => `• [${c._scope}] ${c.name || 'sem nome'}`).join('\n')}`
+                  : withShortcut('Enviar', 'send')
+              }
               className="flex items-center justify-center rounded-lg transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
               style={{
                 width: 30, height: 30, flexShrink: 0, border: 'none', cursor: text.trim() ? 'pointer' : 'default',

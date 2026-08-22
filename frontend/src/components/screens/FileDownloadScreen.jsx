@@ -1,15 +1,42 @@
-import React, { useState } from 'react'
+import React, { useState, useEffect, useCallback } from 'react'
 import { useApp } from '../../context/AppContext'
 import { T } from '../../api'
 
 const canShare = !!(navigator.share)
+const HISTORY_KEY = 'dl_path_history'
+const HISTORY_MAX = 10
+
+function loadHistory() {
+  try { return JSON.parse(localStorage.getItem(HISTORY_KEY) || '[]') } catch { return [] }
+}
+function saveHistory(path) {
+  try {
+    const prev = loadHistory().filter(p => p !== path)
+    localStorage.setItem(HISTORY_KEY, JSON.stringify([path, ...prev].slice(0, HISTORY_MAX)))
+  } catch {}
+}
 
 export default function FileDownloadScreen({ active }) {
-  const { dispatch } = useApp()
-  const [path, setPath]         = useState('')
-  const [error, setError]       = useState('')
-  const [sharing, setSharing]   = useState(false)
-  const [tip, setTip]           = useState('')
+  const { state, dispatch } = useApp()
+  const [path, setPath]           = useState('')
+  const [error, setError]         = useState('')
+  const [downloading, setDownloading] = useState(false)
+  const [sharing, setSharing]     = useState(false)
+  const [progress, setProgress]   = useState(null)   // 0-100 ou null
+  const [tip, setTip]             = useState('')
+  const [history, setHistory]     = useState(loadHistory)
+  const [showHistory, setShowHistory] = useState(false)
+
+  // Pré-preenche o caminho quando vem do botão 📥 do chat
+  useEffect(() => {
+    if (active && state.downloadPath) {
+      setPath(state.downloadPath)
+      setError('')
+      setTip('')
+      setProgress(null)
+      dispatch({ type: 'SET_DOWNLOAD_PATH', path: null })
+    }
+  }, [active, state.downloadPath]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function close() {
     dispatch({ type: 'SET_SCREEN', screen: 'home' })
@@ -26,15 +53,58 @@ export default function FileDownloadScreen({ active }) {
     return p
   }
 
-  function download() {
+  // Faz fetch com rastreamento de progresso via ReadableStream
+  const fetchWithProgress = useCallback(async (url) => {
+    const res = await fetch(url)
+    if (!res.ok) {
+      let msg = `Erro ${res.status}`
+      try { const data = await res.json(); msg = data.error || msg } catch {}
+      throw new Error(msg)
+    }
+    const contentLength = res.headers.get('Content-Length')
+    const total = contentLength ? parseInt(contentLength, 10) : 0
+    const reader = res.body.getReader()
+    const chunks = []
+    let received = 0
+    setProgress(total > 0 ? 0 : null)  // só mostra barra se souber o total
+    // eslint-disable-next-line no-constant-condition
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      chunks.push(value)
+      received += value.length
+      if (total > 0) setProgress(Math.min(99, Math.round(received / total * 100)))
+    }
+    setProgress(100)
+    const blob = new Blob(chunks)
+    return { blob, contentType: res.headers.get('Content-Type') || '' }
+  }, [])
+
+  async function download() {
     const p = validate()
     if (!p) return
-    const a = document.createElement('a')
-    a.href = buildUrl(p)
-    a.download = ''
-    document.body.appendChild(a)
-    a.click()
-    document.body.removeChild(a)
+    setDownloading(true)
+    setTip('')
+    const fileName = p.split(/[\\/]/).pop()
+    try {
+      const { blob, contentType } = await fetchWithProgress(buildUrl(p))
+      const finalBlob = contentType && !blob.type ? new Blob([blob], { type: contentType }) : blob
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(finalBlob)
+      a.download = fileName
+      document.body.appendChild(a)
+      a.click()
+      document.body.removeChild(a)
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+      saveHistory(p)
+      setHistory(loadHistory())
+      dispatch({ type: 'SET_FLASH', flash: { text: `✓ ${fileName} baixado`, kind: 'ok' } })
+    } catch (e) {
+      setError(e.message || 'Erro ao baixar')
+    } finally {
+      setDownloading(false)
+      setTimeout(() => setProgress(null), 800)
+    }
   }
 
   async function share() {
@@ -44,19 +114,16 @@ export default function FileDownloadScreen({ active }) {
     setTip('')
     const fileName = p.split(/[\\/]/).pop()
     try {
-      const res = await fetch(buildUrl(p))
-      if (!res.ok) { setError('Arquivo não encontrado no servidor'); return }
-      const blob = await res.blob()
+      const { blob } = await fetchWithProgress(buildUrl(p))
       const file = new File([blob], fileName, { type: blob.type || 'application/octet-stream' })
 
       if (canShare && navigator.canShare({ files: [file] })) {
-        // Compartilhamento nativo com o arquivo (funciona em HTTPS / PWA instalada)
         await navigator.share({ files: [file], title: fileName })
+        saveHistory(p)
+        setHistory(loadHistory())
       } else if (canShare) {
-        // Tenta compartilhar só o nome (sem arquivo)
         await navigator.share({ title: fileName, text: fileName })
       } else {
-        // HTTP sem Web Share API: baixa o arquivo e orienta o usuário
         const a = document.createElement('a')
         a.href = URL.createObjectURL(blob)
         a.download = fileName
@@ -65,13 +132,23 @@ export default function FileDownloadScreen({ active }) {
         document.body.removeChild(a)
         setTimeout(() => URL.revokeObjectURL(a.href), 5000)
         setTip('Arquivo baixado! Abra o app Arquivos/Downloads e compartilhe de lá para o WhatsApp 📂')
+        saveHistory(p)
+        setHistory(loadHistory())
       }
     } catch (e) {
-      if (e.name !== 'AbortError') setError('Erro: ' + e.message)
+      if (e.name !== 'AbortError') setError(e.message || 'Erro ao compartilhar')
     } finally {
       setSharing(false)
+      setTimeout(() => setProgress(null), 800)
     }
   }
+
+  function clearHistory() {
+    try { localStorage.removeItem(HISTORY_KEY) } catch {}
+    setHistory([])
+  }
+
+  const busy = downloading || sharing
 
   return (
     <div className={'scr' + (active ? ' on' : '')} id="screen-file-download">
@@ -91,33 +168,46 @@ export default function FileDownloadScreen({ active }) {
             placeholder="C:\Users\..."
             value={path}
             onChange={e => { setPath(e.target.value); setError('') }}
-            onKeyDown={e => e.key === 'Enter' && download()}
+            onKeyDown={e => e.key === 'Enter' && !busy && download()}
             style={{ marginBottom: error ? 8 : 12 }}
           />
           {error && (
             <p style={{ color: 'var(--red)', fontSize: 13, margin: '0 0 12px 0' }}>{error}</p>
           )}
 
+          {/* Barra de progresso */}
+          {progress !== null && (
+            <div style={{ height: 6, background: 'var(--border, #333)', borderRadius: 3, marginBottom: 12, overflow: 'hidden' }}>
+              <div style={{
+                height: '100%', borderRadius: 3,
+                background: 'var(--blue, #3b82f6)',
+                width: `${progress}%`,
+                transition: 'width 0.15s ease',
+              }} />
+            </div>
+          )}
+
           {/* Botões lado a lado */}
           <div style={{ display: 'flex', gap: 10 }}>
             <button
               onClick={download}
+              disabled={busy}
               style={{
                 flex: 1, background: 'var(--blue)', padding: 14, borderRadius: 10,
-                fontSize: 15, fontWeight: 600,
+                fontSize: 15, fontWeight: 600, opacity: busy ? 0.6 : 1,
               }}
             >
-              ⬇ Baixar
+              {downloading ? (progress !== null ? `⏳ ${progress}%` : '⏳ Baixando…') : '⬇ Baixar'}
             </button>
             <button
               onClick={share}
-              disabled={sharing}
+              disabled={busy}
               style={{
                 flex: 1, background: 'var(--green)', padding: 14, borderRadius: 10,
-                fontSize: 15, fontWeight: 600, opacity: sharing ? 0.6 : 1,
+                fontSize: 15, fontWeight: 600, opacity: busy ? 0.6 : 1,
               }}
             >
-              {sharing ? '⏳ Carregando…' : '↗ Compartilhar'}
+              {sharing ? (progress !== null ? `⏳ ${progress}%` : '⏳ Carregando…') : '↗ Compartilhar'}
             </button>
           </div>
 
@@ -127,6 +217,47 @@ export default function FileDownloadScreen({ active }) {
             </p>
           )}
         </div>
+
+        {/* Histórico de downloads */}
+        {history.length > 0 && (
+          <div style={{ background: 'var(--card)', padding: 16, borderRadius: 12 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+              <button
+                onClick={() => setShowHistory(h => !h)}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 14, fontWeight: 600, color: 'var(--fg)', padding: 0 }}
+              >
+                🕒 Recentes {showHistory ? '▲' : '▼'}
+              </button>
+              {showHistory && (
+                <button
+                  onClick={clearHistory}
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 12, color: 'var(--muted)', padding: 0 }}
+                >
+                  Limpar
+                </button>
+              )}
+            </div>
+            {showHistory && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                {history.map((p, i) => (
+                  <button
+                    key={i}
+                    onClick={() => { setPath(p); setError('') }}
+                    style={{
+                      background: 'var(--bg)', border: '1px solid var(--border, #333)',
+                      borderRadius: 8, padding: '8px 10px', cursor: 'pointer',
+                      textAlign: 'left', fontSize: 12, color: 'var(--muted)',
+                      wordBreak: 'break-all',
+                    }}
+                  >
+                    {p.split(/[\\/]/).pop()}<br />
+                    <span style={{ fontSize: 10, opacity: 0.6 }}>{p}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
 
         <div style={{ background: 'var(--card)', padding: 16, borderRadius: 12 }}>
           <h3 style={{ margin: '0 0 8px 0', fontSize: 14 }}>💡 Como encontrar o caminho</h3>

@@ -119,12 +119,14 @@ const initialState = {
   sidebarOpen: false,                        // sidebar mobile aberta (overlay)
   stagedFiles: [],   // anexos em stage: [{ id, name, path, size, type, loading }]
   prefillInput: null,
+  downloadPath: null,
   theme: initTheme(),
   portConflicts: [],   // [{key, ports, conflicts}] — avisos de conflito de porta
   portSuggestions: {},  // { [key]: [porta, ...] } — portas detectadas na conversa
   tsIp: null,    // IP Tailscale do servidor (100.x) — para links mobile
   lanIp: null,   // IP LAN do servidor — fallback local
   projectNotes: {},    // norm(path) -> { notes, shortcuts:[{name,cmd}] }
+  contexts: { global: [], projects: {}, sessions: {} },  // contextos fixos injetados antes de cada mensagem
   sseDisconnected: false,
   focusMode: false,  // oculta TabBar para leitura sem distração
   tabDrafts: {},   // key -> bool: aba tem rascunho não enviado
@@ -332,6 +334,9 @@ function _reducer(state, action) {
 
     case 'SET_PREFILL':
       return { ...state, prefillInput: action.text }
+
+    case 'SET_DOWNLOAD_PATH':
+      return { ...state, downloadPath: action.path ?? null }
 
     case 'ADD_PORT_CONFLICT':
       // Substitui se já existia conflito para essa key, senão adiciona
@@ -601,6 +606,9 @@ function _reducer(state, action) {
         tabServerDrafts,
         tsIp: m.ts_ip || state.tsIp || null,
         lanIp: m.lan_ip || state.lanIp || null,
+        contexts: m.contexts && typeof m.contexts === 'object'
+          ? { global: m.contexts.global || [], projects: m.contexts.projects || {}, sessions: m.session_contexts || {} }
+          : state.contexts,
       }
     }
 
@@ -858,6 +866,16 @@ function _reducer(state, action) {
           changed = true
         }
         return changed ? { ...state, tabs: newTabs } : state
+      }
+      if (m.type === 'contexts') {
+        return {
+          ...state,
+          contexts: {
+            global:   Array.isArray(m.global)   ? m.global   : state.contexts.global,
+            projects: m.projects && typeof m.projects === 'object' ? m.projects : state.contexts.projects,
+            sessions: m.sessions && typeof m.sessions === 'object' ? m.sessions : state.contexts.sessions,
+          },
+        }
       }
       if (m.type === 'project_notes') {
         if (!m.path) return state

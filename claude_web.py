@@ -331,6 +331,7 @@ PIPELINE_FILE         = os.path.join(_HERE, "claude_web_pipeline.json")
 PIPELINE_HISTORY_FILE = os.path.join(_HERE, "claude_web_pipeline_history.json")
 DRAFTS_FILE           = os.path.join(_HERE, "claude_web_drafts.json")
 TRANSCRIPTS_ARCHIVE_FILE = os.path.join(_HERE, "claude_web_transcripts_archive.json")
+CONTEXTS_FILE             = os.path.join(_HERE, "claude_web_contexts.json")
 MAX_RECENTS = 30
 MAX_TRANSCRIPT_ITEMS = 200   # maximo de itens salvos por projeto
 CONTEXT_REPLAY_TURNS = 10   # pares user/assistant repassados ao Claude ao reiniciar sessao
@@ -890,6 +891,98 @@ def save_project_notes(data):
     except Exception:
         pass
 
+
+# ── Contextos fixos (injetados automaticamente antes de cada mensagem) ────────
+
+def load_contexts():
+    """Carrega {global: [...], projects: {norm(path): [...]}}."""
+    try:
+        with open(CONTEXTS_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        if not isinstance(data, dict):
+            return {"global": [], "projects": {}}
+        if not isinstance(data.get("global"), list):
+            data["global"] = []
+        if not isinstance(data.get("projects"), dict):
+            data["projects"] = {}
+        return data
+    except Exception:
+        return {"global": [], "projects": {}}
+
+
+def save_contexts(data):
+    try:
+        _atomic_write_json(CONTEXTS_FILE, data)
+    except Exception:
+        pass
+
+
+def _sanitize_context_item(raw):
+    """Valida e normaliza um item de contexto."""
+    if not isinstance(raw, dict):
+        return None
+    ctx_id = str(raw.get("id") or "").strip()[:64]
+    name   = str(raw.get("name") or "").strip()[:120]
+    text   = str(raw.get("text") or "").strip()[:20000]
+    enabled = bool(raw.get("enabled", True))
+    if not ctx_id or not text:
+        return None
+    return {"id": ctx_id, "name": name, "text": text, "enabled": enabled}
+
+
+def _resolve_ctx_vars(text: str, key: str) -> str:
+    """Substitui variáveis dinâmicas num texto de contexto."""
+    import datetime as _dtctx
+    path = S.paths.get(key, "")
+    name = proj_name_for_key(key)
+    today = _dtctx.date.today().strftime("%d/%m/%Y")
+    weekday = ["segunda-feira", "terça-feira", "quarta-feira", "quinta-feira",
+               "sexta-feira", "sábado", "domingo"][_dtctx.date.today().weekday()]
+    return (text
+        .replace("{{data_hoje}}", today)
+        .replace("{{dia_semana}}", weekday)
+        .replace("{{nome_projeto}}", name)
+        .replace("{{caminho}}", path))
+
+
+def _build_fixed_context_prefix(key: str, backend_type: str = "claude") -> str:
+    """Monta o bloco de contexto fixo para injetar antes de cada mensagem.
+
+    Inclui contextos: globais + do projeto + da sessão (tab).
+    Filtra por model_filter e substitui variáveis dinâmicas.
+    Retorna string vazia se não houver contextos habilitados.
+    """
+    path = S.paths.get(key, "")
+    npath = norm(path) if path else ""
+    data = S.contexts
+
+    def model_ok(c):
+        mf = c.get("model_filter", "all") or "all"
+        if mf == "all":
+            return True
+        if mf == "claude" and backend_type == "claude":
+            return True
+        if mf == "gemini" and backend_type == "gemini":
+            return True
+        return False
+
+    def active(c):
+        return c.get("enabled") and c.get("text") and model_ok(c)
+
+    global_ctxs  = [c for c in data.get("global", [])  if active(c)]
+    project_ctxs = [c for c in data.get("projects", {}).get(npath, []) if active(c)]
+    session_ctxs = [c for c in S.session_contexts.get(key, []) if active(c)]
+    all_ctxs = global_ctxs + project_ctxs + session_ctxs
+    if not all_ctxs:
+        return ""
+    parts = ["[CONTEXTO FIXO — lido automaticamente antes desta mensagem]"]
+    for c in all_ctxs:
+        label = c.get("name") or "Contexto"
+        resolved = _resolve_ctx_vars(c["text"], key)
+        parts.append(f"\n### {label}\n{resolved}")
+    parts.append("\n[FIM DO CONTEXTO FIXO]")
+    return "\n".join(parts)
+
 def _sanitize_shortcuts(raw):
     """Normaliza lista de atalhos: [{name, cmd, confirm}, ...], descartando inválidos."""
     out = []
@@ -1175,6 +1268,8 @@ class State:
         self.project_ports, self.manual_port_keys = load_project_ports()  # key -> [porta, ...] ; set de chaves com porta manual
         self.port_history = load_port_history()  # key -> [portas historicas, ...]
         self.project_notes = load_project_notes()  # norm(path) -> {notes, shortcuts}
+        self.contexts = load_contexts()            # {global:[...], projects:{norm(path):[...]}}
+        self.session_contexts = {}                 # key -> [{id,name,text,enabled,model_filter}] (in-memory)
         self.labels = load_labels()           # key(cwd) -> nome customizado do projeto
         self.recents = load_recents()
         self.pipelines = load_pipeline()      # key -> estado do pipeline (compartilhado entre dispositivos)
@@ -1519,6 +1614,26 @@ async def run_send_antigravity(text, key, display_text=None, file_names=None):
     client_state = S.clients.get(key)
     if not client_state or client_state.get("type") != "antigravity":
         return
+    # Bypass de contextos fixos: mensagem começando com '//' pula a injeção
+    bypass_ctx = text.startswith("//")
+    if bypass_ctx:
+        text = text[2:].lstrip()
+        emit(key, {"type": "sys", "text": "⏭️ Contextos fixos ignorados para esta mensagem (// bypass)."})
+    else:
+        fixed_ctx = _build_fixed_context_prefix(key, backend_type="gemini")
+        if fixed_ctx:
+            path = S.paths.get(key, "")
+            npath = norm(path) if path else ""
+            n_global  = sum(1 for c in S.contexts.get("global", [])  if c.get("enabled"))
+            n_project = sum(1 for c in S.contexts.get("projects", {}).get(npath, []) if c.get("enabled"))
+            n_session = sum(1 for c in S.session_contexts.get(key, []) if c.get("enabled"))
+            total_ctx = n_global + n_project + n_session
+            text = fixed_ctx + "\n\n" + text
+            labels = []
+            if n_global:  labels.append(f"{n_global} global{'is' if n_global > 1 else ''}")
+            if n_project: labels.append(f"{n_project} do projeto")
+            if n_session: labels.append(f"{n_session} da sessão")
+            emit(key, {"type": "sys", "text": f"📌 {total_ctx} contexto{'s' if total_ctx > 1 else ''} fixo{'s' if total_ctx > 1 else ''} injetado{'s' if total_ctx > 1 else ''} ({', '.join(labels)})."})
     queue = client_state.get("queue")
     if queue:
         await queue.put((text, display_text, file_names))
@@ -1718,11 +1833,35 @@ async def _run_send_locked(text, key, display_text=None, file_names=None):
     # primeiro dispositivo a enviar recebe o replay; os demais nao sao afetados.
     # Guarda o texto original para salvar no transcript (evita snowball do prefixo).
     original_text = text
+    # Bypass de contextos fixos: mensagem começando com '//' pula a injeção
+    bypass_ctx = original_text.startswith("//")
+    if bypass_ctx:
+        text = text[2:].lstrip()
+        original_text = original_text[2:].lstrip()
     if S.pending_context.pop(key, False):
         prefix = _build_context_prefix(key)
         if prefix:
             text = prefix + "\n\n" + text
             emit(key, {"type": "sys", "text": "↩️ Contexto anterior repassado ao Claude automaticamente."})
+    # Injeta contextos fixos (globais + do projeto + sessão) antes de cada mensagem
+    if not bypass_ctx:
+        fixed_ctx = _build_fixed_context_prefix(key, backend_type="claude")
+        if fixed_ctx:
+            # Conta contextos ativos para o aviso no chat
+            path = S.paths.get(key, "")
+            npath = norm(path) if path else ""
+            n_global  = sum(1 for c in S.contexts.get("global", [])  if c.get("enabled"))
+            n_project = sum(1 for c in S.contexts.get("projects", {}).get(npath, []) if c.get("enabled"))
+            n_session = sum(1 for c in S.session_contexts.get(key, []) if c.get("enabled"))
+            total_ctx = n_global + n_project + n_session
+            text = fixed_ctx + "\n\n" + text
+            labels = []
+            if n_global:  labels.append(f"{n_global} global{'is' if n_global > 1 else ''}")
+            if n_project: labels.append(f"{n_project} do projeto")
+            if n_session: labels.append(f"{n_session} da sessão")
+            emit(key, {"type": "sys", "text": f"📌 {total_ctx} contexto{'s' if total_ctx > 1 else ''} fixo{'s' if total_ctx > 1 else ''} injetado{'s' if total_ctx > 1 else ''} ({', '.join(labels)})."})
+    elif original_text:
+        emit(key, {"type": "sys", "text": "⏭️ Contextos fixos ignorados para esta mensagem (// bypass)."})
     # Salva sempre o texto original (sem o prefixo) no transcript visual.
     user_emit = {"type": "user", "text": original_text}
     if file_names:
@@ -2331,6 +2470,145 @@ async def api_project_notes_set(request):
     return JSONResponse({"ok": True, "npath": npath, "notes": notes, "shortcuts": shortcuts})
 
 
+async def api_contexts_get(request):
+    """GET /api/contexts?path=<dir>[&key=<key>]  →  {global:[...], project:[...], session:[...]}"""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    path = _resolve_project_path(request.query_params)
+    npath = norm(path) if path else ""
+    key = (request.query_params.get("key") or "").strip()
+    return JSONResponse({
+        "global":  S.contexts.get("global", []),
+        "project": S.contexts.get("projects", {}).get(npath, []),
+        "session": S.session_contexts.get(key, []),
+        "npath":   npath,
+    })
+
+
+async def api_contexts_set(request):
+    """POST /api/contexts — cria ou atualiza um contexto.
+    Body: { scope: 'global'|'project'|'session', path?, key?, id, name, text, enabled, model_filter }
+    Se id não for passado, gera um novo.
+    """
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    import uuid as _uuid
+    body = await request.json()
+    scope = str(body.get("scope") or "project")
+    path  = _resolve_project_path(body)
+    npath = norm(path) if path else ""
+    key   = str(body.get("key") or "").strip()
+    ctx_id = str(body.get("id") or "").strip() or _uuid.uuid4().hex[:16]
+    name   = str(body.get("name") or "").strip()[:120]
+    text   = str(body.get("text") or "").strip()[:20000]
+    enabled = bool(body.get("enabled", True))
+    model_filter = str(body.get("model_filter") or "all")
+    if model_filter not in ("all", "claude", "gemini"):
+        model_filter = "all"
+    if not text:
+        return JSONResponse({"error": "text obrigatório"}, status_code=400)
+    item = {"id": ctx_id, "name": name, "text": text, "enabled": enabled, "model_filter": model_filter}
+    if scope == "session":
+        if not key:
+            return JSONResponse({"error": "key obrigatório para scope=session"}, status_code=400)
+        lst = S.session_contexts.setdefault(key, [])
+        existing = next((i for i, c in enumerate(lst) if c["id"] == ctx_id), None)
+        if existing is not None:
+            lst[existing] = item
+        else:
+            lst.append(item)
+        broadcast({"type": "contexts", "global": S.contexts.get("global", []),
+                   "projects": S.contexts.get("projects", {}),
+                   "sessions": S.session_contexts})
+    elif scope == "global":
+        lst = S.contexts.setdefault("global", [])
+        existing = next((i for i, c in enumerate(lst) if c["id"] == ctx_id), None)
+        if existing is not None:
+            lst[existing] = item
+        else:
+            lst.append(item)
+        save_contexts(S.contexts)
+        broadcast({"type": "contexts", "global": S.contexts.get("global", []),
+                   "projects": S.contexts.get("projects", {}),
+                   "sessions": S.session_contexts})
+    else:
+        projects = S.contexts.setdefault("projects", {})
+        lst = projects.setdefault(npath, [])
+        existing = next((i for i, c in enumerate(lst) if c["id"] == ctx_id), None)
+        if existing is not None:
+            lst[existing] = item
+        else:
+            lst.append(item)
+        save_contexts(S.contexts)
+        broadcast({"type": "contexts", "global": S.contexts.get("global", []),
+                   "projects": S.contexts.get("projects", {}),
+                   "sessions": S.session_contexts})
+    return JSONResponse({"ok": True, "id": ctx_id, "item": item})
+
+
+async def api_contexts_delete(request):
+    """POST /api/contexts/delete — remove um contexto.
+    Body: { scope: 'global'|'project'|'session', path?, key?, id }
+    """
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    scope  = str(body.get("scope") or "project")
+    path   = _resolve_project_path(body)
+    npath  = norm(path) if path else ""
+    key    = str(body.get("key") or "").strip()
+    ctx_id = str(body.get("id") or "").strip()
+    if not ctx_id:
+        return JSONResponse({"error": "id obrigatório"}, status_code=400)
+    if scope == "session":
+        if key in S.session_contexts:
+            S.session_contexts[key] = [c for c in S.session_contexts[key] if c["id"] != ctx_id]
+    elif scope == "global":
+        S.contexts["global"] = [c for c in S.contexts.get("global", []) if c["id"] != ctx_id]
+        save_contexts(S.contexts)
+    else:
+        projects = S.contexts.setdefault("projects", {})
+        if npath in projects:
+            projects[npath] = [c for c in projects[npath] if c["id"] != ctx_id]
+        save_contexts(S.contexts)
+    broadcast({"type": "contexts", "global": S.contexts.get("global", []),
+               "projects": S.contexts.get("projects", {}),
+               "sessions": S.session_contexts})
+    return JSONResponse({"ok": True})
+
+
+async def api_contexts_reorder(request):
+    """POST /api/contexts/reorder — reordena os contextos de um escopo.
+    Body: { scope: 'global'|'project'|'session', path?, key?, ids: [id, ...] }
+    """
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    scope = str(body.get("scope") or "project")
+    path  = _resolve_project_path(body)
+    npath = norm(path) if path else ""
+    key   = str(body.get("key") or "").strip()
+    ids   = [str(i) for i in (body.get("ids") or []) if i]
+    def reorder_list(lst, id_order):
+        idx = {c["id"]: c for c in lst}
+        return [idx[i] for i in id_order if i in idx] + [c for c in lst if c["id"] not in id_order]
+    if scope == "session":
+        if key in S.session_contexts:
+            S.session_contexts[key] = reorder_list(S.session_contexts[key], ids)
+    elif scope == "global":
+        S.contexts["global"] = reorder_list(S.contexts.get("global", []), ids)
+        save_contexts(S.contexts)
+    else:
+        projects = S.contexts.setdefault("projects", {})
+        if npath in projects:
+            projects[npath] = reorder_list(projects[npath], ids)
+        save_contexts(S.contexts)
+    broadcast({"type": "contexts", "global": S.contexts.get("global", []),
+               "projects": S.contexts.get("projects", {}),
+               "sessions": S.session_contexts})
+    return JSONResponse({"ok": True})
+
+
 async def api_send(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
@@ -2727,6 +3005,288 @@ async def api_improve_prompt(request):
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
 
 
+# ── /api/ask — semáforo para limitar chamadas paralelas ───────────────────────
+_ask_semaphore = asyncio.Semaphore(3)
+
+# ── Histórico de conversas one-shot (conversation_id → lista de turnos) ───────
+_ask_conversations: dict = {}   # conv_id → [{"role": "user"|"assistant", "text": str}, ...]
+_ASK_MAX_HISTORY = 20           # máx de turnos por conversa
+
+
+def _ask_parse_params(source: dict) -> dict:
+    """Normaliza e valida os parâmetros comuns de /api/ask e /api/ask/stream."""
+    message = (source.get("message") or "").strip()
+    system  = (source.get("system") or "").strip()
+    path    = (source.get("path") or "").strip()
+    model   = (source.get("model") or "").strip()
+    conv_id = (source.get("conversation_id") or "").strip()[:64]
+    skip_perms   = bool(source.get("dangerously_skip_permissions"))
+    allowed_tools = (source.get("allowed_tools") or "").strip()
+    file_paths_raw = source.get("file_paths") or []
+    if isinstance(file_paths_raw, str):
+        file_paths_raw = [p.strip() for p in file_paths_raw.split(",") if p.strip()]
+
+    try:
+        timeout = min(int(source.get("timeout") or 60), 300)
+    except (ValueError, TypeError):
+        timeout = 60
+
+    errors = []
+    if not message:
+        errors.append("message obrigatório")
+    elif len(message) > 20000:
+        errors.append("message muito longa (máx 20000 chars)")
+    if len(system) > 8000:
+        errors.append("system muito longo (máx 8000 chars)")
+
+    return {
+        "message": message,
+        "system": system,
+        "path": path,
+        "model": model,
+        "conv_id": conv_id,
+        "skip_perms": skip_perms,
+        "allowed_tools": allowed_tools,
+        "file_paths_raw": file_paths_raw,
+        "timeout": timeout,
+        "errors": errors,
+    }
+
+
+def _ask_build_prompt(params: dict) -> str:
+    """Monta o prompt final com histórico, system prompt, arquivos e mensagem."""
+    system      = params["system"]
+    message     = params["message"]
+    conv_id     = params["conv_id"]
+    file_paths_raw = params["file_paths_raw"]
+
+    parts = []
+
+    # System prompt
+    if system:
+        parts.append(f"[SYSTEM]\n{system}\n[/SYSTEM]")
+
+    # Histórico da conversa
+    history = _ask_conversations.get(conv_id, []) if conv_id else []
+    if history:
+        parts.append("[HISTÓRICO DA CONVERSA]")
+        for turn in history:
+            role = "Usuário" if turn["role"] == "user" else "Assistente"
+            parts.append(f"{role}: {turn['text']}")
+        parts.append("[FIM DO HISTÓRICO]")
+
+    # Arquivos injetados
+    injected = []
+    for fp in file_paths_raw:
+        if os.path.isfile(fp):
+            try:
+                with open(fp, "r", encoding="utf-8", errors="replace") as fh:
+                    content = fh.read(50000)  # máx 50 KB por arquivo
+                injected.append(f"--- {os.path.basename(fp)} ---\n{content}\n--- fim ---")
+            except Exception:
+                pass
+    if injected:
+        parts.append("[ARQUIVOS]\n" + "\n\n".join(injected) + "\n[FIM DOS ARQUIVOS]")
+
+    parts.append(message)
+    return "\n\n".join(parts)
+
+
+def _ask_build_cmd(params: dict) -> list:
+    """Monta a lista de argumentos para o subprocess do Claude."""
+    claude_cmd = get_claude_cmd()
+    cmd_args = [claude_cmd, "--print"]
+    if params["model"]:
+        cmd_args += ["--model", params["model"]]
+    if params["skip_perms"]:
+        cmd_args.append("--dangerously-skip-permissions")
+    if params["allowed_tools"]:
+        cmd_args += ["--allowedTools", params["allowed_tools"]]
+    return cmd_args
+
+
+def _ask_save_history(conv_id: str, message: str, response: str):
+    """Salva o turno no histórico da conversa (se conv_id fornecido)."""
+    if not conv_id:
+        return
+    history = _ask_conversations.setdefault(conv_id, [])
+    history.append({"role": "user",      "text": message})
+    history.append({"role": "assistant", "text": response})
+    # Trunca para não crescer indefinidamente
+    if len(history) > _ASK_MAX_HISTORY * 2:
+        _ask_conversations[conv_id] = history[-((_ASK_MAX_HISTORY * 2)):]
+
+
+async def api_ask(request):
+    """One-shot: recebe mensagem, chama `claude --print`, retorna resposta e fecha.
+
+    Aceita POST (body JSON) ou GET (query-string).
+
+    Parâmetros:
+      message                      (str, obrigatório) — mensagem para o Claude
+      system                       (str, opcional)    — system prompt (máx 8000 chars)
+      path                         (str, opcional)    — diretório de trabalho (cwd)
+      timeout                      (int, opcional)    — segundos (padrão 60, máx 300)
+      model                        (str, opcional)    — ex: "claude-opus-4-5"
+      conversation_id              (str, opcional)    — ID para encadear mensagens
+      dangerously_skip_permissions (bool, opcional)   — passa --dangerously-skip-permissions
+      allowed_tools                (str, opcional)    — passa --allowedTools
+      file_paths                   (list|str, opcional) — arquivos a injetar no prompt
+    """
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+
+    # Aceita GET (query-string) ou POST (body JSON)
+    if request.method == "GET":
+        source = dict(request.query_params)
+    else:
+        try:
+            source = await request.json()
+        except Exception:
+            return JSONResponse({"error": "body JSON inválido"}, status_code=400)
+
+    params = _ask_parse_params(source)
+    if params["errors"]:
+        return JSONResponse({"error": "; ".join(params["errors"])}, status_code=400)
+
+    cwd    = params["path"] if params["path"] and os.path.isdir(params["path"]) else None
+    prompt = _ask_build_prompt(params)
+    cmd    = _ask_build_cmd(params)
+
+    t0 = time.monotonic()
+    try:
+        async with _ask_semaphore:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                cwd=cwd,
+            )
+            stdout, stderr = await asyncio.wait_for(
+                proc.communicate(prompt.encode("utf-8")), timeout=params["timeout"]
+            )
+
+        elapsed_ms = round((time.monotonic() - t0) * 1000)
+        response   = stdout.decode("utf-8", errors="replace").strip()
+        stderr_txt = stderr.decode("utf-8", errors="replace").strip()
+
+        if stderr_txt:
+            log.warning("api_ask stderr: %s", stderr_txt[:500])
+
+        if not response:
+            return JSONResponse(
+                {"ok": False, "error": stderr_txt or "Resposta vazia do Claude", "elapsed_ms": elapsed_ms},
+                status_code=500,
+            )
+
+        _ask_save_history(params["conv_id"], params["message"], response)
+
+        result = {"ok": True, "response": response, "elapsed_ms": elapsed_ms}
+        if params["conv_id"]:
+            result["conversation_id"] = params["conv_id"]
+            result["turn"] = len(_ask_conversations.get(params["conv_id"], [])) // 2
+        return JSONResponse(result)
+
+    except asyncio.TimeoutError:
+        elapsed_ms = round((time.monotonic() - t0) * 1000)
+        return JSONResponse(
+            {"ok": False, "error": f"Timeout ({params['timeout']}s)", "elapsed_ms": elapsed_ms},
+            status_code=504,
+        )
+    except Exception as e:
+        log.exception("erro api_ask")
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
+async def api_ask_stream(request):
+    """Streaming SSE de /api/ask — devolve tokens à medida que o Claude responde.
+
+    Mesmos parâmetros de /api/ask.
+    Eventos SSE:
+      data: {"type": "token",  "text": "..."}   — fragmento de texto
+      data: {"type": "done",   "elapsed_ms": N}  — fim da resposta
+      data: {"type": "error",  "error": "..."}   — erro
+    """
+    import json as _json
+
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+
+    if request.method == "GET":
+        source = dict(request.query_params)
+    else:
+        try:
+            source = await request.json()
+        except Exception:
+            return JSONResponse({"error": "body JSON inválido"}, status_code=400)
+
+    params = _ask_parse_params(source)
+    if params["errors"]:
+        return JSONResponse({"error": "; ".join(params["errors"])}, status_code=400)
+
+    cwd    = params["path"] if params["path"] and os.path.isdir(params["path"]) else None
+    prompt = _ask_build_prompt(params)
+    cmd    = _ask_build_cmd(params)
+
+    async def generator():
+        t0 = time.monotonic()
+        collected = []
+        try:
+            async with _ask_semaphore:
+                proc = await asyncio.create_subprocess_exec(
+                    *cmd,
+                    stdin=asyncio.subprocess.PIPE,
+                    stdout=asyncio.subprocess.PIPE,
+                    stderr=asyncio.subprocess.PIPE,
+                    cwd=cwd,
+                )
+                # Envia o prompt e fecha stdin para o Claude começar a processar
+                proc.stdin.write(prompt.encode("utf-8"))
+                await proc.stdin.drain()
+                proc.stdin.close()
+
+                deadline = asyncio.get_event_loop().time() + params["timeout"]
+                while True:
+                    remaining = deadline - asyncio.get_event_loop().time()
+                    if remaining <= 0:
+                        proc.kill()
+                        yield {"data": _json.dumps({"type": "error", "error": f"Timeout ({params['timeout']}s)"})}
+                        return
+                    try:
+                        chunk = await asyncio.wait_for(proc.stdout.read(256), timeout=min(remaining, 5.0))
+                    except asyncio.TimeoutError:
+                        proc.kill()
+                        yield {"data": _json.dumps({"type": "error", "error": f"Timeout ({params['timeout']}s)"})}
+                        return
+                    if not chunk:
+                        break
+                    text = chunk.decode("utf-8", errors="replace")
+                    collected.append(text)
+                    yield {"data": _json.dumps({"type": "token", "text": text})}
+
+                await proc.wait()
+                stderr_txt = (await proc.stderr.read()).decode("utf-8", errors="replace").strip()
+                if stderr_txt:
+                    log.warning("api_ask_stream stderr: %s", stderr_txt[:500])
+
+        except Exception as e:
+            log.exception("erro api_ask_stream")
+            yield {"data": _json.dumps({"type": "error", "error": str(e)})}
+            return
+
+        full_response = "".join(collected).strip()
+        _ask_save_history(params["conv_id"], params["message"], full_response)
+        elapsed_ms = round((time.monotonic() - t0) * 1000)
+        done_payload = {"type": "done", "elapsed_ms": elapsed_ms}
+        if params["conv_id"]:
+            done_payload["conversation_id"] = params["conv_id"]
+            done_payload["turn"] = len(_ask_conversations.get(params["conv_id"], [])) // 2
+        yield {"data": _json.dumps(done_payload)}
+
+    return EventSourceResponse(generator())
+
+
 async def api_usage(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
@@ -2842,7 +3402,9 @@ async def api_events(request):
                                            "groups": S.groups,
                                            "tags": S.tags,
                                            "ts_ip": TS_IP,
-                                           "lan_ip": LAN_IP})
+                                           "lan_ip": LAN_IP,
+                                           "contexts": S.contexts,
+                                           "session_contexts": S.session_contexts})
             except Exception as _hello_err:
                 log.exception("api_events: erro ao montar hello — enviando hello vazio")
                 hello_payload = json.dumps({"type": "hello", "tabs": [],
@@ -2860,6 +3422,7 @@ async def api_events(request):
                                            "tags": S.tags,
                                            "ts_ip": TS_IP,
                                            "lan_ip": LAN_IP,
+                                           "contexts": S.contexts,
                                            "error": str(_hello_err)})
             yield {"data": hello_payload}
             # Reenvia permissoes que ficaram pendentes (ex.: o celular estava
@@ -3876,7 +4439,11 @@ async def api_download_path(request):
     if not any(real_str.startswith(os.path.normcase(os.path.realpath(r)) + os.sep)
                or real_str == os.path.normcase(os.path.realpath(r))
                for r in allowed_roots):
-        return JSONResponse({"error": "acesso negado"}, status_code=403)
+        readable = [str(_Path(r).resolve()) for r in allowed_roots]
+        return JSONResponse({
+            "error": "acesso negado — o arquivo deve estar em uma pasta permitida",
+            "allowed_roots": readable,
+        }, status_code=403)
     if not target.is_file():
         return JSONResponse({"error": "arquivo nao encontrado"}, status_code=404)
     return FileResponse(
@@ -3884,6 +4451,47 @@ async def api_download_path(request):
         filename=target.name,
         headers={"Content-Disposition": f'attachment; filename="{target.name}"'},
     )
+
+
+async def api_download_path_zip(request):
+    """Empacota múltiplos arquivos absolutos em um ZIP e serve para download."""
+    import zipfile, io
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    from pathlib import Path as _Path
+    # Aceita lista de paths via query-string: ?paths=<p1>&paths=<p2>&...
+    paths_raw = request.query_params.getlist("paths")
+    if not paths_raw:
+        return JSONResponse({"error": "nenhum caminho fornecido"}, status_code=400)
+    allowed_roots = list(PROJECT_FOLDERS) + list(SCAN_ROOTS)
+    buf = io.BytesIO()
+    added = 0
+    skipped = []
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        for p_str in paths_raw:
+            p_str = p_str.strip()
+            if not p_str:
+                continue
+            target = _Path(p_str)
+            if not target.is_absolute():
+                skipped.append(p_str); continue
+            target = target.resolve()
+            real_str = os.path.normcase(str(target))
+            allowed = any(
+                real_str.startswith(os.path.normcase(os.path.realpath(r)) + os.sep)
+                or real_str == os.path.normcase(os.path.realpath(r))
+                for r in allowed_roots
+            )
+            if not allowed or not target.is_file():
+                skipped.append(p_str); continue
+            zf.write(str(target), target.name)
+            added += 1
+    if added == 0:
+        return JSONResponse({"error": "nenhum arquivo valido encontrado", "skipped": skipped}, status_code=404)
+    buf.seek(0)
+    from starlette.responses import StreamingResponse
+    headers = {"Content-Disposition": 'attachment; filename="arquivos.zip"'}
+    return StreamingResponse(buf, media_type="application/zip", headers=headers)
 
 
 async def api_open_vscode(request):
@@ -4247,6 +4855,10 @@ routes = [
     Route("/api/term/history", api_term_history_post, methods=["POST"]),
     Route("/api/project-notes", api_project_notes_get, methods=["GET"]),
     Route("/api/project-notes", api_project_notes_set, methods=["POST"]),
+    Route("/api/contexts", api_contexts_get, methods=["GET"]),
+    Route("/api/contexts", api_contexts_set, methods=["POST"]),
+    Route("/api/contexts/delete", api_contexts_delete, methods=["POST"]),
+    Route("/api/contexts/reorder", api_contexts_reorder, methods=["POST"]),
     Route("/api/upload", api_upload, methods=["POST"]),
     Route("/api/fetch_url", api_fetch_url, methods=["POST"]),
     Route("/api/transcribe", api_transcribe, methods=["POST"]),
@@ -4263,6 +4875,8 @@ routes = [
     Route("/api/usage_plan", api_usage_plan),
     Route("/api/shutdown", api_shutdown, methods=["POST"]),
     Route("/api/improve_prompt", api_improve_prompt, methods=["POST"]),
+    Route("/api/ask",            api_ask,            methods=["GET", "POST"]),
+    Route("/api/ask/stream",     api_ask_stream,     methods=["GET", "POST"]),
     Route("/api/restart", api_restart, methods=["POST"]),
     Route("/api/events", api_events),
     Route("/api/config", api_config_get, methods=["GET"]),
@@ -4293,6 +4907,7 @@ routes = [
     Route("/api/export", api_export),
     Route("/api/download", api_download),
     Route("/api/download_path", api_download_path),
+    Route("/api/download_path_zip", api_download_path_zip),
     Route("/api/open_vscode", api_open_vscode),
     Route("/api/save_state", api_save_state, methods=["POST"]),
     Route("/api/last_saved", api_last_saved, methods=["GET"]),

@@ -785,7 +785,7 @@ export default function ChatScreen({ active }) {
         return !_hasUser && _hint ? (
           <div className="first-msg-hint">
             <span>💬 Esta conversa começou com:</span>
-            <em>"{_hint}"</em>
+            <em>&quot;{_hint}&quot;</em>
           </div>
         ) : null
       })()}

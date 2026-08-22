@@ -654,14 +654,24 @@ export default function Sidebar() {
             )}
 
             {/* Lista de grupos */}
-            {tabGroupOrder.filter(gid => tabGroups[gid]).map(gid => {
+            {(() => {
+              const tabMatchesQuery = (key, query) => {
+                if (!query) return true
+                const tab = tabs[key]
+                if (!tab) return false
+                if ((tab.name || '').toLowerCase().includes(query)) return true
+                return (tab.items || []).some(item =>
+                  typeof item.text === 'string' && item.text.toLowerCase().includes(query)
+                )
+              }
+              return tabGroupOrder.filter(gid => tabGroups[gid]).map(gid => {
               const group = tabGroups[gid]
               const groupKeys = tabOrder.filter(k => tabGroupAssign[k] === gid)
               const query = search.toLowerCase()
-              const groupMatchesSearch = !query || group.name.toLowerCase().includes(query) || groupKeys.some(k => (tabs[k]?.name || '').toLowerCase().includes(query))
+              const groupMatchesSearch = !query || group.name.toLowerCase().includes(query) || groupKeys.some(k => tabMatchesQuery(k, query))
               if (!groupMatchesSearch) return null
               const filteredGroupKeys = query
-                ? groupKeys.filter(k => (tabs[k]?.name || '').toLowerCase().includes(query) || group.name.toLowerCase().includes(query))
+                ? groupKeys.filter(k => tabMatchesQuery(k, query) || group.name.toLowerCase().includes(query))
                 : groupKeys
               const isCollapsed = collapsedGroups.includes(gid)
               const isDraggingOver = dragOverGroupId === gid && dragGroupId !== gid
@@ -778,7 +788,8 @@ export default function Sidebar() {
                   {!isCollapsed && filteredGroupKeys.map(key => renderTab(key, { indented: true, groupColor: group.color }))}
                 </div>
               )
-            })}
+            })
+            })()}
 
             {tabGroupOrder.filter(gid => tabGroups[gid]).length === 0 && !creatingGroup && (
               <div style={{ padding: '4px 8px 6px', fontSize: 11, color: 'rgb(63 63 70)', fontStyle: 'italic' }}>
@@ -790,10 +801,19 @@ export default function Sidebar() {
           {/* ── Abas sem grupo ─────────────────────────────────────── */}
           {(() => {
             const query = search.toLowerCase()
+            const tabMatchesQuery = (key) => {
+              if (!query) return true
+              const tab = tabs[key]
+              if (!tab) return false
+              if ((tab.name || '').toLowerCase().includes(query)) return true
+              return (tab.items || []).some(item =>
+                typeof item.text === 'string' && item.text.toLowerCase().includes(query)
+              )
+            }
             const ungroupedKeys = tabOrder.filter(k => {
               const gid = tabGroupAssign[k]
               if (gid && tabGroups[gid]) return false
-              if (query && !(tabs[k]?.name || '').toLowerCase().includes(query)) return false
+              if (query && !tabMatchesQuery(k)) return false
               return true
             })
             if (ungroupedKeys.length === 0) return null

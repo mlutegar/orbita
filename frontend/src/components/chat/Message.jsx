@@ -294,6 +294,159 @@ function extractMentionedFiles(text) {
   return results
 }
 
+// ── Detecta caminhos absolutos (Windows/Unix) em texto livre ────────────────
+// Remove blocos de código (``` ... ```) para não detectar exemplos como arquivos reais
+function stripCodeBlocks(text) {
+  // Remove blocos cercados (```...```) e código inline (`...`)
+  return text
+    .replace(/```[\s\S]*?```/g, '')
+    .replace(/`[^`\n]+`/g, '')
+}
+
+// Windows: C:\foo\bar  ou  C:/foo/bar  (com ou sem extensão)
+const WIN_PATH_RE = /[A-Za-z]:[/\\](?:[^\s"'<>\n]+[/\\])*[^\s"'<>\n]+/g
+// Unix: qualquer caminho absoluto com ao menos um nível + extensão ou subpasta conhecida
+const UNIX_PATH_RE = /\/(?:home|Users|var|etc|opt|tmp|srv|mnt|workspace|app|data|projects?|code|src)[^\s"'<>\n]*/g
+
+// Extensões que confirmam que é um arquivo (não apenas um diretório)
+const FILE_EXT_RE = /\.\w{1,6}$/
+
+function extractAbsolutePaths(text) {
+  if (!text) return []
+  const stripped = stripCodeBlocks(text)
+  const seen = new Set()
+  const results = []
+  function add(p) {
+    const clean = p.replace(/[.,):;'"]+$/, '')  // remove pontuação final
+    if (!clean || seen.has(clean)) return
+    // Só inclui se parece ter extensão de arquivo ou barra final indicando pasta
+    // (Windows paths sem extensão também são válidos — ex: C:\Users\mlute\relatorio)
+    seen.add(clean)
+    results.push(clean)
+  }
+  WIN_PATH_RE.lastIndex = 0
+  let m
+  while ((m = WIN_PATH_RE.exec(stripped)) !== null) add(m[0])
+  UNIX_PATH_RE.lastIndex = 0
+  while ((m = UNIX_PATH_RE.exec(stripped)) !== null) {
+    // Unix: só inclui se tem extensão de arquivo (evita /home/user em branco)
+    if (FILE_EXT_RE.test(m[0].replace(/[.,):;'"]+$/, ''))) add(m[0])
+  }
+  return results
+}
+
+// ── Botões de ação para caminhos absolutos detectados no chat ────────────────
+function AbsPathDownloadBtn({ filePath, tabKey }) {
+  const { dispatch } = useApp()
+  const { invoke } = useUiActions()
+  const [openingVsc, setOpeningVsc] = useState(false)
+
+  const fileName = filePath.replace(/\\/g, '/').split('/').pop()
+  // Pasta pai do arquivo
+  const parentDir = filePath.includes('\\')
+    ? filePath.substring(0, filePath.lastIndexOf('\\'))
+    : filePath.substring(0, filePath.lastIndexOf('/'))
+
+  function handleDownload(e) {
+    e.stopPropagation()
+    dispatch({ type: 'SET_DOWNLOAD_PATH', path: filePath })
+    dispatch({ type: 'SET_SCREEN', screen: 'file_download' })
+  }
+
+  function handlePreview(e) {
+    e.stopPropagation()
+    invoke('openFilePreview', filePath, tabKey || '', fileName)
+  }
+
+  async function handleOpenFolder(e) {
+    e.stopPropagation()
+    setOpeningVsc(true)
+    try {
+      await apiFetch(`/api/open_vscode?path=${encodeURIComponent(parentDir)}`)
+    } catch {}
+    finally { setOpeningVsc(false) }
+  }
+
+  return (
+    <span
+      className="abs-path-download"
+      style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', margin: '2px 0' }}
+    >
+      <code style={{ fontSize: 12, wordBreak: 'break-all', flex: 1, minWidth: 0 }}>{filePath}</code>
+      <span style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
+        <button
+          onClick={handlePreview}
+          title="Visualizar arquivo"
+          style={btnStyle('var(--muted, #888)')}
+        >👁</button>
+        <button
+          onClick={handleDownload}
+          title={`Baixar "${fileName}" no celular`}
+          style={btnStyle('var(--blue, #3b82f6)')}
+        >📥 baixar</button>
+        <button
+          onClick={handleOpenFolder}
+          title="Abrir pasta no VS Code"
+          disabled={openingVsc}
+          style={btnStyle('var(--muted, #555)', openingVsc)}
+        >⎈</button>
+      </span>
+    </span>
+  )
+}
+
+function btnStyle(bg, disabled = false) {
+  return {
+    background: bg, border: 'none', borderRadius: 6,
+    color: '#fff', cursor: disabled ? 'default' : 'pointer',
+    fontSize: 11, fontWeight: 600, padding: '2px 7px',
+    whiteSpace: 'nowrap', opacity: disabled ? 0.5 : 1,
+  }
+}
+
+// Botão para baixar todos os caminhos de uma mensagem como ZIP
+function DownloadAllBtn({ paths }) {
+  const { dispatch } = useApp()
+  const [busy, setBusy] = useState(false)
+
+  async function handleDownloadAll(e) {
+    e.stopPropagation()
+    setBusy(true)
+    try {
+      const qs = paths.map(p => `paths=${encodeURIComponent(p)}`).join('&')
+      const res = await fetch(`/api/download_path_zip?${qs}&t=${T}`)
+      if (!res.ok) {
+        let msg = `Erro ${res.status}`
+        try { const d = await res.json(); msg = d.error || msg } catch {}
+        dispatch({ type: 'SET_FLASH', flash: { text: `✗ ${msg}`, kind: 'err' } })
+        return
+      }
+      const blob = await res.blob()
+      const a = document.createElement('a')
+      a.href = URL.createObjectURL(blob)
+      a.download = 'arquivos.zip'
+      document.body.appendChild(a); a.click(); document.body.removeChild(a)
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000)
+      dispatch({ type: 'SET_FLASH', flash: { text: `✓ arquivos.zip baixado`, kind: 'ok' } })
+    } catch (e) {
+      dispatch({ type: 'SET_FLASH', flash: { text: `✗ ${e.message}`, kind: 'err' } })
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <button
+      onClick={handleDownloadAll}
+      disabled={busy}
+      title="Baixar todos como ZIP"
+      style={{ ...btnStyle('var(--blue, #3b82f6)', busy), marginTop: 4, fontSize: 12, padding: '4px 10px' }}
+    >
+      {busy ? '⏳ Compactando…' : `📦 Baixar todos (${paths.length}) como ZIP`}
+    </button>
+  )
+}
+
 const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreaming }, ref) {
   const [copyState, setCopyState] = useState('📋')
   const [expanded, setExpanded] = useState(false)
@@ -440,6 +593,7 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
 
     case MSG_TYPE.ASSISTANT: {
       const mentionedFiles = extractMentionedFiles(item.text)
+      const absPaths = extractAbsolutePaths(item.text)
       const COLLAPSE_LIMIT = 1200
       const isLong = (item.text || '').length > COLLAPSE_LIMIT
       const showFull = !isLong || expanded
@@ -493,6 +647,15 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
               {mentionedFiles.map(path => (
                 <FileActions key={path} filePath={path} tabKey={tabKey} toolName="Write" />
               ))}
+            </div>
+          )}
+
+          {absPaths.length > 0 && (
+            <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 4 }}>
+              {absPaths.map(p => (
+                <AbsPathDownloadBtn key={p} filePath={p} tabKey={tabKey} />
+              ))}
+              {absPaths.length > 1 && <DownloadAllBtn paths={absPaths} />}
             </div>
           )}
 

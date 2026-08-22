@@ -7,6 +7,7 @@ import { copyToClipboard } from '../utils/clipboard'
 import useSwipeClose from '../hooks/useSwipeClose'
 import useTabActions from '../hooks/useTabActions'
 import { PanelLeft, Plus, X, Search } from 'lucide-react'
+import ContextModal from './ContextModal'
 
 // Mapeia tag/busy → cor do dot de status no novo design
 function resolveTabDot(tb, tag, isActive, hasDraft) {
@@ -89,8 +90,10 @@ export default function TabBar() {
     // eslint-disable-next-line no-unused-vars
     collapsedGroups = [],
     tabTags = {}, tagFilters = {}, recentlyClosed = [], focusMode = false,
+    contexts = { global: [], projects: {} },
   } = state
   const [newTabSheetOpen, setNewTabSheetOpen] = useState(false)
+  const [contextModalKey, setContextModalKey] = useState(null) // abre ContextModal para esta aba
   const [overflowOpen, setOverflowOpen] = useState(false)
   const [overflowSearch, setOverflowSearch] = useState('')
   const overflowRef = useRef(null)
@@ -151,7 +154,8 @@ export default function TabBar() {
       { icon: '✏️', label: 'Renomear aba', onClick: () => { startRename(k); close() } },
       { icon: '⧉', label: 'Duplicar aba', onClick: () => { duplicateTab(k); close() } },
       { icon: '📤', label: 'Exportar (.md)', href: exportUrl(k) },
-      { icon: '🧹', label: 'Limpar mensagens', warn: true, sepBefore: true, onClick: () => { close(); clearTab(k) } },
+      { icon: '📌', label: 'Gerenciar contextos', sepBefore: true, onClick: () => { close(); setContextModalKey(k) } },
+      { icon: '🧹', label: 'Limpar mensagens', warn: true, onClick: () => { close(); clearTab(k) } },
       { icon: '✕', label: 'Fechar aba', danger: true, onClick: () => { close(); closeTab(k) } },
     ]
   }
@@ -612,6 +616,15 @@ export default function TabBar() {
     const hasRemoteDraft = !isActive && !!tabServerDrafts?.[k]
     const tabCost = (usageData.tab_usd || {})[k]
     const isOld = !isActive && tabIsOld(k)
+    // Verifica se há contextos ativos para esta aba (global, projeto ou sessão)
+    const hasGlobalCtx = (contexts.global || []).some(c => c.enabled)
+    const tabPathNorm = (tb.path || '').toLowerCase().replace(/\//g, '\\')
+    const projectCtxList = Object.entries(contexts.projects || {}).find(([np]) =>
+      np.toLowerCase() === tabPathNorm
+    )
+    const hasProjectCtx = projectCtxList ? projectCtxList[1].some(c => c.enabled) : false
+    const hasSessionCtx = ((contexts.sessions || {})[k] || []).some(c => c.enabled)
+    const hasActiveContexts = hasGlobalCtx || hasProjectCtx || hasSessionCtx
 
     // Prefixo de emoji para badges de estado (manter para a lógica de exibição)
     let pre = ''
@@ -691,6 +704,9 @@ export default function TabBar() {
               )}
               {tb.termRunning && (
                 <span className="tab-term-dot" title="Terminal rodando"> ●</span>
+              )}
+              {hasActiveContexts && (
+                <span className="tab-ctx-dot" title="Contextos fixos ativos"> 📌</span>
               )}
             </span>
             {/* Badge de custo da sessão */}
@@ -1339,6 +1355,14 @@ export default function TabBar() {
       {renderCtxMenu()}
       {renderActionSheet()}
       {renderTagSuggest()}
+
+      {/* Modal de contextos fixos */}
+      {contextModalKey && (
+        <ContextModal
+          tabKey={contextModalKey}
+          onClose={() => setContextModalKey(null)}
+        />
+      )}
     </div>
   )
 }
