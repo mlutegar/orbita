@@ -100,3 +100,42 @@ export function apiFetch(path, opts = {}) {
 export function formatCost(value) {
   return '$' + Number(value || 0).toFixed(4)
 }
+
+/**
+ * Rotas da API — fonte única de verdade.
+ * Evita strings mágicas espalhadas pelo código e facilita renomear endpoints.
+ */
+export const ROUTES = {
+  // Chat
+  send:          '/api/send',
+  interrupt:     '/api/interrupt',
+  clearChat:     '/api/clear',
+  export:        '/api/export',
+  plan:          '/api/plan',
+  // Sessões / histórico
+  sessionList:   '/api/sessions',
+  sessionLoad:   '/api/session/load',
+  sessionDelete: '/api/session/delete',
+  promptHistory: '/api/prompt-history',
+  // Terminal
+  termRun:       '/api/term/run',
+  termKill:      '/api/term/kill',
+  termOutput:    '/api/term/output',
+  termHistory:   '/api/term/history',
+  termPushHist:  '/api/term/history/push',
+  // Projeto
+  projectNotes:  '/api/project-notes',
+  projectPorts:  '/api/project-ports',
+  // Sistema
+  ports:         '/api/ports',
+  portKill:      '/api/port/kill',
+  usage:         '/api/usage',
+  config:        '/api/config',
+  files:         '/api/files',
+  fileDownload:  '/api/file-download',
+  // Pipeline
+  pipelineRun:   '/api/pipeline/run',
+  pipelineStop:  '/api/pipeline/stop',
+  pipelineStatus:'/api/pipeline/status',
+}
+

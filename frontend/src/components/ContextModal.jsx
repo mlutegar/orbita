@@ -117,8 +117,14 @@ export default function ContextModal({ tabKey, onClose }) {
         })
         cancelForm()
       }
-    } catch (e) { console.error(e) }
-    finally { setSaving(false) }
+    } catch (e) {
+      console.error(e)
+      dispatch({ type: 'SET_FLASH', flash: { text: '❌ Erro ao salvar contexto.', kind: 'err', duration: 4000 } })
+    } finally { setSaving(false) }
+  }
+
+  function flashErr(text) {
+    dispatch({ type: 'SET_FLASH', flash: { text, kind: 'err', duration: 4000 } })
   }
 
   // ── Toggle on/off ─────────────────────────────────────────────────────────
@@ -131,7 +137,11 @@ export default function ContextModal({ tabKey, onClose }) {
         method: 'POST',
         body: JSON.stringify({ scope: activeTab, path: tabPath, key: tabKey, ...updated }),
       })
-    } catch (e) { console.error(e) }
+    } catch (e) {
+      console.error(e)
+      setList(prev => prev.map(c => c.id === item.id ? item : c))
+      flashErr('❌ Erro ao atualizar contexto.')
+    }
   }
 
   // ── Excluir ───────────────────────────────────────────────────────────────
@@ -144,7 +154,11 @@ export default function ContextModal({ tabKey, onClose }) {
         method: 'POST',
         body: JSON.stringify({ scope: activeTab, path: tabPath, key: tabKey, id: item.id }),
       })
-    } catch (e) { console.error(e) }
+    } catch (e) {
+      console.error(e)
+      setList(prev => [...prev, item].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)))
+      flashErr('❌ Erro ao excluir contexto.')
+    }
   }
 
   // ── Reordenar (mover ↑ / ↓) ──────────────────────────────────────────────
@@ -161,7 +175,10 @@ export default function ContextModal({ tabKey, onClose }) {
         method: 'POST',
         body: JSON.stringify({ scope: activeTab, path: tabPath, key: tabKey, ids: newList.map(c => c.id) }),
       })
-    } catch (e) { console.error(e) }
+    } catch (e) {
+      console.error(e)
+      flashErr('❌ Erro ao reordenar contextos.')
+    }
   }
 
   // ── Exportar ──────────────────────────────────────────────────────────────

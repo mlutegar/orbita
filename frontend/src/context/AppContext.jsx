@@ -1020,6 +1020,41 @@ function _reducer(state, action) {
           return { ...newState, tabServerDrafts }
         }
 
+        case 'agent_start': {
+          // Cria entrada visual do agente em items + registro em tab.agents
+          const agentItem = { type: 'agent_block', agent_id: m.agent_id, label: m.label }
+          const items = [...existingTab.items, agentItem]
+          const agents = {
+            ...(existingTab.agents || {}),
+            [m.agent_id]: { label: m.label, status: 'running', items: [] },
+          }
+          newTabs[key] = { ...existingTab, items, agents }
+          return { ...newState, tabs: newTabs }
+        }
+
+        case 'agent_tool':
+        case 'agent_text': {
+          const agId = m.agent_id
+          const prevAgents = existingTab.agents || {}
+          const prevAgent = prevAgents[agId]
+          if (!prevAgent) return state
+          const agentItems = [...prevAgent.items, m]
+          const agents = { ...prevAgents, [agId]: { ...prevAgent, items: agentItems } }
+          newTabs[key] = { ...existingTab, agents }
+          return { ...newState, tabs: newTabs }
+        }
+
+        case 'agent_done': {
+          const agId = m.agent_id
+          const prevAgents = existingTab.agents || {}
+          const prevAgent = prevAgents[agId]
+          if (!prevAgent) return state
+          const status = m.error ? 'error' : 'done'
+          const agents = { ...prevAgents, [agId]: { ...prevAgent, status, error: m.error || null } }
+          newTabs[key] = { ...existingTab, agents }
+          return { ...newState, tabs: newTabs }
+        }
+
         default: {
           const items = [...existingTab.items, m]
           let unread = existingTab.unread
@@ -1052,8 +1087,8 @@ function _reducer(state, action) {
               const norm = m.file_path.replace(/\\/g, '/')
               const fileName = norm.split('/').pop()
               const isPlan = /\/\.claude\/plans\//i.test(norm)
-              const exists = sessionFiles.some(f => f.path === m.file_path)
-              if (!exists) sessionFiles = [...sessionFiles, { name: fileName, path: m.file_path, tool: m.name, isPlan }]
+              const exists = sessionFiles.some(f => f.path === norm)
+              if (!exists) sessionFiles = [...sessionFiles, { name: fileName, path: norm, tool: m.name, isPlan }]
               // Editou/criou arquivo de código (fora de .claude/plans) → sugere
               // avançar o status para "Implementando".
               if (!isPlan && /^(Edit|Write|MultiEdit|NotebookEdit)$/i.test(m.name || '')) {

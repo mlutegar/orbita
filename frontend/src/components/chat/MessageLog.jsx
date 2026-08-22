@@ -1,6 +1,11 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo, forwardRef, useImperativeHandle } from 'react'
 import { useApp } from '../../context/AppContext'
 import Message from './Message'
+import AgentBlock from './AgentBlock'
+
+// Quantidade de grupos renderizados inicialmente em conversas longas.
+// O usuário pode carregar mais clicando no botão no topo.
+const PAGE_SIZE = 80
 
 // ── Grupo colapsável de mensagens de ferramenta ──────────────────────────────
 function ToolGroup({ entries, tabKey }) {
@@ -63,6 +68,13 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
     let toolBatch = null
     let prevType = null
     items.forEach((item, i) => {
+      if (item.type === 'agent_block') {
+        // Blocos de agente sempre quebram o grupo de tools e ficam sozinhos
+        toolBatch = null
+        groups.push({ type: 'agent_block', item, index: i })
+        prevType = 'agent_block'
+        return
+      }
       const isTool = item.type === 'tool' || item.type === 'result_out'
       if (isTool) {
         if (!toolBatch) {
@@ -88,6 +100,15 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
     }
     return -1
   }, [items])
+
+  // Paginação: quantos grupos exibir (do final para o início)
+  // Começa mostrando os últimos PAGE_SIZE grupos; cresce conforme o usuário pede mais.
+  const [visibleCount, setVisibleCount] = useState(PAGE_SIZE)
+  const hiddenCount = Math.max(0, groupedItems.length - visibleCount)
+  const visibleGroups = hiddenCount > 0 ? groupedItems.slice(hiddenCount) : groupedItems
+
+  // Resetar paginação ao trocar de aba (sempre começa do fundo)
+  useEffect(() => { setVisibleCount(PAGE_SIZE) }, [activeKey])
 
   // Índice de navegação corrente (-1 = no fundo, sem mensagem selecionada)
   const [navIndex, setNavIndex] = useState(-1)
@@ -223,7 +244,27 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
             </div>
           )}
 
-          {groupedItems.map((g, gi) => {
+          {/* Botão "carregar mais" — aparece quando há mensagens ocultas no topo */}
+          {hiddenCount > 0 && (
+            <button
+              onClick={() => setVisibleCount(c => c + PAGE_SIZE)}
+              style={{
+                alignSelf: 'center', background: 'transparent',
+                border: '1px solid var(--border)', borderRadius: 20,
+                color: 'var(--fg-muted, #71717a)', cursor: 'pointer',
+                fontSize: 12, padding: '5px 16px',
+              }}
+            >
+              ↑ Carregar {Math.min(PAGE_SIZE, hiddenCount)} mensagens mais antigas ({hiddenCount} ocultas)
+            </button>
+          )}
+
+          {visibleGroups.map((g) => {
+            if (g.type === 'agent_block') {
+              return (
+                <AgentBlock key={`ab-${g.index}`} agentId={g.item.agent_id} tabKey={activeKey} />
+              )
+            }
             if (g.type === 'tool_group') {
               if (g.entries.length <= 1) {
                 const { item, index } = g.entries[0]

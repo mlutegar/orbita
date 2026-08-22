@@ -3251,6 +3251,12 @@ a.menu-item {
   gap: 8px;
   max-height: 40vh;
   overflow-y: auto;
+  /* Indicador de scroll: sombra aparece só quando há conteúdo além da borda */
+  background:
+    linear-gradient(var(--card) 30%, transparent) top    / 100% 16px no-repeat local,
+    linear-gradient(transparent, var(--card) 70%) bottom / 100% 16px no-repeat local,
+    linear-gradient(rgba(255,255,255,.05), transparent)  top    / 100% 16px no-repeat scroll,
+    linear-gradient(transparent, rgba(255,255,255,.05))  bottom / 100% 16px no-repeat scroll;
 }
 .term-notes {
   font-size: 12.5px;
@@ -4694,3 +4700,124 @@ a.menu-item {
 }
 .ctx-modal-btn-io:hover:not(:disabled) { background: rgb(63 63 70); color: rgb(228 228 231); }
 .ctx-modal-btn-io:disabled { opacity: 0.4; cursor: default; }
+
+/* ── AgentBlock — FleetView no chat ─────────────────────────────────────── */
+.agent-block {
+  border-left: 3px solid rgb(99 102 241);
+  border-radius: 10px;
+  background: rgb(24 24 27);
+  overflow: hidden;
+  transition: border-color 0.2s;
+}
+.agent-block--done  { border-color: rgb(34 197 94); }
+.agent-block--error { border-color: rgb(239 68 68); }
+
+.agent-block-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 10px 14px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  color: rgb(212 212 216);
+  font-size: 0.85rem;
+  text-align: left;
+  transition: background 0.15s;
+}
+.agent-block-header:hover { background: rgb(39 39 42); }
+
+.agent-block-label {
+  flex: 1;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agent-block-count {
+  font-size: 0.75rem;
+  color: rgb(113 113 122);
+}
+.agent-block-chevron {
+  font-size: 0.7rem;
+  color: rgb(113 113 122);
+  flex-shrink: 0;
+}
+
+/* Spinner animado para agente rodando */
+@keyframes agent-spin {
+  to { transform: rotate(360deg); }
+}
+.agent-spinner {
+  display: inline-block;
+  width: 13px;
+  height: 13px;
+  border: 2px solid rgb(99 102 241 / 0.3);
+  border-top-color: rgb(99 102 241);
+  border-radius: 50%;
+  animation: agent-spin 0.75s linear infinite;
+  flex-shrink: 0;
+}
+.agent-status-icon {
+  font-size: 0.85rem;
+  flex-shrink: 0;
+}
+.agent-status-icon.done  { color: rgb(34 197 94); }
+.agent-status-icon.error { color: rgb(239 68 68); }
+
+/* Corpo expandido */
+.agent-block-body {
+  padding: 4px 14px 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  border-top: 1px solid rgb(39 39 42);
+}
+
+/* Itens dentro do agente */
+.agent-item {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: rgb(161 161 170);
+  padding: 3px 0;
+}
+.agent-item.tool .agent-item-name {
+  color: rgb(167 139 250);
+  font-weight: 500;
+  flex-shrink: 0;
+}
+.agent-item.tool .agent-item-summary {
+  color: rgb(113 113 122);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.agent-item.text .agent-item-text {
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: rgb(212 212 216);
+}
+.agent-item-icon { flex-shrink: 0; }
+.agent-expand-btn {
+  background: none;
+  border: none;
+  color: rgb(113 113 122);
+  cursor: pointer;
+  font-size: 0.7rem;
+  padding: 0 4px;
+  flex-shrink: 0;
+}
+.agent-item-empty {
+  font-size: 0.78rem;
+  color: rgb(113 113 122);
+  font-style: italic;
+  padding: 4px 0;
+}
+.agent-item.error-msg {
+  color: rgb(248 113 113);
+  font-size: 0.78rem;
+}
+

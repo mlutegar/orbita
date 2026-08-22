@@ -21,10 +21,16 @@ export default function useKeyboardShortcuts() {
       const k = e.key.toLowerCase()
       const activeKey = state.activeKey
 
-      // ── Esc → interromper (sem modificador) ────────────────────────────
-      // (o menu, quando aberto, trata o Esc por conta própria — não interrompe)
+      // ── Esc: prioridade em cascata ────────────────────────────────────
+      // 1º fecha o menu/painel aberto; só chega ao interrupt se nada estiver aberto.
       if (e.key === 'Escape') {
-        if (state.menuOpen) return
+        if (state.menuOpen) return // GlobalMenu trata por conta própria
+        if (state.promptHistoryOpen) {
+          e.preventDefault()
+          dispatch({ type: 'SET_PROMPT_HISTORY', open: false })
+          return
+        }
+        // TerminalScreen trata infoOpen em capture — se chegou aqui, pode interromper
         if (activeKey && state.tabs[activeKey]?.busy) {
           e.preventDefault()
           api('/api/interrupt', { key: activeKey }).catch(() => {})

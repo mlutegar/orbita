@@ -328,6 +328,7 @@ export default function ChatScreen({ active }) {
       dispatch({ type: 'SET_GEMINI_MODEL', model })
     } catch (e) {
       console.error('Erro ao trocar modelo', e)
+      dispatch({ type: 'SET_FLASH', flash: { text: '❌ Erro ao trocar modelo. Tente novamente.', kind: 'err', duration: 4000 } })
     } finally {
       setSwitchingModel(false)
     }

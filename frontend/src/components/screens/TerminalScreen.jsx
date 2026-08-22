@@ -4,6 +4,8 @@ import { api, apiFetch } from '../../api'
 import { haptic } from '../../utils/haptics'
 import { parseAnsi } from '../../utils/ansi'
 import { copyToClipboard } from '../../utils/clipboard'
+import useLocalStorage from '../../hooks/useLocalStorage'
+import ShortcutGroup from '../terminal/ShortcutGroup'
 
 const GLOBAL_KEY = '__global__'
 
@@ -58,12 +60,7 @@ export default function TerminalScreen({ active }) {
   // ── Busca, cópia, timestamps ─────────────────────────────────────────────
   const [showSearch, setShowSearch] = useState(false)
   const [search, setSearch] = useState('')
-  const [showTs, setShowTs] = useState(() => {
-    try { return localStorage.getItem('termShowTs') === '1' } catch { return false }
-  })
-  useEffect(() => {
-    try { localStorage.setItem('termShowTs', showTs ? '1' : '0') } catch {}
-  }, [showTs])
+  const [showTs, setShowTs] = useLocalStorage('termShowTs', false)
   const matchCount = useMemo(() => {
     if (!search) return 0
     const q = search.toLowerCase()
@@ -101,15 +98,9 @@ export default function TerminalScreen({ active }) {
   const allShortcuts = [...pn.shortcuts, ...gpn.shortcuts]
   const quickShortcut = allShortcuts[0] || null
 
-  const [infoOpen, setInfoOpen] = useState(() => {
-    try { return localStorage.getItem('termInfoOpen') !== '0' } catch { return true }
-  })
+  const [infoOpen, setInfoOpen] = useLocalStorage('termInfoOpen', true)
   const [editingNotes, setEditingNotes] = useState(false)
   const [notesDraft, setNotesDraft] = useState('')
-
-  useEffect(() => {
-    try { localStorage.setItem('termInfoOpen', infoOpen ? '1' : '0') } catch {}
-  }, [infoOpen])
 
   // Hidrata buffer do terminal (do slot atual) sempre que muda aba/slot
   useEffect(() => {
@@ -482,6 +473,18 @@ export default function TerminalScreen({ active }) {
       dispatch({ type: 'SET_FLASH', flash: { text: 'Erro de conexão', kind: 'err' } })
     }
   }
+
+  // Esc fecha o painel de atalhos/observações (quando aberto e a tela está ativa)
+  useEffect(() => {
+    if (!active) return
+    function onEsc(e) {
+      if (e.key !== 'Escape') return
+      if (editingNotes) { setEditingNotes(false); e.stopPropagation(); return }
+      if (infoOpen) { setInfoOpen(false); e.stopPropagation(); return }
+    }
+    window.addEventListener('keydown', onEsc, true) // capture — tem prioridade sobre o handler global
+    return () => window.removeEventListener('keydown', onEsc, true)
+  }, [active, infoOpen, editingNotes]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function onKeyDown(e) {
     if (e.key === 'Enter') { e.preventDefault(); run(); return }
@@ -940,97 +943,4 @@ function TermLine({ line, baseColor, query, showTs, tsIp, lanIp }) {
   )
 }
 
-/**
- * Lista editável de atalhos (add / editar / remover / reordenar), com flag
- * de confirmação. `shortcuts` é a lista atual; `onChange(novaLista)` persiste.
- */
-function ShortcutGroup({ label, shortcuts, running, onRun, onChange, disabled }) {
-  const [form, setForm] = useState(null) // null | {idx, name, cmd, confirm}
-
-  function openAdd() { setForm({ idx: -1, name: '', cmd: '', confirm: false }) }
-  function openEdit(i) {
-    const s = shortcuts[i]
-    setForm({ idx: i, name: s.name, cmd: s.cmd, confirm: !!s.confirm })
-  }
-  function cancel() { setForm(null) }
-
-  function save() {
-    const name = form.name.trim(); const cmd = form.cmd.trim()
-    if (!name || !cmd) return
-    const entry = { name, cmd, confirm: !!form.confirm }
-    const list = [...shortcuts]
-    if (form.idx >= 0) list[form.idx] = entry
-    else list.push(entry)
-    onChange(list)
-    setForm(null)
-  }
-
-  function remove(i) {
-    onChange(shortcuts.filter((_, idx) => idx !== i))
-  }
-
-  function move(i, dir) {
-    const j = i + dir
-    if (j < 0 || j >= shortcuts.length) return
-    const list = [...shortcuts]
-    ;[list[i], list[j]] = [list[j], list[i]]
-    onChange(list)
-  }
-
-  return (
-    <div className="term-sc-group">
-      <div className="term-sc-label">{label}</div>
-      <div className="term-shortcuts">
-        {shortcuts.map((s, i) => (
-          <span key={i} className="term-chip">
-            <button
-              className="term-chip-run"
-              disabled={running || disabled}
-              onClick={() => onRun(s)}
-              title={s.cmd}
-            >▶ {s.name}{s.confirm ? ' ⚠' : ''}</button>
-            <button className="term-chip-mv" onClick={() => move(i, -1)} disabled={i === 0} title="Mover ↑">↑</button>
-            <button className="term-chip-mv" onClick={() => move(i, 1)} disabled={i === shortcuts.length - 1} title="Mover ↓">↓</button>
-            <button className="term-chip-ed" onClick={() => openEdit(i)} title="Editar">✎</button>
-            <button className="term-chip-x" onClick={() => remove(i)} title="Remover">×</button>
-          </span>
-        ))}
-        {!form && !disabled && (
-          <button className="term-chip-add" onClick={openAdd}>＋ atalho</button>
-        )}
-        {disabled && shortcuts.length === 0 && (
-          <span style={{ opacity: 0.4, fontSize: 12 }}>abra um projeto para adicionar</span>
-        )}
-      </div>
-
-      {form && (
-        <div className="term-sc-add">
-          <input
-            className="txt" placeholder="nome (ex.: Subir)"
-            value={form.name} onChange={e => setForm({ ...form, name: e.target.value })}
-            autoCapitalize="off" spellCheck={false}
-          />
-          <input
-            className="txt" placeholder="comando (ex.: npm run dev)"
-            value={form.cmd} onChange={e => setForm({ ...form, cmd: e.target.value })}
-            autoCapitalize="off" autoCorrect="off" spellCheck={false}
-            onKeyDown={e => { if (e.key === 'Enter') save() }}
-          />
-          <label className="term-sc-confirm">
-            <input
-              type="checkbox" checked={form.confirm}
-              onChange={e => setForm({ ...form, confirm: e.target.checked })}
-            />
-            pedir confirmação antes de rodar (comandos perigosos)
-          </label>
-          <div className="term-info-actions">
-            <button onClick={save} style={{ background: 'var(--green)' }}>
-              {form.idx >= 0 ? 'Salvar' : 'Adicionar'}
-            </button>
-            <button onClick={cancel}>Cancelar</button>
-          </div>
-        </div>
-      )}
-    </div>
-  )
-}
+// ShortcutGroup foi extraído para src/components/terminal/ShortcutGroup.jsx

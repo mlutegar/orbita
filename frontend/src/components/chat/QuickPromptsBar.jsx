@@ -9,6 +9,7 @@ export default function QuickPromptsBar() {
   const { quickPrompts, activeKey, tabs } = state
   const activeTab = activeKey ? tabs[activeKey] : null
   const [paletteOpen, setPaletteOpen] = useState(false)
+  const [sentIdx, setSentIdx] = useState(null) // eslint-disable-line no-unused-vars -- usado abaixo nos estilos
 
   if (isMobile) return null
   if (state.focusMode) return null
@@ -17,7 +18,7 @@ export default function QuickPromptsBar() {
   const projectPrompts = activeTab?.projectQuickPrompts || []
   const prompts = projectPrompts.length > 0 ? projectPrompts : quickPrompts
 
-  function sendText(text) {
+  function sendText(text, idx) {
     if (!activeTab) return
     if (activeTab.busy) {
       const it = { type: 'sys', text: '(aguarde a resposta atual desta aba)' }
@@ -26,6 +27,11 @@ export default function QuickPromptsBar() {
     }
     api('/api/send', { key: activeKey, text })
     setPaletteOpen(false)
+    // Feedback visual: destaca o botão por 600ms
+    if (idx !== undefined) {
+      setSentIdx(idx)
+      setTimeout(() => setSentIdx(null), 600)
+    }
   }
 
   if (!prompts.length) return null
@@ -39,23 +45,27 @@ export default function QuickPromptsBar() {
       {paletteOpen && (
         <div
           className="mb-2 overflow-hidden rounded-lg"
-          style={{ border: '1px solid rgb(39 39 42)', background: 'rgb(24 24 27)' }}
+          style={{ border: '1px solid rgb(39 39 42)', background: 'rgb(24 24 27)', maxHeight: '40vh', overflowY: 'auto' }}
         >
           <div
             className="px-3 py-1.5 text-xs"
-            style={{ borderBottom: '1px solid rgb(39 39 42)', color: 'rgb(113 113 122)' }}
+            style={{ borderBottom: '1px solid rgb(39 39 42)', color: 'rgb(113 113 122)', position: 'sticky', top: 0, background: 'rgb(24 24 27)', zIndex: 1 }}
           >
             {projectPrompts.length > 0 ? '📌 Prompts do projeto' : 'Snippets salvos'}
           </div>
           {prompts.map((p, i) => (
             <button
               key={i}
-              onClick={() => sendText(p)}
+              onClick={() => sendText(p, i)}
               title={p}
               className="flex w-full flex-col gap-0.5 px-3 py-2 text-left transition-colors hover:bg-zinc-800 focus:outline-none"
-              style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'inherit' }}
+              style={{
+                background: sentIdx === i ? 'rgb(22 101 52)' : 'transparent',
+                border: 'none', cursor: 'pointer', color: 'inherit',
+                transition: 'background 0.15s',
+              }}
             >
-              <span className="text-sm" style={{ color: 'rgb(212 212 216)' }}>
+              <span className="text-sm" style={{ color: sentIdx === i ? '#4ade80' : 'rgb(212 212 216)' }}>
                 {p.length > 40 ? p.slice(0, 39) + '…' : p}
               </span>
               {p.length > 40 && (
@@ -71,10 +81,15 @@ export default function QuickPromptsBar() {
         {visible.map((p, i) => (
           <button
             key={i}
-            onClick={() => sendText(p)}
+            onClick={() => sendText(p, i)}
             title={p}
-            className="shrink-0 rounded-full border border-zinc-800 px-3 py-1 text-xs text-zinc-400 transition-colors hover:border-zinc-700 hover:text-zinc-200 focus:outline-none"
-            style={{ background: 'transparent', cursor: 'pointer', whiteSpace: 'nowrap' }}
+            className="shrink-0 rounded-full border border-zinc-800 px-3 py-1 text-xs transition-colors hover:border-zinc-700 hover:text-zinc-200 focus:outline-none"
+            style={{
+              background: sentIdx === i ? 'rgb(22 101 52)' : 'transparent',
+              color: sentIdx === i ? '#4ade80' : 'rgb(161 161 170)',
+              cursor: 'pointer', whiteSpace: 'nowrap',
+              transition: 'background 0.15s, color 0.15s',
+            }}
           >
             {p.length > 24 ? p.slice(0, 23) + '…' : p}
           </button>

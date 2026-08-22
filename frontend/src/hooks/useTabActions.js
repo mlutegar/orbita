@@ -10,6 +10,10 @@ export default function useTabActions() {
   const { state, dispatch } = useApp()
   const { tabs } = state
 
+  function flashErr(text) {
+    dispatch({ type: 'SET_FLASH', flash: { text, kind: 'err', duration: 4000 } })
+  }
+
   function closeTab(key) {
     const tb = tabs[key]
     if (!tb) return
@@ -18,7 +22,7 @@ export default function useTabActions() {
     if (userMsgs > 0 && !confirm(
       `Fechar "${tb.name}"?\n\nEsta conversa tem ${userMsgs} mensagem${userMsgs > 1 ? 's' : ''} — o histórico será perdido.`
     )) return
-    api('/api/close', { key }).catch(() => {})
+    api('/api/close', { key }).catch(() => flashErr('Erro ao fechar aba. Tente novamente.'))
   }
 
   function clearChat(key) {
@@ -26,7 +30,7 @@ export default function useTabActions() {
     if (!tb) return
     if (!confirm('Limpar a conversa desta aba? O Claude vai esquecer o histórico deste projeto.')) return
     dispatch({ type: 'UPSERT_TAB', tab: { ...tb, permId: null, busy: false, items: [{ type: 'sys', text: '🧹 limpando...' }] } })
-    api('/api/clear', { key }).catch(() => {})
+    api('/api/clear', { key }).catch(() => flashErr('Erro ao limpar conversa. Tente novamente.'))
   }
 
   function interrupt(key) {
@@ -34,7 +38,7 @@ export default function useTabActions() {
     if (!tb) return
     const base = tb.permId ? { ...tb, permId: null } : tb
     dispatch({ type: 'UPSERT_TAB', tab: { ...base, items: [...(tb.items || []), { type: 'sys', text: '⏹ parando...' }] } })
-    api('/api/interrupt', { key }).catch(() => {})
+    api('/api/interrupt', { key }).catch(() => flashErr('Erro ao interromper o Claude. Tente novamente.'))
   }
 
   function openTerminal(key) {
