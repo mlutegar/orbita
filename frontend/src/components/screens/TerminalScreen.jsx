@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { useApp } from '../../context/AppContext'
+import { useApp, getPathFromKey } from '../../context/AppContext'
 import { api, apiFetch } from '../../api'
 import { haptic } from '../../utils/haptics'
 import { parseAnsi } from '../../utils/ansi'
@@ -68,7 +68,7 @@ export default function TerminalScreen({ active }) {
   }, [search, term])
 
   // ── Histórico de comandos (persistido no backend, cross-device) ─────────
-  const projectPath = tab?.path || (activeKey ? activeKey.split('::')[0] : '')
+  const projectPath = tab?.path || getPathFromKey(activeKey)
   const npath = projectPath.toLowerCase()
   const histKey = 'termHist:' + npath  // mantido como fallback offline
   const [history, setHistory] = useState([])
@@ -757,7 +757,7 @@ export default function TerminalScreen({ active }) {
                 {activeKey && (
                   <div className="port-conflict-action">
                     <div className="port-conflict-action-label">
-                      ✏️ Mudar a porta monitorada do <b>projeto atual</b> ({tab?.name || activeKey.split('::')[0].split(/[/\\]/).pop()}):
+                      ✏️ Mudar a porta monitorada do <b>projeto atual</b> ({tab?.name || getPathFromKey(activeKey).split(/[/\\]/).pop()}):
                     </div>
                     <div className="port-conflict-input-row">
                       <input
@@ -767,12 +767,12 @@ export default function TerminalScreen({ active }) {
                         placeholder={`ex: ${conflictPort + 1}`}
                         value={portInputCurrent}
                         onChange={e => setPortInputCurrent(e.target.value)}
-                        onKeyDown={e => { if (e.key === 'Enter') changePort(activeKey.split('::')[0], portInputCurrent) }}
+                        onKeyDown={e => { if (e.key === 'Enter') changePort(getPathFromKey(activeKey), portInputCurrent) }}
                       />
                       <button
                         className="port-conflict-action-btn"
                         disabled={!portInputCurrent || conflictLoading}
-                        onClick={() => changePort(activeKey.split('::')[0], portInputCurrent)}
+                        onClick={() => changePort(getPathFromKey(activeKey), portInputCurrent)}
                       >Salvar</button>
                     </div>
                     <div className="port-conflict-hint">Apenas atualiza o monitoramento — reinicie o servidor com a nova porta.</div>
@@ -780,7 +780,7 @@ export default function TerminalScreen({ active }) {
                 )}
 
                 {/* Opção 3: mudar porta do outro projeto (o dono da porta) */}
-                {conflictInfo?.owner_project && conflictInfo.owner_project.key !== activeKey?.split('::')[0] && (
+                {conflictInfo?.owner_project && conflictInfo.owner_project.key !== getPathFromKey(activeKey) && (
                   <div className="port-conflict-action">
                     <div className="port-conflict-action-label">
                       ✏️ Mudar a porta monitorada de <b>{conflictInfo.owner_project.name}</b>:

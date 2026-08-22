@@ -333,10 +333,11 @@ DRAFTS_FILE           = os.path.join(_HERE, "claude_web_drafts.json")
 TRANSCRIPTS_ARCHIVE_FILE = os.path.join(_HERE, "claude_web_transcripts_archive.json")
 CONTEXTS_FILE             = os.path.join(_HERE, "claude_web_contexts.json")
 MAX_RECENTS = 30
-MAX_TRANSCRIPT_ITEMS = 200   # maximo de itens salvos por projeto
+MAX_TRANSCRIPT_ITEMS = 200   # maximo de itens salvos por projeto (≈ N trocas completas)
 CONTEXT_REPLAY_TURNS = 10   # pares user/assistant repassados ao Claude ao reiniciar sessao
 MAX_PROMPT_HISTORY_ITEMS = 300  # maximo de prompts salvos por projeto
-HELLO_ITEMS = 100            # mensagens enviadas no hello (carregamento inicial da aba)
+HELLO_ITEMS = 30             # mensagens enviadas no hello — reduzido de 100 para aliviar mobile (3G/4G)
+                             # o restante é carregado sob demanda ao rolar para cima
 TRANSCRIPT_ARCHIVE_DAYS = 30 # sessoes sem atividade ha N dias sao arquivadas (fora da memoria)
 
 def load_config():
@@ -518,45 +519,86 @@ def save_recents(paths):
 
 
 def load_transcripts():
-    """Carrega historicos salvos de todos os projetos."""
-    try:
-        with open(TRANSCRIPTS_FILE, "r", encoding="utf-8") as f:
-            return json.load(f)
-    except Exception:
-        return {}
+    """Carrega historicos salvos de todos os projetos.
+
+    Em caso de falha (arquivo corrompido ou ausente), tenta o backup .bak
+    antes de retornar vazio — evita perda silenciosa de histórico em crash.
+    """
+    for path in (TRANSCRIPTS_FILE, TRANSCRIPTS_FILE + ".bak"):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                data = json.load(f)
+                if isinstance(data, dict):
+                    if path.endswith(".bak"):
+                        logger.warning("Transcrições carregadas do backup (.bak) — o arquivo principal pode estar corrompido.")
+                    return data
+        except FileNotFoundError:
+            continue
+        except Exception as e:
+            logger.error(f"Erro ao carregar transcrições de {path}: {e}")
+            continue
+    logger.warning("Nenhum arquivo de transcrições válido encontrado — iniciando com histórico vazio.")
+    return {}
 
 
 def _smart_truncate(items, limit):
-    """Trunca a lista de itens preservando TODAS as mensagens do usuário.
+    """Trunca a lista de itens preservando os N pares mais recentes user+assistant.
 
-    Quando o total ultrapassa `limit`, descarta itens de assistant/sys/error
-    mais antigos primeiro — nunca descarta mensagens do usuário, pois elas
-    definem o contexto da conversa e são exibidas como âncoras históricas.
+    Agrupa os itens em "trocas" (exchange): cada mensagem do usuário inicia uma
+    troca que inclui todos os itens seguintes até a próxima mensagem do usuário.
+    Descarta as trocas mais antigas primeiro, mantendo coerência narrativa —
+    evita que o Claude veja perguntas sem as respostas correspondentes.
     """
     if len(items) <= limit:
         return items
-    user_items = [i for i in items if i.get("type") == "user"]
-    non_user = [i for i in items if i.get("type") != "user"]
-    # Quantos non-user cabem junto com todos os user?
-    slots = max(0, limit - len(user_items))
-    trimmed_non_user = non_user[-slots:] if slots > 0 else []
-    # Intercala mantendo ordem cronológica original
-    user_set = set(id(i) for i in user_items)
-    result = [i for i in items if id(i) in user_set or i in trimmed_non_user]
+
+    # Agrupa em trocas: [user_msg, ...respostas...] por troca
+    exchanges = []
+    current = []
+    for item in items:
+        if item.get("type") == "user" and current:
+            exchanges.append(current)
+            current = [item]
+        else:
+            current.append(item)
+    if current:
+        exchanges.append(current)
+
+    # Mantém as trocas mais recentes que cabem no limite
+    kept = []
+    total = 0
+    for exchange in reversed(exchanges):
+        if total + len(exchange) > limit:
+            break
+        kept.insert(0, exchange)
+        total += len(exchange)
+
+    result = [item for exchange in kept for item in exchange]
     return result[-limit:]
 
 
 def save_transcripts(transcripts):
-    """Persiste os historicos em disco (trunca cada projeto em MAX_TRANSCRIPT_ITEMS)."""
+    """Persiste os historicos em disco (trunca cada projeto em MAX_TRANSCRIPT_ITEMS).
+
+    Antes de sobrescrever, copia o arquivo atual para .bak — assim load_transcripts()
+    pode recuperar o backup em caso de crash durante a escrita.
+    """
     try:
         out = {}
         for key, items in transcripts.items():
             # Nao salva itens de ferramenta/resultado — so o essencial pra leitura
             keep = [i for i in items if i.get("type") in ("user", "assistant", "sys", "error")]
             out[key] = _smart_truncate(keep, MAX_TRANSCRIPT_ITEMS)
+        # Rotaciona backup antes de sobrescrever
+        if os.path.exists(TRANSCRIPTS_FILE):
+            try:
+                import shutil
+                shutil.copy2(TRANSCRIPTS_FILE, TRANSCRIPTS_FILE + ".bak")
+            except Exception as e:
+                logger.warning(f"Não foi possível criar backup de transcrições: {e}")
         _atomic_write_json(TRANSCRIPTS_FILE, out)
-    except Exception:
-        pass
+    except Exception as e:
+        logger.error(f"Erro ao salvar transcrições: {e}")
 
 
 def load_session_meta():
@@ -1296,6 +1338,8 @@ class State:
         self.sse_event_id = 0              # contador global de eventos SSE
         self.sse_ring: deque = deque(maxlen=300)  # ring buffer para replay de eventos
         self.pending_context = {}          # key -> True quando sessao reiniciou e contexto precisa ser reinjetado
+        self.agent_children = {}           # parent_key -> [agent_id, ...]
+        self.agent_meta = {}               # agent_id   -> {label, status, parent_key}
     def _prune_tags(self):
         """Remove status (tags) de projetos que nao existem mais no registro de
         sessoes, evitando que o claude_web_tags.json cresca indefinidamente."""
@@ -1363,6 +1407,7 @@ def record(key, ev):
 
 
 _transcripts_dirty = False
+_session_meta_dirty = False  # debounce para evitar thrashing de I/O em session_meta
 
 
 def mark_transcripts_dirty():
@@ -1372,12 +1417,21 @@ def mark_transcripts_dirty():
     _transcripts_dirty = True
 
 
+def mark_session_meta_dirty():
+    """Sinaliza que session_meta mudou; será escrito no próximo flush (a cada 5s)."""
+    global _session_meta_dirty
+    _session_meta_dirty = True
+
+
 def flush_transcripts(force=False):
-    """Grava os transcripts em disco se houver mudanca pendente."""
-    global _transcripts_dirty
+    """Grava os transcripts e session_meta em disco se houver mudanca pendente."""
+    global _transcripts_dirty, _session_meta_dirty
     if _transcripts_dirty or force:
         _transcripts_dirty = False
         save_transcripts(S.transcripts)
+    if _session_meta_dirty or force:
+        _session_meta_dirty = False
+        save_session_meta(S.session_meta)
 
 
 def emit(key, ev):
@@ -1388,7 +1442,7 @@ def emit(key, ev):
         meta = S.session_meta.get(key)
         if meta is not None and meta.get("first_message") is None:
             meta["first_message"] = ev.get("text", "")
-            save_session_meta(S.session_meta)
+            mark_session_meta_dirty()
     record(key, ev)
     broadcast(ev)
     # Persiste em disco so para tipos que valem a pena guardar (nao tool/result intermediarios)
@@ -1400,7 +1454,8 @@ def emit(key, ev):
 
 
 def register_session_meta(key, cwd, name):
-    """Registra ou atualiza metadados de uma sessao (criacao e atividade)."""
+    """Registra ou atualiza metadados de uma sessao (criacao e atividade).
+    Usa dirty flag para evitar I/O a cada interação — escrita real no flush (5s)."""
     now = time.time()
     if key not in S.session_meta:
         S.session_meta[key] = {"created_at": now, "last_active": now, "path": cwd, "name": name, "first_message": None}
@@ -1408,14 +1463,14 @@ def register_session_meta(key, cwd, name):
         S.session_meta[key]["last_active"] = now
         S.session_meta[key]["path"] = cwd
         S.session_meta[key]["name"] = name
-    save_session_meta(S.session_meta)
+    mark_session_meta_dirty()
 
 
 def touch_session_meta(key):
     """Atualiza last_active de uma sessao ao receber mensagem."""
     if key in S.session_meta:
         S.session_meta[key]["last_active"] = time.time()
-        save_session_meta(S.session_meta)
+        mark_session_meta_dirty()
 
 
 def set_claude_session_id(key, uuid):
@@ -1428,7 +1483,7 @@ def set_claude_session_id(key, uuid):
         return
     if meta.get("claude_session_id") != uuid:
         meta["claude_session_id"] = uuid
-        save_session_meta(S.session_meta)
+        mark_session_meta_dirty()
 
 
 def project_quick_prompts_for(cwd):
@@ -1604,7 +1659,8 @@ async def open_session_antigravity(cwd, session_id=None, reset=False):
                    "items": S.transcripts.get(key, []),
                    "plan": key in S.plan_tabs,
                    "project_quick_prompts": project_quick_prompts_for(cwd),
-                   "first_message": S.session_meta.get(key, {}).get("first_message")})
+                   "first_message": S.session_meta.get(key, {}).get("first_message"),
+                   "agents": _agents_for_key(key)})
     except Exception as e:
         log.exception("erro open_session_antigravity")
         broadcast({"type": "error", "key": key if 'key' in dir() else norm(cwd), "text": f"Nao consegui abrir: {e!r}"})
@@ -1728,7 +1784,8 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
                    "items": S.transcripts.get(key, []),
                    "plan": key in S.plan_tabs,
                    "project_quick_prompts": project_quick_prompts_for(cwd),
-                   "first_message": S.session_meta.get(key, {}).get("first_message")})
+                   "first_message": S.session_meta.get(key, {}).get("first_message"),
+                   "agents": _agents_for_key(key)})
     except Exception as e:
         log.exception("erro open_session")
         broadcast({"type": "error", "key": key if 'key' in dir() else norm(cwd),
@@ -1833,11 +1890,11 @@ async def _run_send_locked(text, key, display_text=None, file_names=None):
     # primeiro dispositivo a enviar recebe o replay; os demais nao sao afetados.
     # Guarda o texto original para salvar no transcript (evita snowball do prefixo).
     original_text = text
-    # Bypass de contextos fixos: mensagem começando com '//' pula a injeção
-    bypass_ctx = original_text.startswith("//")
+    # Bypass de contextos fixos: mensagem começando com '//' (com ou sem espaços antes) pula a injeção
+    bypass_ctx = original_text.strip().startswith("//")
     if bypass_ctx:
-        text = text[2:].lstrip()
-        original_text = original_text[2:].lstrip()
+        text = original_text.strip()[2:].lstrip()
+        original_text = text
     if S.pending_context.pop(key, False):
         prefix = _build_context_prefix(key)
         if prefix:
@@ -1891,10 +1948,14 @@ async def _run_send_locked(text, key, display_text=None, file_names=None):
                 elif isinstance(block, ToolUseBlock):
                     _inp = dict(block.input or {})
                     S.current_tool[key] = block.name
-                    emit(key, {"type": "tool", "name": block.name,
-                               "summary": tool_summary(block.name, _inp),
-                               "file_path": get_tool_file_path(block.name, _inp),
-                               "diff": compute_edit_diff(block.name, _inp)})
+                    if block.name == "Agent":
+                        # Subagente: cria bloco visual e lança em background
+                        asyncio.create_task(_spawn_agent(key, _inp))
+                    else:
+                        emit(key, {"type": "tool", "name": block.name,
+                                   "summary": tool_summary(block.name, _inp),
+                                   "file_path": get_tool_file_path(block.name, _inp),
+                                   "diff": compute_edit_diff(block.name, _inp)})
                     scan_url(str(block.input), key)
         elif UserMessage and isinstance(msg, UserMessage):
             for block in (getattr(msg, "content", None) or []):
@@ -1980,6 +2041,121 @@ def _record_cost(key, cost, completed=False, last_text="", notify_label="Claude"
             f"{notify_label} terminou de responder",
             f"[{pname}] " + (preview or "Toque para abrir e ver a resposta."),
             tags="white_check_mark", priority="default"))
+
+
+# ---------------------------------------------------------------------------
+# Agentes (subagentes spawned pelo Claude via tool "Agent")
+# ---------------------------------------------------------------------------
+AGENT_TIMEOUT_SECONDS = 300   # 5 min — mata agentes travados
+
+async def _spawn_agent(parent_key, inp):
+    """Lança um subagente em background e notifica o frontend via agent_start."""
+    agent_id = secrets.token_hex(8)
+    label = inp.get("description") or (inp.get("prompt") or "")[:80] or "Agente"
+    prompt = inp.get("prompt", "")
+    S.agent_children.setdefault(parent_key, []).append(agent_id)
+    task = asyncio.create_task(_run_agent(parent_key, agent_id, prompt))
+    S.agent_meta[agent_id] = {
+        "label": label, "status": "running",
+        "parent_key": parent_key, "task": task,
+        "tool_count": 0, "file_count": 0,
+    }
+    broadcast({"type": "agent_start", "agent_id": agent_id, "label": label, "key": parent_key})
+
+
+async def _run_agent(parent_key, agent_id, prompt):
+    """Executa o subagente em background, emitindo eventos para o frontend."""
+    cwd = S.paths.get(parent_key, ".")
+    client = None
+    try:
+        opts = ClaudeAgentOptions(cwd=cwd, permission_mode=_sdk_mode_for_state(parent_key),
+                                  can_use_tool=make_can_use_tool(parent_key),
+                                  disallowed_tools=["AskUserQuestion"])
+        client = ClaudeSDKClient(options=opts)
+        await client.connect()
+        await client.query(prompt)
+
+        async def _receive():
+            async for msg in client.receive_response():
+                if isinstance(msg, AssistantMessage):
+                    for block in msg.content:
+                        if isinstance(block, TextBlock) and block.text.strip():
+                            broadcast({"type": "agent_text", "agent_id": agent_id,
+                                       "text": block.text, "key": parent_key})
+                        elif isinstance(block, ToolUseBlock):
+                            _inp = dict(block.input or {})
+                            meta = S.agent_meta.get(agent_id, {})
+                            meta["tool_count"] = meta.get("tool_count", 0) + 1
+                            if get_tool_file_path(block.name, _inp):
+                                meta["file_count"] = meta.get("file_count", 0) + 1
+                            broadcast({"type": "agent_tool", "agent_id": agent_id,
+                                       "name": block.name,
+                                       "summary": tool_summary(block.name, _inp),
+                                       "file_path": get_tool_file_path(block.name, _inp),
+                                       "key": parent_key})
+
+        await asyncio.wait_for(_receive(), timeout=AGENT_TIMEOUT_SECONDS)
+
+        meta = S.agent_meta.get(agent_id, {})
+        meta["status"] = "done"
+        broadcast({"type": "agent_done", "agent_id": agent_id, "key": parent_key,
+                   "tool_count": meta.get("tool_count", 0),
+                   "file_count": meta.get("file_count", 0)})
+    except asyncio.TimeoutError:
+        log.warning("subagente %s atingiu timeout de %ds", agent_id, AGENT_TIMEOUT_SECONDS)
+        meta = S.agent_meta.get(agent_id, {})
+        meta["status"] = "error"
+        broadcast({"type": "agent_done", "agent_id": agent_id, "key": parent_key,
+                   "error": f"Timeout após {AGENT_TIMEOUT_SECONDS}s"})
+    except asyncio.CancelledError:
+        meta = S.agent_meta.get(agent_id, {})
+        meta["status"] = "error"
+        broadcast({"type": "agent_done", "agent_id": agent_id, "key": parent_key,
+                   "error": "Cancelado pelo usuário"})
+    except Exception as e:
+        log.exception("erro no subagente %s", agent_id)
+        meta = S.agent_meta.get(agent_id, {})
+        meta["status"] = "error"
+        broadcast({"type": "agent_done", "agent_id": agent_id, "key": parent_key,
+                   "error": str(e)})
+    finally:
+        if client:
+            try:
+                await client.close()
+            except Exception:
+                pass
+
+
+def _agents_for_key(parent_key):
+    """Serializa o estado atual dos agentes de uma aba para envio ao frontend."""
+    result = {}
+    for agent_id in S.agent_children.get(parent_key, []):
+        meta = S.agent_meta.get(agent_id)
+        if not meta:
+            continue
+        result[agent_id] = {
+            "label":      meta.get("label", ""),
+            "status":     meta.get("status", "done"),
+            "tool_count": meta.get("tool_count", 0),
+            "file_count": meta.get("file_count", 0),
+            "error":      meta.get("error"),
+        }
+    return result
+
+
+async def api_agent_cancel(request):
+    """Cancela um subagente em progresso."""
+    if not authed(request):
+        return JSONResponse({"error": "unauthorized"}, status_code=403)
+    body = await request.json()
+    agent_id = body.get("agent_id", "")
+    meta = S.agent_meta.get(agent_id)
+    if not meta:
+        return JSONResponse({"error": "agent not found"}, status_code=404)
+    task = meta.get("task")
+    if task and not task.done():
+        task.cancel()
+    return JSONResponse({"ok": True})
 
 
 # ---------------------------------------------------------------------------
@@ -3789,7 +3965,8 @@ async def api_upload(request):
                 {"error": f"Arquivo muito grande. Máximo permitido: 30 MB."},
                 status_code=413,
             )
-        safe_name = f"{secrets.token_hex(4)}_{filename}"
+        # os.path.basename garante que nomes como "../../evil.sh" não escapem do diretório
+        safe_name = f"{secrets.token_hex(4)}_{os.path.basename(filename)}"
         tmp_path = os.path.join(UPLOAD_TMP_DIR, safe_name)
         with open(tmp_path, "wb") as f:
             while True:
@@ -4314,7 +4491,7 @@ async def api_file_content(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     key = request.query_params.get("key", "").strip()
-    rel = request.query_params.get("path", "").strip()
+    rel = request.query_params.get("path", "").strip().replace("\\", "/")
     if not key or not rel:
         return JSONResponse({"error": "parametros ausentes"}, status_code=400)
     project_dir_raw = S.paths.get(key)
@@ -4395,7 +4572,7 @@ async def api_download(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     key = request.query_params.get("key", "").strip()
-    rel = request.query_params.get("path", "").strip()
+    rel = request.query_params.get("path", "").strip().replace("\\", "/")
     if not key or not rel:
         return JSONResponse({"error": "parametros ausentes"}, status_code=400)
     project_dir_raw = S.paths.get(key)
@@ -4425,7 +4602,7 @@ async def api_download_path(request):
     """Serve qualquer arquivo do PC pelo caminho absoluto para download no celular."""
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
-    path_str = request.query_params.get("path", "").strip()
+    path_str = request.query_params.get("path", "").strip().replace("\\", "/")
     if not path_str:
         return JSONResponse({"error": "path ausente"}, status_code=400)
     from pathlib import Path as _Path
@@ -4688,7 +4865,8 @@ async def api_sessions_open(request):
                    "ports": S.project_ports.get(norm(path), []),
                    "items": S.transcripts.get(key, []),
                    "plan": key in S.plan_tabs,
-                   "project_quick_prompts": project_quick_prompts_for(path)})
+                   "project_quick_prompts": project_quick_prompts_for(path),
+                   "agents": _agents_for_key(key)})
         return JSONResponse({"ok": True, "already_open": True})
     import asyncio
     if BACKEND == "antigravity":
@@ -4919,6 +5097,7 @@ routes = [
     Route("/api/sessions/fork", api_sessions_fork, methods=["POST"]),
     Route("/api/sessions/delete", api_sessions_delete, methods=["POST"]),
     Route("/api/sessions/export", api_sessions_export, methods=["GET"]),
+    Route("/api/agent/cancel", api_agent_cancel, methods=["POST"]),
     Mount("/assets", StaticFiles(directory=os.path.join(_HERE, "static", "assets"))),
 ]
 

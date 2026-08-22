@@ -100,6 +100,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
   const [showFailInput, setShowFailInput] = useState(false)
   const [promptText, setPromptText] = useState('')
   const [editingStage, setEditingStage] = useState(false)
+  const [expandedSuggIds, setExpandedSuggIds] = useState(new Set())
   const elapsed = useElapsed(pipeline?.startedAt)
 
   if (!tab || !pipeline?.active) return null
@@ -122,7 +123,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
   }
   function pipelineTestSuccess() {
     dispatch({ type: 'PIPELINE_SET_STAGE', key: tabKey, stage: 'sugerindo' })
-    api('/api/send', { key: tabKey, text: 'Sugere melhorias?' })
+    api('/api/send', { key: tabKey, text: 'Sugira melhorias para este projeto. Responda SOMENTE com uma lista numerada, sem introdução nem conclusão. Cada item deve ter título em negrito seguido de descrição detalhada:\n1. **Título da melhoria**: Descrição detalhada do que será feito e por quê.' })
   }
   function pipelineTestFailure() {
     if (!failFeedback.trim()) return
@@ -152,9 +153,13 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
     api('/api/send', { key: tabKey, text: `Implemente as melhorias: ${list}` })
   }
   function toggleSuggestion(id) { dispatch({ type: 'PIPELINE_TOGGLE_SUGGESTION', key: tabKey, id }) }
+  function pipelineRetrySuggestions() {
+    dispatch({ type: 'PIPELINE_SET_STAGE', key: tabKey, stage: 'sugerindo' })
+    api('/api/send', { key: tabKey, text: 'Sugira melhorias para este projeto. Responda SOMENTE com uma lista numerada, sem introdução nem conclusão. Cada item deve ter título em negrito seguido de descrição detalhada:\n1. **Título da melhoria**: Descrição detalhada do que será feito e por quê.' })
+  }
   function pipelineNextRound() {
     dispatch({ type: 'PIPELINE_SET_STAGE', key: tabKey, stage: 'sugerindo' })
-    api('/api/send', { key: tabKey, text: 'Sugere mais melhorias ou otimizações?' })
+    api('/api/send', { key: tabKey, text: 'Sugira mais melhorias ou otimizações. Responda SOMENTE com uma lista numerada, sem introdução nem conclusão. Cada item deve ter título em negrito seguido de descrição detalhada:\n1. **Título da melhoria**: Descrição detalhada do que será feito e por quê.' })
   }
   function pipelineFinalize() {
     dispatch({ type: 'PIPELINE_SET_STAGE', key: tabKey, stage: 'finalizado' })
@@ -541,45 +546,90 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                 Selecione as melhorias
               </div>
               {suggestions.length === 0 ? (
-                <div style={{ fontSize: '12px', color: 'var(--muted)', opacity: 0.7 }}>
-                  Nenhuma sugestão — tente pedir manualmente no chat.
+                <div style={{ fontSize: '12px', color: 'var(--muted)', opacity: 0.8, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '8px', padding: '4px 0' }}>
+                  <span>Nenhuma sugestão — parse não encontrou lista.</span>
+                  <button onClick={pipelineRetrySuggestions} style={{
+                    padding: '6px 14px', borderRadius: '7px',
+                    border: '1px solid rgba(255,255,255,0.15)', cursor: 'pointer',
+                    background: 'rgba(255,255,255,0.06)', color: 'var(--muted)',
+                    fontSize: '12px', fontWeight: 600,
+                  }}>↺ Tentar novamente</button>
                 </div>
               ) : (
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '1px', maxHeight: '140px', overflowY: 'auto' }}>
-                  {suggestions.map(s => (
-                    <button key={s.id} onClick={() => toggleSuggestion(s.id)} style={{
-                      textAlign: 'left', padding: '7px 8px',
-                      background: s.selected ? 'rgba(255,255,255,0.06)' : 'transparent',
-                      border: 'none',
-                      borderLeft: `2px solid ${s.selected ? 'rgba(255,255,255,0.4)' : 'transparent'}`,
-                      color: s.selected ? 'var(--fg)' : 'var(--muted)',
-                      fontSize: '12px', lineHeight: 1.4, cursor: 'pointer', width: '100%',
-                      borderRadius: '6px',
-                      transition: 'all 0.12s',
-                    }}>
-                      <span style={{ marginRight: '8px', opacity: 0.6 }}>{s.selected ? '☑' : '☐'}</span>
-                      {s.text}
-                    </button>
-                  ))}
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '1px', maxHeight: '200px', overflowY: 'auto' }}>
+                  {suggestions.map((s, idx) => {
+                    const isExpanded = expandedSuggIds.has(s.id)
+                    const hasDesc = !!s.description
+                    const btnCtrl = {
+                      background: 'none', border: 'none', cursor: 'pointer',
+                      padding: '2px 3px', color: 'var(--muted)', fontSize: '11px', lineHeight: 1,
+                    }
+                    return (
+                      <div key={s.id} style={{
+                        display: 'flex', alignItems: 'flex-start',
+                        background: s.selected ? 'rgba(255,255,255,0.06)' : 'transparent',
+                        borderLeft: `2px solid ${s.selected ? 'rgba(255,255,255,0.4)' : 'transparent'}`,
+                        borderRadius: '6px', transition: 'all 0.12s',
+                      }}>
+                        <button onClick={() => toggleSuggestion(s.id)} style={{
+                          flex: 1, textAlign: 'left', padding: '8px 6px 8px 8px',
+                          background: 'none', border: 'none',
+                          color: s.selected ? 'var(--fg)' : 'var(--muted)',
+                          fontSize: '12px', lineHeight: 1.4, cursor: 'pointer',
+                        }}>
+                          <div style={{ display: 'flex', alignItems: 'flex-start', gap: '7px' }}>
+                            <span style={{ opacity: 0.6, flexShrink: 0, marginTop: '1px' }}>{s.selected ? '☑' : '☐'}</span>
+                            <div>
+                              <div style={{ fontWeight: 600 }}>{s.title}</div>
+                              {hasDesc && isExpanded && (
+                                <div style={{ fontSize: '11px', opacity: 0.7, marginTop: '3px', lineHeight: 1.45 }}>
+                                  {s.description}
+                                </div>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+                        <div style={{ display: 'flex', flexDirection: 'column', paddingTop: '5px', paddingRight: '4px', gap: '1px' }}>
+                          {hasDesc && (
+                            <button onClick={() => setExpandedSuggIds(prev => { const n = new Set(prev); n.has(s.id) ? n.delete(s.id) : n.add(s.id); return n })} style={{ ...btnCtrl, color: isExpanded ? '#a78bfa' : 'var(--muted)' }} title="Ver descrição">
+                              {isExpanded ? '▴' : '▾'}
+                            </button>
+                          )}
+                          <button onClick={() => dispatch({ type: 'PIPELINE_REORDER_SUGGESTION', key: tabKey, id: s.id, direction: 'up' })} disabled={idx === 0} style={{ ...btnCtrl, opacity: idx === 0 ? 0.3 : 1 }} title="Mover para cima">↑</button>
+                          <button onClick={() => dispatch({ type: 'PIPELINE_REORDER_SUGGESTION', key: tabKey, id: s.id, direction: 'down' })} disabled={idx === suggestions.length - 1} style={{ ...btnCtrl, opacity: idx === suggestions.length - 1 ? 0.3 : 1 }} title="Mover para baixo">↓</button>
+                        </div>
+                      </div>
+                    )
+                  })}
                 </div>
               )}
-              <div style={{ display: 'flex', gap: '8px', paddingTop: '2px' }}>
-                <button onClick={pipelineImplementSelected} disabled={selectedSuggestions.length === 0} style={{
-                  flex: 1, padding: '9px 12px', borderRadius: '8px',
-                  cursor: selectedSuggestions.length ? 'pointer' : 'not-allowed',
-                  background: selectedSuggestions.length ? 'rgba(255,255,255,0.9)' : 'var(--card2)',
-                  color: selectedSuggestions.length ? '#111' : 'var(--muted)',
-                  border: 'none',
-                  fontWeight: 600, fontSize: '13px',
-                }}>
-                  Implementar{selectedSuggestions.length > 0 ? ` (${selectedSuggestions.length})` : ''}
-                </button>
-                <button onClick={pipelineFinalize} style={{
-                  padding: '9px 14px', borderRadius: '8px',
-                  border: '1px solid rgba(255,255,255,0.1)', cursor: 'pointer',
-                  background: 'transparent', color: 'var(--muted)', fontSize: '13px',
-                }}>Pular</button>
-              </div>
+              {(() => {
+                const totalWords = selectedSuggestions.reduce((acc, s) => {
+                  const w = str => str ? str.trim().split(/\s+/).filter(Boolean).length : 0
+                  return acc + w(s.title) + w(s.description)
+                }, 0)
+                return (
+                  <div style={{ display: 'flex', gap: '8px', paddingTop: '2px' }}>
+                    <button onClick={pipelineImplementSelected} disabled={selectedSuggestions.length === 0} style={{
+                      flex: 1, padding: '9px 12px', borderRadius: '8px',
+                      cursor: selectedSuggestions.length ? 'pointer' : 'not-allowed',
+                      background: selectedSuggestions.length ? 'rgba(255,255,255,0.9)' : 'var(--card2)',
+                      color: selectedSuggestions.length ? '#111' : 'var(--muted)',
+                      border: 'none',
+                      fontWeight: 600, fontSize: '13px',
+                    }}>
+                      {selectedSuggestions.length > 0
+                        ? `Implementar ${selectedSuggestions.length} • ~${totalWords} palavras`
+                        : 'Implementar selecionadas'}
+                    </button>
+                    <button onClick={pipelineFinalize} style={{
+                      padding: '9px 14px', borderRadius: '8px',
+                      border: '1px solid rgba(255,255,255,0.1)', cursor: 'pointer',
+                      background: 'transparent', color: 'var(--muted)', fontSize: '13px',
+                    }}>Pular</button>
+                  </div>
+                )
+              })()}
             </div>
           )}
 

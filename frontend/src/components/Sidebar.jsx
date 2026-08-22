@@ -417,6 +417,10 @@ export default function Sidebar() {
             >
               {tb.busy ? '⏳ ' : tb.unread && !isActive ? '🟢 ' : tb.permId && !isActive ? '⚠ ' : ''}
               {tb.name}
+              {(() => {
+                const runningAgents = Object.values(tb.agents || {}).filter(a => a.status === 'running').length
+                return runningAgents > 0 ? <span style={{ marginLeft: 4, fontSize: 10, color: 'rgb(99 102 241)', fontWeight: 600 }}>⟳{runningAgents}</span> : null
+              })()}
             </span>
           )}
           {/* Custo */}

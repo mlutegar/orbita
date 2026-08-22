@@ -97,6 +97,9 @@ function initRecentlyClosed() {
 // Regex de detecção de porta compilada uma vez (fora do reducer para não recompilar a cada msg)
 const PORT_DETECT_RE = /(?:localhost|127\.0\.0\.1|0\.0\.0\.0):(\d{2,5})|(?:--port|-p)\s+(\d{2,5})|(?:porta|port|rodando em|running on|listening on)[^\d]*(\d{2,5})/gi
 
+/** Extrai o caminho (path) de uma tab key composta "path::uuid". */
+export const getPathFromKey = key => (key || '').split('::')[0]
+
 const initialState = {
   screen: 'picker',
   tabs: {},
@@ -703,6 +706,19 @@ function _reducer(state, action) {
       return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, pipeline } } }
     }
 
+    case 'PIPELINE_REORDER_SUGGESTION': {
+      const tab = state.tabs[action.key]
+      if (!tab) return state
+      const suggestions = [...(tab.pipeline?.suggestions || [])]
+      const idx = suggestions.findIndex(s => s.id === action.id)
+      if (idx < 0) return state
+      const newIdx = action.direction === 'up' ? idx - 1 : idx + 1
+      if (newIdx < 0 || newIdx >= suggestions.length) return state
+      ;[suggestions[idx], suggestions[newIdx]] = [suggestions[newIdx], suggestions[idx]]
+      const pipeline = { ...tab.pipeline, suggestions, _source: 'local' }
+      return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, pipeline } } }
+    }
+
     case 'PIPELINE_EXIT': {
       const tab = state.tabs[action.key]
       if (!tab) return state
@@ -747,9 +763,16 @@ function _reducer(state, action) {
       const tab = state.tabs[action.key]
       if (!tab) return state
       const incoming = action.pipeline
+      const localSuggestions = tab.pipeline?.suggestions || []
       // Se o outro dispositivo já fez kickoff, não perguntar de novo neste dispositivo
+      // Preserva sugestões locais se o servidor ainda não as persistiu
       const pipeline = incoming && incoming.active
-        ? { ...incoming, kickoffDone: incoming.kickoffDone ?? true, _source: 'server' }
+        ? {
+            ...incoming,
+            kickoffDone: incoming.kickoffDone ?? true,
+            suggestions: incoming.suggestions?.length ? incoming.suggestions : localSuggestions,
+            _source: 'server',
+          }
         : { ...defaultPipeline(), _source: 'server' }
       return { ...state, tabs: { ...state.tabs, [action.key]: { ...tab, pipeline } } }
     }
@@ -799,7 +822,7 @@ function _reducer(state, action) {
         let newTabs = { ...state.tabs }
         let changed = false
         for (const [tabKey, tab] of Object.entries(newTabs)) {
-          if (tabKey.split('::')[0] !== m.key) continue
+          if (getPathFromKey(tabKey) !== m.key) continue
           const prev = (tab.terms && tab.terms[slot]) || { lines: [], running: false }
           let lines = prev.lines
           if (m.replace && lines.length) {
@@ -821,7 +844,7 @@ function _reducer(state, action) {
         let shouldNotify = false
         let notifyName = ''
         for (const [tabKey, tab] of Object.entries(newTabs)) {
-          if (tabKey.split('::')[0] !== m.key) continue
+          if (getPathFromKey(tabKey) !== m.key) continue
           const prev = (tab.terms && tab.terms[slot]) || { lines: [], running: false }
           // Processo acabou (true→false) e o usuário NÃO está na tela do terminal
           if (prev.running && !m.running && state.screen !== 'terminal') {
@@ -845,7 +868,7 @@ function _reducer(state, action) {
         let newTabs = { ...state.tabs }
         let changed = false
         for (const [tabKey, tab] of Object.entries(newTabs)) {
-          if (tabKey.split('::')[0] !== m.key) continue
+          if (getPathFromKey(tabKey) !== m.key) continue
           const prev = (tab.terms && tab.terms[slot]) || { lines: [], running: false }
           const terms = { ...(tab.terms || {}), [slot]: { ...prev, lines: [] } }
           newTabs[tabKey] = { ...tab, terms }
@@ -858,7 +881,7 @@ function _reducer(state, action) {
         let newTabs = { ...state.tabs }
         let changed = false
         for (const [tabKey, tab] of Object.entries(newTabs)) {
-          if (tabKey.split('::')[0] !== m.key) continue
+          if (getPathFromKey(tabKey) !== m.key) continue
           if (!tab.terms || !tab.terms[slot]) continue
           const terms = { ...tab.terms }
           delete terms[slot]
@@ -918,7 +941,22 @@ function _reducer(state, action) {
             pipelinePending = false
             pipelineSummaryFirst = false
           }
-          const updated = { ...existingTab, path: m.path || existingTab.path, name: m.name || existingTab.name, items: m.items || [], busy: !!m.busy, weburl: m.weburl || null, ports: m.ports || existingTab.ports || [], planOn, sessionFiles: [], currentTool: null, projectQuickPrompts: m.project_quick_prompts || [], pipeline, firstMessage: m.first_message || existingTab.firstMessage || null, terms: { ...(existingTab.terms || {}), main: { lines: m.term || existingTab.terms?.main?.lines || [], running: m.term_running !== undefined ? !!m.term_running : !!(existingTab.terms?.main?.running) } }, termRunning: m.term_running !== undefined ? !!m.term_running : (existingTab.termRunning || false) }
+          // Reconstrói items incluindo agent_block para agentes persistidos
+          let loadItems = m.items || []
+          const loadAgents = m.agents || {}
+          if (Object.keys(loadAgents).length > 0) {
+            // Injeta agent_block no final do histórico para cada agente não presente
+            const existingAgentIds = new Set(loadItems.filter(i => i.type === 'agent_block').map(i => i.agent_id))
+            const agentItems = Object.entries(loadAgents)
+              .filter(([id]) => !existingAgentIds.has(id))
+              .map(([id, a]) => ({ type: 'agent_block', agent_id: id, label: a.label }))
+            if (agentItems.length > 0) loadItems = [...loadItems, ...agentItems]
+          }
+          // Reconstrói tab.agents a partir dos dados do servidor
+          const restoredAgents = Object.fromEntries(
+            Object.entries(loadAgents).map(([id, a]) => [id, { label: a.label, status: a.status, items: [], tool_count: a.tool_count, file_count: a.file_count, error: a.error }])
+          )
+          const updated = { ...existingTab, path: m.path || existingTab.path, name: m.name || existingTab.name, items: loadItems, busy: !!m.busy, weburl: m.weburl || null, ports: m.ports || existingTab.ports || [], planOn, sessionFiles: [], currentTool: null, projectQuickPrompts: m.project_quick_prompts || [], pipeline, firstMessage: m.first_message || existingTab.firstMessage || null, terms: { ...(existingTab.terms || {}), main: { lines: m.term || existingTab.terms?.main?.lines || [], running: m.term_running !== undefined ? !!m.term_running : !!(existingTab.terms?.main?.running) } }, termRunning: m.term_running !== undefined ? !!m.term_running : (existingTab.termRunning || false), agents: Object.keys(restoredAgents).length > 0 ? restoredAgents : (existingTab.agents || {}) }
           newTabs[key] = updated
           let activeKey = state.activeKey
           let screen = state.screen
@@ -1050,7 +1088,11 @@ function _reducer(state, action) {
           const prevAgent = prevAgents[agId]
           if (!prevAgent) return state
           const status = m.error ? 'error' : 'done'
-          const agents = { ...prevAgents, [agId]: { ...prevAgent, status, error: m.error || null } }
+          const agents = { ...prevAgents, [agId]: {
+            ...prevAgent, status, error: m.error || null,
+            tool_count: m.tool_count ?? prevAgent.tool_count,
+            file_count: m.file_count ?? prevAgent.file_count,
+          }}
           newTabs[key] = { ...existingTab, agents }
           return { ...newState, tabs: newTabs }
         }

@@ -1,13 +1,23 @@
-// Token: vem da query (?t=) e é persistido no localStorage para que o app
-// aberto pela tela inicial (PWA / standalone, sem query) continue autenticado.
+// Token: vem da query (?t=) e é armazenado como cookie HttpOnly pelo backend ao
+// autenticar. O localStorage NÃO é mais usado para persistir o token (risco de XSS).
+// Para compatibilidade, ainda lemos o localStorage legado e o migramos para cookie
+// na primeira abertura, mas deixamos de gravar lá.
 function resolveToken() {
   const fromQuery = new URLSearchParams(location.search).get('t')
   try {
     if (fromQuery) {
-      localStorage.setItem('cw_token', fromQuery)
+      // Não grava mais no localStorage — o backend já seta o cookie HttpOnly
+      // Limpa eventual token legado que ainda esteja armazenado
+      localStorage.removeItem('cw_token')
       return fromQuery
     }
-    return localStorage.getItem('cw_token') || ''
+    // Lê token legado do localStorage (migration path) e o limpa após usar
+    const legacy = localStorage.getItem('cw_token')
+    if (legacy) {
+      localStorage.removeItem('cw_token')
+      return legacy
+    }
+    return ''
   } catch {
     return fromQuery || ''
   }

@@ -212,7 +212,7 @@ export default function ChatScreen({ active }) {
   function pipelineNextRound() {
     if (!activeKey) return
     dispatch({ type: 'PIPELINE_SET_STAGE', key: activeKey, stage: 'sugerindo' })
-    api('/api/send', { key: activeKey, text: 'Sugere mais melhorias ou otimizações?' })
+    api('/api/send', { key: activeKey, text: 'Sugira mais melhorias ou otimizações. Responda SOMENTE com uma lista numerada, sem introdução nem conclusão. Cada item deve ter título em negrito seguido de descrição detalhada:\n1. **Título da melhoria**: Descrição detalhada do que será feito e por quê.' })
   }
 
   function pipelineFinalize() {
@@ -230,7 +230,13 @@ export default function ChatScreen({ active }) {
   function pipelineTestSuccess() {
     if (!activeKey) return
     dispatch({ type: 'PIPELINE_SET_STAGE', key: activeKey, stage: 'sugerindo' })
-    api('/api/send', { key: activeKey, text: 'Sugere melhorias?' })
+    api('/api/send', { key: activeKey, text: 'Sugira melhorias para este projeto. Responda SOMENTE com uma lista numerada, sem introdução nem conclusão. Cada item deve ter título em negrito seguido de descrição detalhada:\n1. **Título da melhoria**: Descrição detalhada do que será feito e por quê.' })
+  }
+
+  function pipelineRetrySuggestions() {
+    if (!activeKey) return
+    dispatch({ type: 'PIPELINE_SET_STAGE', key: activeKey, stage: 'sugerindo' })
+    api('/api/send', { key: activeKey, text: 'Sugira melhorias para este projeto. Responda SOMENTE com uma lista numerada, sem introdução nem conclusão. Cada item deve ter título em negrito seguido de descrição detalhada:\n1. **Título da melhoria**: Descrição detalhada do que será feito e por quê.' })
   }
 
   function pipelineTestFailure(feedback) {
@@ -798,6 +804,7 @@ export default function ChatScreen({ active }) {
         onImplement={pipelineImplementSelected}
         onNextRound={pipelineNextRound}
         onFinalize={pipelineFinalize}
+        onRetry={pipelineRetrySuggestions}
       />}
       <QuickPromptsBar />
       <StagedFileChip />
