@@ -3,7 +3,7 @@ import { useApp } from '../context/AppContext'
 import useNav from '../hooks/useNav'
 import useTabActions from '../hooks/useTabActions'
 import { withShortcut } from '../hooks/shortcuts'
-import { MessageSquare, LayoutGrid, Plus, Terminal, Factory, Settings, Sun, Moon, Menu, Search, X, ChevronDown, ChevronRight, GripVertical, Pencil, Trash2 } from 'lucide-react'
+import { MessageSquare, LayoutGrid, Plus, Terminal, Factory, Settings, Sun, Moon, Menu, Search, X, ChevronDown, ChevronRight, GripVertical, Pencil, Trash2, CheckSquare, Square } from 'lucide-react'
 import { formatCost, api } from '../api'
 
 /**
@@ -120,6 +120,67 @@ export default function Sidebar() {
     setDragTabKey(null); setDragOverTabKey(null)
   }
 
+  // ── Multi-seleção de abas ──────────────────────────────────────────────
+  const [selectMode, setSelectMode] = useState(false)
+  const [selected, setSelected] = useState(new Set())
+  const [showMoveMenu, setShowMoveMenu] = useState(false)
+  const lastSelectedKey = useRef(null)
+
+  const toggleSelect = (key, shiftKey = false) => {
+    setSelected(prev => {
+      const next = new Set(prev)
+      if (shiftKey && lastSelectedKey.current) {
+        // Shift+Click: seleciona range entre último clicado e este
+        const allKeys = tabOrder
+        const fromIdx = allKeys.indexOf(lastSelectedKey.current)
+        const toIdx = allKeys.indexOf(key)
+        if (fromIdx >= 0 && toIdx >= 0) {
+          const [start, end] = fromIdx < toIdx ? [fromIdx, toIdx] : [toIdx, fromIdx]
+          for (let i = start; i <= end; i++) next.add(allKeys[i])
+        }
+      } else {
+        if (next.has(key)) next.delete(key)
+        else next.add(key)
+      }
+      lastSelectedKey.current = key
+      return next
+    })
+  }
+
+  const cancelSelectMode = () => {
+    setSelectMode(false)
+    setSelected(new Set())
+    setShowMoveMenu(false)
+    lastSelectedKey.current = null
+  }
+
+  const deleteSelected = async () => {
+    if (selected.size === 0) return
+    const count = selected.size
+    const keys = [...selected]
+    cancelSelectMode()
+    for (const key of keys) {
+      await closeTab(key)
+    }
+    dispatch({
+      type: 'SET_FLASH',
+      flash: { text: `${count} aba${count > 1 ? 's' : ''} apagada${count > 1 ? 's' : ''}`, duration: 3000 },
+    })
+  }
+
+  const moveSelectedToGroup = (groupId) => {
+    for (const key of selected) {
+      dispatch({ type: 'GROUP_ASSIGN_TAB', tabKey: key, groupId })
+    }
+    const count = selected.size
+    const groupName = tabGroups[groupId]?.name || 'grupo'
+    dispatch({
+      type: 'SET_FLASH',
+      flash: { text: `${count} aba${count > 1 ? 's' : ''} movida${count > 1 ? 's' : ''} para "${groupName}"`, duration: 3000 },
+    })
+    cancelSelectMode()
+  }
+
   // ── Hover nas abas ─────────────────────────────────────────────────────
   const [hoveredTabKey, setHoveredTabKey] = useState(null)
 
@@ -204,6 +265,13 @@ export default function Sidebar() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [sidebarOpen]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!selectMode) return
+    function onKey(e) { if (e.key === 'Escape') cancelSelectMode() }
+    window.addEventListener('keydown', onKey)
+    return () => window.removeEventListener('keydown', onKey)
+  }, [selectMode]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Resize por arraste da borda direita (desktop) ──────────────────────
   function onDragStart(e) {
@@ -295,25 +363,35 @@ export default function Sidebar() {
           <div style={{ height: 2, background: groupColor || 'rgb(113 113 122)', borderRadius: 2, margin: '1px 4px' }} />
         )}
         <div
-          onClick={() => switchTo(key)}
+          onClick={e => {
+            if (selectMode) { toggleSelect(key, e.shiftKey); return }
+            switchTo(key)
+          }}
           title={tb.path || tb.name}
           style={{
             display: 'flex', alignItems: 'center', gap: indented ? 7 : 8,
             padding: indented ? '5px 6px 5px 20px' : '6px 6px',
             borderRadius: 7, cursor: 'pointer',
-            background: isActive ? 'rgb(39 39 42)' : isHov ? 'rgb(24 24 27)' : 'transparent',
+            background: selectMode && selected.has(key) ? 'rgb(30 27 60)' : isActive ? 'rgb(39 39 42)' : isHov ? 'rgb(24 24 27)' : 'transparent',
             color: isActive ? 'rgb(228 228 231)' : 'rgb(113 113 122)',
             fontSize: indented ? 12 : 13,
             transition: 'background 0.15s, color 0.15s',
             borderLeft: indented && groupColor ? `2px solid ${groupColor}` : undefined,
             marginLeft: indented ? 8 : 0,
             boxSizing: 'border-box',
+            outline: selectMode && selected.has(key) ? '1px solid rgb(139 92 246 / 0.5)' : undefined,
           }}
         >
-          <span
-            className={`shrink-0 rounded-full ${dotCls}`}
-            style={{ width: indented ? 5 : 6, height: indented ? 5 : 6, flexShrink: 0, ...(dotColor ? { background: dotColor } : {}) }}
-          />
+          {selectMode ? (
+            selected.has(key)
+              ? <CheckSquare size={13} style={{ color: 'rgb(167 139 250)', flexShrink: 0 }} />
+              : <Square size={13} style={{ color: 'rgb(82 82 91)', flexShrink: 0 }} />
+          ) : (
+            <span
+              className={`shrink-0 rounded-full ${dotCls}`}
+              style={{ width: indented ? 5 : 6, height: indented ? 5 : 6, flexShrink: 0, ...(dotColor ? { background: dotColor } : {}) }}
+            />
+          )}
           {renamingTabKey === key ? (
             <input
               ref={renameTabInputRef}
@@ -585,24 +663,147 @@ export default function Sidebar() {
       {!collapsed && tabOrder.length > 0 && (
         <div style={{ flex: 1, overflowY: 'auto', borderTop: '1px solid rgb(39 39 42)', padding: '8px 6px', display: 'flex', flexDirection: 'column', gap: 2 }}>
 
-          {/* Campo de busca */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '5px 8px', background: 'rgb(24 24 27)', borderRadius: 8, border: '1px solid rgb(39 39 42)', marginBottom: 4, flexShrink: 0 }}>
-            <Search size={12} style={{ color: 'rgb(82 82 91)', flexShrink: 0 }} />
-            <input
-              value={search}
-              onChange={e => setSearch(e.target.value)}
-              placeholder="Buscar aba ou grupo…"
-              style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', fontSize: 12, color: 'rgb(228 228 231)', minWidth: 0 }}
-            />
-            {search && (
-              <button
-                onClick={() => setSearch('')}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'rgb(82 82 91)', padding: 0, display: 'flex', flexShrink: 0 }}
-              >
-                <X size={11} />
-              </button>
-            )}
+          {/* Indicador de modo de seleção */}
+          {selectMode && (
+            <div style={{ fontSize: 11, color: 'rgb(139 92 246)', fontWeight: 600, padding: '2px 6px 4px', letterSpacing: '0.04em', flexShrink: 0 }}>
+              ☑ Modo de seleção — Shift+Click para range
+            </div>
+          )}
+
+          {/* Campo de busca + botão selecionar */}
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 4, flexShrink: 0 }}>
+            <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 5, padding: '5px 8px', background: 'rgb(24 24 27)', borderRadius: 8, border: '1px solid rgb(39 39 42)' }}>
+              <Search size={12} style={{ color: 'rgb(82 82 91)', flexShrink: 0 }} />
+              <input
+                value={search}
+                onChange={e => setSearch(e.target.value)}
+                placeholder="Buscar aba ou grupo…"
+                style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', fontSize: 12, color: 'rgb(228 228 231)', minWidth: 0 }}
+              />
+              {search && (
+                <button
+                  onClick={() => setSearch('')}
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'rgb(82 82 91)', padding: 0, display: 'flex', flexShrink: 0 }}
+                >
+                  <X size={11} />
+                </button>
+              )}
+            </div>
+            <button
+              onClick={() => { setSelectMode(s => !s); setSelected(new Set()); setShowMoveMenu(false); lastSelectedKey.current = null }}
+              title={selectMode ? 'Cancelar seleção (Esc)' : 'Selecionar abas — Shift+Click para range'}
+              style={{
+                background: selectMode ? 'rgb(88 28 135 / 0.4)' : 'none',
+                border: selectMode ? '1px solid rgb(139 92 246 / 0.5)' : '1px solid transparent',
+                cursor: 'pointer', color: selectMode ? 'rgb(167 139 250)' : 'rgb(82 82 91)',
+                padding: '5px 6px', borderRadius: 7, display: 'flex', alignItems: 'center', flexShrink: 0,
+                transition: 'all 0.15s', position: 'relative',
+              }}
+              className="hover:text-zinc-300"
+            >
+              <CheckSquare size={13} />
+              {selected.size > 0 && (
+                <span style={{
+                  position: 'absolute', top: -5, right: -5,
+                  background: 'rgb(139 92 246)', color: 'white',
+                  borderRadius: '50%', fontSize: 9, fontWeight: 700,
+                  width: 15, height: 15, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                  lineHeight: 1, border: '1px solid rgb(9 9 11)',
+                }}>
+                  {selected.size > 9 ? '9+' : selected.size}
+                </span>
+              )}
+            </button>
           </div>
+
+          {/* Barra de ações de seleção múltipla */}
+          {selectMode && (
+            <div style={{ marginBottom: 4, flexShrink: 0 }}>
+              {/* Linha 1: selecionar todas + contador + apagar */}
+              <div style={{
+                display: 'flex', alignItems: 'center', gap: 4,
+                padding: '6px 8px',
+                background: 'rgb(15 10 30)', border: '1px solid rgb(88 28 135 / 0.5)',
+                borderRadius: showMoveMenu || hasGroups ? '8px 8px 0 0' : 8,
+              }}>
+                <button
+                  onClick={() => {
+                    if (selected.size === tabOrder.length) setSelected(new Set())
+                    else setSelected(new Set(tabOrder))
+                  }}
+                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'rgb(167 139 250)', fontSize: 11, padding: '2px 4px', borderRadius: 4, flexShrink: 0, whiteSpace: 'nowrap' }}
+                  className="hover:bg-purple-900/30"
+                >
+                  {selected.size === tabOrder.length ? 'Desmarcar' : 'Todas'}
+                </button>
+                <span style={{ fontSize: 11, color: 'rgb(113 113 122)', flex: 1, textAlign: 'center', whiteSpace: 'nowrap' }}>
+                  {selected.size > 0 ? `${selected.size} sel.` : 'Nenhuma'}
+                </span>
+                {/* Botão mover para grupo */}
+                {hasGroups && (
+                  <button
+                    onClick={() => setShowMoveMenu(s => !s)}
+                    disabled={selected.size === 0}
+                    title="Mover selecionadas para grupo"
+                    style={{
+                      background: showMoveMenu ? 'rgb(39 39 42)' : 'none',
+                      border: 'none', cursor: selected.size > 0 ? 'pointer' : 'default',
+                      color: selected.size > 0 ? 'rgb(161 161 170)' : 'rgb(63 63 70)',
+                      fontSize: 11, padding: '3px 6px', borderRadius: 5, flexShrink: 0,
+                      display: 'flex', alignItems: 'center', gap: 3,
+                      transition: 'all 0.15s',
+                    }}
+                  >
+                    <LayoutGrid size={11} />
+                    Grupo
+                  </button>
+                )}
+                <button
+                  onClick={deleteSelected}
+                  disabled={selected.size === 0}
+                  style={{
+                    background: selected.size > 0 ? 'rgb(127 29 29 / 0.6)' : 'none',
+                    border: 'none', cursor: selected.size > 0 ? 'pointer' : 'default',
+                    color: selected.size > 0 ? 'rgb(248 113 113)' : 'rgb(63 63 70)',
+                    fontSize: 11, padding: '3px 8px', borderRadius: 5, flexShrink: 0,
+                    display: 'flex', alignItems: 'center', gap: 4,
+                    transition: 'all 0.15s',
+                  }}
+                >
+                  <Trash2 size={11} />
+                  Apagar
+                </button>
+              </div>
+
+              {/* Linha 2: submenu de grupos (aparece ao clicar "Grupo") */}
+              {showMoveMenu && hasGroups && (
+                <div style={{
+                  background: 'rgb(24 24 27)', border: '1px solid rgb(88 28 135 / 0.3)',
+                  borderTop: 'none', borderRadius: '0 0 8px 8px',
+                  padding: '4px 0', maxHeight: 140, overflowY: 'auto',
+                }}>
+                  {tabGroupOrder.filter(gid => tabGroups[gid]).map(gid => {
+                    const g = tabGroups[gid]
+                    return (
+                      <button
+                        key={gid}
+                        onClick={() => moveSelectedToGroup(gid)}
+                        style={{
+                          display: 'flex', alignItems: 'center', gap: 8,
+                          width: '100%', padding: '6px 12px', background: 'none', border: 'none',
+                          cursor: 'pointer', textAlign: 'left', color: 'rgb(161 161 170)', fontSize: 12,
+                        }}
+                        className="hover:bg-zinc-800"
+                      >
+                        <span style={{ width: 8, height: 8, borderRadius: '50%', background: g.color, flexShrink: 0 }} />
+                        <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.name}</span>
+                      </button>
+                    )
+                  })}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* ── Seção de grupos ────────────────────────────────────── */}
           <div style={{ flexShrink: 0 }}>
