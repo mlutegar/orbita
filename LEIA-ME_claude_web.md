@@ -40,8 +40,24 @@ O Tailscale já está instalado e ligado no Mac (IP `100.92.34.20`). No celular:
 3. Deixe o Tailscale **ligado** (conectado).
 4. Abra o endereço acima no navegador. Pronto — funciona de qualquer rede (4G/5G/Wi-Fi).
 
+## Não deixar o Mac dormir
+Se o Mac dormir, o servidor some da rede e o celular não conecta. O serviço
+**`com.mlute.orbita.caffeinate`** (roda `caffeinate -s`) segura isso — mas só
+**na tomada**; na bateria o Mac dorme normal, pra não descarregar.
+
+⚠️ **Fechar a tampa faz o MacBook dormir de qualquer jeito** — nem o
+`caffeinate` nem o `pmset` impedem. Deixe a **tampa aberta**. A tela apaga
+sozinha, e isso não derruba o servidor.
+
+```bash
+launchctl bootout   gui/$(id -u)/com.mlute.orbita.caffeinate   # deixar dormir de novo
+launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.mlute.orbita.caffeinate.plist
+pmset -g assertions | grep caffeinate                          # conferir se está ativo
+```
+
 ## Dia a dia
-- Antes de sair de casa: deixe o Mac **ligado** (o serviço sobe sozinho).
+- Antes de sair de casa: deixe o Mac **na tomada, tampa aberta** (o serviço
+  sobe sozinho).
 - Na rua: Tailscale ligado no celular → abra o favorito.
 - Quando o Claude pedir pra rodar algo, toque **✓ APROVAR** ou **✗ NEGAR**.
 - Se o Claude subir um servidor (`localhost`), aparece **🌐 Abrir site** já
