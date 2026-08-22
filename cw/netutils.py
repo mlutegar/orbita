@@ -1,6 +1,25 @@
 """Utilitários de rede puros (sem estado global do app)."""
 import socket
 import subprocess
+import shutil
+
+# Onde procurar o CLI do Tailscale. No macOS o app da App Store nao poe nada
+# no PATH — o binario mora dentro do bundle.
+_TS_BINS = [
+    "tailscale",
+    "/Applications/Tailscale.app/Contents/MacOS/Tailscale",
+    "/usr/local/bin/tailscale",
+    "/opt/homebrew/bin/tailscale",
+]
+
+
+def _is_ts_ip(ip):
+    """True se `ip` esta na faixa 100.64.0.0/10 usada pelo Tailscale."""
+    o = ip.split(".")
+    try:
+        return len(o) == 4 and o[0] == "100" and 64 <= int(o[1]) <= 127
+    except ValueError:
+        return False
 
 
 def lan_ip():
@@ -18,21 +37,34 @@ def lan_ip():
 
 def tailscale_ip():
     """IP do Tailscale (100.x) - o que funciona pra acessar de fora de casa."""
-    try:
-        out = subprocess.run(["tailscale", "ip", "-4"], capture_output=True,
-                             text=True, timeout=4)
-        for line in out.stdout.splitlines():
-            line = line.strip()
-            if line.startswith("100."):
-                return line
-    except Exception:
-        pass
+    for exe in _TS_BINS:
+        if exe != "tailscale" and not shutil.which(exe):
+            continue
+        try:
+            out = subprocess.run([exe, "ip", "-4"], capture_output=True,
+                                 text=True, timeout=4)
+            for line in out.stdout.splitlines():
+                line = line.strip()
+                if _is_ts_ip(line):
+                    return line
+        except Exception:
+            continue
     try:
         for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
             ip = info[4][0]
-            o = ip.split(".")
-            if o[0] == "100" and 64 <= int(o[1]) <= 127:
+            if _is_ts_ip(ip):
                 return ip
+    except Exception:
+        pass
+    # Ultimo recurso: varre as interfaces atras do endereco 100.x (o utun do
+    # Tailscale). Pega o caso do macOS sem o CLI acessivel.
+    try:
+        out = subprocess.run(["ifconfig"], capture_output=True, text=True,
+                             timeout=4)
+        for line in out.stdout.splitlines():
+            parts = line.split()
+            if len(parts) >= 2 and parts[0] == "inet" and _is_ts_ip(parts[1]):
+                return parts[1]
     except Exception:
         pass
     return None
