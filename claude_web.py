@@ -285,6 +285,9 @@ os.makedirs(UPLOAD_TMP_DIR, exist_ok=True)
 
 MAX_UPLOAD_SIZE = 30 * 1024 * 1024  # 30 MB por arquivo
 
+# Limite do buffer de JSON do subprocess Claude (padrão SDK = 1 MB, insuficiente p/ imagens grandes)
+SDK_MAX_BUFFER = 16 * 1024 * 1024  # 16 MB
+
 _ALLOWED_UPLOAD_EXTS = {
     ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp",
     ".md", ".txt", ".csv", ".json", ".py", ".js", ".ts", ".jsx", ".tsx",
@@ -1708,7 +1711,8 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
         opts = ClaudeAgentOptions(cwd=cwd, permission_mode=_sdk_mode_for_state(key),
                                   can_use_tool=make_can_use_tool(key),
                                   disallowed_tools=["AskUserQuestion"],
-                                  resume=resume_id, fork_session=forking)
+                                  resume=resume_id, fork_session=forking,
+                                  max_buffer_size=SDK_MAX_BUFFER)
         client = ClaudeSDKClient(options=opts)
         try:
             await client.connect()
@@ -1719,7 +1723,8 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
                 resumed = False
                 opts = ClaudeAgentOptions(cwd=cwd, permission_mode=_sdk_mode_for_state(key),
                                           can_use_tool=make_can_use_tool(key),
-                                          disallowed_tools=["AskUserQuestion"])
+                                          disallowed_tools=["AskUserQuestion"],
+                                          max_buffer_size=SDK_MAX_BUFFER)
                 client = ClaudeSDKClient(options=opts)
                 await client.connect()
             else:
@@ -1819,7 +1824,8 @@ async def _reconnect_client(key):
         opts = ClaudeAgentOptions(cwd=cwd, permission_mode=_sdk_mode_for_state(key),
                                   can_use_tool=make_can_use_tool(key),
                                   disallowed_tools=["AskUserQuestion"],
-                                  resume=resume_id)
+                                  resume=resume_id,
+                                  max_buffer_size=SDK_MAX_BUFFER)
         client = ClaudeSDKClient(options=opts)
         try:
             await client.connect()
@@ -1828,7 +1834,8 @@ async def _reconnect_client(key):
                 log.warning("resume falhou no reconnect (%r); sessao nova", e)
                 opts = ClaudeAgentOptions(cwd=cwd, permission_mode=_sdk_mode_for_state(key),
                                           can_use_tool=make_can_use_tool(key),
-                                          disallowed_tools=["AskUserQuestion"])
+                                          disallowed_tools=["AskUserQuestion"],
+                                          max_buffer_size=SDK_MAX_BUFFER)
                 client = ClaudeSDKClient(options=opts)
                 await client.connect()
                 # Sessao nova apos crash: agenda reinjeccao de contexto na proxima mensagem.
@@ -2070,7 +2077,8 @@ async def _run_agent(parent_key, agent_id, prompt):
     try:
         opts = ClaudeAgentOptions(cwd=cwd, permission_mode=_sdk_mode_for_state(parent_key),
                                   can_use_tool=make_can_use_tool(parent_key),
-                                  disallowed_tools=["AskUserQuestion"])
+                                  disallowed_tools=["AskUserQuestion"],
+                                  max_buffer_size=SDK_MAX_BUFFER)
         client = ClaudeSDKClient(options=opts)
         await client.connect()
         await client.query(prompt)
