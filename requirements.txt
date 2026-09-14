@@ -10,6 +10,13 @@ sse-starlette>=2.1
 uvicorn>=0.30
 python-multipart>=0.0.9   # necessario para request.form() (upload de arquivos)
 claude-agent-sdk>=0.1
+openai-codex>=0.147
+
+# --- Banco de dados (PostgreSQL + pgvector) ---
+# Instale para habilitar login e busca semântica:
+asyncpg>=0.29          # driver async para PostgreSQL
+passlib[bcrypt]>=1.7   # hash de senha com bcrypt
+python-dotenv>=1.0     # carrega DATABASE_URL do .env no servidor local
 
 # --- Opcionais (o codigo funciona sem elas, com a feature desligada) ---
 # pdfplumber          # extrair texto de PDF anexado

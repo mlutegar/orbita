@@ -1,7 +1,26 @@
-# Claude Web 🌐📱 — controlar o Claude do PC pelo navegador do celular
+# Claude + Codex Web 🌐📱 — controlar os agentes do PC pelo celular
 
 O PC roda um servidor; o celular abre um endereço no navegador e controla o
-Claude (projetos, chat, aprovar/negar, prompts) — igual ao app, mas via web.
+Claude Code ou Codex (projetos, chat, aprovar/negar, prompts) — igual ao app,
+mas via web. Cada aba guarda separadamente a sessão dos dois agentes.
+
+## Alternar entre Claude e Codex
+
+1. No PC, deixe os dois CLIs autenticados (`claude` e `codex login`).
+2. Abra uma aba de projeto normalmente.
+3. No cabeçalho do chat, toque em **◆ Claude** ou **◉ Codex** para trocar.
+
+A troca vale somente para aquela aba. Ao voltar ao agente anterior, a sessão
+nativa dele é retomada; o contexto visual recente também é compartilhado na
+primeira mensagem depois da troca. Não é preciso encerrar nem substituir um pelo
+outro.
+
+Na primeira instalação (ou depois de atualizar as dependências), rode:
+
+```bash
+pip install -r requirements.txt
+codex login
+```
 
 ## Ligar no Mac
 Não precisa fazer nada: o serviço **`com.mlute.orbita`** (LaunchAgent) sobe o

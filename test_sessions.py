@@ -45,6 +45,25 @@ def test_set_claude_session_id_ignora_none_e_key_inexistente(monkeypatch):
     assert calls["n"] == 0
 
 
+def test_set_codex_thread_id_persiste_separado(monkeypatch):
+    calls = _fresh_meta(monkeypatch)
+    key = "c::codex"
+    cw.S.session_meta[key] = {"claude_session_id": "claude-1"}
+    cw.set_codex_thread_id(key, "thr-1")
+    assert cw.S.session_meta[key]["claude_session_id"] == "claude-1"
+    assert cw.S.session_meta[key]["codex_thread_id"] == "thr-1"
+    assert calls["n"] == 1
+
+
+def test_provider_for_key_e_independente_por_aba(monkeypatch):
+    _fresh_meta(monkeypatch)
+    cw.S.providers.clear()
+    cw.S.session_meta["c::a"] = {"provider": "claude"}
+    cw.S.session_meta["c::b"] = {"provider": "codex"}
+    assert cw.provider_for_key("c::a") == "claude"
+    assert cw.provider_for_key("c::b") == "codex"
+
+
 # ── escrita atomica ──────────────────────────────────────────────────────────
 
 def test_atomic_write_json_roundtrip():

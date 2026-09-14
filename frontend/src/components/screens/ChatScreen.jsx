@@ -52,12 +52,14 @@ export default function ChatScreen({ active }) {
   const moreSwipe = useSwipeClose(() => setMoreOpen(false))
   const [modelPickerOpen, setModelPickerOpen] = useState(false)
   const [switchingModel, setSwitchingModel] = useState(false)
+  const [switchingProvider, setSwitchingProvider] = useState(false)
   const { slow: networkSlow } = useNetworkQuality()
   const [promptsOpen, setPromptsOpen] = useState(false)
   const logRef = useRef(null)
   const urlInputRef = useRef(null)
   const pasteIdRef = useRef(0)
   const activeTab = activeKey ? tabs[activeKey] : null
+  const tabProvider = activeTab?.backend || backend || 'claude'
   useWakeLock(!!activeTab?.busy)
   useBusyNotification(!!activeTab?.busy, activeTab?.name)
 
@@ -340,6 +342,22 @@ export default function ChatScreen({ active }) {
     }
   }
 
+  async function switchProvider() {
+    if (!activeTab || switchingProvider || activeTab.busy || tabProvider === 'antigravity') return
+    const provider = tabProvider === 'codex' ? 'claude' : 'codex'
+    setSwitchingProvider(true)
+    try {
+      const res = await api('/api/provider', { key: activeKey, provider }, { timeout: 30000, noRetry: true })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'Não foi possível trocar o agente')
+      dispatch({ type: 'SET_FLASH', flash: { text: `✓ Agora usando ${provider === 'codex' ? 'Codex' : 'Claude'}`, kind: 'ok', duration: 3000 } })
+    } catch (e) {
+      dispatch({ type: 'SET_FLASH', flash: { text: `❌ ${e.message || 'Erro ao trocar o agente'}`, kind: 'err', duration: 5000 } })
+    } finally {
+      setSwitchingProvider(false)
+    }
+  }
+
   // ── Swipe down para sair do focus mode ────────────────────────────────────
   const swipeTouchY = React.useRef(null)
   function onSwipeTouchStart(e) {
@@ -485,7 +503,7 @@ export default function ChatScreen({ active }) {
             )}
 
             {/* Badge de modelo */}
-            {backend === 'antigravity' ? (
+            {tabProvider === 'antigravity' ? (
               <button
                 onClick={() => setModelPickerOpen(true)}
                 title={`Gemini — toque para trocar modelo\nAtual: ${geminiModel}`}
@@ -495,13 +513,15 @@ export default function ChatScreen({ active }) {
                 {switchingModel ? '⟳' : '✦'} {geminiModel?.replace('gemini-', 'G').replace(/-/g, ' ')}
               </button>
             ) : (
-              <span
-                title="Claude SDK"
-                className="shrink-0 rounded-md border border-zinc-800 text-xs text-zinc-400"
-                style={{ padding: '2px 8px', whiteSpace: 'nowrap' }}
+              <button
+                onClick={switchProvider}
+                disabled={switchingProvider || !!activeTab?.busy}
+                title={`Usando ${tabProvider === 'codex' ? 'Codex' : 'Claude'} — toque para alternar`}
+                className="shrink-0 rounded-md border border-zinc-800 text-xs text-zinc-400 hover:border-zinc-700 hover:text-zinc-200 transition-colors focus:outline-none"
+                style={{ background: 'transparent', cursor: activeTab?.busy ? 'not-allowed' : 'pointer', padding: '2px 8px', whiteSpace: 'nowrap', opacity: switchingProvider ? 0.6 : 1 }}
               >
-                ◆ Claude
-              </span>
+                {switchingProvider ? '⟳ Trocando' : tabProvider === 'codex' ? '◉ Codex' : '◆ Claude'}
+              </button>
             )}
 
             {/* Browser por aba */}
@@ -790,9 +810,14 @@ export default function ChatScreen({ active }) {
         const _hasUser = _items.some(it => it.type === 'user')
         const _hint = activeTab?.firstMessage
         return !_hasUser && _hint ? (
-          <div className="first-msg-hint">
+          <div className="first-msg-hint" role="button" tabIndex={0}
+            onClick={() => dispatch({ type: 'SET_SCREEN', screen: 'prompt_history' })}
+            onKeyDown={e => e.key === 'Enter' && dispatch({ type: 'SET_SCREEN', screen: 'prompt_history' })}
+            title="Ver histórico de prompts desta conversa"
+          >
             <span>💬 Esta conversa começou com:</span>
             <em>&quot;{_hint}&quot;</em>
+            <span style={{ fontSize: '0.7rem', opacity: 0.5, marginTop: 2 }}>toque para ver histórico →</span>
           </div>
         ) : null
       })()}

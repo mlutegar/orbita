@@ -1,6 +1,25 @@
-import React, { useState, useEffect, useCallback } from 'react'
+import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { useApp } from '../../context/AppContext'
-import { api } from '../../api'
+import { api, apiFetch } from '../../api'
+
+// ── Prompts padrão da pipeline ────────────────────────────────────────────────
+const DEFAULT_PROMPTS = {
+  implement:  'Implemente',
+  suggest:    'Sugira melhorias para este projeto. Responda SOMENTE com uma lista numerada, sem introdução nem conclusão. Cada item deve ter título em negrito seguido de descrição detalhada:\n1. **Título da melhoria**: Descrição detalhada do que será feito e por quê.',
+  retry:      'A implementação anterior não funcionou corretamente.\nTarefa original: {task}\nProblema encontrado: {feedback}\n\nRevise o plano e proponha uma correção.',
+  howToTest:  'Como eu testo essa funcionalidade no frontend?',
+  finalize:   'Finalizado, dê commit em tudo e dê push',
+  nextRound:  'Sugira mais melhorias ou otimizações. Responda SOMENTE com uma lista numerada, sem introdução nem conclusão. Cada item deve ter título em negrito seguido de descrição detalhada:\n1. **Título da melhoria**: Descrição detalhada do que será feito e por quê.',
+}
+
+const PROMPT_LABELS = {
+  implement:  'Implementar',
+  suggest:    'Sugerir melhorias',
+  retry:      'Retentar (falhou) — use {task} e {feedback}',
+  howToTest:  'Como testar',
+  finalize:   'Finalizar',
+  nextRound:  'Nova rodada de melhorias',
+}
 
 const STAGES = [
   { key: 'criando_plano', label: 'Criar Plano',       icon: '📋', bg: '#1e3a5f', color: '#93c5fd', border: '#3b82f6' },
@@ -103,6 +122,48 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
   const [expandedSuggIds, setExpandedSuggIds] = useState(new Set())
   const elapsed = useElapsed(pipeline?.startedAt)
 
+  // ── Prompts customizados ──
+  const [customPrompts, setCustomPrompts] = useState({})
+  const [showPromptEditor, setShowPromptEditor] = useState(false)
+  const [draftPrompts, setDraftPrompts] = useState({})
+  const saveTimerRef = useRef(null)
+
+  // Carrega prompts do projeto ao expandir
+  useEffect(() => {
+    if (!expanded || !tab?.path) return
+    apiFetch(`/api/project-notes?path=${encodeURIComponent(tab.path)}`)
+      .then(r => r.json())
+      .then(data => {
+        const pp = data.pipeline_prompts || {}
+        setCustomPrompts(pp)
+        setDraftPrompts(pp)
+      })
+      .catch(() => {})
+  }, [expanded, tab?.path])
+
+  // Resolve prompt: custom ou default
+  function p(key) { return customPrompts[key] || DEFAULT_PROMPTS[key] }
+
+  function savePipelinePrompts(prompts) {
+    if (!tab?.path) return
+    api('/api/project-notes', { path: tab.path, pipeline_prompts: prompts }).catch(() => {})
+    setCustomPrompts(prompts)
+  }
+
+  function handlePromptChange(key, value) {
+    const next = { ...draftPrompts, [key]: value }
+    setDraftPrompts(next)
+    if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+    saveTimerRef.current = setTimeout(() => savePipelinePrompts(next), 800)
+  }
+
+  function resetPrompt(key) {
+    const next = { ...draftPrompts }
+    delete next[key]
+    setDraftPrompts(next)
+    savePipelinePrompts(next)
+  }
+
   if (!tab || !pipeline?.active) return null
 
   const stageIdx = STAGES.findIndex(s => s.key === pipeline.stage)
@@ -119,11 +180,11 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
   function advanceToPipeline() {
     dispatch({ type: 'PIPELINE_SET_STAGE', key: tabKey, stage: 'implementando' })
     api('/api/plan', { key: tabKey, on: false })
-    api('/api/send', { key: tabKey, text: 'Implemente' })
+    api('/api/send', { key: tabKey, text: p('implement') })
   }
   function pipelineTestSuccess() {
     dispatch({ type: 'PIPELINE_SET_STAGE', key: tabKey, stage: 'sugerindo' })
-    api('/api/send', { key: tabKey, text: 'Sugira melhorias para este projeto. Responda SOMENTE com uma lista numerada, sem introdução nem conclusão. Cada item deve ter título em negrito seguido de descrição detalhada:\n1. **Título da melhoria**: Descrição detalhada do que será feito e por quê.' })
+    api('/api/send', { key: tabKey, text: p('suggest') })
   }
   function pipelineTestFailure() {
     if (!failFeedback.trim()) return
@@ -133,17 +194,15 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
     dispatch({ type: 'PIPELINE_SET_STAGE', key: tabKey, stage: 'criando_plano' })
     dispatch({ type: 'SET_PLAN', key: tabKey, on: true })
     api('/api/plan', { key: tabKey, on: true })
-    const enriched = [
-      'A implementação anterior não funcionou corretamente.',
-      originalTask ? `\nTarefa original: ${originalTask}` : '',
-      `\nProblema encontrado: ${failFeedback.trim()}`,
-      '\n\nRevise o plano e proponha uma correção.',
-    ].join('')
+    const retryTemplate = p('retry')
+    const enriched = retryTemplate
+      .replace('{task}', originalTask)
+      .replace('{feedback}', failFeedback.trim())
     api('/api/send', { key: tabKey, text: enriched })
     setFailFeedback(''); setShowFailInput(false)
   }
   function askHowToTest() {
-    api('/api/send', { key: tabKey, text: 'Como eu testo essa funcionalidade no frontend?' })
+    api('/api/send', { key: tabKey, text: p('howToTest') })
   }
   function pipelineImplementSelected() {
     const selected = (pipeline.suggestions || []).filter(s => s.selected)
@@ -155,15 +214,15 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
   function toggleSuggestion(id) { dispatch({ type: 'PIPELINE_TOGGLE_SUGGESTION', key: tabKey, id }) }
   function pipelineRetrySuggestions() {
     dispatch({ type: 'PIPELINE_SET_STAGE', key: tabKey, stage: 'sugerindo' })
-    api('/api/send', { key: tabKey, text: 'Sugira melhorias para este projeto. Responda SOMENTE com uma lista numerada, sem introdução nem conclusão. Cada item deve ter título em negrito seguido de descrição detalhada:\n1. **Título da melhoria**: Descrição detalhada do que será feito e por quê.' })
+    api('/api/send', { key: tabKey, text: p('suggest') })
   }
   function pipelineNextRound() {
     dispatch({ type: 'PIPELINE_SET_STAGE', key: tabKey, stage: 'sugerindo' })
-    api('/api/send', { key: tabKey, text: 'Sugira mais melhorias ou otimizações. Responda SOMENTE com uma lista numerada, sem introdução nem conclusão. Cada item deve ter título em negrito seguido de descrição detalhada:\n1. **Título da melhoria**: Descrição detalhada do que será feito e por quê.' })
+    api('/api/send', { key: tabKey, text: p('nextRound') })
   }
   function pipelineFinalize() {
     dispatch({ type: 'PIPELINE_SET_STAGE', key: tabKey, stage: 'finalizado' })
-    api('/api/send', { key: tabKey, text: 'Finalizado, dê commit em tudo e dê push' })
+    api('/api/send', { key: tabKey, text: p('finalize') })
   }
   function exitPipeline() {
     dispatch({ type: 'PIPELINE_EXIT', key: tabKey })
@@ -676,6 +735,87 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
               }}>Fechar</button>
             </div>
           )}
+
+          {/* ── Editor de prompts da pipeline ── */}
+          <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '10px', marginTop: '2px' }}>
+            <button
+              onClick={() => setShowPromptEditor(v => !v)}
+              style={{
+                background: 'none', border: 'none', cursor: 'pointer',
+                fontSize: '11px', color: showPromptEditor ? 'rgba(255,255,255,0.6)' : 'rgba(255,255,255,0.3)',
+                display: 'flex', alignItems: 'center', gap: '4px',
+                padding: '2px 0',
+                transition: 'color 0.15s',
+              }}
+              onMouseEnter={e => e.currentTarget.style.color = 'rgba(255,255,255,0.6)'}
+              onMouseLeave={e => e.currentTarget.style.color = showPromptEditor ? 'rgba(255,255,255,0.6)' : 'rgba(255,255,255,0.3)'}
+            >
+              ✏️ {showPromptEditor ? 'Ocultar' : 'Editar'} prompts da pipeline
+            </button>
+
+            {showPromptEditor && (
+              <div style={{
+                marginTop: '10px',
+                border: '1px solid rgba(255,255,255,0.1)',
+                borderRadius: '10px',
+                padding: '12px',
+                background: 'rgba(0,0,0,0.2)',
+                display: 'flex', flexDirection: 'column', gap: '12px',
+              }}>
+                <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.4)', fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+                  Prompts da pipeline — {tab.name}
+                </div>
+                {Object.keys(DEFAULT_PROMPTS).map(key => {
+                  const isCustom = draftPrompts[key] !== undefined && draftPrompts[key] !== DEFAULT_PROMPTS[key]
+                  return (
+                    <div key={key} style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <span style={{ fontSize: '11px', fontWeight: 600, color: isCustom ? '#93c5fd' : 'rgba(255,255,255,0.45)', flex: 1 }}>
+                          {PROMPT_LABELS[key]}
+                          {isCustom && <span style={{ marginLeft: '6px', fontSize: '10px', opacity: 0.7 }}>✦ customizado</span>}
+                        </span>
+                        {isCustom && (
+                          <button
+                            onClick={() => resetPrompt(key)}
+                            title="Restaurar padrão"
+                            style={{
+                              background: 'none', border: 'none', cursor: 'pointer',
+                              fontSize: '10px', color: 'rgba(255,255,255,0.35)',
+                              padding: '2px 4px', borderRadius: '4px',
+                              transition: 'color 0.15s',
+                            }}
+                            onMouseEnter={e => e.currentTarget.style.color = '#fca5a5'}
+                            onMouseLeave={e => e.currentTarget.style.color = 'rgba(255,255,255,0.35)'}
+                          >↩ padrão</button>
+                        )}
+                      </div>
+                      <textarea
+                        value={draftPrompts[key] !== undefined ? draftPrompts[key] : DEFAULT_PROMPTS[key]}
+                        onChange={e => handlePromptChange(key, e.target.value)}
+                        rows={Math.min(6, (draftPrompts[key] || DEFAULT_PROMPTS[key]).split('\n').length + 1)}
+                        style={{
+                          width: '100%', boxSizing: 'border-box',
+                          background: 'rgba(255,255,255,0.04)',
+                          border: `1px solid ${isCustom ? 'rgba(59,130,246,0.35)' : 'rgba(255,255,255,0.08)'}`,
+                          borderRadius: '7px', padding: '8px 10px',
+                          color: 'var(--fg)', fontSize: '11px', lineHeight: 1.5,
+                          resize: 'vertical', outline: 'none',
+                          fontFamily: 'inherit',
+                          transition: 'border-color 0.15s',
+                        }}
+                        onFocus={e => e.currentTarget.style.borderColor = 'rgba(59,130,246,0.6)'}
+                        onBlur={e => e.currentTarget.style.borderColor = isCustom ? 'rgba(59,130,246,0.35)' : 'rgba(255,255,255,0.08)'}
+                        placeholder={DEFAULT_PROMPTS[key]}
+                      />
+                    </div>
+                  )
+                })}
+                <div style={{ fontSize: '10px', color: 'rgba(255,255,255,0.25)', fontStyle: 'italic' }}>
+                  Alterações salvas automaticamente por projeto.
+                </div>
+              </div>
+            )}
+          </div>
 
           {/* ── Override manual de estágio ── */}
           <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '10px', marginTop: '2px' }}>

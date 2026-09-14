@@ -355,7 +355,7 @@ export default function ContextModal({ tabKey, onClose }) {
                   {/* Badge de modelo */}
                   {item.model_filter && item.model_filter !== 'all' && (
                     <span className={`ctx-model-badge ${item.model_filter}`}>
-                      {item.model_filter === 'claude' ? '◆ Claude' : '✦ Gemini'}
+                      {item.model_filter === 'claude' ? '◆ Claude' : item.model_filter === 'codex' ? '◉ Codex' : '✦ Gemini'}
                     </span>
                   )}
                 </div>
@@ -408,6 +408,7 @@ export default function ContextModal({ tabKey, onClose }) {
                 >
                   <option value="all">🔀 Todos os modelos</option>
                   <option value="claude">◆ Só Claude</option>
+                  <option value="codex">◉ Só Codex</option>
                   <option value="gemini">✦ Só Gemini</option>
                 </select>
               </div>

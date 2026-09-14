@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState, useCallback, useMemo, forwardRef, u
 import { useApp } from '../../context/AppContext'
 import Message from './Message'
 import AgentBlock from './AgentBlock'
+import BgProcessBlock from './BgProcessBlock'
 
 // Quantidade de grupos renderizados inicialmente em conversas longas.
 // O usuário pode carregar mais clicando no botão no topo.
@@ -75,6 +76,13 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
         prevType = 'agent_block'
         return
       }
+      if (item.type === 'bg_process') {
+        // Processos em background ficam isolados
+        toolBatch = null
+        groups.push({ type: 'bg_process', item, index: i })
+        prevType = 'bg_process'
+        return
+      }
       const isTool = item.type === 'tool' || item.type === 'result_out'
       if (isTool) {
         if (!toolBatch) {
@@ -142,6 +150,41 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
     jumpToUserMsg: (pos) => navigateToUserMsg(pos),
     userMsgCount: () => userMsgIndices.length,
   }), [navigateToUserMsg, userMsgIndices.length])
+
+  // Listener para scrollar até uma mensagem pelo índice (busca na sidebar)
+  useEffect(() => {
+    function onScrollToMessage(e) {
+      const { tabKey, index } = e.detail || {}
+      if (tabKey !== activeKey) return
+      const el = logRef.current
+      if (!el) return
+      // Expande paginação se necessário
+      const groupIdx = groupedItems.findIndex(g =>
+        g.index === index || (g.entries && g.entries.some(entry => entry.index === index))
+      )
+      if (groupIdx >= 0) {
+        const hidden = Math.max(0, groupedItems.length - visibleCount)
+        if (groupIdx < hidden) {
+          setVisibleCount(groupedItems.length)
+        }
+      }
+      // Scroll após render
+      requestAnimationFrame(() => {
+        const target = el.querySelector(`[data-msg-index="${index}"]`)
+        if (target) {
+          target.scrollIntoView({ behavior: 'smooth', block: 'center' })
+          pinnedRef.current = false
+          setShowScrollBtn(true)
+          // Flash highlight
+          target.style.transition = 'background 0.2s'
+          target.style.background = 'rgb(250 204 21 / 0.12)'
+          setTimeout(() => { target.style.background = '' }, 1800)
+        }
+      })
+    }
+    window.addEventListener('scrollToMessageIndex', onScrollToMessage)
+    return () => window.removeEventListener('scrollToMessageIndex', onScrollToMessage)
+  }, [activeKey, groupedItems, visibleCount])
 
   // Vai para a mensagem anterior
   const goToPrevUserMsg = useCallback(() => {
@@ -265,6 +308,11 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
                 <AgentBlock key={`ab-${g.index}`} agentId={g.item.agent_id} tabKey={activeKey} />
               )
             }
+            if (g.type === 'bg_process') {
+              return (
+                <BgProcessBlock key={`bg-${g.index}`} item={g.item} />
+              )
+            }
             if (g.type === 'tool_group') {
               if (g.entries.length <= 1) {
                 const { item, index } = g.entries[0]
@@ -277,6 +325,7 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
             return (
               <Message
                 key={index}
+                data-msg-index={index}
                 item={item}
                 tabKey={activeKey}
                 isGrouped={isGrouped}

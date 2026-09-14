@@ -1,6 +1,9 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { useApp } from '../../context/AppContext'
 import { api, apiFetch } from '../../api'
+import ClaudeLoginPanel from '../chat/ClaudeLoginPanel'
+import CodexLoginPanel from '../chat/CodexLoginPanel'
+import ModelsPanel from '../chat/ModelsPanel'
 
 // ── Tamanho de fonte das mensagens ────────────────────────────────────────
 const FONT_KEY   = 'chatFontSize'
@@ -28,7 +31,22 @@ const defaultCfg = {
   quick_prompts: '',
   gemini_api_key: '',
   gemini_model: 'gemini-2.0-flash',
+  codex_model: '',
 }
+
+const CODEX_MODELS_FALLBACK = [
+  { value: '',              label: 'Padrão da conta (recomendado)' },
+  { value: 'o3',            label: 'o3 — Raciocínio mais poderoso' },
+  { value: 'o4-mini',       label: 'o4-mini — Raciocínio rápido' },
+  { value: 'o1',            label: 'o1 — Raciocínio avançado' },
+  { value: 'o1-mini',       label: 'o1-mini — Raciocínio compacto' },
+  { value: 'gpt-4.1',       label: 'GPT-4.1 — 1M ctx' },
+  { value: 'gpt-4.1-mini',  label: 'GPT-4.1 mini — Econômico' },
+  { value: 'gpt-4o',        label: 'GPT-4o — Multimodal rápido' },
+  { value: 'gpt-4o-mini',   label: 'GPT-4o mini — Multimodal econômico' },
+  { value: 'gpt-4-turbo',   label: 'GPT-4 Turbo — Legado' },
+  { value: 'gpt-3.5-turbo', label: 'GPT-3.5 Turbo — Muito rápido, legado' },
+]
 
 const GEMINI_MODELS = [
   { value: 'gemini-2.0-flash',         label: 'Gemini 2.0 Flash (rápido, recomendado)' },
@@ -91,11 +109,19 @@ export default function SettingsScreen({ active }) {
       </div>
       <div className="pad" style={{ flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
 
+        <ClaudeLoginPanel />
+        <CodexLoginPanel />
+        <ModelsPanel />
+
         <div style={{ background: 'var(--card)', padding: '16px', borderRadius: '12px' }}>
           <h3 style={{ margin: '0 0 10px 0' }}>Inteligência Artificial (Backend)</h3>
           <label>
             <input type="radio" name="cfg_backend" value="claude" checked={cfg.backend === 'claude'} onChange={() => set('backend', 'claude')} />
             {' '}Claude SDK (Local CLI)
+          </label><br />
+          <label>
+            <input type="radio" name="cfg_backend" value="codex" checked={cfg.backend === 'codex'} onChange={() => set('backend', 'codex')} />
+            {' '}Codex SDK (login do ChatGPT)
           </label><br />
           <label>
             <input type="radio" name="cfg_backend" value="antigravity" checked={cfg.backend === 'antigravity'} onChange={() => set('backend', 'antigravity')} />
@@ -125,11 +151,27 @@ export default function SettingsScreen({ active }) {
               </select>
             </div>
           )}
+          {cfg.backend === 'codex' && (
+            <div style={{ marginTop: '10px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+              <label style={{ fontSize: '14px', color: 'var(--muted)' }}>Modelo OpenAI/Codex:</label>
+              <select
+                className="txt"
+                style={{ padding: '10px', fontSize: '15px' }}
+                value={cfg.codex_model || ''}
+                onChange={e => set('codex_model', e.target.value)}
+              >
+                {CODEX_MODELS_FALLBACK.map(m => (
+                  <option key={m.value} value={m.value}>{m.label}</option>
+                ))}
+              </select>
+              <small style={{ color: 'var(--muted)' }}>Veja os IDs completos na seção &quot;Modelos Disponíveis&quot; acima.</small>
+            </div>
+          )}
         </div>
 
         <div style={{ background: 'var(--card)', padding: '16px', borderRadius: '12px' }}>
           <h3 style={{ margin: '0 0 10px 0' }}>Segurança</h3>
-          <label style={{ fontSize: '14px', color: 'var(--muted)' }}>Auto-Aprovar (Claude SDK):</label>
+          <label style={{ fontSize: '14px', color: 'var(--muted)' }}>Auto-Aprovar (Claude e Codex):</label>
           <select
             className="txt"
             style={{ padding: '10px', fontSize: '15px', marginTop: '5px' }}
@@ -255,6 +297,13 @@ export default function SettingsScreen({ active }) {
             </button>
           </div>
         </div>
+
+        <button
+          onClick={() => dispatch({ type: 'SET_SCREEN', screen: 'image_gen' })}
+          style={{ background: '#7c3aed', padding: '14px', fontSize: '16px', width: '100%', borderRadius: 12 }}
+        >
+          🎨 Gerar Imagem com DALL-E / GPT Image
+        </button>
 
         <button
           onClick={saveSettings}

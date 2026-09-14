@@ -37,12 +37,12 @@ export default function InputBar() {
     if (!activeKey || !activeTab) return []
     const tabPathNorm = (activeTab.path || '').toLowerCase().replace(/\//g, '\\')
     const projectEntry = Object.entries(contexts.projects || {}).find(([np]) => np.toLowerCase() === tabPathNorm)
-    const isGemini = backend === 'antigravity' || (activeTab.model || '').toLowerCase().includes('gemini')
+    const provider = activeTab.backend || backend || 'claude'
     const modelOk = c => {
       const mf = c.model_filter || 'all'
       if (mf === 'all') return true
-      if (mf === 'claude' && !isGemini) return true
-      if (mf === 'gemini' && isGemini) return true
+      if (mf === 'gemini' && provider === 'antigravity') return true
+      if (mf === provider) return true
       return false
     }
     const all = [

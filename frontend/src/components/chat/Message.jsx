@@ -447,7 +447,7 @@ function DownloadAllBtn({ paths }) {
   )
 }
 
-const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreaming }, ref) {
+const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreaming, 'data-msg-index': dataMsgIndex }, ref) {
   const [copyState, setCopyState] = useState('📋')
   const [expanded, setExpanded] = useState(false)
   const [longPressMenu, setLongPressMenu] = useState(false)
@@ -538,11 +538,11 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
 
   switch (item.type) {
     case MSG_TYPE.SYS:
-      return <div ref={ref} className="msg sys">{item.text}</div>
+      return <div ref={ref} data-msg-index={dataMsgIndex} className="msg sys">{item.text}</div>
 
     case MSG_TYPE.USER:
       return (
-        <div ref={ref} className="flex justify-end items-end gap-2"
+        <div ref={ref} data-msg-index={dataMsgIndex} className="flex justify-end items-end gap-2"
           onTouchStart={onMsgTouchStart} onTouchEnd={onMsgTouchEnd} onTouchMove={onMsgTouchMove}
           title={item.ts ? formatTs(item.ts) : undefined}
         >
@@ -600,6 +600,7 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
       return (
         <div
           ref={ref}
+          data-msg-index={dataMsgIndex}
           className="group"
           onTouchStart={onMsgTouchStart} onTouchEnd={onMsgTouchEnd} onTouchMove={onMsgTouchMove}
           style={{ paddingBottom: 4 }}

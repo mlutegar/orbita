@@ -116,6 +116,11 @@ export function formatCost(value) {
  * Evita strings mágicas espalhadas pelo código e facilita renomear endpoints.
  */
 export const ROUTES = {
+  // Autenticação
+  authMe:        '/api/auth/me',
+  authLogin:     '/api/auth/login',
+  authLogout:    '/api/auth/logout',
+  authRegister:  '/api/auth/register',
   // Chat
   send:          '/api/send',
   interrupt:     '/api/interrupt',

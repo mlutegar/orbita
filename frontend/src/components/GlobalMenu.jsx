@@ -146,6 +146,7 @@ export default function GlobalMenu() {
         <button className={cls('ports')} role="menuitem" onClick={() => go('ports')}>🔌 Portas do sistema</button>
         <button className={cls('project_ports')} role="menuitem" onClick={() => go('project_ports')}>📋 Portas dos projetos</button>
         <button className={cls('file_download')} role="menuitem" onClick={() => go('file_download')}>📥 Baixar arquivo do PC</button>
+        <button className={cls('image_gen')} role="menuitem" onClick={() => go('image_gen')}>🎨 Gerar Imagem (DALL-E)</button>
         <button className={cls('settings')} role="menuitem" onClick={() => go('settings')}>⚙️ Configurações</button>
         {/* Tema: só no mobile (no desktop já está na Sidebar). */}
         <button className="menu-item menu-item--mobile-only" role="menuitem" onClick={toggleTheme}>

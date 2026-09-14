@@ -1,0 +1,41 @@
+services:
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: claude-web-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: claudeweb
+      POSTGRES_USER: claude
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-claudeweb_secret}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U claude -d claudeweb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  claude-web:
+    build: .
+    container_name: claude-web
+    restart: unless-stopped
+    ports:
+      - "${HOST_PORT:-8765}:8765"
+    env_file: .env
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgresql://claude:${DB_PASSWORD:-claudeweb_secret}@db:5432/claudeweb
+      CLAUDE_WEB_DATA_DIR: /app/data
+    volumes:
+      # Persiste arquivos de estado JSON gerados em runtime
+      - ./data:/app/data
+      # Persiste credenciais do Claude CLI (login via claude auth login)
+      - ./claude-cli:/root/.claude
+      - ./claude-cli-root.json:/root/.claude.json
+
+volumes:
+  pgdata:

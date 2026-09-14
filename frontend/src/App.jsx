@@ -2,6 +2,7 @@ import React, { useEffect, lazy, Suspense } from 'react'
 import { AppProvider, useApp } from './context/AppContext'
 import { UiActionsProvider } from './context/UiActionsContext'
 import useSSE from './hooks/useSSE'
+import useAuth from './hooks/useAuth'
 import TabBar from './components/TabBar'
 import Toast from './components/Toast'
 import Flash from './components/Flash'
@@ -11,6 +12,7 @@ import PickerScreen from './components/screens/PickerScreen'
 import SettingsScreen from './components/screens/SettingsScreen'
 import ChatScreen from './components/screens/ChatScreen'
 import TerminalScreen from './components/screens/TerminalScreen'
+import LoginScreen from './components/screens/LoginScreen'
 import GlobalMenu from './components/GlobalMenu'
 import Sidebar from './components/Sidebar'
 import useViewportHeight from './hooks/useViewportHeight'
@@ -24,6 +26,7 @@ const OverviewScreen         = lazy(() => import('./components/screens/OverviewS
 const SessionHistoryScreen   = lazy(() => import('./components/screens/SessionHistoryScreen'))
 const FileDownloadScreen     = lazy(() => import('./components/screens/FileDownloadScreen'))
 const PipelineManagerScreen  = lazy(() => import('./components/screens/PipelineManagerScreen'))
+const ImageGenScreen         = lazy(() => import('./components/screens/ImageGenScreen'))
 
 function SSEListener() {
   useSSE()
@@ -113,6 +116,7 @@ function AppInner() {
           <SessionHistoryScreen active={state.screen === 'session_history'} />
           <FileDownloadScreen active={state.screen === 'file_download'} />
           <PipelineManagerScreen active={state.screen === 'pipeline_manager'} />
+          <ImageGenScreen        active={state.screen === 'image_gen'} />
         </Suspense>
       </div>
       </div>
@@ -123,7 +127,29 @@ function AppInner() {
   )
 }
 
-export default function App() {
+function AuthGate() {
+  const { user, loading, dbEnabled, login } = useAuth()
+
+  // Enquanto verifica autenticação, mostra loading mínimo
+  if (loading) {
+    return (
+      <div style={{
+        minHeight: '100dvh', display: 'flex',
+        alignItems: 'center', justifyContent: 'center',
+        background: 'var(--bg, #0f0f0f)',
+        color: 'var(--muted, #888)', fontSize: '14px',
+      }}>
+        Carregando…
+      </div>
+    )
+  }
+
+  // DB ativo + não autenticado → tela de login
+  if (dbEnabled && !user) {
+    return <LoginScreen onAuth={login} />
+  }
+
+  // Autenticado (ou modo legado sem DB)
   return (
     <AppProvider>
       <UiActionsProvider>
@@ -131,4 +157,8 @@ export default function App() {
       </UiActionsProvider>
     </AppProvider>
   )
+}
+
+export default function App() {
+  return <AuthGate />
 }

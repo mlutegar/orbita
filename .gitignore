@@ -36,3 +36,6 @@ claude_web_transcripts_archive.json
 # Arquivos temporários de escrita atômica e backups
 *.tmp
 *.bak
+
+# Secrets de deploy (nunca versionar)
+.env

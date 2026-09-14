@@ -16,6 +16,7 @@ Como usar:
 
 BACKEND = "claude"
 CLAUDE_MODEL = "claude-sonnet-4-5"   # modelo padrão para o backend claude
+CODEX_MODEL = ""                     # vazio = modelo padrão da conta/Codex local
 GEMINI_API_KEY = ""
 GEMINI_MODEL = "gemini-2.0-flash"
 
@@ -29,12 +30,8 @@ GEMINI_PRICES = {
     "gemini-1.5-flash":          {"input": 0.075,  "output": 0.30},
 }
 
-PROJECT_FOLDERS = [
-    r"C:\Users\mlute\gerenciar_claude_no_iphone",
-]
-SCAN_ROOTS = [
-    r"C:\Users\mlute\PycharmProjects",
-]
+PROJECT_FOLDERS = []   # populado por load_config() ao iniciar
+SCAN_ROOTS = []        # populado por load_config(); fallback = home do usuário
 QUICK_PROMPTS = [
     # ── 📱 Rode pro celular ────────────────────────────────────────────────
     (
@@ -275,9 +272,31 @@ except Exception:
         pass
 
 try:
+    from openai_codex import AsyncCodex, ApprovalMode as CodexApprovalMode, Sandbox as CodexSandbox
+    HAS_CODEX = True
+except Exception:
+    AsyncCodex = CodexApprovalMode = CodexSandbox = None
+    HAS_CODEX = False
+
+try:
     _HERE = os.path.dirname(os.path.abspath(__file__))
 except NameError:
     _HERE = os.getcwd()
+
+# Diretório de dados persistentes: pode ser sobrescrito por CLAUDE_WEB_DATA_DIR
+# (útil em Docker onde o volume é montado em /app/data mas o código fica em /app)
+DATA_DIR = os.environ.get("CLAUDE_WEB_DATA_DIR", _HERE)
+os.makedirs(DATA_DIR, exist_ok=True)
+
+# Carrega configurações locais antes de importar módulos que leem o ambiente.
+try:
+    from dotenv import load_dotenv
+    load_dotenv(os.path.join(_HERE, ".env"))
+except ImportError:
+    pass
+
+# ── Banco de dados (PostgreSQL + pgvector) ────────────────────────────────────
+import claude_web_db as _db
 
 # Pasta para arquivos anexados (imagens, etc.) — mantidos em disco para o Claude ler
 UPLOAD_TMP_DIR = os.path.join(tempfile.gettempdir(), "claude_web_uploads")
@@ -317,30 +336,42 @@ def prune_old_uploads(max_age_hours=24):
         pass
 
 
-RECENTS_FILE = os.path.join(_HERE, "claude_web_recents.json")
-TRANSCRIPTS_FILE = os.path.join(_HERE, "claude_web_transcripts.json")
-USAGE_FILE = os.path.join(_HERE, "claude_web_usage.json")
-PROMPT_HISTORY_FILE = os.path.join(_HERE, "claude_web_prompt_history.json")
-WEBURLS_FILE = os.path.join(_HERE, "claude_web_weburls.json")
-GROUPS_FILE  = os.path.join(_HERE, "claude_web_groups.json")
-TAGS_FILE    = os.path.join(_HERE, "claude_web_tags.json")
-PORTS_FILE   = os.path.join(_HERE, "claude_web_ports.json")
-PORT_HISTORY_FILE = os.path.join(_HERE, "claude_web_port_history.json")
-PROJECT_NOTES_FILE = os.path.join(_HERE, "claude_web_project_notes.json")
-SESSION_META_FILE = os.path.join(_HERE, "claude_web_session_meta.json")
-TERM_OUTPUT_FILE  = os.path.join(_HERE, "claude_web_term_output.json")
-TERM_HIST_FILE    = os.path.join(_HERE, "claude_web_term_history.json")
-PIPELINE_FILE         = os.path.join(_HERE, "claude_web_pipeline.json")
-PIPELINE_HISTORY_FILE = os.path.join(_HERE, "claude_web_pipeline_history.json")
-DRAFTS_FILE           = os.path.join(_HERE, "claude_web_drafts.json")
-TRANSCRIPTS_ARCHIVE_FILE = os.path.join(_HERE, "claude_web_transcripts_archive.json")
-CONTEXTS_FILE             = os.path.join(_HERE, "claude_web_contexts.json")
+RECENTS_FILE = os.path.join(DATA_DIR, "claude_web_recents.json")
+TRANSCRIPTS_FILE = os.path.join(DATA_DIR, "claude_web_transcripts.json")
+USAGE_FILE = os.path.join(DATA_DIR, "claude_web_usage.json")
+PROMPT_HISTORY_FILE = os.path.join(DATA_DIR, "claude_web_prompt_history.json")
+WEBURLS_FILE = os.path.join(DATA_DIR, "claude_web_weburls.json")
+GROUPS_FILE  = os.path.join(DATA_DIR, "claude_web_groups.json")
+TAGS_FILE    = os.path.join(DATA_DIR, "claude_web_tags.json")
+PORTS_FILE   = os.path.join(DATA_DIR, "claude_web_ports.json")
+PORT_HISTORY_FILE = os.path.join(DATA_DIR, "claude_web_port_history.json")
+PROJECT_NOTES_FILE = os.path.join(DATA_DIR, "claude_web_project_notes.json")
+SESSION_META_FILE = os.path.join(DATA_DIR, "claude_web_session_meta.json")
+TERM_OUTPUT_FILE  = os.path.join(DATA_DIR, "claude_web_term_output.json")
+TERM_HIST_FILE    = os.path.join(DATA_DIR, "claude_web_term_history.json")
+PIPELINE_FILE         = os.path.join(DATA_DIR, "claude_web_pipeline.json")
+PIPELINE_HISTORY_FILE = os.path.join(DATA_DIR, "claude_web_pipeline_history.json")
+DRAFTS_FILE           = os.path.join(DATA_DIR, "claude_web_drafts.json")
+TRANSCRIPTS_ARCHIVE_FILE = os.path.join(DATA_DIR, "claude_web_transcripts_archive.json")
+CONTEXTS_FILE             = os.path.join(DATA_DIR, "claude_web_contexts.json")
 MAX_RECENTS = 30
 MAX_TRANSCRIPT_ITEMS = 200   # maximo de itens salvos por projeto (≈ N trocas completas)
 CONTEXT_REPLAY_TURNS = 10   # pares user/assistant repassados ao Claude ao reiniciar sessao
 MAX_PROMPT_HISTORY_ITEMS = 300  # maximo de prompts salvos por projeto
 HELLO_ITEMS = 30             # mensagens enviadas no hello — reduzido de 100 para aliviar mobile (3G/4G)
                              # o restante é carregado sob demanda ao rolar para cima
+
+def _hello_items(key):
+    """Retorna os itens a enviar no HELLO: últimos HELLO_ITEMS + todas as msgs do usuário anteriores.
+    Garante que o usuário sempre veja seus próprios prompts, mesmo que o tail seja
+    dominado por blocos de ferramentas do Claude (comum em sessões de pipeline)."""
+    items = S.transcripts.get(key, [])
+    if len(items) <= HELLO_ITEMS:
+        return items
+    tail = items[-HELLO_ITEMS:]
+    tail_ids = set(id(x) for x in tail)
+    user_msgs = [x for x in items[:-HELLO_ITEMS] if x.get("type") == "user" and id(x) not in tail_ids]
+    return user_msgs + tail
 TRANSCRIPT_ARCHIVE_DAYS = 30 # sessoes sem atividade ha N dias sao arquivadas (fora da memoria)
 
 def load_config():
@@ -348,19 +379,25 @@ def load_config():
     global NOTIFY_ON_PERMISSION, NOTIFY_ON_DONE
     global PROJECT_FOLDERS, SCAN_ROOTS, QUICK_PROMPTS, PROJECT_QUICK_PROMPTS
     global GEMINI_API_KEY, GEMINI_MODEL, GEMINI_PRICES
-    global TOKEN, CLAUDE_MODEL, CONTEXT_REPLAY_TURNS
-    cfg_path = os.path.join(_HERE, "claude_web_config.json")
+    global TOKEN, CLAUDE_MODEL, CODEX_MODEL, CONTEXT_REPLAY_TURNS
+    cfg_path = os.path.join(DATA_DIR, "claude_web_config.json")
     try:
         with open(cfg_path, "r", encoding="utf-8") as f:
             cfg = json.load(f)
         if "backend" in cfg: BACKEND = cfg["backend"]
+        if "codex_model" in cfg: CODEX_MODEL = str(cfg["codex_model"] or "")
         if "auto_aprovar" in cfg: AUTO_APROVAR = cfg["auto_aprovar"]
         if "ntfy_topic" in cfg: NTFY_TOPIC = cfg["ntfy_topic"]
         if "ntfy_server" in cfg: NTFY_SERVER = cfg["ntfy_server"]
         if "notify_on_permission" in cfg: NOTIFY_ON_PERMISSION = cfg["notify_on_permission"]
         if "notify_on_done" in cfg: NOTIFY_ON_DONE = cfg["notify_on_done"]
-        if "project_folders" in cfg: PROJECT_FOLDERS = cfg["project_folders"]
-        if "scan_roots" in cfg: SCAN_ROOTS = cfg["scan_roots"]
+        if "project_folders" in cfg:
+            # Filtra paths que existem no sistema atual (evita paths Windows em Linux e vice-versa)
+            valid = [p for p in (cfg["project_folders"] or []) if os.path.isdir(p)]
+            PROJECT_FOLDERS = valid if valid else [_HERE]
+        if "scan_roots" in cfg:
+            valid = [p for p in (cfg["scan_roots"] or []) if os.path.isdir(p)]
+            SCAN_ROOTS = valid if valid else [os.path.expanduser("~")]
         if "quick_prompts" in cfg: QUICK_PROMPTS = cfg["quick_prompts"]
         if "project_quick_prompts" in cfg: PROJECT_QUICK_PROMPTS = cfg["project_quick_prompts"]
         if "gemini_api_key" in cfg: GEMINI_API_KEY = cfg["gemini_api_key"]
@@ -373,10 +410,15 @@ def load_config():
         if "token" in cfg and cfg["token"]:
             TOKEN = cfg["token"]
     except FileNotFoundError:
-        # Config nao existe ainda — gera token e salva
         pass
     except Exception:
         pass
+    # Garantir defaults mínimos — protege contra config parcial (ex.: só open_tabs)
+    # ou ausência total de config. Cobre todos os casos de uma vez.
+    if not SCAN_ROOTS:
+        SCAN_ROOTS = [os.path.expanduser("~")]
+    if not PROJECT_FOLDERS:
+        PROJECT_FOLDERS = [_HERE]
 
 def _atomic_write_json(path, data):
     """Grava JSON de forma atomica: escreve em .tmp e faz os.replace().
@@ -390,7 +432,7 @@ def _atomic_write_json(path, data):
 
 
 def save_config(cfg):
-    cfg_path = os.path.join(_HERE, "claude_web_config.json")
+    cfg_path = os.path.join(DATA_DIR, "claude_web_config.json")
     try:
         _atomic_write_json(cfg_path, cfg)
         load_config()
@@ -412,7 +454,7 @@ crash_log = logging.getLogger("claudeweb.crash")
 crash_log.propagate = False
 try:
     _crash_h = RotatingFileHandler(
-        os.path.join(_HERE, "claude_web_crashes.log"),
+        os.path.join(DATA_DIR, "claude_web_crashes.log"),
         maxBytes=2 * 1024 * 1024, backupCount=2, encoding="utf-8")
     _crash_h.setFormatter(logging.Formatter("%(asctime)s %(message)s"))
     crash_log.addHandler(_crash_h)
@@ -435,7 +477,7 @@ def log_crash(key, err, phase):
 if not TOKEN:
     TOKEN = secrets.token_urlsafe(24)
     # Persiste o token gerado no config para que a URL nao mude a cada reinicio
-    _cfg_path_for_token = os.path.join(_HERE, "claude_web_config.json")
+    _cfg_path_for_token = os.path.join(DATA_DIR, "claude_web_config.json")
     try:
         try:
             with open(_cfg_path_for_token, "r", encoding="utf-8") as _f:
@@ -533,14 +575,14 @@ def load_transcripts():
                 data = json.load(f)
                 if isinstance(data, dict):
                     if path.endswith(".bak"):
-                        logger.warning("Transcrições carregadas do backup (.bak) — o arquivo principal pode estar corrompido.")
+                        log.warning("Transcrições carregadas do backup (.bak) — o arquivo principal pode estar corrompido.")
                     return data
         except FileNotFoundError:
             continue
         except Exception as e:
-            logger.error(f"Erro ao carregar transcrições de {path}: {e}")
+            log.error(f"Erro ao carregar transcrições de {path}: {e}")
             continue
-    logger.warning("Nenhum arquivo de transcrições válido encontrado — iniciando com histórico vazio.")
+    log.warning("Nenhum arquivo de transcrições válido encontrado — iniciando com histórico vazio.")
     return {}
 
 
@@ -598,10 +640,10 @@ def save_transcripts(transcripts):
                 import shutil
                 shutil.copy2(TRANSCRIPTS_FILE, TRANSCRIPTS_FILE + ".bak")
             except Exception as e:
-                logger.warning(f"Não foi possível criar backup de transcrições: {e}")
+                log.warning(f"Não foi possível criar backup de transcrições: {e}")
         _atomic_write_json(TRANSCRIPTS_FILE, out)
     except Exception as e:
-        logger.error(f"Erro ao salvar transcrições: {e}")
+        log.error(f"Erro ao salvar transcrições: {e}")
 
 
 def load_session_meta():
@@ -693,7 +735,7 @@ def archive_old_transcripts(transcripts, session_meta):
     return active
 
 
-def record_prompt(key, path, text):
+def record_prompt(key, path, text, session_key=None):
     """Guarda um prompt enviado no historico do projeto (e persiste)."""
     if not text or not text.strip():
         return
@@ -702,6 +744,8 @@ def record_prompt(key, path, text):
         "ts": time.time(),
         "path": path,
     }
+    if session_key:
+        entry["session_key"] = session_key
     items = S.prompt_history.setdefault(key, [])
     items.append(entry)
     if len(items) > MAX_PROMPT_HISTORY_ITEMS:
@@ -1007,6 +1051,8 @@ def _build_fixed_context_prefix(key: str, backend_type: str = "claude") -> str:
             return True
         if mf == "claude" and backend_type == "claude":
             return True
+        if mf == "codex" and backend_type == "codex":
+            return True
         if mf == "gemini" and backend_type == "gemini":
             return True
         return False
@@ -1018,15 +1064,55 @@ def _build_fixed_context_prefix(key: str, backend_type: str = "claude") -> str:
     project_ctxs = [c for c in data.get("projects", {}).get(npath, []) if active(c)]
     session_ctxs = [c for c in S.session_contexts.get(key, []) if active(c)]
     all_ctxs = global_ctxs + project_ctxs + session_ctxs
-    if not all_ctxs:
+
+    # Contexto global (vale para todos os projetos) + contexto base do projeto atual.
+    # Cada um pode ser desligado sem apagar o texto (flag project_context_enabled, default True).
+    gdata = S.project_notes.get(GLOBAL_NOTES_KEY, {})
+    base_global_ctx = ""
+    if gdata.get("project_context_enabled", True):
+        base_global_ctx = (gdata.get("project_context") or "").strip()
+    base_proj_ctx = ""
+    if npath:
+        pdata = S.project_notes.get(npath, {})
+        if pdata.get("project_context_enabled", True):
+            base_proj_ctx = (pdata.get("project_context") or "").strip()
+
+    if not all_ctxs and not base_proj_ctx and not base_global_ctx:
         return ""
     parts = ["[CONTEXTO FIXO — lido automaticamente antes desta mensagem]"]
+    if base_global_ctx:
+        parts.append(f"\n### Contexto Global (todos os projetos)\n{base_global_ctx}")
+    if base_proj_ctx:
+        proj_name = _resolve_ctx_vars("{{nome_projeto}}", key)
+        parts.append(f"\n### Contexto do Projeto ({proj_name})\n{base_proj_ctx}")
     for c in all_ctxs:
         label = c.get("name") or "Contexto"
         resolved = _resolve_ctx_vars(c["text"], key)
         parts.append(f"\n### {label}\n{resolved}")
     parts.append("\n[FIM DO CONTEXTO FIXO]")
     return "\n".join(parts)
+
+
+def _fixed_context_summary(key: str) -> str:
+    """Mensagem de aviso listando quais contextos fixos foram injetados nesta mensagem."""
+    path = S.paths.get(key, "")
+    npath = norm(path) if path else ""
+    n_global  = sum(1 for c in S.contexts.get("global", [])  if c.get("enabled"))
+    n_project = sum(1 for c in S.contexts.get("projects", {}).get(npath, []) if c.get("enabled"))
+    n_session = sum(1 for c in S.session_contexts.get(key, []) if c.get("enabled"))
+    gdata = S.project_notes.get(GLOBAL_NOTES_KEY, {})
+    has_base_global = bool((gdata.get("project_context") or "").strip()) and gdata.get("project_context_enabled", True)
+    pdata = S.project_notes.get(npath, {}) if npath else {}
+    has_base_project = bool((pdata.get("project_context") or "").strip()) and pdata.get("project_context_enabled", True)
+    total = n_global + n_project + n_session + (1 if has_base_global else 0) + (1 if has_base_project else 0)
+    labels = []
+    if has_base_global:  labels.append("🌐 global")
+    if has_base_project: labels.append("🧠 projeto")
+    if n_global:  labels.append(f"{n_global} global{'is' if n_global > 1 else ''}")
+    if n_project: labels.append(f"{n_project} do projeto")
+    if n_session: labels.append(f"{n_session} da sessão")
+    s = "s" if total != 1 else ""
+    return f"📌 {total} contexto{s} fixo{s} injetado{s} ({', '.join(labels)})."
 
 def _sanitize_shortcuts(raw):
     """Normaliza lista de atalhos: [{name, cmd, confirm}, ...], descartando inválidos."""
@@ -1113,7 +1199,7 @@ def scan_project_ports(path):
     return sorted(ports)
 
 
-LABELS_FILE = os.path.join(_HERE, "claude_web_labels.json")
+LABELS_FILE = os.path.join(DATA_DIR, "claude_web_labels.json")
 
 def load_labels():
     """Carrega nomes customizados de projetos (key -> label)."""
@@ -1297,6 +1383,12 @@ def to_phone_url(url):
 class State:
     def __init__(self):
         self.clients = {}          # key(cwd) -> ClaudeSDKClient (sessoes vivas)
+        self.providers = {}        # key -> claude | codex | antigravity
+        self.codex = None          # processo compartilhado do Codex SDK
+        self.codex_lock = None     # evita iniciar dois app-servers no restore paralelo
+        self.codex_loop = None     # loop principal, usado pelo callback sync de aprovação
+        self.codex_thread_keys = {}  # thread_id -> key da aba
+        self.codex_turns = {}      # key -> AsyncTurnHandle ativo
         self.paths = {}            # key(cwd) -> caminho original da pasta
         self.busy = {}             # key(cwd) -> bool (ocupado por ABA)
         self.send_locks = {}       # key(cwd) -> asyncio.Lock (serializa run_send por aba)
@@ -1486,7 +1578,38 @@ def set_claude_session_id(key, uuid):
         return
     if meta.get("claude_session_id") != uuid:
         meta["claude_session_id"] = uuid
+        # ID de retomada é crítico: persiste imediatamente para sobreviver a crash.
+        save_session_meta(S.session_meta)
+
+
+def set_codex_thread_id(key, thread_id):
+    """Persiste o thread do Codex separadamente da sessão nativa do Claude."""
+    if not thread_id:
+        return
+    meta = S.session_meta.get(key)
+    if meta is None:
+        return
+    if meta.get("codex_thread_id") != thread_id:
+        meta["codex_thread_id"] = thread_id
+        save_session_meta(S.session_meta)
+
+
+def provider_for_key(key):
+    """Retorna o provedor da aba; sessões antigas continuam sendo Claude."""
+    provider = S.providers.get(key) or S.session_meta.get(key, {}).get("provider") or BACKEND
+    return provider if provider in {"claude", "codex", "antigravity"} else "claude"
+
+
+def _set_provider(key, provider):
+    S.providers[key] = provider
+    meta = S.session_meta.get(key)
+    if meta is not None and meta.get("provider") != provider:
+        meta["provider"] = provider
         mark_session_meta_dirty()
+
+
+def _provider_label(provider):
+    return {"codex": "Codex", "antigravity": "Gemini"}.get(provider, "Claude")
 
 
 def project_quick_prompts_for(cwd):
@@ -1642,6 +1765,7 @@ async def open_session_antigravity(cwd, session_id=None, reset=False):
         queue = asyncio.Queue()
         S.clients[key] = {"type": "antigravity", "queue": queue}
         S.paths[key] = cwd
+        _set_provider(key, "antigravity")
         S.busy[key] = False
         if not reset:
             S.transcripts.setdefault(key, [])
@@ -1655,7 +1779,9 @@ async def open_session_antigravity(cwd, session_id=None, reset=False):
         save_recents(S.recents)
         save_open_tabs()
         register_session_meta(key, cwd, name)
+        _set_provider(key, "antigravity")
         broadcast({"type": "load", "key": key, "name": name, "path": cwd,
+                   "backend": "antigravity", "model": GEMINI_MODEL,
                    "busy": S.busy.get(key, False),
                    "weburl": S.weburls.get(key),
                    "ports": S.project_ports.get(cwd, []),
@@ -1681,18 +1807,8 @@ async def run_send_antigravity(text, key, display_text=None, file_names=None):
     else:
         fixed_ctx = _build_fixed_context_prefix(key, backend_type="gemini")
         if fixed_ctx:
-            path = S.paths.get(key, "")
-            npath = norm(path) if path else ""
-            n_global  = sum(1 for c in S.contexts.get("global", [])  if c.get("enabled"))
-            n_project = sum(1 for c in S.contexts.get("projects", {}).get(npath, []) if c.get("enabled"))
-            n_session = sum(1 for c in S.session_contexts.get(key, []) if c.get("enabled"))
-            total_ctx = n_global + n_project + n_session
             text = fixed_ctx + "\n\n" + text
-            labels = []
-            if n_global:  labels.append(f"{n_global} global{'is' if n_global > 1 else ''}")
-            if n_project: labels.append(f"{n_project} do projeto")
-            if n_session: labels.append(f"{n_session} da sessão")
-            emit(key, {"type": "sys", "text": f"📌 {total_ctx} contexto{'s' if total_ctx > 1 else ''} fixo{'s' if total_ctx > 1 else ''} injetado{'s' if total_ctx > 1 else ''} ({', '.join(labels)})."})
+            emit(key, {"type": "sys", "text": _fixed_context_summary(key)})
     queue = client_state.get("queue")
     if queue:
         await queue.put((text, display_text, file_names))
@@ -1731,6 +1847,7 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
                 raise
         S.clients[key] = client
         S.paths[key] = cwd
+        _set_provider(key, "claude")
         S.busy[key] = False
         if not reset:
             existing = S.transcripts.get(key)
@@ -1754,6 +1871,7 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
         save_recents(S.recents)
         save_open_tabs()
         register_session_meta(key, cwd, name)
+        _set_provider(key, "claude")
 
         # ── Detecção de portas e conflitos ──────────────────────────────
         detected_ports = scan_project_ports(cwd)
@@ -1783,6 +1901,7 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
 
         # restaura o historico salvo deste projeto (abre/foca a aba no celular)
         broadcast({"type": "load", "key": key, "name": name, "path": cwd,
+                   "backend": "claude", "model": CLAUDE_MODEL,
                    "busy": S.busy.get(key, False),
                    "weburl": S.weburls.get(key),
                    "ports": S.project_ports.get(path_key, []),
@@ -1911,19 +2030,8 @@ async def _run_send_locked(text, key, display_text=None, file_names=None):
     if not bypass_ctx:
         fixed_ctx = _build_fixed_context_prefix(key, backend_type="claude")
         if fixed_ctx:
-            # Conta contextos ativos para o aviso no chat
-            path = S.paths.get(key, "")
-            npath = norm(path) if path else ""
-            n_global  = sum(1 for c in S.contexts.get("global", [])  if c.get("enabled"))
-            n_project = sum(1 for c in S.contexts.get("projects", {}).get(npath, []) if c.get("enabled"))
-            n_session = sum(1 for c in S.session_contexts.get(key, []) if c.get("enabled"))
-            total_ctx = n_global + n_project + n_session
             text = fixed_ctx + "\n\n" + text
-            labels = []
-            if n_global:  labels.append(f"{n_global} global{'is' if n_global > 1 else ''}")
-            if n_project: labels.append(f"{n_project} do projeto")
-            if n_session: labels.append(f"{n_session} da sessão")
-            emit(key, {"type": "sys", "text": f"📌 {total_ctx} contexto{'s' if total_ctx > 1 else ''} fixo{'s' if total_ctx > 1 else ''} injetado{'s' if total_ctx > 1 else ''} ({', '.join(labels)})."})
+            emit(key, {"type": "sys", "text": _fixed_context_summary(key)})
     elif original_text:
         emit(key, {"type": "sys", "text": "⏭️ Contextos fixos ignorados para esta mensagem (// bypass)."})
     # Salva sempre o texto original (sem o prefixo) no transcript visual.
@@ -1963,6 +2071,14 @@ async def _run_send_locked(text, key, display_text=None, file_names=None):
                                    "summary": tool_summary(block.name, _inp),
                                    "file_path": get_tool_file_path(block.name, _inp),
                                    "diff": compute_edit_diff(block.name, _inp)})
+                        # Detecta Bash em background e notifica frontend
+                        if block.name == "Bash":
+                            import re as _re
+                            _cmd = _inp.get("command", "") or ""
+                            _is_bg = bool(_re.search(r'&\s*(?:#.*)?$', _cmd.strip())) or \
+                                     any(kw in _cmd for kw in ["nohup ", "disown", " &\n", "screen -dm", "tmux new-session -d"])
+                            if _is_bg:
+                                emit(key, {"type": "bg_process", "cmd": _cmd[:150]})
                     scan_url(str(block.input), key)
         elif UserMessage and isinstance(msg, UserMessage):
             for block in (getattr(msg, "content", None) or []):
@@ -2014,6 +2130,254 @@ async def _run_send_locked(text, key, display_text=None, file_names=None):
         broadcast({"type": "busy", "busy": False, "cost": cost, "key": key})
         # Acumula custo no historico
         _record_cost(key, cost, completed=completed, last_text=last_text, notify_label="Claude")
+
+
+# ---------------------------------------------------------------------------
+# Logica do Codex (SDK oficial / app-server local)
+# ---------------------------------------------------------------------------
+def _codex_sandbox_for_state(key):
+    if key in S.plan_tabs:
+        return CodexSandbox.read_only
+    if S.auto_on and S.auto_level == "tudo":
+        return CodexSandbox.full_access
+    return CodexSandbox.workspace_write
+
+
+async def _ask_codex_permission(key, method, params):
+    """Converte uma aprovação JSON-RPC do Codex no painel já usado pelo Claude."""
+    is_file = method == "item/fileChange/requestApproval"
+    name = "Editar arquivos" if is_file else "Executar comando"
+    if is_file:
+        summary = params.get("reason") or "O Codex quer aplicar alterações no projeto."
+    else:
+        summary = params.get("command") or params.get("reason") or "O Codex quer executar um comando."
+    rid = secrets.token_hex(6)
+    fut = asyncio.get_running_loop().create_future()
+    S.pending[rid] = fut
+    S.pending_info[rid] = {"name": name, "summary": summary, "key": key, "provider": "codex"}
+    broadcast({"type": "permission", "id": rid, "name": name,
+               "summary": summary, "key": key, "provider": "codex"})
+    if NOTIFY_ON_PERMISSION:
+        asyncio.create_task(notify(
+            "Codex precisa de permissao",
+            f"[{proj_name_for_key(key)}] {name}\n{summary[:180]}",
+            tags="warning", priority="high"))
+    try:
+        return bool(await fut)
+    finally:
+        S.pending.pop(rid, None)
+        S.pending_info.pop(rid, None)
+
+
+def _codex_approval_handler(method, params):
+    """Callback síncrono chamado pela thread leitora do SDK do Codex."""
+    params = dict(params or {})
+    key = S.codex_thread_keys.get(params.get("threadId"))
+    if not key:
+        return {"decision": "decline"}
+    if key in S.plan_tabs:
+        return {"decision": "decline"}
+    mode = S.auto_level if S.auto_on else "perguntar"
+    if mode == "tudo":
+        return {"decision": "accept"}
+    if mode == "edicoes" and method == "item/fileChange/requestApproval":
+        return {"decision": "accept"}
+    loop = S.codex_loop
+    if loop is None or loop.is_closed():
+        return {"decision": "decline"}
+    try:
+        allowed = asyncio.run_coroutine_threadsafe(
+            _ask_codex_permission(key, method, params), loop
+        ).result(timeout=600)
+        return {"decision": "accept" if allowed else "decline"}
+    except Exception:
+        log.exception("erro ao pedir aprovacao do Codex")
+        return {"decision": "decline"}
+
+
+async def _get_codex():
+    if not HAS_CODEX:
+        raise RuntimeError("Dependencia openai-codex nao instalada. Rode: pip install openai-codex")
+    if S.codex_lock is None:
+        S.codex_lock = asyncio.Lock()
+    async with S.codex_lock:
+        if S.codex is not None:
+            return S.codex
+        S.codex_loop = asyncio.get_running_loop()
+        codex = AsyncCodex()
+        # O SDK Python ainda não expõe o approval_handler no wrapper assíncrono;
+        # instala o callback no cliente de transporte antes da inicialização.
+        sync_client = getattr(getattr(codex, "_client", None), "_sync", None)
+        if sync_client is not None:
+            sync_client._approval_handler = _codex_approval_handler
+        await codex.__aenter__()
+        S.codex = codex
+    return S.codex
+
+
+async def open_session_codex(cwd, session_id=None, reset=False):
+    """Abre ou retoma o thread Codex associado à mesma aba visual."""
+    key = f"{norm(cwd)}::{session_id or secrets.token_hex(6)}"
+    try:
+        codex = await _get_codex()
+        S.paths[key] = cwd
+        S.busy[key] = False
+        register_session_meta(key, cwd, proj_name_for_key(key))
+        _set_provider(key, "codex")
+        resume_id = None if reset else S.session_meta.get(key, {}).get("codex_thread_id")
+        kwargs = {
+            "cwd": cwd,
+            "approval_mode": CodexApprovalMode.auto_review,
+            "sandbox": _codex_sandbox_for_state(key),
+        }
+        if CODEX_MODEL:
+            kwargs["model"] = CODEX_MODEL
+        resumed = bool(resume_id)
+        if resume_id:
+            try:
+                thread = await codex.thread_resume(resume_id, **kwargs)
+            except Exception as exc:
+                log.warning("resume Codex falhou (%r); abrindo thread novo", exc)
+                resumed = False
+                thread = await codex.thread_start(**kwargs)
+        else:
+            thread = await codex.thread_start(**kwargs, service_name="claude_web")
+        S.clients[key] = thread
+        S.codex_thread_keys[thread.id] = key
+        set_codex_thread_id(key, thread.id)
+
+        existing = S.transcripts.get(key)
+        if reset:
+            S.transcripts[key] = [{"type": "sys", "text": "Codex pronto. Pode mandar sua mensagem."}]
+        elif not existing:
+            S.transcripts[key] = [{"type": "sys", "text": "Codex pronto. Pode mandar sua mensagem."}]
+        elif resumed:
+            S.transcripts[key].append({"type": "sys", "text": "── Codex retomado (contexto preservado) ──"})
+        else:
+            S.transcripts[key].append({"type": "sys", "text": "── Codex iniciado; o contexto recente será compartilhado na próxima mensagem ──"})
+            S.pending_context[key] = True
+
+        norm_cwd = norm(cwd)
+        S.recents = [cwd] + [p for p in S.recents if norm(p) != norm_cwd]
+        save_recents(S.recents)
+        save_open_tabs()
+        broadcast({"type": "load", "key": key, "name": proj_name_for_key(key), "path": cwd,
+                   "backend": "codex", "model": CODEX_MODEL or "Codex",
+                   "busy": False, "weburl": S.weburls.get(key),
+                   "ports": S.project_ports.get(norm(cwd), []),
+                   "items": S.transcripts.get(key, []), "plan": key in S.plan_tabs,
+                   "project_quick_prompts": project_quick_prompts_for(cwd),
+                   "first_message": S.session_meta.get(key, {}).get("first_message"),
+                   "agents": _agents_for_key(key)})
+        return key
+    except Exception as exc:
+        log.exception("erro open_session_codex")
+        broadcast({"type": "error", "key": key, "text": f"Nao consegui abrir o Codex: {exc!r}"})
+        return key
+
+
+def _codex_item_dict(payload):
+    data = payload.model_dump(by_alias=True) if hasattr(payload, "model_dump") else {}
+    item = data.get("item") or {}
+    if isinstance(item, dict) and "root" in item:
+        item = item["root"]
+    return data, item if isinstance(item, dict) else {}
+
+
+async def run_send_codex(text, key, display_text=None, file_names=None):
+    lock = S.send_locks.setdefault(key, asyncio.Lock())
+    async with lock:
+        thread = S.clients.get(key)
+        if not thread:
+            emit(key, {"type": "error", "text": "A sessão Codex não está aberta."})
+            return
+        original_text = text
+        bypass_ctx = original_text.strip().startswith("//")
+        if bypass_ctx:
+            text = original_text.strip()[2:].lstrip()
+            original_text = text
+        if S.pending_context.pop(key, False):
+            prefix = _build_context_prefix(key)
+            if prefix:
+                text = prefix + "\n\n" + text
+                emit(key, {"type": "sys", "text": "↩️ Contexto recente compartilhado com o Codex."})
+        if not bypass_ctx:
+            fixed_ctx = _build_fixed_context_prefix(key, backend_type="codex")
+            if fixed_ctx:
+                text = fixed_ctx + "\n\n" + text
+        user_emit = {"type": "user", "text": original_text}
+        if file_names:
+            user_emit["file_names"] = file_names
+        emit(key, user_emit)
+        touch_session_meta(key)
+        S.busy[key] = True
+        broadcast({"type": "busy", "busy": True, "key": key})
+        last_text = ""
+        completed = False
+        emitted_tools = set()
+        try:
+            handle = await thread.turn(
+                text,
+                approval_mode=CodexApprovalMode.auto_review,
+                sandbox=_codex_sandbox_for_state(key),
+            )
+            S.codex_turns[key] = handle
+            async for event in handle.stream():
+                method = getattr(event, "method", "")
+                payload = getattr(event, "payload", None)
+                data, item = _codex_item_dict(payload) if payload is not None else ({}, {})
+                item_type = item.get("type")
+                item_id = item.get("id")
+                if method == "item/started":
+                    if item_type == "commandExecution":
+                        cmd = item.get("command", "")
+                        S.current_tool[key] = "Shell"
+                        emit(key, {"type": "tool", "name": "Shell", "summary": cmd})
+                        emitted_tools.add(item_id)
+                        scan_url(cmd, key)
+                    elif item_type == "webSearch":
+                        emit(key, {"type": "tool", "name": "WebSearch", "summary": item.get("query", "")})
+                        emitted_tools.add(item_id)
+                elif method == "item/completed":
+                    if item_type == "agentMessage":
+                        msg_text = item.get("text", "")
+                        if msg_text.strip():
+                            last_text = msg_text
+                            emit(key, {"type": "assistant", "text": msg_text})
+                            scan_url(msg_text, key)
+                    elif item_type == "commandExecution":
+                        output = item.get("aggregatedOutput") or ""
+                        if item_id not in emitted_tools:
+                            emit(key, {"type": "tool", "name": "Shell", "summary": item.get("command", "")})
+                        if output.strip():
+                            emit(key, {"type": "result_out", "text": output,
+                                       "truncated": len(output) > 600})
+                            scan_url(output, key)
+                    elif item_type == "fileChange":
+                        changes = item.get("changes") or []
+                        paths = [c.get("path") for c in changes if isinstance(c, dict) and c.get("path")]
+                        emit(key, {"type": "tool", "name": "Edit", "summary": "Alterou " + (", ".join(paths) or "arquivos"),
+                                   "file_path": paths[0] if paths else None})
+                    elif item_type == "mcpToolCall":
+                        emit(key, {"type": "tool", "name": item.get("tool") or "MCP",
+                                   "summary": f"{item.get('server', 'MCP')}: {item.get('tool', '')}"})
+                elif method == "error" and not data.get("willRetry"):
+                    err = data.get("error") or {}
+                    emit(key, {"type": "error", "text": err.get("message") or "Erro no Codex"})
+                elif method == "turn/completed":
+                    turn = data.get("turn") or {}
+                    completed = turn.get("status") == "completed"
+            completed = completed or bool(last_text)
+        except Exception as exc:
+            log.exception("erro run_send_codex")
+            emit(key, {"type": "error", "text": f"Erro no Codex: {exc!r}"})
+        finally:
+            S.codex_turns.pop(key, None)
+            S.busy[key] = False
+            S.current_tool.pop(key, None)
+            flush_transcripts(force=True)
+            broadcast({"type": "busy", "busy": False, "key": key})
+            _record_cost(key, None, completed=completed, last_text=last_text, notify_label="Codex")
 
 
 # ---------------------------------------------------------------------------
@@ -2170,20 +2534,165 @@ async def api_agent_cancel(request):
 # HTTP
 # ---------------------------------------------------------------------------
 def authed(request):
+    """Verifica autenticação via token legado OU sessão DB."""
     if request.query_params.get("t") == TOKEN:
         return True
     if request.cookies.get("sid") == TOKEN:
         return True
+    # Sessão DB (cookie auth_sid)
+    if request.cookies.get("auth_sid"):
+        return True   # validação async feita em get_request_user()
     return False
 
 
+async def get_request_user(request) -> dict | None:
+    """
+    Retorna o usuário autenticado via DB, ou um dict sintético para acesso por token.
+    Retorna None se não autenticado.
+    """
+    # Token legado → usuário sintético "admin"
+    if request.query_params.get("t") == TOKEN or request.cookies.get("sid") == TOKEN:
+        return {"id": 0, "email": "local", "name": "Admin", "is_admin": True}
+    # Sessão DB
+    auth_sid = request.cookies.get("auth_sid", "")
+    if auth_sid and _db.db_enabled():
+        return await _db.get_session_user(auth_sid)
+    return None
+
+
 async def home(request):
+    # Se DB estiver ativo e sem token legado → mostra SPA que renderiza /login
+    if _db.db_enabled():
+        auth_sid = request.cookies.get("auth_sid", "")
+        token_ok = (request.query_params.get("t") == TOKEN or
+                    request.cookies.get("sid") == TOKEN)
+        if not token_ok and not auth_sid:
+            # Serve o SPA mesmo assim — o React mostrará a tela de login
+            return FileResponse(os.path.join(_HERE, "static", "index.html"))
+        resp = FileResponse(os.path.join(_HERE, "static", "index.html"))
+        if request.query_params.get("t") == TOKEN:
+            resp.set_cookie("sid", TOKEN, httponly=True, samesite="strict")
+        return resp
+    # Modo legado (sem DB)
     if not authed(request):
         return HTMLResponse("<h2>Acesso negado.</h2><p>Use o endereço com o token "
                             "(?t=...) mostrado no PC.</p>", status_code=403)
     resp = FileResponse(os.path.join(_HERE, "static", "index.html"))
     if request.query_params.get("t") == TOKEN:
         resp.set_cookie("sid", TOKEN, httponly=True, samesite="strict")
+    return resp
+
+
+# ── Endpoints de autenticação (login / logout / me / register) ───────────────
+
+async def api_auth_me(request):
+    """GET /api/auth/me — retorna o usuário autenticado ou 401."""
+    user = await get_request_user(request)
+    if not user:
+        return JSONResponse({
+            "error": "não autenticado",
+            "db_enabled": _db.db_enabled(),
+        }, status_code=401)
+    return JSONResponse({
+        "id": user["id"],
+        "email": user["email"],
+        "name": user["name"],
+        "is_admin": user.get("is_admin", False),
+        "db_enabled": _db.db_enabled(),
+    })
+
+
+async def api_auth_login(request):
+    """POST /api/auth/login — autentica com e-mail + senha."""
+    if not _db.db_enabled():
+        return JSONResponse({"error": "banco de dados não disponível"}, status_code=503)
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"error": "JSON inválido"}, status_code=400)
+
+    email = (body.get("email") or "").strip()
+    password = body.get("password") or ""
+    if not email or not password:
+        return JSONResponse({"error": "e-mail e senha são obrigatórios"}, status_code=400)
+
+    user = await _db.verify_password(email, password)
+    if not user:
+        return JSONResponse({"error": "e-mail ou senha incorretos"}, status_code=401)
+
+    user_agent = request.headers.get("user-agent", "")
+    ip = request.client.host if request.client else ""
+    session_id = await _db.create_user_session(user["id"], user_agent, ip)
+    if not session_id:
+        return JSONResponse({"error": "erro ao criar sessão"}, status_code=500)
+
+    resp = JSONResponse({
+        "ok": True,
+        "user": {"id": user["id"], "email": user["email"],
+                 "name": user["name"], "is_admin": user.get("is_admin", False)},
+    })
+    resp.set_cookie(
+        "auth_sid", session_id,
+        httponly=True, samesite="strict",
+        max_age=_db.SESSION_TTL_DAYS * 86400,
+    )
+    return resp
+
+
+async def api_auth_logout(request):
+    """POST /api/auth/logout — invalida a sessão."""
+    auth_sid = request.cookies.get("auth_sid", "")
+    if auth_sid:
+        await _db.delete_user_session(auth_sid)
+    resp = JSONResponse({"ok": True})
+    resp.delete_cookie("auth_sid")
+    return resp
+
+
+async def api_auth_register(request):
+    """
+    POST /api/auth/register — cria o primeiro usuário (admin).
+    Após o primeiro usuário criado, este endpoint fica desativado.
+    """
+    if not _db.db_enabled():
+        return JSONResponse({"error": "banco de dados não disponível"}, status_code=503)
+
+    n = await _db.count_users()
+    if n > 0:
+        return JSONResponse(
+            {"error": "registro desativado — use a conta existente"},
+            status_code=403
+        )
+
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"error": "JSON inválido"}, status_code=400)
+
+    email = (body.get("email") or "").strip()
+    name = (body.get("name") or "").strip() or email.split("@")[0]
+    password = body.get("password") or ""
+
+    if not email or not password:
+        return JSONResponse({"error": "e-mail e senha são obrigatórios"}, status_code=400)
+    if len(password) < 8:
+        return JSONResponse({"error": "senha deve ter ao menos 8 caracteres"}, status_code=400)
+
+    user = await _db.create_user(email, name, password, is_admin=True)
+    if not user:
+        return JSONResponse({"error": "e-mail já cadastrado"}, status_code=409)
+
+    user_agent = request.headers.get("user-agent", "")
+    ip = request.client.host if request.client else ""
+    session_id = await _db.create_user_session(user["id"], user_agent, ip)
+
+    resp = JSONResponse({"ok": True, "user": user})
+    if session_id:
+        resp.set_cookie(
+            "auth_sid", session_id,
+            httponly=True, samesite="strict",
+            max_age=_db.SESSION_TTL_DAYS * 86400,
+        )
     return resp
 
 
@@ -2229,6 +2738,42 @@ async def api_projects(request):
                          "default_parent": default_parent})
 
 
+async def open_provider_session(cwd, session_id=None, provider=None, reset=False):
+    provider = provider or BACKEND
+    if provider == "codex":
+        return await open_session_codex(cwd, session_id=session_id, reset=reset)
+    if provider == "antigravity":
+        return await open_session_antigravity(cwd, session_id=session_id, reset=reset)
+    return await open_session(cwd, session_id=session_id, reset=reset)
+
+
+async def _detach_provider_client(key):
+    """Encerra só o cliente ativo, preservando aba, transcript e IDs nativos."""
+    client = S.clients.pop(key, None)
+    provider = provider_for_key(key)
+    if provider == "codex":
+        turn = S.codex_turns.pop(key, None)
+        if turn is not None:
+            try:
+                await turn.interrupt()
+            except Exception:
+                pass
+        for thread_id, mapped_key in list(S.codex_thread_keys.items()):
+            if mapped_key == key:
+                S.codex_thread_keys.pop(thread_id, None)
+        return
+    if isinstance(client, dict) and client.get("type") == "antigravity":
+        queue = client.get("queue")
+        if queue:
+            await queue.put(None)
+        return
+    if client is not None:
+        try:
+            await client.disconnect()
+        except Exception:
+            log.exception("erro ao desconectar provedor key=%s", key)
+
+
 async def api_open(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
@@ -2245,11 +2790,54 @@ async def api_open(request):
         return JSONResponse({"error": "acesso negado"}, status_code=403)
     session_id = secrets.token_hex(6)
     key = f"{norm(path)}::{session_id}"
-    if BACKEND == "antigravity":
-        asyncio.create_task(open_session_antigravity(path, session_id))
-    else:
-        asyncio.create_task(open_session(path, session_id))
+    provider = (body.get("provider") or BACKEND or "claude").strip().lower()
+    if provider not in {"claude", "codex", "antigravity"}:
+        provider = "claude"
+    asyncio.create_task(open_provider_session(path, session_id, provider))
     return JSONResponse({"ok": True, "key": key})
+
+
+async def api_provider(request):
+    """Alterna o agente de uma aba mantendo os IDs e históricos dos dois lados."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    provider = (body.get("provider") or "").strip().lower()
+    if key not in S.paths:
+        return JSONResponse({"error": "aba nao encontrada"}, status_code=404)
+    if provider not in {"claude", "codex"}:
+        return JSONResponse({"error": "provedor invalido"}, status_code=400)
+    if S.busy.get(key):
+        return JSONResponse({"error": "interrompa a resposta atual antes de trocar"}, status_code=409)
+    current = provider_for_key(key)
+    if current == provider:
+        return JSONResponse({"ok": True, "provider": provider})
+    cwd = S.paths[key]
+    session_id = key.rsplit("::", 1)[-1] if "::" in key else None
+    await _detach_provider_client(key)
+    _set_provider(key, provider)
+    # Na primeira mensagem após a troca, o novo agente recebe o contexto visual
+    # recente. A sessão nativa do agente anterior continua persistida.
+    S.pending_context[key] = True
+    await open_provider_session(cwd, session_id, provider)
+    if key not in S.clients or provider_for_key(key) != provider:
+        # Se o novo SDK não abrir (login ausente, instalação incompleta etc.),
+        # restaura o agente anterior para a aba não ficar inutilizável.
+        _set_provider(key, current)
+        await open_provider_session(cwd, session_id, current)
+        S.pending_context[key] = True
+        return JSONResponse(
+            {"error": f"nao foi possivel abrir {_provider_label(provider)}; {_provider_label(current)} foi restaurado"},
+            status_code=503,
+        )
+    S.pending_context[key] = True
+    emit(key, {"type": "sys", "text": f"⇄ Agora usando {_provider_label(provider)}. O outro agente permanece salvo."})
+    save_open_tabs()
+    model = (CODEX_MODEL or "Codex") if provider == "codex" else CLAUDE_MODEL
+    broadcast({"type": "provider_changed", "key": key, "provider": provider,
+               "model": model})
+    return JSONResponse({"ok": True, "provider": provider})
 
 
 def _folder_creation_allowed(parent: str) -> bool:
@@ -2635,6 +3223,9 @@ async def api_project_notes_get(request):
         "npath": nkey,
         "notes": data.get("notes", ""),
         "shortcuts": data.get("shortcuts", []),
+        "pipeline_prompts": data.get("pipeline_prompts", {}),
+        "project_context": data.get("project_context", ""),
+        "project_context_enabled": data.get("project_context_enabled", True),
     })
 
 
@@ -2648,10 +3239,49 @@ async def api_project_notes_set(request):
     npath = _notes_key(path)
     notes = str(body.get("notes") or "")[:20000]
     shortcuts = _sanitize_shortcuts(body.get("shortcuts"))
-    S.project_notes[npath] = {"notes": notes, "shortcuts": shortcuts}
+    raw_pp = body.get("pipeline_prompts")
+    pipeline_prompts = {}
+    if isinstance(raw_pp, dict):
+        allowed_keys = {"implement", "suggest", "retry", "howToTest", "finalize", "nextRound"}
+        for k, v in raw_pp.items():
+            if k in allowed_keys and isinstance(v, str):
+                pipeline_prompts[k] = v[:4000]
+    project_context = str(body.get("project_context") or "")[:20000]
+    existing = S.project_notes.get(npath, {})
+    # Flag liga/desliga do contexto-base (mantém o texto). Default True; preserva se ausente.
+    if "project_context_enabled" in body:
+        ctx_enabled = bool(body.get("project_context_enabled"))
+    else:
+        ctx_enabled = bool(existing.get("project_context_enabled", True))
+    S.project_notes[npath] = {
+        "notes": notes,
+        "shortcuts": shortcuts,
+        "pipeline_prompts": pipeline_prompts or existing.get("pipeline_prompts", {}),
+        "project_context": project_context,
+        "project_context_enabled": ctx_enabled,
+    }
     save_project_notes(S.project_notes)
-    broadcast({"type": "project_notes", "path": npath, "notes": notes, "shortcuts": shortcuts})
-    return JSONResponse({"ok": True, "npath": npath, "notes": notes, "shortcuts": shortcuts})
+    saved = S.project_notes[npath]
+    broadcast({"type": "project_notes", "path": npath, "notes": notes, "shortcuts": shortcuts,
+               "pipeline_prompts": saved["pipeline_prompts"], "project_context": project_context,
+               "project_context_enabled": ctx_enabled})
+    return JSONResponse({"ok": True, "npath": npath, "notes": notes, "shortcuts": shortcuts,
+                         "pipeline_prompts": saved["pipeline_prompts"], "project_context": project_context,
+                         "project_context_enabled": ctx_enabled})
+
+
+async def api_fixed_context_preview(request):
+    """GET /api/fixed-context-preview?key=<key>  →  {preview, summary, chars}
+    Mostra exatamente o bloco de contexto fixo que será injetado (vars resolvidas)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    key = (request.query_params.get("key") or "").strip()
+    preview = _build_fixed_context_prefix(key, backend_type="claude") if key else ""
+    return JSONResponse({
+        "preview": preview,
+        "summary": _fixed_context_summary(key) if (key and preview) else "",
+        "chars": len(preview),
+    })
 
 
 async def api_contexts_get(request):
@@ -2687,7 +3317,7 @@ async def api_contexts_set(request):
     text   = str(body.get("text") or "").strip()[:20000]
     enabled = bool(body.get("enabled", True))
     model_filter = str(body.get("model_filter") or "all")
-    if model_filter not in ("all", "claude", "gemini"):
+    if model_filter not in ("all", "claude", "codex", "gemini"):
         model_filter = "all"
     if not text:
         return JSONResponse({"error": "text obrigatório"}, status_code=400)
@@ -2813,7 +3443,7 @@ async def api_send(request):
 
     path = S.paths[key]
 
-    # Monta texto para o Claude e texto de exibicao (transcript)
+    # Monta texto para o agente e texto de exibicao (transcript)
     claude_parts = []
     file_names = []
     if text:
@@ -2834,7 +3464,7 @@ async def api_send(request):
             except OSError:
                 pass
 
-    claude_text = "\n\n".join(claude_parts)
+    agent_text = "\n\n".join(claude_parts)
 
     # Comando shell: mensagens começando com "!" rodam direto no terminal
     if text.startswith("!"):
@@ -2847,13 +3477,16 @@ async def api_send(request):
         return JSONResponse({"ok": True})
 
     if text:
-        record_prompt(norm(path), path, text)
+        record_prompt(norm(path), path, text, session_key=key)
 
-    if claude_text:
-        if BACKEND == "antigravity":
-            asyncio.create_task(run_send_antigravity(claude_text, key, file_names=file_names or None))
+    if agent_text:
+        provider = provider_for_key(key)
+        if provider == "antigravity":
+            asyncio.create_task(run_send_antigravity(agent_text, key, file_names=file_names or None))
+        elif provider == "codex":
+            asyncio.create_task(run_send_codex(agent_text, key, file_names=file_names or None))
         else:
-            asyncio.create_task(run_send(claude_text, key, file_names=file_names or None))
+            asyncio.create_task(run_send(agent_text, key, file_names=file_names or None))
     return JSONResponse({"ok": True})
 
 
@@ -2902,6 +3535,12 @@ async def api_permission(request):
     return JSONResponse({"ok": True})
 
 
+def _is_root() -> bool:
+    """True se rodando como root/sudo. No Windows não existe esse conceito."""
+    getuid = getattr(os, "getuid", None)
+    return getuid is not None and getuid() == 0
+
+
 def _sdk_mode_for_state(key: str = None) -> str:
     """Retorna o permission_mode do SDK baseado no estado atual (plan/auto).
     Se key for fornecida, leva em conta o plan mode por aba."""
@@ -2909,7 +3548,11 @@ def _sdk_mode_for_state(key: str = None) -> str:
         return "plan"
     if not S.auto_on:
         return "default"
-    return {"perguntar": "default", "edicoes": "acceptEdits", "tudo": "bypassPermissions"}.get(S.auto_level, "default")
+    mode = {"perguntar": "default", "edicoes": "acceptEdits", "tudo": "bypassPermissions"}.get(S.auto_level, "default")
+    # bypassPermissions é bloqueado pelo Claude CLI quando rodando como root/sudo
+    if mode == "bypassPermissions" and _is_root():
+        mode = "acceptEdits"
+    return mode
 
 
 async def _apply_sdk_mode_to_all_clients(mode: str):
@@ -3036,28 +3679,21 @@ async def api_clear(request):
     # 1) Nega permissoes pendentes desta aba (sem mexer nas outras).
     _deny_pending(key)
     # 2) Encerra a sessao atual: assim o modelo ESQUECE o historico (contexto zerado).
-    client = S.clients.pop(key, None)
-    if client:
-        if isinstance(client, dict) and client.get("type") == "antigravity":
-            # Para sessão Gemini: envia sentinela para fechar o background task
-            q = client.get("queue")
-            if q:
-                await q.put(None)
-        else:
-            try:
-                await client.disconnect()
-            except Exception:
-                log.exception("erro ao desconectar no clear")
+    provider = provider_for_key(key)
+    await _detach_provider_client(key)
     S.busy[key] = False
+    meta = S.session_meta.get(key, {})
+    if provider == "codex":
+        meta.pop("codex_thread_id", None)
+    elif provider == "claude":
+        meta.pop("claude_session_id", None)
+    mark_session_meta_dirty()
     # 3) Zera o historico salvo deste projeto.
     S.transcripts[key] = [{"type": "sys",
                            "text": "🧹 Conversa limpa. Pode mandar sua mensagem."}]
     # 4) Abre uma sessao nova reusando o mesmo key (session_id extraído do key composto).
     session_id = key.split("::")[-1] if "::" in key else None
-    if BACKEND == "antigravity":
-        await open_session_antigravity(cwd, session_id=session_id, reset=True)
-    else:
-        await open_session(cwd, session_id=session_id, reset=True)
+    await open_provider_session(cwd, session_id=session_id, provider=provider, reset=True)
     broadcast({"type": "busy", "busy": False, "key": key})
     return JSONResponse({"ok": True})
 
@@ -3078,7 +3714,12 @@ async def api_interrupt(request):
     client = S.clients.get(key)
     if client and S.busy.get(key):
         try:
-            await asyncio.wait_for(client.interrupt(), timeout=8)
+            if provider_for_key(key) == "codex":
+                turn = S.codex_turns.get(key)
+                if turn is not None:
+                    await asyncio.wait_for(turn.interrupt(), timeout=8)
+            else:
+                await asyncio.wait_for(client.interrupt(), timeout=8)
             acted = True
         except Exception:
             log.exception("erro interrupt")
@@ -3103,19 +3744,10 @@ async def api_close(request):
         return JSONResponse({"error": "aba invalida"}, status_code=400)
     # Nega permissoes pendentes e encerra a sessao desta aba.
     _deny_pending(key)
-    client = S.clients.pop(key, None)
-    if client:
-        if isinstance(client, dict) and client.get("type") == "antigravity":
-            q = client.get("queue")
-            if q:
-                await q.put(None)
-        else:
-            try:
-                await client.disconnect()
-            except Exception:
-                log.exception("erro ao desconectar no close")
+    await _detach_provider_client(key)
     S.busy.pop(key, None)
     S.paths.pop(key, None)
+    S.providers.pop(key, None)
     S.weburls.pop(key, None)
     S.transcripts.pop(key, None)
     S.tab_usd.pop(key, None)
@@ -3210,6 +3842,11 @@ def _ask_parse_params(source: dict) -> dict:
     if isinstance(file_paths_raw, str):
         file_paths_raw = [p.strip() for p in file_paths_raw.split(",") if p.strip()]
 
+    # provider: "claude" (padrão) ou "codex"
+    provider = (source.get("provider") or "claude").strip().lower()
+    if provider not in ("claude", "codex"):
+        provider = "claude"
+
     try:
         timeout = min(int(source.get("timeout") or 60), 300)
     except (ValueError, TypeError):
@@ -3233,6 +3870,7 @@ def _ask_parse_params(source: dict) -> dict:
         "allowed_tools": allowed_tools,
         "file_paths_raw": file_paths_raw,
         "timeout": timeout,
+        "provider": provider,
         "errors": errors,
     }
 
@@ -3277,12 +3915,24 @@ def _ask_build_prompt(params: dict) -> str:
 
 
 def _ask_build_cmd(params: dict) -> list:
-    """Monta a lista de argumentos para o subprocess do Claude."""
+    """Monta a lista de argumentos para o subprocess (Claude ou Codex).
+
+    Para o Codex, o prompt é passado como argumento posicional (não via stdin),
+    portanto o chamador deve usar _ask_build_prompt_arg() em vez de stdin.
+    """
+    if params["provider"] == "codex":
+        cmd_args = [_CODEX_BIN, "exec",
+                    "--dangerously-bypass-approvals-and-sandbox"]
+        if params["model"]:
+            cmd_args += ["-m", params["model"]]
+        return cmd_args
+
+    # Claude (padrão)
     claude_cmd = get_claude_cmd()
     cmd_args = [claude_cmd, "--print"]
     if params["model"]:
         cmd_args += ["--model", params["model"]]
-    if params["skip_perms"]:
+    if params["skip_perms"] and not _is_root():
         cmd_args.append("--dangerously-skip-permissions")
     if params["allowed_tools"]:
         cmd_args += ["--allowedTools", params["allowed_tools"]]
@@ -3302,19 +3952,20 @@ def _ask_save_history(conv_id: str, message: str, response: str):
 
 
 async def api_ask(request):
-    """One-shot: recebe mensagem, chama `claude --print`, retorna resposta e fecha.
+    """One-shot: recebe mensagem, chama claude ou codex --print, retorna resposta e fecha.
 
     Aceita POST (body JSON) ou GET (query-string).
 
     Parâmetros:
-      message                      (str, obrigatório) — mensagem para o Claude
+      message                      (str, obrigatório) — mensagem para o modelo
+      provider                     (str, opcional)    — "claude" (padrão) ou "codex"
       system                       (str, opcional)    — system prompt (máx 8000 chars)
       path                         (str, opcional)    — diretório de trabalho (cwd)
       timeout                      (int, opcional)    — segundos (padrão 60, máx 300)
-      model                        (str, opcional)    — ex: "claude-opus-4-5"
+      model                        (str, opcional)    — ex: "claude-opus-4-5" ou "o3"
       conversation_id              (str, opcional)    — ID para encadear mensagens
-      dangerously_skip_permissions (bool, opcional)   — passa --dangerously-skip-permissions
-      allowed_tools                (str, opcional)    — passa --allowedTools
+      dangerously_skip_permissions (bool, opcional)   — passa --dangerously-skip-permissions (claude)
+      allowed_tools                (str, opcional)    — passa --allowedTools (claude)
       file_paths                   (list|str, opcional) — arquivos a injetar no prompt
     """
     if not authed(request):
@@ -3337,6 +3988,13 @@ async def api_ask(request):
     prompt = _ask_build_prompt(params)
     cmd    = _ask_build_cmd(params)
 
+    # Codex recebe o prompt como argumento posicional; Claude usa stdin
+    if params["provider"] == "codex":
+        cmd = cmd + [prompt]
+        stdin_data = None
+    else:
+        stdin_data = prompt.encode("utf-8")
+
     t0 = time.monotonic()
     try:
         async with _ask_semaphore:
@@ -3348,7 +4006,7 @@ async def api_ask(request):
                 cwd=cwd,
             )
             stdout, stderr = await asyncio.wait_for(
-                proc.communicate(prompt.encode("utf-8")), timeout=params["timeout"]
+                proc.communicate(stdin_data), timeout=params["timeout"]
             )
 
         elapsed_ms = round((time.monotonic() - t0) * 1000)
@@ -3359,8 +4017,9 @@ async def api_ask(request):
             log.warning("api_ask stderr: %s", stderr_txt[:500])
 
         if not response:
+            provider_name = "Codex" if params["provider"] == "codex" else "Claude"
             return JSONResponse(
-                {"ok": False, "error": stderr_txt or "Resposta vazia do Claude", "elapsed_ms": elapsed_ms},
+                {"ok": False, "error": stderr_txt or f"Resposta vazia do {provider_name}", "elapsed_ms": elapsed_ms},
                 status_code=500,
             )
 
@@ -3413,6 +4072,10 @@ async def api_ask_stream(request):
     prompt = _ask_build_prompt(params)
     cmd    = _ask_build_cmd(params)
 
+    # Codex: prompt como argumento posicional
+    if params["provider"] == "codex":
+        cmd = cmd + [prompt]
+
     async def generator():
         t0 = time.monotonic()
         collected = []
@@ -3425,9 +4088,10 @@ async def api_ask_stream(request):
                     stderr=asyncio.subprocess.PIPE,
                     cwd=cwd,
                 )
-                # Envia o prompt e fecha stdin para o Claude começar a processar
-                proc.stdin.write(prompt.encode("utf-8"))
-                await proc.stdin.drain()
+                # Claude: envia prompt via stdin; Codex: fecha stdin imediatamente
+                if params["provider"] != "codex":
+                    proc.stdin.write(prompt.encode("utf-8"))
+                    await proc.stdin.drain()
                 proc.stdin.close()
 
                 deadline = asyncio.get_event_loop().time() + params["timeout"]
@@ -3469,6 +4133,141 @@ async def api_ask_stream(request):
         yield {"data": _json.dumps(done_payload)}
 
     return EventSourceResponse(generator())
+
+
+_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp")
+
+_ASK_IMAGE_PROMPT = (
+    "Você recebeu uma ou mais imagens (quadro, caderno, slides ou documento), "
+    "numeradas na ordem enviada. Para CADA imagem, use a ferramenta Read no caminho "
+    "indicado e extraia TODO o conteúdo visível com fidelidade ao original:\n"
+    "- Transcreva o texto exatamente como está escrito\n"
+    "- Para fórmulas/equações, use LaTeX inline ($...$) ou descreva em palavras\n"
+    "- Para diagramas/esquemas, descreva brevemente o que representam\n"
+    "- Para tabelas, preserve a estrutura usando | como separador\n"
+    "- Preserve a hierarquia de seções/títulos\n\n"
+    "Responda APENAS com um array JSON válido, sem comentários nem texto fora do array, "
+    'no formato: [{"i": 1, "text": "conteúdo da imagem 1"}, {"i": 2, "text": "..."}]'
+)
+
+
+async def api_ask_image(request):
+    """One-shot imagem→texto: recebe imagem(ns), o Claude lê com a ferramenta Read
+    e devolve o texto extraído. Mesmo esquema de auth (?t=) e resposta ({ok, response})
+    do /api/ask. Roda pela assinatura do Claude CLI (sem gastar créditos de API).
+
+    Multipart form:
+      files    (1+ arquivos de imagem)  — ou 'file' (único)
+      message  (str, opcional)          — instrução extra para o modelo
+      model    (str, opcional)          — default CLAUDE_MODEL
+      system   (str, opcional)          — prefixo [SYSTEM]
+      timeout  (int, opcional)          — segundos (padrão 120, máx 300)
+    """
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+
+    try:
+        form = await request.form()
+    except Exception:
+        return JSONResponse({"error": "form multipart inválido"}, status_code=400)
+
+    uploads = form.getlist("files")
+    single = form.get("file")
+    if single and single not in uploads:
+        uploads = [single] + list(uploads)
+    uploads = [u for u in uploads if isinstance(u, UploadFile)]
+    if not uploads:
+        return JSONResponse({"error": "envie a(s) imagem(ns) no campo 'files' (ou 'file')."}, status_code=400)
+
+    message = (form.get("message") or "").strip()
+    system  = (form.get("system") or "").strip()
+    model   = (form.get("model") or "").strip() or CLAUDE_MODEL
+    try:
+        timeout = min(int(form.get("timeout") or 120), 300)
+    except (ValueError, TypeError):
+        timeout = 120
+
+    prune_old_uploads()
+    saved_paths = []
+    try:
+        # Salva cada imagem em disco (o Claude lê depois com Read)
+        for up in uploads:
+            filename = up.filename or "imagem"
+            suffix = os.path.splitext(filename)[1].lower()
+            if suffix not in _IMAGE_EXTS:
+                return JSONResponse(
+                    {"error": f"Tipo não suportado: {suffix or filename}. Envie imagens {', '.join(_IMAGE_EXTS)}."},
+                    status_code=415,
+                )
+            safe_name = f"{secrets.token_hex(4)}_{os.path.basename(filename)}"
+            tmp_path = os.path.join(UPLOAD_TMP_DIR, safe_name)
+            size = 0
+            with open(tmp_path, "wb") as fh:
+                while True:
+                    chunk = await up.read(65536)
+                    if not chunk:
+                        break
+                    size += len(chunk)
+                    if size > MAX_UPLOAD_SIZE:
+                        fh.close()
+                        os.remove(tmp_path)
+                        return JSONResponse({"error": "Imagem muito grande. Máximo 30 MB."}, status_code=413)
+                    fh.write(chunk)
+            saved_paths.append(tmp_path)
+
+        # Monta o prompt: instrução + referência de cada imagem (Claude usa Read)
+        parts = []
+        if system:
+            parts.append(f"[SYSTEM]\n{system}\n[/SYSTEM]")
+        parts.append(message or _ASK_IMAGE_PROMPT)
+        for idx, p in enumerate(saved_paths, start=1):
+            mime = mimetypes.guess_type(p)[0] or "image/jpeg"
+            parts.append(f"Imagem {idx}:\n" + _extract_file_content(p, os.path.basename(p), mime))
+        prompt = "\n\n".join(parts)
+
+        # Comando: Claude CLI em modo print, autorizado a usar Read
+        claude_cmd = get_claude_cmd()
+        cmd = [claude_cmd, "--print", "--allowedTools", "Read", "--model", model]
+        if not _is_root():
+            cmd.append("--dangerously-skip-permissions")
+
+        t0 = time.monotonic()
+        async with _ask_semaphore:
+            proc = await asyncio.create_subprocess_exec(
+                *cmd,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+                stderr=asyncio.subprocess.PIPE,
+                cwd=UPLOAD_TMP_DIR,
+            )
+            stdout, stderr = await asyncio.wait_for(
+                proc.communicate(prompt.encode("utf-8")), timeout=timeout
+            )
+
+        elapsed_ms = round((time.monotonic() - t0) * 1000)
+        response   = stdout.decode("utf-8", errors="replace").strip()
+        stderr_txt = stderr.decode("utf-8", errors="replace").strip()
+        if stderr_txt:
+            log.warning("api_ask_image stderr: %s", stderr_txt[:500])
+
+        if not response:
+            return JSONResponse(
+                {"ok": False, "error": stderr_txt or "Resposta vazia do Claude", "elapsed_ms": elapsed_ms},
+                status_code=500,
+            )
+        return JSONResponse({"ok": True, "response": response, "elapsed_ms": elapsed_ms, "images": len(saved_paths)})
+
+    except asyncio.TimeoutError:
+        return JSONResponse({"ok": False, "error": f"Timeout ({timeout}s)"}, status_code=504)
+    except Exception as e:
+        log.exception("erro api_ask_image")
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+    finally:
+        for p in saved_paths:
+            try:
+                os.remove(p)
+            except OSError:
+                pass
 
 
 async def api_usage(request):
@@ -3562,10 +4361,12 @@ async def api_events(request):
                         "key": key,
                         "name": proj_name_for_key(key),
                         "path": cwd,
+                        "backend": provider_for_key(key),
+                        "model": (CODEX_MODEL or "Codex") if provider_for_key(key) == "codex" else (GEMINI_MODEL if provider_for_key(key) == "antigravity" else CLAUDE_MODEL),
                         "busy": S.busy.get(key, False),
                         "weburl": S.weburls.get(key),
                         "ports": S.project_ports.get(norm(cwd), []),
-                        "items": S.transcripts.get(key, [])[-HELLO_ITEMS:],
+                        "items": _hello_items(key),
                         "plan": key in S.plan_tabs,
                         "term": S.term_output.get(_tkey(key, "main"), []),
                         "term_running": _tkey(key, "main") in S.term_procs,
@@ -3577,6 +4378,7 @@ async def api_events(request):
                                            "auto_level": S.auto_level,
                                            "backend": BACKEND,
                                            "claude_model": CLAUDE_MODEL,
+                                           "codex_model": CODEX_MODEL,
                                            "gemini_model": GEMINI_MODEL,
                                            "session_usd": S.session_usd,
                                            "total_usd": S.usage.get("total_usd", 0.0),
@@ -3596,6 +4398,7 @@ async def api_events(request):
                                            "auto_level": S.auto_level,
                                            "backend": BACKEND,
                                            "claude_model": CLAUDE_MODEL,
+                                           "codex_model": CODEX_MODEL,
                                            "gemini_model": GEMINI_MODEL,
                                            "session_usd": S.session_usd,
                                            "total_usd": 0.0,
@@ -3774,6 +4577,8 @@ async def api_config_get(request):
     return JSONResponse({
         "backend": BACKEND,
         "claude_model": CLAUDE_MODEL,
+        "codex_model": CODEX_MODEL,
+        "codex_available": HAS_CODEX,
         "auto_aprovar": AUTO_APROVAR,
         "ntfy_topic": NTFY_TOPIC,
         "ntfy_server": NTFY_SERVER,
@@ -4076,7 +4881,7 @@ async def api_switch_model(request):
     GEMINI_MODEL = model
 
     # Persiste no config
-    cfg_path = os.path.join(_HERE, "claude_web_config.json")
+    cfg_path = os.path.join(DATA_DIR, "claude_web_config.json")
     try:
         try:
             with open(cfg_path, "r", encoding="utf-8") as f:
@@ -4126,6 +4931,7 @@ async def api_config_post(request):
         "quick_prompts": [p.strip() for p in body.get("quick_prompts", "").split("\n") if p.strip()],
         "gemini_api_key": body.get("gemini_api_key", GEMINI_API_KEY),
         "gemini_model": body.get("gemini_model", GEMINI_MODEL),
+        "codex_model": body.get("codex_model", CODEX_MODEL),
     }
     save_config(cfg)
     return JSONResponse({"ok": True})
@@ -4710,6 +5516,333 @@ async def api_ping(request):
     return JSONResponse({"ok": True, "ts": time.time()})
 
 
+# ── Swagger / OpenAPI ─────────────────────────────────────────────────────────
+async def api_openapi_spec(request):
+    """Serve o spec OpenAPI 3.0 em JSON."""
+    spec_path = os.path.join(_HERE, "openapi.json")
+    try:
+        with open(spec_path, "r", encoding="utf-8") as f:
+            spec = json.load(f)
+        return JSONResponse(spec)
+    except FileNotFoundError:
+        return JSONResponse({"error": "openapi.json não encontrado"}, status_code=404)
+
+
+async def api_swagger_ui(request):
+    """Serve o Swagger UI via CDN com tema escuro elegante."""
+    token = TOKEN
+    html = f"""<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Claude Web — API Docs</title>
+  <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui.css">
+  <style>
+    /* ── Reset & base ── */
+    *, *::before, *::after {{ box-sizing: border-box; }}
+    body {{
+      margin: 0;
+      background: #0d1117;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }}
+
+    /* ── Banner de autenticação ── */
+    #auth-banner {{
+      background: linear-gradient(90deg, #161b22 0%, #1c2333 100%);
+      border-bottom: 1px solid #30363d;
+      padding: 10px 24px;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 13px;
+      color: #8b949e;
+    }}
+    #auth-banner .dot {{
+      width: 8px; height: 8px;
+      background: #3fb950;
+      border-radius: 50%;
+      flex-shrink: 0;
+      box-shadow: 0 0 6px #3fb950;
+    }}
+    #auth-banner code {{
+      background: #21262d;
+      color: #79c0ff;
+      padding: 2px 7px;
+      border-radius: 4px;
+      font-size: 12px;
+      font-family: "SF Mono", "Fira Code", monospace;
+      border: 1px solid #30363d;
+    }}
+
+    /* ── Swagger UI overrides ── */
+    .swagger-ui {{
+      filter: none;
+    }}
+
+    /* Topbar */
+    .swagger-ui .topbar {{
+      background: #161b22;
+      border-bottom: 1px solid #30363d;
+      padding: 8px 0;
+    }}
+    .swagger-ui .topbar .download-url-wrapper,
+    .swagger-ui .topbar .topbar-wrapper img {{ display: none; }}
+    .swagger-ui .topbar .topbar-wrapper::before {{
+      content: "Claude Web  API";
+      color: #e6edf3;
+      font-size: 18px;
+      font-weight: 600;
+      letter-spacing: -0.3px;
+      padding-left: 24px;
+    }}
+
+    /* Info block */
+    .swagger-ui .information-container {{
+      background: #161b22;
+      border-bottom: 1px solid #30363d;
+      padding: 24px 0;
+    }}
+    .swagger-ui .info {{ margin: 0; }}
+    .swagger-ui .info .title {{
+      color: #e6edf3;
+      font-size: 28px;
+      font-weight: 700;
+    }}
+    .swagger-ui .info .title small {{
+      background: #1f6feb;
+      color: #fff;
+      border-radius: 20px;
+      font-size: 11px;
+      padding: 2px 10px;
+    }}
+    .swagger-ui .info p,
+    .swagger-ui .info li,
+    .swagger-ui .info a {{ color: #8b949e; }}
+    .swagger-ui .info a {{ color: #58a6ff; }}
+
+    /* Scheme & servers */
+    .swagger-ui .scheme-container {{
+      background: #0d1117;
+      border-bottom: 1px solid #21262d;
+      box-shadow: none;
+      padding: 12px 0;
+    }}
+    .swagger-ui select {{
+      background: #21262d;
+      color: #c9d1d9;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+    }}
+
+    /* Main content area */
+    .swagger-ui .wrapper {{ background: #0d1117; }}
+
+    /* Tag headers */
+    .swagger-ui .opblock-tag {{
+      background: #161b22 !important;
+      border: 1px solid #30363d !important;
+      border-radius: 8px !important;
+      margin: 8px 0 4px !important;
+      padding: 10px 16px !important;
+      color: #e6edf3 !important;
+      font-size: 15px !important;
+      font-weight: 600 !important;
+    }}
+    .swagger-ui .opblock-tag:hover {{
+      background: #1c2333 !important;
+    }}
+    .swagger-ui .opblock-tag svg {{ fill: #8b949e !important; }}
+
+    /* Operation blocks */
+    .swagger-ui .opblock {{
+      border-radius: 6px !important;
+      border: 1px solid #21262d !important;
+      margin: 4px 0 !important;
+      box-shadow: none !important;
+      background: #161b22 !important;
+    }}
+    .swagger-ui .opblock:hover {{ border-color: #30363d !important; }}
+
+    /* Method colors */
+    .swagger-ui .opblock.opblock-get    {{ border-left: 3px solid #58a6ff !important; }}
+    .swagger-ui .opblock.opblock-post   {{ border-left: 3px solid #3fb950 !important; }}
+    .swagger-ui .opblock.opblock-put    {{ border-left: 3px solid #d29922 !important; }}
+    .swagger-ui .opblock.opblock-delete {{ border-left: 3px solid #f85149 !important; }}
+    .swagger-ui .opblock.opblock-patch  {{ border-left: 3px solid #a371f7 !important; }}
+
+    .swagger-ui .opblock .opblock-summary {{ background: transparent !important; border: none !important; }}
+    .swagger-ui .opblock .opblock-summary-method {{
+      border-radius: 4px !important;
+      font-size: 11px !important;
+      font-weight: 700 !important;
+      min-width: 60px !important;
+      text-align: center !important;
+    }}
+    .swagger-ui .opblock.opblock-get    .opblock-summary-method {{ background: #1f3a5a !important; color: #79c0ff !important; }}
+    .swagger-ui .opblock.opblock-post   .opblock-summary-method {{ background: #1a3a2a !important; color: #56d364 !important; }}
+    .swagger-ui .opblock.opblock-put    .opblock-summary-method {{ background: #3a2a1a !important; color: #e3b341 !important; }}
+    .swagger-ui .opblock.opblock-delete .opblock-summary-method {{ background: #3a1a1a !important; color: #f85149 !important; }}
+    .swagger-ui .opblock.opblock-patch  .opblock-summary-method {{ background: #2a1a3a !important; color: #c8a5f5 !important; }}
+
+    .swagger-ui .opblock .opblock-summary-path,
+    .swagger-ui .opblock .opblock-summary-path__deprecated {{
+      color: #c9d1d9 !important;
+      font-family: "SF Mono", "Fira Code", monospace !important;
+      font-size: 13px !important;
+    }}
+    .swagger-ui .opblock .opblock-summary-description {{ color: #8b949e !important; }}
+
+    /* Expanded block */
+    .swagger-ui .opblock .opblock-body {{ background: #0d1117 !important; }}
+    .swagger-ui .opblock-description-wrapper p,
+    .swagger-ui .opblock-external-docs-wrapper p,
+    .swagger-ui .opblock-title_normal p {{
+      color: #8b949e !important;
+    }}
+
+    /* Sections inside expanded block */
+    .swagger-ui .opblock-section-header {{
+      background: #161b22 !important;
+      border-bottom: 1px solid #21262d !important;
+    }}
+    .swagger-ui .opblock-section-header h4,
+    .swagger-ui .opblock-section-header label {{ color: #8b949e !important; font-size: 12px !important; text-transform: uppercase !important; letter-spacing: 0.5px !important; }}
+
+    /* Parameters */
+    .swagger-ui table thead tr th,
+    .swagger-ui table thead tr td {{ color: #8b949e !important; border-bottom: 1px solid #21262d !important; background: transparent !important; }}
+    .swagger-ui .parameter__name {{ color: #c9d1d9 !important; }}
+    .swagger-ui .parameter__type {{ color: #79c0ff !important; font-size: 11px !important; }}
+    .swagger-ui .parameter__deprecated {{ color: #f85149 !important; }}
+    .swagger-ui td.col {{ background: transparent !important; color: #8b949e !important; }}
+    .swagger-ui .markdown p, .swagger-ui .markdown li {{ color: #8b949e !important; }}
+
+    /* Input fields */
+    .swagger-ui input[type=text],
+    .swagger-ui input[type=password],
+    .swagger-ui textarea {{
+      background: #21262d !important;
+      color: #c9d1d9 !important;
+      border: 1px solid #30363d !important;
+      border-radius: 6px !important;
+    }}
+    .swagger-ui input[type=text]:focus,
+    .swagger-ui textarea:focus {{
+      border-color: #58a6ff !important;
+      outline: none !important;
+      box-shadow: 0 0 0 3px rgba(88,166,255,0.15) !important;
+    }}
+
+    /* Try it out / Execute buttons */
+    .swagger-ui .btn {{
+      border-radius: 6px !important;
+      font-weight: 500 !important;
+      font-size: 13px !important;
+    }}
+    .swagger-ui .btn.try-out__btn {{
+      background: transparent !important;
+      color: #58a6ff !important;
+      border: 1px solid #30363d !important;
+    }}
+    .swagger-ui .btn.try-out__btn:hover {{ border-color: #58a6ff !important; background: rgba(88,166,255,0.1) !important; }}
+    .swagger-ui .btn.execute {{
+      background: #238636 !important;
+      color: #fff !important;
+      border: none !important;
+    }}
+    .swagger-ui .btn.execute:hover {{ background: #2ea043 !important; }}
+    .swagger-ui .btn.cancel {{
+      background: transparent !important;
+      color: #f85149 !important;
+      border: 1px solid #f85149 !important;
+    }}
+
+    /* Response codes */
+    .swagger-ui .responses-inner h4,
+    .swagger-ui .responses-inner h5 {{ color: #8b949e !important; }}
+    .swagger-ui .response-col_status {{ color: #3fb950 !important; font-weight: 600 !important; }}
+    .swagger-ui .response-col_description {{ color: #8b949e !important; }}
+
+    /* Code / body */
+    .swagger-ui .microlight,
+    .swagger-ui .highlight-code {{
+      background: #161b22 !important;
+      border: 1px solid #21262d !important;
+      border-radius: 6px !important;
+    }}
+    .swagger-ui .microlight * {{ color: #79c0ff !important; }}
+
+    /* Model section */
+    .swagger-ui section.models {{ background: #0d1117 !important; border: 1px solid #21262d !important; border-radius: 8px !important; }}
+    .swagger-ui section.models h4 {{ color: #e6edf3 !important; }}
+    .swagger-ui .model-box {{ background: #161b22 !important; }}
+    .swagger-ui .model {{ color: #c9d1d9 !important; }}
+    .swagger-ui .model-title {{ color: #e6edf3 !important; }}
+    .swagger-ui .prop-type {{ color: #79c0ff !important; }}
+    .swagger-ui .prop-format {{ color: #3fb950 !important; }}
+
+    /* Authorize button/modal */
+    .swagger-ui .auth-wrapper .authorize {{
+      background: #1f6feb !important;
+      color: #fff !important;
+      border: none !important;
+      border-radius: 6px !important;
+    }}
+    .swagger-ui .auth-wrapper .authorize:hover {{ background: #388bfd !important; }}
+    .swagger-ui .dialog-ux .modal-ux {{
+      background: #161b22 !important;
+      border: 1px solid #30363d !important;
+      border-radius: 12px !important;
+      color: #c9d1d9 !important;
+    }}
+    .swagger-ui .dialog-ux .modal-ux-header {{
+      background: #21262d !important;
+      border-bottom: 1px solid #30363d !important;
+      border-radius: 12px 12px 0 0 !important;
+    }}
+    .swagger-ui .dialog-ux .modal-ux-header h3 {{ color: #e6edf3 !important; }}
+
+    /* Scrollbar */
+    ::-webkit-scrollbar {{ width: 6px; height: 6px; }}
+    ::-webkit-scrollbar-track {{ background: #0d1117; }}
+    ::-webkit-scrollbar-thumb {{ background: #30363d; border-radius: 3px; }}
+    ::-webkit-scrollbar-thumb:hover {{ background: #484f58; }}
+  </style>
+</head>
+<body>
+  <div id="auth-banner">
+    <span class="dot"></span>
+    Token <code>{token}</code> configurado — todas as requisições são autenticadas automaticamente.
+  </div>
+  <div id="swagger-ui"></div>
+  <script src="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui-bundle.js"></script>
+  <script>
+    const ui = SwaggerUIBundle({{
+      url: "/openapi.json?t={token}",
+      dom_id: "#swagger-ui",
+      presets: [SwaggerUIBundle.presets.apis, SwaggerUIBundle.SwaggerUIStandalonePreset],
+      layout: "BaseLayout",
+      deepLinking: true,
+      persistAuthorization: true,
+      defaultModelsExpandDepth: -1,
+      requestInterceptor: function(req) {{
+        var url = new URL(req.url, window.location.origin);
+        url.searchParams.set("t", "{token}");
+        req.url = url.toString();
+        return req;
+      }},
+      onComplete: function() {{
+        ui.preauthorizeApiKey("tokenAuth", "{token}");
+      }}
+    }});
+  </script>
+</body>
+</html>"""
+    from starlette.responses import HTMLResponse
+    return HTMLResponse(html)
+
+
 # ── #7 Busca nas transcrições ─────────────────────────────────────────────────
 async def api_search_transcripts(request):
     if not authed(request):
@@ -4765,7 +5898,7 @@ async def api_sessions_preview(request):
 
 
 # ── #10 Log de erros do gerenciador ─────────────────────────────────────────
-ERROR_LOG_FILE = os.path.join(_HERE, "claude_web_errors.json")
+ERROR_LOG_FILE = os.path.join(DATA_DIR, "claude_web_errors.json")
 
 # In-memory error buffer — flushed periodically by _autosave_loop
 _error_log: deque = deque(maxlen=300)
@@ -4868,6 +6001,8 @@ async def api_sessions_open(request):
     if key in S.clients:
         broadcast({"type": "load", "key": key,
                    "name": proj_name_for_key(key), "path": path,
+                   "backend": provider_for_key(key),
+                   "model": (CODEX_MODEL or "Codex") if provider_for_key(key) == "codex" else (GEMINI_MODEL if provider_for_key(key) == "antigravity" else CLAUDE_MODEL),
                    "busy": S.busy.get(key, False),
                    "weburl": S.weburls.get(key),
                    "ports": S.project_ports.get(norm(path), []),
@@ -4876,11 +6011,8 @@ async def api_sessions_open(request):
                    "project_quick_prompts": project_quick_prompts_for(path),
                    "agents": _agents_for_key(key)})
         return JSONResponse({"ok": True, "already_open": True})
-    import asyncio
-    if BACKEND == "antigravity":
-        asyncio.create_task(open_session_antigravity(path, session_id=session_id))
-    else:
-        asyncio.create_task(open_session(path, session_id=session_id))
+    provider = S.session_meta.get(key, {}).get("provider") or BACKEND
+    asyncio.create_task(open_provider_session(path, session_id=session_id, provider=provider))
     return JSONResponse({"ok": True})
 
 
@@ -4893,8 +6025,9 @@ async def api_sessions_fork(request):
     key = (body.get("key") or "").strip()
     if not key or "::" not in key:
         return JSONResponse({"error": "key invalido"}, status_code=400)
+    provider = S.session_meta.get(key, {}).get("provider") or "claude"
     src_claude_id = S.session_meta.get(key, {}).get("claude_session_id")
-    if not src_claude_id:
+    if provider == "claude" and not src_claude_id:
         return JSONResponse({"error": "Esta sessão ainda não tem contexto do Claude para ramificar."}, status_code=400)
     path_norm, _ = key.rsplit("::", 1)
     path = S.session_meta.get(key, {}).get("path") or path_norm
@@ -4905,8 +6038,11 @@ async def api_sessions_fork(request):
     S.transcripts[new_key] = list(src_items) + [
         {"type": "sys", "text": "── ramificação (fork) desta conversa ──"}]
     import asyncio
-    asyncio.create_task(open_session(path, session_id=new_session_id,
-                                     reset=True, fork_claude_id=src_claude_id))
+    if provider == "claude":
+        asyncio.create_task(open_session(path, session_id=new_session_id,
+                                         reset=True, fork_claude_id=src_claude_id))
+    else:
+        asyncio.create_task(open_provider_session(path, session_id=new_session_id, provider=provider))
     return JSONResponse({"ok": True, "key": new_key})
 
 
@@ -5025,11 +6161,623 @@ async def api_fetch_url(request):
         return JSONResponse({"error": str(e)}, status_code=500)
 
 
+# ── Login Anthropic via CLI ───────────────────────────────────────────────────
+# Dois modos suportados:
+#   1. OAuth  → `claude auth login --console` imprime URL no stdout;
+#               usuário abre, autentica, copia o código e cola de volta.
+#   2. API Key → define ANTHROPIC_API_KEY no ambiente; o CLI a reconhece.
+
+_login_proc: subprocess.Popen | None = None
+_login_lines: list[str] = []     # buffer de stdout acumulado
+_login_url: str | None = None    # primeira URL OAuth detectada
+_login_done: bool = False        # True quando confirmou sucesso
+_login_error: str | None = None  # mensagem de erro, se houver
+_login_awaiting_code: bool = False  # True quando CLI aguarda o código colado
+_login_lock = asyncio.Lock()
+
+_URL_RE = re.compile(r'https?://\S+')
+_SUCCESS_WORDS = ("logged in", "login successful", "authenticated",
+                  "you are now", "autenticado", "logado")
+
+
+async def _run_login_subprocess():
+    """Roda `claude auth login --console` e popula as variáveis globais."""
+    global _login_proc, _login_lines, _login_url, _login_done, _login_error, _login_awaiting_code
+    loop = asyncio.get_event_loop()
+    try:
+        _login_proc = await loop.run_in_executor(
+            None,
+            lambda: subprocess.Popen(
+                ["claude", "auth", "login", "--console"],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+            )
+        )
+
+        def _read():
+            global _login_url, _login_done, _login_error, _login_awaiting_code
+            for line in _login_proc.stdout:
+                line = line.rstrip("\n")
+                _login_lines.append(line)
+                log.info("[claude-login] %s", line)
+                if not _login_url:
+                    m = _URL_RE.search(line)
+                    if m:
+                        _login_url = m.group(0)
+                # Detecta prompt de código ("Paste code here")
+                if "paste" in line.lower() or "code here" in line.lower():
+                    _login_awaiting_code = True
+                if any(w in line.lower() for w in _SUCCESS_WORDS):
+                    _login_done = True
+            rc = _login_proc.wait()
+            if rc != 0 and not _login_done:
+                _login_error = f"Processo encerrou com código {rc}"
+
+        await loop.run_in_executor(None, _read)
+    except FileNotFoundError:
+        _login_error = "CLI `claude` não encontrado no container."
+    except Exception as e:
+        _login_error = str(e)
+
+
+async def api_claude_login_check(request):
+    """Verifica status de autenticação via `claude auth status`."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    try:
+        loop = asyncio.get_event_loop()
+        result = await loop.run_in_executor(
+            None,
+            lambda: subprocess.run(
+                ["claude", "auth", "status", "--json"],
+                capture_output=True, text=True, timeout=8
+            )
+        )
+        try:
+            data = json.loads(result.stdout)
+            logged_in = bool(data.get("loggedIn"))
+            method = data.get("authMethod", "")
+            detail = f"Método: {method}" if method else ""
+        except Exception:
+            logged_in = result.returncode == 0
+            detail = result.stdout.strip()
+        return JSONResponse({"logged_in": logged_in, "detail": detail})
+    except FileNotFoundError:
+        return JSONResponse({"logged_in": False, "detail": "claude CLI não encontrado"})
+    except Exception as e:
+        return JSONResponse({"logged_in": False, "detail": str(e)})
+
+
+async def api_claude_login_start(request):
+    """Inicia o fluxo OAuth via `claude auth login --console`."""
+    global _login_proc, _login_lines, _login_url, _login_done, _login_error, _login_awaiting_code
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    async with _login_lock:
+        if _login_proc and _login_proc.poll() is None:
+            return JSONResponse({"ok": True, "already_running": True,
+                                 "url": _login_url, "done": _login_done})
+        _login_lines = []
+        _login_url = None
+        _login_done = False
+        _login_error = None
+        _login_awaiting_code = False
+        _login_proc = None
+        asyncio.create_task(_run_login_subprocess())
+    return JSONResponse({"ok": True})
+
+
+async def api_claude_login_submit_code(request):
+    """Envia o código OAuth para o subprocess e começa a pollar auth status."""
+    global _login_done, _login_error, _login_awaiting_code
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    code = (body.get("code") or "").strip()
+    if not code:
+        return JSONResponse({"error": "código ausente"}, status_code=400)
+
+    # Escreve código no stdin (se processo ainda estiver vivo)
+    if _login_proc and _login_proc.poll() is None:
+        try:
+            loop = asyncio.get_event_loop()
+            def _write_code():
+                try:
+                    _login_proc.stdin.write(code + "\n")
+                    _login_proc.stdin.flush()
+                    _login_proc.stdin.close()
+                except Exception:
+                    pass
+            await loop.run_in_executor(None, _write_code)
+        except Exception:
+            pass
+
+    # Inicia polling de auth status em background (independente do subprocess)
+    asyncio.create_task(_poll_auth_until_done())
+    _login_awaiting_code = False  # limpa flag de "aguardando código"
+    return JSONResponse({"ok": True})
+
+
+async def _poll_auth_until_done():
+    """Verifica claude auth status a cada segundo até autenticar ou timeout (60s)."""
+    global _login_done, _login_error
+    loop = asyncio.get_event_loop()
+    for _ in range(60):
+        await asyncio.sleep(1)
+        try:
+            r = await loop.run_in_executor(
+                None,
+                lambda: subprocess.run(
+                    ["claude", "auth", "status", "--json"],
+                    capture_output=True, text=True, timeout=5
+                )
+            )
+            d = json.loads(r.stdout) if r.stdout.strip().startswith("{") else {}
+            if d.get("loggedIn"):
+                _login_done = True
+                return
+        except Exception:
+            pass
+    # Timeout sem confirmar
+    if not _login_done:
+        _login_error = "Não foi possível confirmar o login. Verifique o código e tente novamente."
+
+
+async def api_claude_login_set_key(request):
+    """Define ANTHROPIC_API_KEY no ambiente do processo atual.
+    Persiste em /app/.anthropic_api_key para recarregar no próximo restart."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("api_key") or "").strip()
+    if not key or not key.startswith("sk-"):
+        return JSONResponse({"error": "Chave inválida. Deve começar com sk-"}, status_code=400)
+    # Aplica imediatamente no processo
+    os.environ["ANTHROPIC_API_KEY"] = key
+    # Persiste em arquivo para sobreviver a restarts do container
+    key_file = os.path.join(_HERE, ".anthropic_api_key")
+    try:
+        with open(key_file, "w") as f:
+            f.write(key)
+    except Exception as e:
+        log.warning("Não foi possível persistir a API key: %s", e)
+    # Verifica se funcionou
+    try:
+        loop = asyncio.get_event_loop()
+        result = await loop.run_in_executor(
+            None,
+            lambda: subprocess.run(
+                ["claude", "auth", "status", "--json"],
+                capture_output=True, text=True, timeout=8,
+                env={**os.environ, "ANTHROPIC_API_KEY": key}
+            )
+        )
+        data = json.loads(result.stdout) if result.stdout.strip().startswith("{") else {}
+        logged_in = bool(data.get("loggedIn"))
+    except Exception:
+        logged_in = True  # assume ok, usuário verifica
+    return JSONResponse({"ok": True, "logged_in": logged_in})
+
+
+async def api_claude_login_status(request):
+    """SSE: transmite linhas do subprocess em tempo real."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+
+    async def generator():
+        sent = 0
+        for _ in range(300):  # máx ~5 min
+            # Drena novas linhas do buffer (URL e prompt de código)
+            while sent < len(_login_lines):
+                line = _login_lines[sent]
+                sent += 1
+                m = _URL_RE.search(line)
+                if m:
+                    yield {"data": json.dumps({"event": "url", "url": m.group(0)})}
+                elif "paste" in line.lower() or "code here" in line.lower():
+                    yield {"data": json.dumps({"event": "awaiting_code"})}
+                # Ignora outras linhas de log para não confundir o usuário
+
+            # Polling ativo do resultado (definido por _poll_auth_until_done ou _read)
+            if _login_done:
+                yield {"data": json.dumps({"event": "success"})}
+                return
+            if _login_error:
+                yield {"data": json.dumps({"event": "error", "msg": _login_error})}
+                return
+
+            await asyncio.sleep(1)
+        yield {"data": json.dumps({"event": "error", "msg": "Timeout aguardando login."})}
+
+    return EventSourceResponse(generator())
+
+
+async def api_claude_login_cancel(request):
+    """Cancela o subprocesso de login em andamento."""
+    global _login_proc, _login_lines, _login_url, _login_done, _login_error, _login_awaiting_code
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    async with _login_lock:
+        if _login_proc and _login_proc.poll() is None:
+            _login_proc.terminate()
+        _login_proc = None
+        _login_lines = []
+        _login_url = None
+        _login_done = False
+        _login_error = None
+        _login_awaiting_code = False
+    return JSONResponse({"ok": True})
+
+
+# ── Login OpenAI/Codex via device auth ───────────────────────────────────────
+# `codex login --device-auth` imprime URL + código de uso único no stdout.
+# O processo aguarda automaticamente (polling interno) até o usuário autorizar.
+
+# Caminho do binário codex (instalado pelo openai-codex-cli-bin)
+_CODEX_BIN = (
+    "/usr/local/lib/python3.12/site-packages/codex_cli_bin/bin/codex"
+    if os.path.exists("/usr/local/lib/python3.12/site-packages/codex_cli_bin/bin/codex")
+    else "codex"
+)
+
+_codex_proc: subprocess.Popen | None = None
+_codex_lines: list[str] = []
+_codex_url: str | None = None
+_codex_code: str | None = None   # código de uso único (ex: "PKBJ-XMKKG")
+_codex_done: bool = False
+_codex_error: str | None = None
+_codex_lock = asyncio.Lock()
+
+_CODEX_CODE_RE = re.compile(r'\b([A-Z0-9]{4}-[A-Z0-9]{4,8})\b')
+
+
+async def _run_codex_login_subprocess():
+    """Roda `codex login --device-auth` e popula variáveis globais."""
+    global _codex_proc, _codex_lines, _codex_url, _codex_code, _codex_done, _codex_error
+    loop = asyncio.get_event_loop()
+    try:
+        _codex_proc = await loop.run_in_executor(
+            None,
+            lambda: subprocess.Popen(
+                [_CODEX_BIN, "login", "--device-auth"],
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+                text=True,
+                bufsize=1,
+            )
+        )
+
+        def _read():
+            global _codex_url, _codex_code, _codex_done, _codex_error
+            for raw_line in _codex_proc.stdout:
+                # Remove códigos ANSI de cor
+                line = re.sub(r'\x1b\[[0-9;]*m', '', raw_line).rstrip("\n")
+                _codex_lines.append(line)
+                log.info("[codex-login] %s", line)
+                if not _codex_url:
+                    m = _URL_RE.search(line)
+                    if m:
+                        _codex_url = m.group(0)
+                if not _codex_code:
+                    m = _CODEX_CODE_RE.search(line)
+                    if m:
+                        _codex_code = m.group(0)
+                if any(w in line.lower() for w in _SUCCESS_WORDS):
+                    _codex_done = True
+            rc = _codex_proc.wait()
+            if rc == 0 and not _codex_done:
+                _codex_done = True   # saída 0 = sucesso mesmo sem palavra-chave
+            elif rc != 0 and not _codex_done:
+                _codex_error = f"Processo encerrou com código {rc}"
+
+        await loop.run_in_executor(None, _read)
+    except FileNotFoundError:
+        _codex_error = f"Binário codex não encontrado em {_CODEX_BIN}"
+    except Exception as e:
+        _codex_error = str(e)
+
+
+async def api_codex_login_check(request):
+    """Verifica se o codex já está autenticado."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    try:
+        loop = asyncio.get_event_loop()
+        result = await loop.run_in_executor(
+            None,
+            lambda: subprocess.run(
+                [_CODEX_BIN, "login", "status"],
+                capture_output=True, text=True, timeout=8
+            )
+        )
+        logged_in = result.returncode == 0
+        detail = re.sub(r'\x1b\[[0-9;]*m', '', result.stdout.strip() or result.stderr.strip())
+        return JSONResponse({"logged_in": logged_in, "detail": detail})
+    except FileNotFoundError:
+        return JSONResponse({"logged_in": False, "detail": "codex CLI não encontrado"})
+    except Exception as e:
+        return JSONResponse({"logged_in": False, "detail": str(e)})
+
+
+async def api_codex_login_start(request):
+    """Inicia `codex login --device-auth`."""
+    global _codex_proc, _codex_lines, _codex_url, _codex_code, _codex_done, _codex_error
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    async with _codex_lock:
+        if _codex_proc and _codex_proc.poll() is None:
+            return JSONResponse({"ok": True, "already_running": True,
+                                 "url": _codex_url, "code": _codex_code})
+        _codex_lines = []
+        _codex_url = None
+        _codex_code = None
+        _codex_done = False
+        _codex_error = None
+        _codex_proc = None
+        asyncio.create_task(_run_codex_login_subprocess())
+    return JSONResponse({"ok": True})
+
+
+async def api_codex_login_status(request):
+    """SSE: transmite URL + código em tempo real, detecta conclusão."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+
+    async def generator():
+        sent = 0
+        for _ in range(600):   # máx ~10 min (device code expira em 15 min)
+            while sent < len(_codex_lines):
+                line = _codex_lines[sent]
+                sent += 1
+                url_m = _URL_RE.search(line)
+                code_m = _CODEX_CODE_RE.search(line)
+                if url_m:
+                    yield {"data": json.dumps({"event": "url", "url": url_m.group(0)})}
+                if code_m:
+                    yield {"data": json.dumps({"event": "code", "code": code_m.group(0)})}
+
+            if _codex_done:
+                yield {"data": json.dumps({"event": "success"})}
+                return
+            if _codex_error:
+                yield {"data": json.dumps({"event": "error", "msg": _codex_error})}
+                return
+            await asyncio.sleep(1)
+        yield {"data": json.dumps({"event": "error", "msg": "Timeout aguardando autorização."})}
+
+    return EventSourceResponse(generator())
+
+
+async def api_codex_login_cancel(request):
+    """Cancela o subprocesso de login do codex."""
+    global _codex_proc, _codex_lines, _codex_url, _codex_code, _codex_done, _codex_error
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    async with _codex_lock:
+        if _codex_proc and _codex_proc.poll() is None:
+            _codex_proc.terminate()
+        _codex_proc = None
+        _codex_lines = []
+        _codex_url = None
+        _codex_code = None
+        _codex_done = False
+        _codex_error = None
+    return JSONResponse({"ok": True})
+
+
+async def api_codex_login_set_key(request):
+    """Salva OPENAI_API_KEY via `codex login --with-api-key`."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("api_key") or "").strip()
+    if not key or not key.startswith("sk-"):
+        return JSONResponse({"error": "Chave inválida. Deve começar com sk-"}, status_code=400)
+    os.environ["OPENAI_API_KEY"] = key
+    # Persiste em arquivo
+    key_file = os.path.join(_HERE, ".openai_api_key")
+    try:
+        with open(key_file, "w") as f:
+            f.write(key)
+    except Exception as e:
+        log.warning("Não foi possível persistir OPENAI_API_KEY: %s", e)
+    # Usa `codex login --with-api-key` para registrar no config do codex
+    try:
+        loop = asyncio.get_event_loop()
+        result = await loop.run_in_executor(
+            None,
+            lambda: subprocess.run(
+                [_CODEX_BIN, "login", "--with-api-key"],
+                input=key + "\n", capture_output=True, text=True, timeout=10
+            )
+        )
+        logged_in = result.returncode == 0
+    except Exception:
+        logged_in = bool(key)
+    return JSONResponse({"ok": True, "logged_in": logged_in})
+
+
+# ── Modelos disponíveis ────────────────────────────────────────────────────────
+
+_CLAUDE_MODELS_FALLBACK = [
+    {"id": "claude-fable-5-1",   "name": "Claude Fable 5.1",  "description": "Raciocínio avançado, tarefas longas • 1M ctx • $10/50 MTok"},
+    {"id": "claude-opus-5",      "name": "Claude Opus 5",     "description": "Codificação e enterprise complexo • 1M ctx • $5/25 MTok"},
+    {"id": "claude-sonnet-5",    "name": "Claude Sonnet 5",   "description": "Equilíbrio velocidade/inteligência • 1M ctx • $2/10 MTok"},
+    {"id": "claude-haiku-4-5",   "name": "Claude Haiku 4.5",  "description": "Mais rápido, próximo à fronteira • 200K ctx • $1/5 MTok"},
+    {"id": "claude-fable-5",     "name": "Claude Fable 5",    "description": "Legado"},
+    {"id": "claude-opus-4-8",    "name": "Claude Opus 4.8",   "description": "Legado"},
+    {"id": "claude-opus-4-7",    "name": "Claude Opus 4.7",   "description": "Legado"},
+    {"id": "claude-opus-4-6",    "name": "Claude Opus 4.6",   "description": "Legado"},
+    {"id": "claude-sonnet-4-6",  "name": "Claude Sonnet 4.6", "description": "Legado"},
+    {"id": "claude-sonnet-4-5",  "name": "Claude Sonnet 4.5", "description": "Legado"},
+]
+
+_OPENAI_MODELS_FALLBACK = [
+    {"id": "o3",            "name": "o3",            "description": "Raciocínio mais poderoso da OpenAI"},
+    {"id": "o4-mini",       "name": "o4-mini",       "description": "Raciocínio rápido e eficiente"},
+    {"id": "o1",            "name": "o1",             "description": "Raciocínio avançado"},
+    {"id": "o1-mini",       "name": "o1-mini",        "description": "Raciocínio compacto"},
+    {"id": "gpt-4.1",       "name": "GPT-4.1",        "description": "Conhecimento atualizado, 1M ctx"},
+    {"id": "gpt-4.1-mini",  "name": "GPT-4.1 mini",   "description": "GPT-4.1 rápido e econômico"},
+    {"id": "gpt-4o",        "name": "GPT-4o",         "description": "Multimodal rápido"},
+    {"id": "gpt-4o-mini",   "name": "GPT-4o mini",    "description": "Multimodal econômico"},
+    {"id": "gpt-4-turbo",   "name": "GPT-4 Turbo",    "description": "Legado"},
+    {"id": "gpt-3.5-turbo", "name": "GPT-3.5 Turbo",  "description": "Legado, muito rápido"},
+]
+
+
+async def api_models(request):
+    """Retorna modelos disponíveis para Claude e OpenAI/Codex.
+    Tenta buscar via API com as chaves salvas; fallback é lista hardcoded."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+
+    import urllib.request as _urlreq
+    import json as _json
+
+    claude_models = None
+    openai_models = None
+
+    # ── Anthropic API ──────────────────────────────────────────────────────
+    anthropic_key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    if anthropic_key:
+        try:
+            req = _urlreq.Request(
+                "https://api.anthropic.com/v1/models?limit=100",
+                headers={"x-api-key": anthropic_key, "anthropic-version": "2023-06-01"},
+            )
+            with _urlreq.urlopen(req, timeout=6) as resp:
+                data = _json.loads(resp.read())
+            claude_models = [
+                {"id": m["id"], "name": m.get("display_name", m["id"]), "description": ""}
+                for m in data.get("data", [])
+            ]
+        except Exception as e:
+            log.warning("Falha ao buscar modelos Anthropic: %s", e)
+
+    # ── OpenAI API ─────────────────────────────────────────────────────────
+    openai_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    if openai_key:
+        try:
+            req = _urlreq.Request(
+                "https://api.openai.com/v1/models",
+                headers={"Authorization": f"Bearer {openai_key}"},
+            )
+            with _urlreq.urlopen(req, timeout=6) as resp:
+                data = _json.loads(resp.read())
+            _prefixes = ("gpt", "o1", "o2", "o3", "o4", "o5", "codex")
+            openai_models = [
+                {"id": m["id"], "name": m["id"], "description": ""}
+                for m in sorted(data.get("data", []), key=lambda x: x["id"])
+                if any(m["id"].startswith(p) for p in _prefixes)
+            ]
+        except Exception as e:
+            log.warning("Falha ao buscar modelos OpenAI: %s", e)
+
+    return JSONResponse({
+        "claude": {
+            "models": claude_models if claude_models is not None else _CLAUDE_MODELS_FALLBACK,
+            "source": "api" if claude_models is not None else "fallback",
+        },
+        "openai": {
+            "models": openai_models if openai_models is not None else _OPENAI_MODELS_FALLBACK,
+            "source": "api" if openai_models is not None else "fallback",
+        },
+    })
+
+
+# ── Geração de imagens (OpenAI DALL-E / gpt-image-2) ─────────────────────────
+
+async def api_image_generate(request):
+    """Gera uma imagem via OpenAI Images API.
+    Body: { prompt, model?, size?, quality? }
+    Retorna: { url, revised_prompt? } ou { error }
+    """
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+
+    openai_key = os.environ.get("OPENAI_API_KEY", "").strip()
+    if not openai_key:
+        return JSONResponse(
+            {"error": "OPENAI_API_KEY não configurada. Vá em Configurações → Autenticação OpenAI e adicione sua chave."},
+            status_code=400,
+        )
+
+    body = await request.json()
+    prompt_text = (body.get("prompt") or "").strip()
+    if not prompt_text:
+        return JSONResponse({"error": "Prompt vazio."}, status_code=400)
+
+    model   = body.get("model", "dall-e-3")
+    size    = body.get("size", "1024x1024")
+    quality = body.get("quality", "standard")
+
+    # Apenas dall-e-3 suporta quality=hd
+    payload = {
+        "model":   model,
+        "prompt":  prompt_text,
+        "n":       1,
+        "size":    size,
+        "response_format": "url",
+    }
+    if model == "dall-e-3":
+        payload["quality"] = quality
+
+    import urllib.request as _urlreq
+    import json as _json
+
+    try:
+        req_data = _json.dumps(payload).encode("utf-8")
+        req = _urlreq.Request(
+            "https://api.openai.com/v1/images/generations",
+            data=req_data,
+            headers={
+                "Authorization": f"Bearer {openai_key}",
+                "Content-Type":  "application/json",
+            },
+            method="POST",
+        )
+        loop = asyncio.get_event_loop()
+        def _do_request():
+            with _urlreq.urlopen(req, timeout=60) as resp:
+                return _json.loads(resp.read())
+        data = await loop.run_in_executor(None, _do_request)
+        item = data["data"][0]
+        return JSONResponse({
+            "url":            item.get("url", ""),
+            "revised_prompt": item.get("revised_prompt", ""),
+        })
+    except Exception as e:
+        err_str = str(e)
+        # tenta extrair mensagem JSON do erro HTTP
+        try:
+            body_bytes = e.read() if hasattr(e, "read") else None
+            if body_bytes:
+                err_json = _json.loads(body_bytes)
+                err_str = err_json.get("error", {}).get("message", err_str)
+        except Exception:
+            pass
+        log.error("Erro na geração de imagem: %s", err_str)
+        return JSONResponse({"error": err_str}, status_code=500)
+
+
 routes = [
     Route("/", home),
+    # Swagger / OpenAPI (deve ficar ANTES do catch-all /{name:str})
+    Route("/openapi.json", api_openapi_spec, methods=["GET"]),
+    Route("/docs", api_swagger_ui, methods=["GET"]),
     Route("/{name:str}", pwa_file),
+    # Autenticação (login, logout, registro, perfil)
+    Route("/api/auth/me",       api_auth_me,       methods=["GET"]),
+    Route("/api/auth/login",    api_auth_login,    methods=["POST"]),
+    Route("/api/auth/logout",   api_auth_logout,   methods=["POST"]),
+    Route("/api/auth/register", api_auth_register, methods=["POST"]),
     Route("/api/projects", api_projects),
     Route("/api/open", api_open, methods=["POST"]),
+    Route("/api/provider", api_provider, methods=["POST"]),
     Route("/api/open_folder", api_open_folder, methods=["POST"]),
     Route("/api/create_folder", api_create_folder, methods=["POST"]),
     Route("/api/send", api_send, methods=["POST"]),
@@ -5041,6 +6789,7 @@ routes = [
     Route("/api/term/history", api_term_history_post, methods=["POST"]),
     Route("/api/project-notes", api_project_notes_get, methods=["GET"]),
     Route("/api/project-notes", api_project_notes_set, methods=["POST"]),
+    Route("/api/fixed-context-preview", api_fixed_context_preview, methods=["GET"]),
     Route("/api/contexts", api_contexts_get, methods=["GET"]),
     Route("/api/contexts", api_contexts_set, methods=["POST"]),
     Route("/api/contexts/delete", api_contexts_delete, methods=["POST"]),
@@ -5063,6 +6812,7 @@ routes = [
     Route("/api/improve_prompt", api_improve_prompt, methods=["POST"]),
     Route("/api/ask",            api_ask,            methods=["GET", "POST"]),
     Route("/api/ask/stream",     api_ask_stream,     methods=["GET", "POST"]),
+    Route("/api/ask-image",      api_ask_image,      methods=["POST"]),
     Route("/api/restart", api_restart, methods=["POST"]),
     Route("/api/events", api_events),
     Route("/api/config", api_config_get, methods=["GET"]),
@@ -5106,6 +6856,19 @@ routes = [
     Route("/api/sessions/delete", api_sessions_delete, methods=["POST"]),
     Route("/api/sessions/export", api_sessions_export, methods=["GET"]),
     Route("/api/agent/cancel", api_agent_cancel, methods=["POST"]),
+    Route("/api/claude-login/check",       api_claude_login_check,       methods=["GET"]),
+    Route("/api/claude-login/start",       api_claude_login_start,       methods=["POST"]),
+    Route("/api/claude-login/status",      api_claude_login_status,      methods=["GET"]),
+    Route("/api/claude-login/submit-code", api_claude_login_submit_code, methods=["POST"]),
+    Route("/api/claude-login/set-key",     api_claude_login_set_key,     methods=["POST"]),
+    Route("/api/claude-login/cancel",      api_claude_login_cancel,      methods=["POST"]),
+    Route("/api/codex-login/check",        api_codex_login_check,        methods=["GET"]),
+    Route("/api/codex-login/start",        api_codex_login_start,        methods=["POST"]),
+    Route("/api/codex-login/status",       api_codex_login_status,       methods=["GET"]),
+    Route("/api/codex-login/set-key",      api_codex_login_set_key,      methods=["POST"]),
+    Route("/api/codex-login/cancel",       api_codex_login_cancel,       methods=["POST"]),
+    Route("/api/models",                   api_models,                   methods=["GET"]),
+    Route("/api/image/generate",           api_image_generate,           methods=["POST"]),
     Mount("/assets", StaticFiles(directory=os.path.join(_HERE, "static", "assets"))),
 ]
 
@@ -5125,7 +6888,7 @@ def save_open_tabs():
     de reinicios).
     """
     global _last_saved_at, _zero_tabs_skip_count
-    cfg_path = os.path.join(_HERE, "claude_web_config.json")
+    cfg_path = os.path.join(DATA_DIR, "claude_web_config.json")
     bak_path = cfg_path + ".bak"
     try:
         try:
@@ -5135,7 +6898,7 @@ def save_open_tabs():
             cfg = {}
         prev_tabs = cfg.get("open_tabs") or []
         new_tabs = [
-            {"path": path, "key": key}
+            {"path": path, "key": key, "provider": provider_for_key(key)}
             for key, path in S.paths.items()
         ]
         # Estado suspeito: tinhamos abas salvas e agora ficariam zero —
@@ -5167,7 +6930,7 @@ def save_open_tabs():
 
 async def restore_open_tabs():
     """Reabre automaticamente as abas que estavam abertas antes do ultimo reinicio."""
-    cfg_path = os.path.join(_HERE, "claude_web_config.json")
+    cfg_path = os.path.join(DATA_DIR, "claude_web_config.json")
     try:
         with open(cfg_path, "r", encoding="utf-8") as f:
             cfg = json.load(f)
@@ -5176,18 +6939,19 @@ async def restore_open_tabs():
         entries = []
     async def _restore_one(entry):
         if isinstance(entry, str):
-            path, session_id = entry, None
+            path, session_id, provider = entry, None, BACKEND
         else:
             path = entry.get("path", "")
             saved_key = entry.get("key", "")
             session_id = saved_key.split("::")[-1] if "::" in saved_key else None
+            provider = entry.get("provider") or S.session_meta.get(saved_key, {}).get("provider") or BACKEND
         if not path:
             return
         if not os.path.isdir(path):
             log.warning("restore_open_tabs: pasta não existe mais, ignorando: %s", path)
             return
         try:
-            await open_session(path, session_id=session_id)
+            await open_provider_session(path, session_id=session_id, provider=provider)
             log.info("aba restaurada: %s", path)
         except Exception:
             log.exception("erro ao restaurar aba: %s", path)
@@ -5310,7 +7074,24 @@ async def lifespan(app):
     import asyncio
     migrate_ports_to_path_keys()   # limpa entradas path::session_id acumuladas
     S.term_output = {}             # descarta buffers de terminal de sessoes anteriores
+    # Carrega chaves de API persistidas (salvas via painel de login do app)
+    for _env_var, _fname in [
+        ("ANTHROPIC_API_KEY", ".anthropic_api_key"),
+        ("OPENAI_API_KEY",    ".openai_api_key"),
+    ]:
+        _key_file = os.path.join(_HERE, _fname)
+        if os.path.exists(_key_file) and not os.environ.get(_env_var):
+            try:
+                with open(_key_file) as _f:
+                    _k = _f.read().strip()
+                if _k:
+                    os.environ[_env_var] = _k
+                    log.info("%s carregada de %s", _env_var, _fname)
+            except Exception as _e:
+                log.warning("Erro ao carregar %s: %s", _fname, _e)
     await restore_open_tabs()
+    # Banco de dados (opcional — só conecta se DATABASE_URL estiver definida)
+    await _db.init_db()
     task = asyncio.create_task(_autosave_loop())
     flush_task = asyncio.create_task(_flush_transcripts_loop())
     watch_task = asyncio.create_task(_frontend_watch_loop())
@@ -5331,6 +7112,13 @@ async def lifespan(app):
             save_open_tabs()
         except Exception:
             log.exception("erro no flush final")
+        if S.codex is not None:
+            try:
+                await S.codex.close()
+            except Exception:
+                log.exception("erro ao encerrar Codex SDK")
+            S.codex = None
+        await _db.close_db()
 
 app = Starlette(routes=routes, lifespan=lifespan)
 
@@ -5441,7 +7229,7 @@ def main():
     lines += ["Em casa (mesma rede Wi-Fi):", "  " + lan, "",
               "Neste PC:", "  " + local, ""]
     try:
-        with open(os.path.join(_HERE, "claude_web_url.txt"), "w",
+        with open(os.path.join(DATA_DIR, "claude_web_url.txt"), "w",
                   encoding="utf-8") as f:
             f.write("\n".join(lines))
     except Exception:

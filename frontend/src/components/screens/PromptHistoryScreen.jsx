@@ -28,6 +28,32 @@ function formatTs(ts) {
   return d.toLocaleString()
 }
 
+function formatTsShort(ts) {
+  if (!ts) return ''
+  const d = new Date(ts * 1000)
+  const now = new Date()
+  const diffDays = Math.floor((now - d) / 86400000)
+  if (diffDays === 0) return 'Hoje ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  if (diffDays === 1) return 'Ontem ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+  return d.toLocaleDateString([], { day: '2-digit', month: '2-digit' }) + ' ' + d.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+}
+
+// Agrupa lista de prompts por session_key, mantendo ordem cronológica inversa dos grupos
+function groupBySession(items) {
+  const groups = []
+  const seen = new Map() // session_key -> group index
+  for (const it of items) {
+    const sk = it.session_key || '__no_session__'
+    if (seen.has(sk)) {
+      groups[seen.get(sk)].items.push(it)
+    } else {
+      seen.set(sk, groups.length)
+      groups.push({ session_key: sk, items: [it] })
+    }
+  }
+  return groups
+}
+
 export default function PromptHistoryScreen({ active }) {
   const { state, dispatch } = useApp()
   const { activeKey, tabs } = state
@@ -114,6 +140,8 @@ export default function PromptHistoryScreen({ active }) {
   const term = search.trim().toLowerCase()
   const sourceItems = tab === 'favorites' ? favs : items
   const shown = sourceItems.filter(it => !term || (it.text || '').toLowerCase().includes(term))
+  const sessionGroups = tab === 'history' ? groupBySession(shown) : null
+  const currentSessionKey = activeKey // tab key é o session key
 
   // Destaca o termo buscado no texto
   function highlight(text) {
@@ -228,7 +256,91 @@ export default function PromptHistoryScreen({ active }) {
           </>
         )}
 
-        {tab !== 'transcripts' && shown.map((it, i) => (
+        {/* ── Histórico agrupado por conversa ────────────────────────── */}
+        {tab === 'history' && sessionGroups && sessionGroups.map((group, gi) => {
+          const isCurrent = group.session_key === currentSessionKey
+          const firstItem = group.items[group.items.length - 1] // mais antigo (lista invertida)
+          const hasSession = group.session_key !== '__no_session__'
+          return (
+            <div key={gi} style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              {/* Cabeçalho da conversa */}
+              <div style={{
+                display: 'flex', alignItems: 'center', gap: '8px',
+                padding: '4px 2px',
+              }}>
+                <div style={{
+                  flex: 1, height: 1,
+                  background: isCurrent ? 'rgba(99,179,237,0.35)' : 'rgba(255,255,255,0.08)',
+                }} />
+                <span style={{
+                  fontSize: '11px', color: isCurrent ? 'rgb(99,179,237)' : 'var(--muted)',
+                  whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: '4px',
+                }}>
+                  {isCurrent && <span title="Conversa atual">●</span>}
+                  {hasSession ? `Conversa · ${formatTsShort(firstItem?.ts)}` : formatTsShort(firstItem?.ts)}
+                  <span style={{ opacity: 0.6 }}>({group.items.length} prompt{group.items.length !== 1 ? 's' : ''})</span>
+                </span>
+                <div style={{
+                  flex: 1, height: 1,
+                  background: isCurrent ? 'rgba(99,179,237,0.35)' : 'rgba(255,255,255,0.08)',
+                }} />
+              </div>
+
+              {/* Prompts da conversa */}
+              {group.items.map((it, i) => (
+                <div
+                  key={i}
+                  style={{
+                    background: isCurrent ? 'rgba(99,179,237,0.06)' : 'var(--card)',
+                    border: isCurrent ? '1px solid rgba(99,179,237,0.18)' : '1px solid transparent',
+                    padding: '12px 16px', borderRadius: '12px',
+                    display: 'flex', flexDirection: 'column', gap: '8px',
+                  }}
+                >
+                  <div style={{ fontSize: '12px', color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    {i === group.items.length - 1 && <span title="Primeiro prompt desta conversa" style={{ fontSize: '10px' }}>🔖</span>}
+                    {formatTs(it.ts)}
+                    {!activeTab && it.project ? ` · ${it.project}` : ''}
+                  </div>
+                  <div style={{ fontSize: '14px', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
+                    {highlight(it.text)}
+                  </div>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                    {activeTab && (
+                      <button
+                        onClick={() => reusePrompt(it.text)}
+                        style={{ background: 'var(--gray)', padding: '6px 12px', fontSize: '13px' }}
+                      >
+                        ↩ Usar de novo
+                      </button>
+                    )}
+                    <button
+                      onClick={() => copy(it.text)}
+                      style={{ background: 'var(--gray)', padding: '6px 12px', fontSize: '13px' }}
+                    >
+                      📋 Copiar
+                    </button>
+                    <button
+                      onClick={() => toggle(it.text)}
+                      title={isFav(it.text) ? 'Remover dos favoritos' : 'Salvar nos favoritos'}
+                      style={{
+                        padding: '6px 10px', fontSize: '14px',
+                        background: isFav(it.text) ? 'rgba(255,193,7,0.18)' : 'var(--gray)',
+                        border: isFav(it.text) ? '1px solid #ffc107' : '1px solid transparent',
+                        borderRadius: '8px', cursor: 'pointer',
+                      }}
+                    >
+                      {isFav(it.text) ? '⭐' : '☆'}
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )
+        })}
+
+        {/* ── Favoritos (sem agrupamento) ─────────────────────────────── */}
+        {tab === 'favorites' && shown.map((it, i) => (
           <div
             key={i}
             style={{
@@ -238,7 +350,6 @@ export default function PromptHistoryScreen({ active }) {
           >
             <div style={{ fontSize: '12px', color: 'var(--muted)' }}>
               {formatTs(it.ts)}
-              {!activeTab && it.project ? ` · ${it.project}` : ''}
             </div>
             <div style={{ fontSize: '14px', whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>
               {highlight(it.text)}
@@ -260,15 +371,15 @@ export default function PromptHistoryScreen({ active }) {
               </button>
               <button
                 onClick={() => toggle(it.text)}
-                title={isFav(it.text) ? 'Remover dos favoritos' : 'Salvar nos favoritos'}
+                title="Remover dos favoritos"
                 style={{
                   padding: '6px 10px', fontSize: '14px',
-                  background: isFav(it.text) ? 'rgba(255,193,7,0.18)' : 'var(--gray)',
-                  border: isFav(it.text) ? '1px solid #ffc107' : '1px solid transparent',
+                  background: 'rgba(255,193,7,0.18)',
+                  border: '1px solid #ffc107',
                   borderRadius: '8px', cursor: 'pointer',
                 }}
               >
-                {isFav(it.text) ? '⭐' : '☆'}
+                ⭐
               </button>
             </div>
           </div>

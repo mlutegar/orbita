@@ -3,7 +3,7 @@ import { useApp } from '../context/AppContext'
 import useNav from '../hooks/useNav'
 import useTabActions from '../hooks/useTabActions'
 import { withShortcut } from '../hooks/shortcuts'
-import { MessageSquare, LayoutGrid, Plus, Terminal, Factory, Settings, Sun, Moon, Menu, Search, X, ChevronDown, ChevronRight, GripVertical, Pencil, Trash2, CheckSquare, Square } from 'lucide-react'
+import { MessageSquare, LayoutGrid, Plus, Terminal, Factory, Settings, Sun, Moon, Menu, Search, X, ChevronDown, ChevronRight, GripVertical, Pencil, Trash2, CheckSquare, Square, AlignLeft, User, Bot } from 'lucide-react'
 import { formatCost, api } from '../api'
 
 /**
@@ -25,6 +25,8 @@ export default function Sidebar() {
 
   // ── Busca e criação de grupo ───────────────────────────────────────────
   const [search, setSearch] = useState('')
+  const [searchMode, setSearchMode] = useState('tabs') // 'tabs' | 'messages'
+  const [msgScope, setMsgScope] = useState('active')   // 'active' | 'all'
   const [creatingGroup, setCreatingGroup] = useState(false)
   const [newGroupName, setNewGroupName] = useState('')
   const newGroupInputRef = useRef(null)
@@ -315,6 +317,44 @@ export default function Sidebar() {
     if (tb.permId && !isActive) return { cls: 'bg-amber-400', color: null }
     return { cls: isActive ? 'bg-zinc-500' : 'bg-zinc-700', color: null }
   }
+
+  // ── Busca de mensagens ─────────────────────────────────────────────────
+  function getMessageResults(query, scope) {
+    const q = query.toLowerCase().trim()
+    if (!q) return []
+    const keys = scope === 'active' ? (activeKey ? [activeKey] : []) : tabOrder
+    const results = []
+    for (const key of keys) {
+      const tab = tabs[key]
+      if (!tab) continue
+      for (let i = 0; i < (tab.items || []).length; i++) {
+        const item = tab.items[i]
+        if (item.type !== 'user' && item.type !== 'assistant') continue
+        const text = typeof item.text === 'string' ? item.text : ''
+        const idx = text.toLowerCase().indexOf(q)
+        if (idx < 0) continue
+        results.push({ tabKey: key, tabName: tab.name || key, itemIndex: i, text, type: item.type, matchIdx: idx })
+        if (results.length >= 60) return results
+      }
+    }
+    return results
+  }
+
+  function highlightSnippet(text, query, matchIdx) {
+    const RADIUS = 60
+    const start = Math.max(0, matchIdx - RADIUS)
+    const end = Math.min(text.length, matchIdx + query.length + RADIUS)
+    const snippet = (start > 0 ? '…' : '') + text.slice(start, end) + (end < text.length ? '…' : '')
+    const relIdx = matchIdx - start + (start > 0 ? 1 : 0) // +1 for "…"
+    const before = snippet.slice(0, relIdx)
+    const match = snippet.slice(relIdx, relIdx + query.length)
+    const after = snippet.slice(relIdx + query.length)
+    return { before, match, after }
+  }
+
+  const msgResults = searchMode === 'messages' && search.trim()
+    ? getMessageResults(search, msgScope)
+    : []
 
   // ── Render de uma linha de aba (reutilizado em grouped e ungrouped) ────
   function renderTab(key, { indented = false, groupColor = null } = {}) {
@@ -674,50 +714,94 @@ export default function Sidebar() {
             </div>
           )}
 
-          {/* Campo de busca + botão selecionar */}
-          <div style={{ display: 'flex', alignItems: 'center', gap: 4, marginBottom: 4, flexShrink: 0 }}>
-            <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 5, padding: '5px 8px', background: 'rgb(24 24 27)', borderRadius: 8, border: '1px solid rgb(39 39 42)' }}>
-              <Search size={12} style={{ color: 'rgb(82 82 91)', flexShrink: 0 }} />
-              <input
-                value={search}
-                onChange={e => setSearch(e.target.value)}
-                placeholder="Buscar aba ou grupo…"
-                style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', fontSize: 12, color: 'rgb(228 228 231)', minWidth: 0 }}
-              />
-              {search && (
-                <button
-                  onClick={() => setSearch('')}
-                  style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'rgb(82 82 91)', padding: 0, display: 'flex', flexShrink: 0 }}
-                >
-                  <X size={11} />
-                </button>
-              )}
+          {/* Campo de busca + botões */}
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 4, flexShrink: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 5, padding: '5px 8px', background: 'rgb(24 24 27)', borderRadius: 8, border: `1px solid ${searchMode === 'messages' ? 'rgb(99 102 241 / 0.5)' : 'rgb(39 39 42)'}` }}>
+                {searchMode === 'messages'
+                  ? <AlignLeft size={12} style={{ color: 'rgb(129 140 248)', flexShrink: 0 }} />
+                  : <Search size={12} style={{ color: 'rgb(82 82 91)', flexShrink: 0 }} />
+                }
+                <input
+                  value={search}
+                  onChange={e => setSearch(e.target.value)}
+                  placeholder={searchMode === 'messages' ? 'Buscar nas mensagens…' : 'Buscar aba ou grupo…'}
+                  style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', fontSize: 12, color: 'rgb(228 228 231)', minWidth: 0 }}
+                />
+                {search && (
+                  <button
+                    onClick={() => setSearch('')}
+                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'rgb(82 82 91)', padding: 0, display: 'flex', flexShrink: 0 }}
+                  >
+                    <X size={11} />
+                  </button>
+                )}
+              </div>
+              {/* Toggle modo mensagens */}
+              <button
+                onClick={() => { setSearchMode(m => m === 'tabs' ? 'messages' : 'tabs'); setSearch('') }}
+                title={searchMode === 'messages' ? 'Modo abas' : 'Buscar dentro das mensagens'}
+                style={{
+                  background: searchMode === 'messages' ? 'rgb(67 56 202 / 0.35)' : 'none',
+                  border: searchMode === 'messages' ? '1px solid rgb(99 102 241 / 0.5)' : '1px solid transparent',
+                  cursor: 'pointer', color: searchMode === 'messages' ? 'rgb(165 180 252)' : 'rgb(82 82 91)',
+                  padding: '5px 6px', borderRadius: 7, display: 'flex', alignItems: 'center', flexShrink: 0,
+                  transition: 'all 0.15s',
+                }}
+                className="hover:text-zinc-300"
+              >
+                <AlignLeft size={13} />
+              </button>
+              <button
+                onClick={() => { setSelectMode(s => !s); setSelected(new Set()); setShowMoveMenu(false); lastSelectedKey.current = null }}
+                title={selectMode ? 'Cancelar seleção (Esc)' : 'Selecionar abas — Shift+Click para range'}
+                style={{
+                  background: selectMode ? 'rgb(88 28 135 / 0.4)' : 'none',
+                  border: selectMode ? '1px solid rgb(139 92 246 / 0.5)' : '1px solid transparent',
+                  cursor: 'pointer', color: selectMode ? 'rgb(167 139 250)' : 'rgb(82 82 91)',
+                  padding: '5px 6px', borderRadius: 7, display: 'flex', alignItems: 'center', flexShrink: 0,
+                  transition: 'all 0.15s', position: 'relative',
+                }}
+                className="hover:text-zinc-300"
+              >
+                <CheckSquare size={13} />
+                {selected.size > 0 && (
+                  <span style={{
+                    position: 'absolute', top: -5, right: -5,
+                    background: 'rgb(139 92 246)', color: 'white',
+                    borderRadius: '50%', fontSize: 9, fontWeight: 700,
+                    width: 15, height: 15, display: 'flex', alignItems: 'center', justifyContent: 'center',
+                    lineHeight: 1, border: '1px solid rgb(9 9 11)',
+                  }}>
+                    {selected.size > 9 ? '9+' : selected.size}
+                  </span>
+                )}
+              </button>
             </div>
-            <button
-              onClick={() => { setSelectMode(s => !s); setSelected(new Set()); setShowMoveMenu(false); lastSelectedKey.current = null }}
-              title={selectMode ? 'Cancelar seleção (Esc)' : 'Selecionar abas — Shift+Click para range'}
-              style={{
-                background: selectMode ? 'rgb(88 28 135 / 0.4)' : 'none',
-                border: selectMode ? '1px solid rgb(139 92 246 / 0.5)' : '1px solid transparent',
-                cursor: 'pointer', color: selectMode ? 'rgb(167 139 250)' : 'rgb(82 82 91)',
-                padding: '5px 6px', borderRadius: 7, display: 'flex', alignItems: 'center', flexShrink: 0,
-                transition: 'all 0.15s', position: 'relative',
-              }}
-              className="hover:text-zinc-300"
-            >
-              <CheckSquare size={13} />
-              {selected.size > 0 && (
-                <span style={{
-                  position: 'absolute', top: -5, right: -5,
-                  background: 'rgb(139 92 246)', color: 'white',
-                  borderRadius: '50%', fontSize: 9, fontWeight: 700,
-                  width: 15, height: 15, display: 'flex', alignItems: 'center', justifyContent: 'center',
-                  lineHeight: 1, border: '1px solid rgb(9 9 11)',
-                }}>
-                  {selected.size > 9 ? '9+' : selected.size}
-                </span>
-              )}
-            </button>
+
+            {/* Toggle de escopo (só aparece no modo mensagens) */}
+            {searchMode === 'messages' && (
+              <div style={{ display: 'flex', gap: 4, padding: '0 2px' }}>
+                {[
+                  { key: 'active', label: 'Aba ativa' },
+                  { key: 'all', label: 'Todas as abas' },
+                ].map(({ key: k, label }) => (
+                  <button
+                    key={k}
+                    onClick={() => setMsgScope(k)}
+                    style={{
+                      flex: 1, fontSize: 11, padding: '3px 0', borderRadius: 6, border: 'none',
+                      cursor: 'pointer', fontWeight: msgScope === k ? 600 : 400,
+                      background: msgScope === k ? 'rgb(67 56 202 / 0.4)' : 'rgb(24 24 27)',
+                      color: msgScope === k ? 'rgb(199 210 254)' : 'rgb(113 113 122)',
+                      transition: 'all 0.15s',
+                    }}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
 
           {/* Barra de ações de seleção múltipla */}
@@ -809,8 +893,67 @@ export default function Sidebar() {
             </div>
           )}
 
-          {/* ── Seção de grupos ────────────────────────────────────── */}
-          <div style={{ flexShrink: 0 }}>
+          {/* ── Resultados de busca em mensagens ──────────────────── */}
+          {searchMode === 'messages' && (
+            <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
+              {!search.trim() ? (
+                <div style={{ padding: '20px 8px', textAlign: 'center', color: 'rgb(82 82 91)', fontSize: 12 }}>
+                  Digite para buscar nas mensagens
+                </div>
+              ) : msgResults.length === 0 ? (
+                <div style={{ padding: '20px 8px', textAlign: 'center', color: 'rgb(82 82 91)', fontSize: 12 }}>
+                  Nenhum resultado encontrado
+                </div>
+              ) : (
+                <>
+                  <div style={{ fontSize: 11, color: 'rgb(82 82 91)', padding: '2px 6px 4px', flexShrink: 0 }}>
+                    {msgResults.length}{msgResults.length === 60 ? '+' : ''} resultado{msgResults.length !== 1 ? 's' : ''}
+                  </div>
+                  {msgResults.map((r, i) => {
+                    const { before, match, after } = highlightSnippet(r.text, search.trim(), r.matchIdx)
+                    return (
+                      <button
+                        key={i}
+                        onClick={() => {
+                          dispatch({ type: 'SWITCH_TAB', key: r.tabKey })
+                          closeMobile()
+                          setTimeout(() => {
+                            window.dispatchEvent(new CustomEvent('scrollToMessageIndex', { detail: { tabKey: r.tabKey, index: r.itemIndex } }))
+                          }, 80)
+                        }}
+                        style={{
+                          display: 'flex', flexDirection: 'column', gap: 3,
+                          padding: '7px 8px', borderRadius: 7, border: 'none',
+                          background: 'rgb(24 24 27)', cursor: 'pointer', textAlign: 'left',
+                          transition: 'background 0.12s', flexShrink: 0,
+                        }}
+                        className="hover:bg-zinc-800"
+                      >
+                        {msgScope === 'all' && (
+                          <span style={{ fontSize: 10, color: 'rgb(99 102 241)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {r.tabName}
+                          </span>
+                        )}
+                        <div style={{ display: 'flex', gap: 5, alignItems: 'flex-start' }}>
+                          <span style={{ flexShrink: 0, marginTop: 1, color: r.type === 'user' ? 'rgb(99 102 241)' : 'rgb(52 211 153)' }}>
+                            {r.type === 'user' ? <User size={10} /> : <Bot size={10} />}
+                          </span>
+                          <span style={{ fontSize: 11, color: 'rgb(161 161 170)', lineHeight: '1.45', wordBreak: 'break-word', minWidth: 0 }}>
+                            {before}
+                            <mark style={{ background: 'rgb(250 204 21 / 0.3)', color: 'rgb(253 224 71)', borderRadius: 2, padding: '0 1px', fontWeight: 600 }}>{match}</mark>
+                            {after}
+                          </span>
+                        </div>
+                      </button>
+                    )
+                  })}
+                </>
+              )}
+            </div>
+          )}
+
+          {/* ── Seção de grupos + abas sem grupo (só no modo abas) ─── */}
+          {searchMode === 'tabs' && (<><div style={{ flexShrink: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '2px 6px 4px' }}>
               <span style={{ fontSize: 11, color: 'rgb(63 63 70)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Grupos</span>
               <button
@@ -1031,6 +1174,7 @@ export default function Sidebar() {
               </>
             )
           })()}
+        </>)}
         </div>
       )}
       {collapsed && <div style={{ flex: 1 }} />}

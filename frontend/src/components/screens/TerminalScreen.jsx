@@ -6,6 +6,7 @@ import { parseAnsi } from '../../utils/ansi'
 import { copyToClipboard } from '../../utils/clipboard'
 import useLocalStorage from '../../hooks/useLocalStorage'
 import ShortcutGroup from '../terminal/ShortcutGroup'
+import ContextSection from '../terminal/ContextSection'
 
 const GLOBAL_KEY = '__global__'
 
@@ -101,6 +102,8 @@ export default function TerminalScreen({ active }) {
   const [infoOpen, setInfoOpen] = useLocalStorage('termInfoOpen', true)
   const [editingNotes, setEditingNotes] = useState(false)
   const [notesDraft, setNotesDraft] = useState('')
+  const [previewOpen, setPreviewOpen] = useState(false)
+  const [previewData, setPreviewData] = useState(null) // {preview, summary, chars} | 'loading' | null
 
   // Hidrata buffer do terminal (do slot atual) sempre que muda aba/slot
   useEffect(() => {
@@ -117,26 +120,39 @@ export default function TerminalScreen({ active }) {
     if (projectPath) {
       apiFetch('/api/project-notes?path=' + encodeURIComponent(projectPath))
         .then(r => r.json())
-        .then(j => dispatch({ type: 'PROJECT_NOTES_SET', npath: j.npath || npath, notes: j.notes, shortcuts: j.shortcuts }))
+        .then(j => dispatch({ type: 'PROJECT_NOTES_SET', npath: j.npath || npath, notes: j.notes, shortcuts: j.shortcuts, pipeline_prompts: j.pipeline_prompts, project_context: j.project_context, project_context_enabled: j.project_context_enabled }))
         .catch(() => {})
     }
     apiFetch('/api/project-notes?path=' + encodeURIComponent(GLOBAL_KEY))
       .then(r => r.json())
-      .then(j => dispatch({ type: 'PROJECT_NOTES_SET', npath: GLOBAL_KEY, notes: j.notes, shortcuts: j.shortcuts }))
+      .then(j => dispatch({ type: 'PROJECT_NOTES_SET', npath: GLOBAL_KEY, notes: j.notes, shortcuts: j.shortcuts, project_context: j.project_context, project_context_enabled: j.project_context_enabled }))
       .catch(() => {})
     setTimeout(() => inputRef.current?.focus(), 50)
   }, [active, activeKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // scope: 'project' | 'global'
-  function persist(scope, notes, shortcuts) {
+  function persist(scope, notes, shortcuts, project_context, project_context_enabled) {
     if (scope === 'global') {
-      dispatch({ type: 'PROJECT_NOTES_SET', npath: GLOBAL_KEY, notes, shortcuts })
-      api('/api/project-notes', { path: GLOBAL_KEY, notes, shortcuts }).catch(() => {})
+      const gctx = project_context !== undefined ? project_context : gpn.project_context ?? ''
+      const gEn = project_context_enabled !== undefined ? project_context_enabled : (gpn.project_context_enabled ?? true)
+      dispatch({ type: 'PROJECT_NOTES_SET', npath: GLOBAL_KEY, notes, shortcuts, project_context: gctx, project_context_enabled: gEn })
+      api('/api/project-notes', { path: GLOBAL_KEY, notes, shortcuts, project_context: gctx, project_context_enabled: gEn }).catch(() => {})
       return
     }
     if (!projectPath) return
-    dispatch({ type: 'PROJECT_NOTES_SET', npath, notes, shortcuts })
-    api('/api/project-notes', { path: projectPath, notes, shortcuts }).catch(() => {})
+    const ctx = project_context !== undefined ? project_context : pn.project_context ?? ''
+    const en = project_context_enabled !== undefined ? project_context_enabled : (pn.project_context_enabled ?? true)
+    dispatch({ type: 'PROJECT_NOTES_SET', npath, notes, shortcuts, project_context: ctx, project_context_enabled: en })
+    api('/api/project-notes', { path: projectPath, notes, shortcuts, project_context: ctx, project_context_enabled: en }).catch(() => {})
+  }
+
+  function openPreview() {
+    setPreviewOpen(true)
+    setPreviewData('loading')
+    apiFetch('/api/fixed-context-preview?key=' + encodeURIComponent(activeKey || ''))
+      .then(r => r.json())
+      .then(j => setPreviewData(j))
+      .catch(() => setPreviewData({ preview: '', summary: '', chars: 0, error: true }))
   }
 
   function saveNotes() {
@@ -587,6 +603,63 @@ export default function TerminalScreen({ active }) {
 
         {infoOpen && (
           <div className="term-info-body">
+            {/* ── Contexto base do projeto (enviado ao Claude) ── */}
+            <ContextSection
+              icon="🧠"
+              title="Contexto base do projeto"
+              value={pn.project_context}
+              enabled={pn.project_context_enabled ?? true}
+              placeholder={"+ Adicionar contexto para o Claude (stack, convenções, restrições…)"}
+              badgeTitle="Contexto ativo — injetado em toda mensagem deste projeto"
+              onSave={(t) => persist('project', pn.notes, pn.shortcuts, t)}
+              onToggleEnabled={(en) => persist('project', pn.notes, pn.shortcuts, undefined, en)}
+            />
+
+            {/* ── Contexto para todos os projetos (global) ── */}
+            <ContextSection
+              icon="🌐"
+              title="Contexto para todos os projetos"
+              value={gpn.project_context}
+              enabled={gpn.project_context_enabled ?? true}
+              placeholder={"+ Adicionar contexto global (aplica-se a todos os projetos)"}
+              badgeTitle="Contexto global — injetado em toda mensagem, em qualquer projeto"
+              onSave={(t) => persist('global', gpn.notes, gpn.shortcuts, t)}
+              onToggleEnabled={(en) => persist('global', gpn.notes, gpn.shortcuts, undefined, en)}
+            />
+
+            {/* ── Aviso de custo + preview do que será injetado ── */}
+            <div className="term-ctx-foot">
+              <span className="term-ctx-note" title="O contexto fixo é reenviado a cada mensagem e consome tokens continuamente — mantenha enxuto.">
+                ⓘ Injetado em <b>toda</b> mensagem (consome tokens). Ordem: global → projeto → sessão. Use <code>//</code> no início para pular.
+              </span>
+              <button className="term-ctx-preview-btn" onClick={openPreview} title="Ver exatamente o que será enviado ao Claude">
+                👁 Ver contexto fixo
+              </button>
+            </div>
+
+            {previewOpen && (
+              <div className="term-ctx-preview">
+                <div className="term-ctx-preview-head">
+                  <span>Contexto fixo (como o Claude recebe)</span>
+                  <button className="icon-btn" onClick={() => setPreviewOpen(false)} title="Fechar">×</button>
+                </div>
+                {previewData === 'loading' ? (
+                  <div style={{ opacity: 0.6, padding: 8 }}>Carregando…</div>
+                ) : previewData?.error ? (
+                  <div style={{ opacity: 0.6, padding: 8 }}>Não foi possível carregar o preview.</div>
+                ) : previewData?.preview ? (
+                  <>
+                    <pre className="term-ctx-preview-body">{previewData.preview}</pre>
+                    <div className="term-ctx-preview-meta">
+                      {previewData.summary} · {previewData.chars.toLocaleString('pt-BR')} caracteres
+                    </div>
+                  </>
+                ) : (
+                  <div style={{ opacity: 0.6, padding: 8 }}>Nenhum contexto fixo ativo — nada será injetado.</div>
+                )}
+              </div>
+            )}
+
             {/* ── Observações ─────────────────────────── */}
             {editingNotes ? (
               <div className="term-notes-edit">

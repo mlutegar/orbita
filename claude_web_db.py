@@ -1,0 +1,346 @@
+# -*- coding: utf-8 -*-
+"""
+claude_web_db.py — PostgreSQL + pgvector para o Claude Web
+
+Funcionalidades:
+  - Pool de conexão async (asyncpg)
+  - Tabelas: users, user_sessions, messages (com embedding vetorial)
+  - Hash de senha com bcrypt (passlib)
+  - Busca semântica via pgvector (coluna embedding vector(1536))
+
+Uso:
+  await init_db()          # no startup do servidor
+  await close_db()         # no shutdown
+
+Se DATABASE_URL não estiver definida, o módulo opera em modo
+"desabilitado" e todas as funções retornam None/False sem erros.
+"""
+
+import asyncio
+import logging
+import os
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+
+log = logging.getLogger(__name__)
+
+# ── Dependências opcionais ───────────────────────────────────────────────────
+
+try:
+    import asyncpg
+    HAS_ASYNCPG = True
+except ImportError:
+    HAS_ASYNCPG = False
+    log.warning(
+        "asyncpg não instalado — banco de dados desabilitado. "
+        "Instale com: pip install asyncpg passlib[bcrypt]"
+    )
+
+try:
+    from passlib.context import CryptContext
+    _pwd_ctx = CryptContext(schemes=["bcrypt"], deprecated="auto")
+    HAS_PASSLIB = True
+except ImportError:
+    HAS_PASSLIB = False
+    log.warning("passlib não instalado — autenticação por senha desabilitada.")
+
+# ── Estado global ─────────────────────────────────────────────────────────────
+
+_pool: Optional[object] = None   # asyncpg.Pool quando conectado
+DATABASE_URL: str = os.environ.get("DATABASE_URL", "")
+SESSION_TTL_DAYS: int = 30
+
+
+# ── Inicialização ─────────────────────────────────────────────────────────────
+
+async def init_db(database_url: str = "") -> bool:
+    """
+    Conecta ao Postgres e cria as tabelas (se não existirem).
+    Retorna True se bem-sucedido.
+    """
+    global _pool, DATABASE_URL
+    if not HAS_ASYNCPG:
+        return False
+    url = database_url or DATABASE_URL
+    if not url:
+        log.info("DATABASE_URL não definida — banco de dados desabilitado.")
+        return False
+    try:
+        _pool = await asyncpg.create_pool(url, min_size=2, max_size=10,
+                                           command_timeout=30)
+        await _create_tables()
+        log.info("✅ Banco de dados PostgreSQL conectado.")
+        return True
+    except Exception as e:
+        log.error("❌ Erro ao conectar ao banco de dados: %s", e)
+        _pool = None
+        return False
+
+
+async def close_db():
+    """Fecha o pool de conexões."""
+    global _pool
+    if _pool:
+        await _pool.close()
+        _pool = None
+
+
+def db_enabled() -> bool:
+    """Retorna True se o banco está conectado e disponível."""
+    return _pool is not None
+
+
+async def _create_tables():
+    """Cria extensões e tabelas necessárias (idempotente)."""
+    async with _pool.acquire() as conn:
+        # pgvector
+        await conn.execute("CREATE EXTENSION IF NOT EXISTS pgvector;")
+
+        # Usuários
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                id            SERIAL PRIMARY KEY,
+                email         TEXT UNIQUE NOT NULL,
+                name          TEXT NOT NULL DEFAULT '',
+                password_hash TEXT NOT NULL,
+                is_admin      BOOLEAN NOT NULL DEFAULT false,
+                created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
+            );
+        """)
+
+        # Sessões de autenticação (login web)
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS user_sessions (
+                id          UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+                user_id     INT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                created_at  TIMESTAMPTZ NOT NULL DEFAULT now(),
+                expires_at  TIMESTAMPTZ NOT NULL,
+                user_agent  TEXT,
+                ip          TEXT
+            );
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS user_sessions_user_id_idx
+            ON user_sessions (user_id);
+        """)
+
+        # Mensagens com suporte a embedding vetorial
+        await conn.execute("""
+            CREATE TABLE IF NOT EXISTS messages (
+                id          BIGSERIAL PRIMARY KEY,
+                session_key TEXT NOT NULL,
+                user_id     INT REFERENCES users(id) ON DELETE SET NULL,
+                type        TEXT NOT NULL,
+                text        TEXT NOT NULL,
+                ts          DOUBLE PRECISION,
+                embedding   vector(1536),
+                created_at  TIMESTAMPTZ NOT NULL DEFAULT now()
+            );
+        """)
+        await conn.execute("""
+            CREATE INDEX IF NOT EXISTS messages_session_key_idx
+            ON messages (session_key);
+        """)
+        # Índice vetorial só é criado quando há dados suficientes;
+        # por ora criamos apenas se a extensão suportar (não falha se não tiver dados)
+        try:
+            await conn.execute("""
+                CREATE INDEX IF NOT EXISTS messages_embedding_idx
+                ON messages USING ivfflat (embedding vector_cosine_ops)
+                WITH (lists = 100);
+            """)
+        except Exception:
+            pass  # Ignora se não houver dados suficientes para ivfflat
+
+
+# ── Usuários ──────────────────────────────────────────────────────────────────
+
+async def create_user(email: str, name: str, password: str,
+                       is_admin: bool = False) -> Optional[dict]:
+    """
+    Cria um novo usuário.
+    Retorna o usuário criado (sem password_hash) ou None se e-mail já existe.
+    """
+    if not db_enabled() or not HAS_PASSLIB:
+        return None
+    password_hash = _pwd_ctx.hash(password)
+    async with _pool.acquire() as conn:
+        try:
+            row = await conn.fetchrow("""
+                INSERT INTO users (email, name, password_hash, is_admin)
+                VALUES ($1, $2, $3, $4)
+                RETURNING id, email, name, is_admin, created_at
+            """, email.lower().strip(), name.strip(), password_hash, is_admin)
+            return dict(row) if row else None
+        except Exception as e:
+            if "unique" in str(e).lower():
+                return None
+            raise
+
+
+async def get_user_by_id(user_id: int) -> Optional[dict]:
+    if not db_enabled():
+        return None
+    async with _pool.acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT id, email, name, is_admin, created_at FROM users WHERE id=$1",
+            user_id
+        )
+        return dict(row) if row else None
+
+
+async def verify_password(email: str, password: str) -> Optional[dict]:
+    """
+    Verifica e-mail + senha.
+    Retorna o usuário (sem password_hash) se correto, None caso contrário.
+    """
+    if not db_enabled() or not HAS_PASSLIB:
+        return None
+    async with _pool.acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT id, email, name, password_hash, is_admin FROM users WHERE email=$1",
+            email.lower().strip()
+        )
+    if not row:
+        # Tempo constante para evitar timing attacks
+        _pwd_ctx.dummy_verify()
+        return None
+    user = dict(row)
+    if not _pwd_ctx.verify(password, user.pop("password_hash")):
+        return None
+    return user
+
+
+async def count_users() -> int:
+    """Retorna quantos usuários existem no banco."""
+    if not db_enabled():
+        return 0
+    async with _pool.acquire() as conn:
+        return await conn.fetchval("SELECT COUNT(*) FROM users") or 0
+
+
+async def update_user_password(user_id: int, new_password: str) -> bool:
+    if not db_enabled() or not HAS_PASSLIB:
+        return False
+    password_hash = _pwd_ctx.hash(new_password)
+    async with _pool.acquire() as conn:
+        result = await conn.execute(
+            "UPDATE users SET password_hash=$1 WHERE id=$2",
+            password_hash, user_id
+        )
+        return result.endswith("1")
+
+
+# ── Sessões de autenticação ───────────────────────────────────────────────────
+
+async def create_user_session(user_id: int, user_agent: str = "",
+                               ip: str = "") -> Optional[str]:
+    """Cria uma sessão. Retorna o UUID como string."""
+    if not db_enabled():
+        return None
+    expires_at = datetime.now(timezone.utc) + timedelta(days=SESSION_TTL_DAYS)
+    async with _pool.acquire() as conn:
+        row = await conn.fetchrow("""
+            INSERT INTO user_sessions (user_id, expires_at, user_agent, ip)
+            VALUES ($1, $2, $3, $4)
+            RETURNING id::text
+        """, user_id, expires_at, user_agent[:512], ip[:64])
+        return row["id"] if row else None
+
+
+async def get_session_user(session_id: str) -> Optional[dict]:
+    """
+    Busca usuário a partir do UUID de sessão.
+    Retorna None se a sessão não existir ou estiver expirada.
+    """
+    if not db_enabled() or not session_id:
+        return None
+    try:
+        async with _pool.acquire() as conn:
+            row = await conn.fetchrow("""
+                SELECT u.id, u.email, u.name, u.is_admin
+                FROM user_sessions s
+                JOIN users u ON u.id = s.user_id
+                WHERE s.id = $1::uuid
+                  AND s.expires_at > now()
+            """, session_id)
+            return dict(row) if row else None
+    except Exception:
+        return None
+
+
+async def delete_user_session(session_id: str):
+    """Remove uma sessão (logout)."""
+    if not db_enabled() or not session_id:
+        return
+    try:
+        async with _pool.acquire() as conn:
+            await conn.execute(
+                "DELETE FROM user_sessions WHERE id=$1::uuid", session_id
+            )
+    except Exception:
+        pass
+
+
+async def cleanup_expired_sessions():
+    """Remove sessões expiradas. Pode ser chamado periodicamente."""
+    if not db_enabled():
+        return
+    async with _pool.acquire() as conn:
+        deleted = await conn.execute(
+            "DELETE FROM user_sessions WHERE expires_at < now()"
+        )
+        log.debug("Sessões expiradas removidas: %s", deleted)
+
+
+# ── Mensagens / Busca semântica ───────────────────────────────────────────────
+
+async def save_message(session_key: str, msg_type: str, text: str, ts: float,
+                        user_id: Optional[int] = None,
+                        embedding: Optional[list] = None):
+    """
+    Salva uma mensagem no banco.
+    embedding: lista de floats (ex.: 1536 dims para text-embedding-3-small)
+    """
+    if not db_enabled():
+        return
+    vec_str = None
+    if embedding:
+        vec_str = "[" + ",".join(str(float(x)) for x in embedding) + "]"
+    async with _pool.acquire() as conn:
+        await conn.execute("""
+            INSERT INTO messages (session_key, user_id, type, text, ts, embedding)
+            VALUES ($1, $2, $3, $4, $5, $6::vector)
+        """, session_key, user_id, msg_type, text, ts, vec_str)
+
+
+async def search_messages_semantic(embedding: list, limit: int = 20,
+                                    session_key: str = "") -> list:
+    """
+    Busca semântica por similaridade coseno.
+    Retorna lista de dicts com session_key, type, text, ts, score.
+    """
+    if not db_enabled():
+        return []
+    vec_str = "[" + ",".join(str(float(x)) for x in embedding) + "]"
+    async with _pool.acquire() as conn:
+        if session_key:
+            rows = await conn.fetch("""
+                SELECT session_key, type, text, ts,
+                       1 - (embedding <=> $1::vector) AS score
+                FROM messages
+                WHERE embedding IS NOT NULL
+                  AND session_key = $3
+                ORDER BY embedding <=> $1::vector
+                LIMIT $2
+            """, vec_str, limit, session_key)
+        else:
+            rows = await conn.fetch("""
+                SELECT session_key, type, text, ts,
+                       1 - (embedding <=> $1::vector) AS score
+                FROM messages
+                WHERE embedding IS NOT NULL
+                ORDER BY embedding <=> $1::vector
+                LIMIT $2
+            """, vec_str, limit)
+        return [dict(r) for r in rows]

@@ -136,6 +136,7 @@ const initialState = {
   tabServerDrafts: {},   // key -> string: rascunho sincronizado do servidor (entre dispositivos)
   backend: 'claude',
   claudeModel: 'claude-sonnet-4-5',
+  codexModel: 'Codex',
   geminiModel: 'gemini-2.0-flash',
   pipelinePending: false,      // true quando usuário escolheu "Linha de Produção" antes de abrir projeto
   pipelineSummaryFirst: false, // true quando usuário quer resumo do projeto antes de planejar
@@ -284,7 +285,13 @@ function _reducer(state, action) {
         ...state,
         projectNotes: {
           ...state.projectNotes,
-          [action.npath]: { notes: action.notes || '', shortcuts: action.shortcuts || [] },
+          [action.npath]: {
+            notes: action.notes || '',
+            shortcuts: action.shortcuts || [],
+            pipeline_prompts: action.pipeline_prompts || state.projectNotes[action.npath]?.pipeline_prompts || {},
+            project_context: action.project_context ?? state.projectNotes[action.npath]?.project_context ?? '',
+            project_context_enabled: action.project_context_enabled ?? state.projectNotes[action.npath]?.project_context_enabled ?? true,
+          },
         },
       }
     }
@@ -503,9 +510,11 @@ function _reducer(state, action) {
           if (!newTabOrder.includes(t.key)) newTabOrder.push(t.key)
         }
         const resolvedBackend = t.backend || m.backend || state.backend || 'claude'
-        const resolvedModel = resolvedBackend === 'antigravity'
+        const resolvedModel = t.model || (resolvedBackend === 'antigravity'
           ? (t.gemini_model || m.gemini_model || state.geminiModel)
-          : (t.claude_model || m.claude_model || state.claudeModel)
+          : resolvedBackend === 'codex'
+            ? (m.codex_model || state.codexModel || 'Codex')
+            : (t.claude_model || m.claude_model || state.claudeModel))
         // Restaura pipeline: usa o do servidor se o local estiver inativo
         const localPipeline = newTabs[t.key].pipeline || defaultPipeline()
         const serverPipeline = t.pipeline && t.pipeline.active
@@ -598,6 +607,7 @@ function _reducer(state, action) {
         autoLevel: m.auto_level || state.autoLevel,
         backend: m.backend || state.backend,
         claudeModel: m.claude_model || state.claudeModel,
+        codexModel: m.codex_model || state.codexModel,
         geminiModel: m.gemini_model || state.geminiModel,
         usageData,
         tabGroups: baseGroups,
@@ -801,6 +811,11 @@ function _reducer(state, action) {
       }
       if (m.type === 'usage') return { ...state, usageData: { ...state.usageData, ...m } }
       if (m.type === 'model_changed') return { ...state, geminiModel: m.model }
+      if (m.type === 'provider_changed') {
+        const tab = state.tabs[m.key]
+        if (!tab) return state
+        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, backend: m.provider, model: m.model } } }
+      }
       if (m.type === 'rename') {
         const tab = state.tabs[m.key]
         if (!tab) return state
@@ -906,7 +921,13 @@ function _reducer(state, action) {
           ...state,
           projectNotes: {
             ...state.projectNotes,
-            [m.path]: { notes: m.notes || '', shortcuts: m.shortcuts || [] },
+            [m.path]: {
+              notes: m.notes || '',
+              shortcuts: m.shortcuts || [],
+              pipeline_prompts: m.pipeline_prompts || state.projectNotes[m.path]?.pipeline_prompts || {},
+              project_context: m.project_context ?? state.projectNotes[m.path]?.project_context ?? '',
+              project_context_enabled: m.project_context_enabled ?? state.projectNotes[m.path]?.project_context_enabled ?? true,
+            },
           },
         }
       }
@@ -956,7 +977,7 @@ function _reducer(state, action) {
           const restoredAgents = Object.fromEntries(
             Object.entries(loadAgents).map(([id, a]) => [id, { label: a.label, status: a.status, items: [], tool_count: a.tool_count, file_count: a.file_count, error: a.error }])
           )
-          const updated = { ...existingTab, path: m.path || existingTab.path, name: m.name || existingTab.name, items: loadItems, busy: !!m.busy, weburl: m.weburl || null, ports: m.ports || existingTab.ports || [], planOn, sessionFiles: [], currentTool: null, projectQuickPrompts: m.project_quick_prompts || [], pipeline, firstMessage: m.first_message || existingTab.firstMessage || null, terms: { ...(existingTab.terms || {}), main: { lines: m.term || existingTab.terms?.main?.lines || [], running: m.term_running !== undefined ? !!m.term_running : !!(existingTab.terms?.main?.running) } }, termRunning: m.term_running !== undefined ? !!m.term_running : (existingTab.termRunning || false), agents: Object.keys(restoredAgents).length > 0 ? restoredAgents : (existingTab.agents || {}) }
+          const updated = { ...existingTab, path: m.path || existingTab.path, name: m.name || existingTab.name, items: loadItems, busy: !!m.busy, weburl: m.weburl || null, ports: m.ports || existingTab.ports || [], planOn, backend: m.backend || existingTab.backend || state.backend || 'claude', model: m.model || existingTab.model, sessionFiles: [], currentTool: null, projectQuickPrompts: m.project_quick_prompts || [], pipeline, firstMessage: m.first_message || existingTab.firstMessage || null, terms: { ...(existingTab.terms || {}), main: { lines: m.term || existingTab.terms?.main?.lines || [], running: m.term_running !== undefined ? !!m.term_running : !!(existingTab.terms?.main?.running) } }, termRunning: m.term_running !== undefined ? !!m.term_running : (existingTab.termRunning || false), agents: Object.keys(restoredAgents).length > 0 ? restoredAgents : (existingTab.agents || {}) }
           newTabs[key] = updated
           let activeKey = state.activeKey
           let screen = state.screen
@@ -1016,6 +1037,12 @@ function _reducer(state, action) {
 
         case 'busy': {
           let items = existingTab.items
+          if (m.busy) {
+            // Marca processos em background como resolvidos quando Claude começa a responder
+            items = items.map(it =>
+              it.type === 'bg_process' && !it.resolved ? { ...it, resolved: true } : it
+            )
+          }
           if (!m.busy) {
             // Resumo automático ao fim da tarefa
             const lastUserIdx = [...items].reduceRight((found, it, i) => found === -1 && it.type === MSG_TYPE.USER ? i : found, -1)
@@ -1036,6 +1063,13 @@ function _reducer(state, action) {
           }
           const updated = { ...existingTab, busy: !!m.busy, items, currentTool: m.busy ? existingTab.currentTool : null, pipeline }
           newTabs[key] = updated
+          return { ...newState, tabs: newTabs }
+        }
+
+        case 'bg_process': {
+          const bgItem = { type: 'bg_process', cmd: m.cmd || '', resolved: false }
+          const items = [...existingTab.items, bgItem]
+          newTabs[key] = { ...existingTab, items }
           return { ...newState, tabs: newTabs }
         }
 

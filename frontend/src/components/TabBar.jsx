@@ -27,6 +27,7 @@ const MODEL_META = {
   'haiku':  { label: 'Haiku',  color: '#22c55e', bg: '#14532d' },
   'sonnet': { label: 'Sonnet', color: '#60a5fa', bg: '#1e3a5f' },
   'opus':   { label: 'Opus',   color: '#c084fc', bg: '#3b1a6b' },
+  'codex':  { label: 'Codex',  color: '#e2e8f0', bg: '#334155' },
   // Gemini
   'flash':  { label: 'Flash',  color: '#fbbf24', bg: '#451a03' },
   'pro':    { label: 'Pro',    color: '#fb923c', bg: '#431407' },
