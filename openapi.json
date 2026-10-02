@@ -6,10 +6,20 @@
     "version": "1.0.0"
   },
   "servers": [
-    { "url": "https://orbita.mlutegar.com", "description": "VPS (Cloudflare Tunnel)" },
-    { "url": "http://localhost:8765", "description": "Local" }
+    {
+      "url": "https://orbita.mlutegar.com",
+      "description": "VPS (Cloudflare Tunnel)"
+    },
+    {
+      "url": "http://localhost:8765",
+      "description": "Local"
+    }
   ],
-  "security": [{ "tokenAuth": [] }],
+  "security": [
+    {
+      "tokenAuth": []
+    }
+  ],
   "components": {
     "securitySchemes": {
       "tokenAuth": {
@@ -22,42 +32,91 @@
     "schemas": {
       "OkTrue": {
         "type": "object",
-        "properties": { "ok": { "type": "boolean", "example": true } }
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "example": true
+          }
+        }
       },
       "ErrorResponse": {
         "type": "object",
         "properties": {
-          "ok": { "type": "boolean", "example": false },
-          "error": { "type": "string" }
+          "ok": {
+            "type": "boolean",
+            "example": false
+          },
+          "error": {
+            "type": "string"
+          }
         }
       },
       "User": {
         "type": "object",
         "properties": {
-          "id": { "type": "integer" },
-          "email": { "type": "string" },
-          "name": { "type": "string" },
-          "is_admin": { "type": "boolean" },
-          "db_enabled": { "type": "boolean" }
+          "id": {
+            "type": "integer"
+          },
+          "email": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "is_admin": {
+            "type": "boolean"
+          },
+          "db_enabled": {
+            "type": "boolean"
+          }
         }
       }
     }
   },
   "tags": [
-    { "name": "Auth", "description": "Autenticação e sessão do usuário" },
-    { "name": "Claude / Ask", "description": "Envio de prompts e streaming de respostas do Claude" },
-    { "name": "Projetos", "description": "Listagem e navegação de projetos/pastas" },
-    { "name": "Config", "description": "Configurações do servidor (backend, modelo, notificações)" },
-    { "name": "Terminal", "description": "Terminal integrado — executar comandos shell" },
-    { "name": "Sessões", "description": "Histórico de sessões e transcrições" },
-    { "name": "Arquivos", "description": "Upload, download e leitura de arquivos" },
-    { "name": "Portas", "description": "Gerenciamento de portas de projetos no VPS" },
-    { "name": "Sistema", "description": "Ping, uso, restart, shutdown, eventos SSE" }
+    {
+      "name": "Auth",
+      "description": "Autenticação e sessão do usuário"
+    },
+    {
+      "name": "Claude / Ask",
+      "description": "Envio de prompts e streaming de respostas do Claude"
+    },
+    {
+      "name": "Projetos",
+      "description": "Listagem e navegação de projetos/pastas"
+    },
+    {
+      "name": "Config",
+      "description": "Configurações do servidor (backend, modelo, notificações)"
+    },
+    {
+      "name": "Terminal",
+      "description": "Terminal integrado — executar comandos shell"
+    },
+    {
+      "name": "Sessões",
+      "description": "Histórico de sessões e transcrições"
+    },
+    {
+      "name": "Arquivos",
+      "description": "Upload, download e leitura de arquivos"
+    },
+    {
+      "name": "Portas",
+      "description": "Gerenciamento de portas de projetos no VPS"
+    },
+    {
+      "name": "Sistema",
+      "description": "Ping, uso, restart, shutdown, eventos SSE"
+    }
   ],
   "paths": {
     "/api/ping": {
       "get": {
-        "tags": ["Sistema"],
+        "tags": [
+          "Sistema"
+        ],
         "summary": "Health check (público)",
         "security": [],
         "responses": {
@@ -68,8 +127,14 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "ok": { "type": "boolean", "example": true },
-                    "ts": { "type": "number", "example": 1750000000.0 }
+                    "ok": {
+                      "type": "boolean",
+                      "example": true
+                    },
+                    "ts": {
+                      "type": "number",
+                      "example": 1750000000.0
+                    }
                   }
                 }
               }
@@ -80,20 +145,32 @@
     },
     "/api/auth/me": {
       "get": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "summary": "Retorna o usuário autenticado atual",
         "responses": {
           "200": {
             "description": "Dados do usuário",
-            "content": { "application/json": { "schema": { "$ref": "#/components/schemas/User" } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/User"
+                }
+              }
+            }
           },
-          "401": { "description": "Não autenticado" }
+          "401": {
+            "description": "Não autenticado"
+          }
         }
       }
     },
     "/api/auth/login": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "summary": "Login com e-mail e senha (requer DB habilitado)",
         "security": [],
         "requestBody": {
@@ -102,10 +179,19 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["email", "password"],
+                "required": [
+                  "email",
+                  "password"
+                ],
                 "properties": {
-                  "email": { "type": "string", "example": "admin@example.com" },
-                  "password": { "type": "string", "example": "senha123" }
+                  "email": {
+                    "type": "string",
+                    "example": "admin@example.com"
+                  },
+                  "password": {
+                    "type": "string",
+                    "example": "senha123"
+                  }
                 }
               }
             }
@@ -119,28 +205,51 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "ok": { "type": "boolean" },
-                    "user": { "$ref": "#/components/schemas/User" }
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "user": {
+                      "$ref": "#/components/schemas/User"
+                    }
                   }
                 }
               }
             }
           },
-          "401": { "description": "Credenciais inválidas" },
-          "503": { "description": "DB não habilitado" }
+          "401": {
+            "description": "Credenciais inválidas"
+          },
+          "503": {
+            "description": "DB não habilitado"
+          }
         }
       }
     },
     "/api/auth/logout": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "summary": "Encerra a sessão atual",
-        "responses": { "200": { "description": "Logout realizado", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OkTrue" } } } } }
+        "responses": {
+          "200": {
+            "description": "Logout realizado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkTrue"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/auth/register": {
       "post": {
-        "tags": ["Auth"],
+        "tags": [
+          "Auth"
+        ],
         "summary": "Registra novo usuário (requer DB habilitado)",
         "requestBody": {
           "required": true,
@@ -148,35 +257,118 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["email", "password", "name"],
+                "required": [
+                  "email",
+                  "password",
+                  "name"
+                ],
                 "properties": {
-                  "email": { "type": "string" },
-                  "password": { "type": "string" },
-                  "name": { "type": "string" }
+                  "email": {
+                    "type": "string"
+                  },
+                  "password": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
                 }
               }
             }
           }
         },
         "responses": {
-          "200": { "description": "Usuário criado", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OkTrue" } } } },
-          "400": { "description": "Dados inválidos ou e-mail já existe" }
+          "200": {
+            "description": "Usuário criado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkTrue"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Dados inválidos ou e-mail já existe"
+          }
         }
       }
     },
     "/api/ask": {
       "get": {
-        "tags": ["Claude / Ask"],
+        "tags": [
+          "Claude / Ask"
+        ],
         "summary": "Envia prompt ao Claude e aguarda resposta completa (GET)",
         "parameters": [
-          { "name": "message", "in": "query", "required": true, "schema": { "type": "string" }, "description": "Prompt para o Claude" },
-          { "name": "system", "in": "query", "schema": { "type": "string" }, "description": "System prompt (máx 8000 chars)" },
-          { "name": "path", "in": "query", "schema": { "type": "string" }, "description": "Diretório de trabalho" },
-          { "name": "timeout", "in": "query", "schema": { "type": "integer", "default": 60, "maximum": 300 }, "description": "Timeout em segundos" },
-          { "name": "model", "in": "query", "schema": { "type": "string", "example": "claude-opus-4-5" }, "description": "Modelo Claude" },
-          { "name": "conversation_id", "in": "query", "schema": { "type": "string" }, "description": "ID de conversa existente (continua thread)" },
-          { "name": "dangerously_skip_permissions", "in": "query", "schema": { "type": "boolean", "default": false }, "description": "NÃO usar — bloqueado quando rodando como root" },
-          { "name": "allowed_tools", "in": "query", "schema": { "type": "string" } }
+          {
+            "name": "message",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            },
+            "description": "Prompt para o Claude"
+          },
+          {
+            "name": "system",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "System prompt (máx 8000 chars)"
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "Diretório de trabalho"
+          },
+          {
+            "name": "timeout",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 60,
+              "maximum": 300
+            },
+            "description": "Timeout em segundos"
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "example": "claude-opus-4-5"
+            },
+            "description": "Modelo Claude"
+          },
+          {
+            "name": "conversation_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            },
+            "description": "ID de conversa existente (continua thread)"
+          },
+          {
+            "name": "dangerously_skip_permissions",
+            "in": "query",
+            "schema": {
+              "type": "boolean",
+              "default": false
+            },
+            "description": "NÃO usar — bloqueado quando rodando como root"
+          },
+          {
+            "name": "allowed_tools",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
         ],
         "responses": {
           "200": {
@@ -186,23 +378,48 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "ok": { "type": "boolean" },
-                    "response": { "type": "string" },
-                    "elapsed_ms": { "type": "integer" },
-                    "conversation_id": { "type": "string" },
-                    "turn": { "type": "integer" }
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "response": {
+                      "type": "string"
+                    },
+                    "elapsed_ms": {
+                      "type": "integer"
+                    },
+                    "conversation_id": {
+                      "type": "string"
+                    },
+                    "turn": {
+                      "type": "integer"
+                    }
                   }
                 }
               }
             }
           },
-          "403": { "description": "Não autorizado" },
-          "500": { "description": "Erro no Claude", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } },
-          "504": { "description": "Timeout" }
+          "403": {
+            "description": "Não autorizado"
+          },
+          "500": {
+            "description": "Erro no Claude",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          },
+          "504": {
+            "description": "Timeout"
+          }
         }
       },
       "post": {
-        "tags": ["Claude / Ask"],
+        "tags": [
+          "Claude / Ask"
+        ],
         "summary": "Envia prompt ao Claude e aguarda resposta completa (POST)",
         "requestBody": {
           "required": true,
@@ -210,17 +427,58 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["message"],
+                "required": [
+                  "message"
+                ],
                 "properties": {
-                  "message": { "type": "string", "example": "Olá Claude, tudo bem?" },
-                  "system": { "type": "string", "example": "Você é um assistente útil." },
-                  "path": { "type": "string", "example": "/root/claude-web", "description": "Diretório de trabalho (opcional)" },
-                  "timeout": { "type": "integer", "default": 60, "maximum": 300, "example": 60 },
-                  "model": { "type": "string", "example": "claude-sonnet-4-5", "description": "Modelo Claude (ex: claude-sonnet-4-5, claude-opus-4-5)" },
-                  "conversation_id": { "type": "string", "example": null, "description": "ID de conversa para continuar um thread existente" },
-                  "dangerously_skip_permissions": { "type": "boolean", "default": false, "example": false, "description": "NÃO usar — bloqueado quando rodando como root" },
-                  "allowed_tools": { "type": "string", "example": null, "description": "Ferramentas permitidas (ex: 'Bash,Read,Write')" },
-                  "file_paths": { "type": "array", "items": { "type": "string" }, "example": [], "description": "Caminhos de arquivos a anexar ao prompt" }
+                  "message": {
+                    "type": "string",
+                    "example": "Olá Claude, tudo bem?"
+                  },
+                  "system": {
+                    "type": "string",
+                    "example": "Você é um assistente útil."
+                  },
+                  "path": {
+                    "type": "string",
+                    "example": "/root/claude-web",
+                    "description": "Diretório de trabalho (opcional)"
+                  },
+                  "timeout": {
+                    "type": "integer",
+                    "default": 60,
+                    "maximum": 300,
+                    "example": 60
+                  },
+                  "model": {
+                    "type": "string",
+                    "example": "claude-sonnet-4-5",
+                    "description": "Modelo Claude (ex: claude-sonnet-4-5, claude-opus-4-5)"
+                  },
+                  "conversation_id": {
+                    "type": "string",
+                    "example": null,
+                    "description": "ID de conversa para continuar um thread existente"
+                  },
+                  "dangerously_skip_permissions": {
+                    "type": "boolean",
+                    "default": false,
+                    "example": false,
+                    "description": "NÃO usar — bloqueado quando rodando como root"
+                  },
+                  "allowed_tools": {
+                    "type": "string",
+                    "example": null,
+                    "description": "Ferramentas permitidas (ex: 'Bash,Read,Write')"
+                  },
+                  "file_paths": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "example": [],
+                    "description": "Caminhos de arquivos a anexar ao prompt"
+                  }
                 },
                 "example": {
                   "message": "Olá Claude, tudo bem?",
@@ -238,68 +496,168 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "ok": { "type": "boolean" },
-                    "response": { "type": "string" },
-                    "elapsed_ms": { "type": "integer" },
-                    "conversation_id": { "type": "string" },
-                    "turn": { "type": "integer" }
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "response": {
+                      "type": "string"
+                    },
+                    "elapsed_ms": {
+                      "type": "integer"
+                    },
+                    "conversation_id": {
+                      "type": "string"
+                    },
+                    "turn": {
+                      "type": "integer"
+                    }
                   }
                 }
               }
             }
           },
-          "403": { "description": "Não autorizado" },
-          "500": { "description": "Erro", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/ErrorResponse" } } } }
+          "403": {
+            "description": "Não autorizado"
+          },
+          "500": {
+            "description": "Erro",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorResponse"
+                }
+              }
+            }
+          }
         }
       }
     },
     "/api/ask/stream": {
       "get": {
-        "tags": ["Claude / Ask"],
+        "tags": [
+          "Claude / Ask"
+        ],
         "summary": "Streaming SSE da resposta do Claude",
         "description": "Retorna Server-Sent Events. Eventos: `{type: 'token', text: '...'}` → `{type: 'done', elapsed_ms, turn}` ou `{type: 'error', error: '...'}`",
         "parameters": [
-          { "name": "message", "in": "query", "required": true, "schema": { "type": "string" } },
-          { "name": "system", "in": "query", "schema": { "type": "string" } },
-          { "name": "path", "in": "query", "schema": { "type": "string" } },
-          { "name": "timeout", "in": "query", "schema": { "type": "integer", "default": 60 } },
-          { "name": "model", "in": "query", "schema": { "type": "string" } },
-          { "name": "conversation_id", "in": "query", "schema": { "type": "string" } }
+          {
+            "name": "message",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "system",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "path",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "timeout",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "default": 60
+            }
+          },
+          {
+            "name": "model",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "conversation_id",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
         ],
         "responses": {
-          "200": { "description": "Stream SSE", "content": { "text/event-stream": { "schema": { "type": "string" } } } },
-          "403": { "description": "Não autorizado" }
+          "200": {
+            "description": "Stream SSE",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Não autorizado"
+          }
         }
       },
       "post": {
-        "tags": ["Claude / Ask"],
+        "tags": [
+          "Claude / Ask"
+        ],
         "summary": "Streaming SSE da resposta do Claude (POST)",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["message"],
+                "required": [
+                  "message"
+                ],
                 "properties": {
-                  "message": { "type": "string" },
-                  "system": { "type": "string" },
-                  "path": { "type": "string" },
-                  "timeout": { "type": "integer", "default": 60 },
-                  "model": { "type": "string" },
-                  "conversation_id": { "type": "string" }
+                  "message": {
+                    "type": "string"
+                  },
+                  "system": {
+                    "type": "string"
+                  },
+                  "path": {
+                    "type": "string"
+                  },
+                  "timeout": {
+                    "type": "integer",
+                    "default": 60
+                  },
+                  "model": {
+                    "type": "string"
+                  },
+                  "conversation_id": {
+                    "type": "string"
+                  }
                 }
               }
             }
           }
         },
         "responses": {
-          "200": { "description": "Stream SSE", "content": { "text/event-stream": { "schema": { "type": "string" } } } }
+          "200": {
+            "description": "Stream SSE",
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
         }
       }
     },
     "/api/send": {
       "post": {
-        "tags": ["Claude / Ask"],
+        "tags": [
+          "Claude / Ask"
+        ],
         "summary": "Envia mensagem para sessão ativa do Claude (interface principal)",
         "description": "Envia texto para uma sessão Claude aberta (identificada por `key`). Textos iniciados com `!` são tratados como comandos shell.",
         "requestBody": {
@@ -308,60 +666,145 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["text", "key"],
+                "required": [
+                  "text",
+                  "key"
+                ],
                 "properties": {
-                  "text": { "type": "string", "example": "Explique este arquivo" },
-                  "key": { "type": "string", "description": "Chave da sessão/projeto aberto" },
-                  "file_paths": { "type": "array", "items": { "type": "string" }, "description": "Caminhos de arquivo a anexar" }
+                  "text": {
+                    "type": "string",
+                    "example": "Explique este arquivo"
+                  },
+                  "key": {
+                    "type": "string",
+                    "description": "Chave da sessão/projeto aberto"
+                  },
+                  "file_paths": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    },
+                    "description": "Caminhos de arquivo a anexar"
+                  }
                 }
               }
             }
           }
         },
         "responses": {
-          "200": { "description": "Enviado", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OkTrue" } } } },
-          "400": { "description": "Sessão não encontrada ou dados inválidos" },
-          "403": { "description": "Não autorizado" }
+          "200": {
+            "description": "Enviado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkTrue"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Sessão não encontrada ou dados inválidos"
+          },
+          "403": {
+            "description": "Não autorizado"
+          }
         }
       }
     },
     "/api/interrupt": {
       "post": {
-        "tags": ["Claude / Ask"],
+        "tags": [
+          "Claude / Ask"
+        ],
         "summary": "Interrompe execução Claude em andamento",
         "requestBody": {
-          "content": { "application/json": { "schema": { "type": "object", "properties": { "key": { "type": "string" } } } } }
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
         },
-        "responses": { "200": { "description": "Interrompido", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OkTrue" } } } } }
+        "responses": {
+          "200": {
+            "description": "Interrompido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkTrue"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/agent/cancel": {
       "post": {
-        "tags": ["Claude / Ask"],
+        "tags": [
+          "Claude / Ask"
+        ],
         "summary": "Cancela agente em execução",
-        "responses": { "200": { "description": "Cancelado" } }
+        "responses": {
+          "200": {
+            "description": "Cancelado"
+          }
+        }
       }
     },
     "/api/improve_prompt": {
       "post": {
-        "tags": ["Claude / Ask"],
+        "tags": [
+          "Claude / Ask"
+        ],
         "summary": "Melhora um prompt usando Claude",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "properties": { "prompt": { "type": "string" } }
+                "properties": {
+                  "prompt": {
+                    "type": "string"
+                  }
+                }
               }
             }
           }
         },
-        "responses": { "200": { "description": "Prompt melhorado", "content": { "application/json": { "schema": { "type": "object", "properties": { "ok": { "type": "boolean" }, "improved": { "type": "string" } } } } } } }
+        "responses": {
+          "200": {
+            "description": "Prompt melhorado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "improved": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/projects": {
       "get": {
-        "tags": ["Projetos"],
+        "tags": [
+          "Projetos"
+        ],
         "summary": "Lista todos os projetos/pastas disponíveis",
         "responses": {
           "200": {
@@ -376,14 +819,27 @@
                       "items": {
                         "type": "object",
                         "properties": {
-                          "path": { "type": "string" },
-                          "name": { "type": "string" },
-                          "recent": { "type": "boolean" }
+                          "path": {
+                            "type": "string"
+                          },
+                          "name": {
+                            "type": "string"
+                          },
+                          "recent": {
+                            "type": "boolean"
+                          }
                         }
                       }
                     },
-                    "quick": { "type": "array", "items": { "type": "string" } },
-                    "default_parent": { "type": "string" }
+                    "quick": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "default_parent": {
+                      "type": "string"
+                    }
                   }
                 }
               }
@@ -394,35 +850,82 @@
     },
     "/api/open": {
       "post": {
-        "tags": ["Projetos"],
+        "tags": [
+          "Projetos"
+        ],
         "summary": "Abre um projeto (inicia sessão Claude)",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["path"],
-                "properties": { "path": { "type": "string", "example": "/root/claude-web" } }
+                "required": [
+                  "path"
+                ],
+                "properties": {
+                  "path": {
+                    "type": "string",
+                    "example": "/root/claude-web"
+                  }
+                }
               }
             }
           }
         },
-        "responses": { "200": { "description": "Projeto aberto", "content": { "application/json": { "schema": { "type": "object", "properties": { "ok": { "type": "boolean" }, "key": { "type": "string" } } } } } } }
+        "responses": {
+          "200": {
+            "description": "Projeto aberto",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "key": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/open_folder": {
       "post": {
-        "tags": ["Projetos"],
+        "tags": [
+          "Projetos"
+        ],
         "summary": "Abre pasta no explorador de arquivos",
         "requestBody": {
-          "content": { "application/json": { "schema": { "type": "object", "properties": { "path": { "type": "string" } } } } }
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "path": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
         },
-        "responses": { "200": { "description": "OK" } }
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
       }
     },
     "/api/create_folder": {
       "post": {
-        "tags": ["Projetos"],
+        "tags": [
+          "Projetos"
+        ],
         "summary": "Cria uma nova pasta de projeto",
         "requestBody": {
           "content": {
@@ -430,29 +933,71 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "name": { "type": "string" },
-                  "parent": { "type": "string" }
+                  "name": {
+                    "type": "string"
+                  },
+                  "parent": {
+                    "type": "string"
+                  }
                 }
               }
             }
           }
         },
-        "responses": { "200": { "description": "Pasta criada", "content": { "application/json": { "schema": { "type": "object", "properties": { "ok": { "type": "boolean" }, "path": { "type": "string" } } } } } } }
+        "responses": {
+          "200": {
+            "description": "Pasta criada",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "path": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/close": {
       "post": {
-        "tags": ["Projetos"],
+        "tags": [
+          "Projetos"
+        ],
         "summary": "Fecha sessão de um projeto",
         "requestBody": {
-          "content": { "application/json": { "schema": { "type": "object", "properties": { "key": { "type": "string" } } } } }
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
         },
-        "responses": { "200": { "description": "Fechado" } }
+        "responses": {
+          "200": {
+            "description": "Fechado"
+          }
+        }
       }
     },
     "/api/rename": {
       "post": {
-        "tags": ["Projetos"],
+        "tags": [
+          "Projetos"
+        ],
         "summary": "Renomeia projeto/pasta",
         "requestBody": {
           "content": {
@@ -460,19 +1005,29 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "key": { "type": "string" },
-                  "name": { "type": "string" }
+                  "key": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string"
+                  }
                 }
               }
             }
           }
         },
-        "responses": { "200": { "description": "Renomeado" } }
+        "responses": {
+          "200": {
+            "description": "Renomeado"
+          }
+        }
       }
     },
     "/api/config": {
       "get": {
-        "tags": ["Config"],
+        "tags": [
+          "Config"
+        ],
         "summary": "Lê configurações do servidor",
         "responses": {
           "200": {
@@ -482,18 +1037,43 @@
                 "schema": {
                   "type": "object",
                   "properties": {
-                    "backend": { "type": "string", "example": "claude" },
-                    "claude_model": { "type": "string" },
-                    "codex_model": { "type": "string" },
-                    "auto_aprovar": { "type": "boolean" },
-                    "ntfy_topic": { "type": "string" },
-                    "ntfy_server": { "type": "string" },
-                    "notify_on_permission": { "type": "boolean" },
-                    "notify_on_done": { "type": "boolean" },
-                    "project_folders": { "type": "string" },
-                    "scan_roots": { "type": "string" },
-                    "gemini_api_key_set": { "type": "boolean" },
-                    "gemini_model": { "type": "string" }
+                    "backend": {
+                      "type": "string",
+                      "example": "claude"
+                    },
+                    "claude_model": {
+                      "type": "string"
+                    },
+                    "codex_model": {
+                      "type": "string"
+                    },
+                    "auto_aprovar": {
+                      "type": "boolean"
+                    },
+                    "ntfy_topic": {
+                      "type": "string"
+                    },
+                    "ntfy_server": {
+                      "type": "string"
+                    },
+                    "notify_on_permission": {
+                      "type": "boolean"
+                    },
+                    "notify_on_done": {
+                      "type": "boolean"
+                    },
+                    "project_folders": {
+                      "type": "string"
+                    },
+                    "scan_roots": {
+                      "type": "string"
+                    },
+                    "gemini_api_key_set": {
+                      "type": "boolean"
+                    },
+                    "gemini_model": {
+                      "type": "string"
+                    }
                   }
                 }
               }
@@ -502,7 +1082,9 @@
         }
       },
       "post": {
-        "tags": ["Config"],
+        "tags": [
+          "Config"
+        ],
         "summary": "Salva configurações do servidor",
         "requestBody": {
           "content": {
@@ -510,58 +1092,155 @@
               "schema": {
                 "type": "object",
                 "properties": {
-                  "backend": { "type": "string", "enum": ["claude", "gemini", "codex"] },
-                  "auto_aprovar": { "type": "boolean" },
-                  "ntfy_topic": { "type": "string" },
-                  "ntfy_server": { "type": "string" },
-                  "notify_on_permission": { "type": "boolean" },
-                  "notify_on_done": { "type": "boolean" },
-                  "project_folders": { "type": "string", "description": "Pastas separadas por newline" },
-                  "scan_roots": { "type": "string" },
-                  "gemini_api_key": { "type": "string" },
-                  "gemini_model": { "type": "string" },
-                  "codex_model": { "type": "string" }
+                  "backend": {
+                    "type": "string",
+                    "enum": [
+                      "claude",
+                      "gemini",
+                      "codex"
+                    ]
+                  },
+                  "auto_aprovar": {
+                    "type": "boolean"
+                  },
+                  "ntfy_topic": {
+                    "type": "string"
+                  },
+                  "ntfy_server": {
+                    "type": "string"
+                  },
+                  "notify_on_permission": {
+                    "type": "boolean"
+                  },
+                  "notify_on_done": {
+                    "type": "boolean"
+                  },
+                  "project_folders": {
+                    "type": "string",
+                    "description": "Pastas separadas por newline"
+                  },
+                  "scan_roots": {
+                    "type": "string"
+                  },
+                  "gemini_api_key": {
+                    "type": "string"
+                  },
+                  "gemini_model": {
+                    "type": "string"
+                  },
+                  "codex_model": {
+                    "type": "string"
+                  }
                 }
               }
             }
           }
         },
-        "responses": { "200": { "description": "Salvo", "content": { "application/json": { "schema": { "$ref": "#/components/schemas/OkTrue" } } } } }
+        "responses": {
+          "200": {
+            "description": "Salvo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OkTrue"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/switch_model": {
       "post": {
-        "tags": ["Config"],
+        "tags": [
+          "Config"
+        ],
         "summary": "Troca o modelo Claude em uso",
         "requestBody": {
-          "content": { "application/json": { "schema": { "type": "object", "properties": { "model": { "type": "string", "example": "claude-opus-4-5" }, "key": { "type": "string" } } } } }
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "model": {
+                    "type": "string",
+                    "example": "claude-opus-4-5"
+                  },
+                  "key": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
         },
-        "responses": { "200": { "description": "Modelo trocado" } }
+        "responses": {
+          "200": {
+            "description": "Modelo trocado"
+          }
+        }
       }
     },
     "/api/provider": {
       "post": {
-        "tags": ["Config"],
+        "tags": [
+          "Config"
+        ],
         "summary": "Troca o provedor de IA (claude/gemini/codex)",
         "requestBody": {
-          "content": { "application/json": { "schema": { "type": "object", "properties": { "provider": { "type": "string" } } } } }
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "provider": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
         },
-        "responses": { "200": { "description": "OK" } }
+        "responses": {
+          "200": {
+            "description": "OK"
+          }
+        }
       }
     },
     "/api/theme": {
       "post": {
-        "tags": ["Config"],
+        "tags": [
+          "Config"
+        ],
         "summary": "Altera o tema da interface",
         "requestBody": {
-          "content": { "application/json": { "schema": { "type": "object", "properties": { "theme": { "type": "string", "example": "dark" } } } } }
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "theme": {
+                    "type": "string",
+                    "example": "dark"
+                  }
+                }
+              }
+            }
+          }
         },
-        "responses": { "200": { "description": "Tema alterado" } }
+        "responses": {
+          "200": {
+            "description": "Tema alterado"
+          }
+        }
       }
     },
     "/api/term/run": {
       "post": {
-        "tags": ["Terminal"],
+        "tags": [
+          "Terminal"
+        ],
         "summary": "Executa comando no terminal integrado",
         "requestBody": {
           "required": true,
@@ -569,115 +1248,281 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "required": ["cmd"],
+                "required": [
+                  "cmd"
+                ],
                 "properties": {
-                  "cmd": { "type": "string", "example": "ls -la" },
-                  "cwd": { "type": "string", "description": "Diretório de trabalho" }
+                  "cmd": {
+                    "type": "string",
+                    "example": "ls -la"
+                  },
+                  "cwd": {
+                    "type": "string",
+                    "description": "Diretório de trabalho"
+                  }
                 }
               }
             }
           }
         },
-        "responses": { "200": { "description": "Comando iniciado" } }
+        "responses": {
+          "200": {
+            "description": "Comando iniciado"
+          }
+        }
       }
     },
     "/api/term/stop": {
       "post": {
-        "tags": ["Terminal"],
+        "tags": [
+          "Terminal"
+        ],
         "summary": "Para o processo do terminal",
-        "responses": { "200": { "description": "Parado" } }
+        "responses": {
+          "200": {
+            "description": "Parado"
+          }
+        }
       }
     },
     "/api/term/clear": {
       "post": {
-        "tags": ["Terminal"],
+        "tags": [
+          "Terminal"
+        ],
         "summary": "Limpa o output do terminal",
-        "responses": { "200": { "description": "Limpo" } }
+        "responses": {
+          "200": {
+            "description": "Limpo"
+          }
+        }
       }
     },
     "/api/term/output": {
       "get": {
-        "tags": ["Terminal"],
+        "tags": [
+          "Terminal"
+        ],
         "summary": "Lê o output atual do terminal",
         "responses": {
           "200": {
             "description": "Output do terminal",
-            "content": { "application/json": { "schema": { "type": "object", "properties": { "output": { "type": "string" }, "running": { "type": "boolean" } } } } }
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "output": {
+                      "type": "string"
+                    },
+                    "running": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
     },
     "/api/term/history": {
       "get": {
-        "tags": ["Terminal"],
+        "tags": [
+          "Terminal"
+        ],
         "summary": "Lê histórico de comandos do terminal",
-        "responses": { "200": { "description": "Histórico", "content": { "application/json": { "schema": { "type": "object", "properties": { "history": { "type": "array", "items": { "type": "string" } } } } } } } }
+        "responses": {
+          "200": {
+            "description": "Histórico",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "history": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/api/sessions": {
       "get": {
-        "tags": ["Sessões"],
+        "tags": [
+          "Sessões"
+        ],
         "summary": "Lista todas as sessões salvas",
-        "responses": { "200": { "description": "Lista de sessões" } }
+        "responses": {
+          "200": {
+            "description": "Lista de sessões"
+          }
+        }
       }
     },
     "/api/sessions/preview": {
       "get": {
-        "tags": ["Sessões"],
+        "tags": [
+          "Sessões"
+        ],
         "summary": "Preview de sessão (últimas mensagens)",
-        "parameters": [{ "name": "key", "in": "query", "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "Preview da sessão" } }
+        "parameters": [
+          {
+            "name": "key",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Preview da sessão"
+          }
+        }
       }
     },
     "/api/sessions/open": {
       "post": {
-        "tags": ["Sessões"],
+        "tags": [
+          "Sessões"
+        ],
         "summary": "Abre/restaura uma sessão salva",
         "requestBody": {
-          "content": { "application/json": { "schema": { "type": "object", "properties": { "key": { "type": "string" }, "session_key": { "type": "string" } } } } }
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "key": {
+                    "type": "string"
+                  },
+                  "session_key": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
         },
-        "responses": { "200": { "description": "Sessão aberta" } }
+        "responses": {
+          "200": {
+            "description": "Sessão aberta"
+          }
+        }
       }
     },
     "/api/sessions/fork": {
       "post": {
-        "tags": ["Sessões"],
+        "tags": [
+          "Sessões"
+        ],
         "summary": "Faz fork de uma sessão (duplica)",
         "requestBody": {
-          "content": { "application/json": { "schema": { "type": "object", "properties": { "session_key": { "type": "string" } } } } }
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "session_key": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
         },
-        "responses": { "200": { "description": "Fork criado" } }
+        "responses": {
+          "200": {
+            "description": "Fork criado"
+          }
+        }
       }
     },
     "/api/sessions/delete": {
       "post": {
-        "tags": ["Sessões"],
+        "tags": [
+          "Sessões"
+        ],
         "summary": "Deleta uma sessão",
         "requestBody": {
-          "content": { "application/json": { "schema": { "type": "object", "properties": { "session_key": { "type": "string" } } } } }
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "session_key": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
         },
-        "responses": { "200": { "description": "Deletada" } }
+        "responses": {
+          "200": {
+            "description": "Deletada"
+          }
+        }
       }
     },
     "/api/sessions/export": {
       "get": {
-        "tags": ["Sessões"],
+        "tags": [
+          "Sessões"
+        ],
         "summary": "Exporta sessão como JSON",
-        "parameters": [{ "name": "session_key", "in": "query", "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "JSON da sessão exportada" } }
+        "parameters": [
+          {
+            "name": "session_key",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "JSON da sessão exportada"
+          }
+        }
       }
     },
     "/api/search_transcripts": {
       "get": {
-        "tags": ["Sessões"],
+        "tags": [
+          "Sessões"
+        ],
         "summary": "Busca no histórico de transcrições",
-        "parameters": [{ "name": "q", "in": "query", "required": true, "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "Resultados da busca" } }
+        "parameters": [
+          {
+            "name": "q",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Resultados da busca"
+          }
+        }
       }
     },
     "/api/upload": {
       "post": {
-        "tags": ["Arquivos"],
+        "tags": [
+          "Arquivos"
+        ],
         "summary": "Faz upload de arquivo (imagem, PDF, ZIP, código, etc.)",
         "description": "Máx 30 MB. Tipos aceitos: imagens, PDF, ZIP, DOCX, XLSX, texto, código-fonte.",
         "requestBody": {
@@ -686,407 +1531,1112 @@
             "multipart/form-data": {
               "schema": {
                 "type": "object",
-                "required": ["file"],
-                "properties": { "file": { "type": "string", "format": "binary" } }
+                "required": [
+                  "file"
+                ],
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
               }
             }
           }
         },
         "responses": {
-          "200": { "description": "Upload bem-sucedido", "content": { "application/json": { "schema": { "type": "object", "properties": { "ok": { "type": "boolean" }, "path": { "type": "string" }, "name": { "type": "string" } } } } } },
-          "413": { "description": "Arquivo muito grande (> 30 MB)" },
-          "415": { "description": "Tipo de arquivo não permitido" }
+          "200": {
+            "description": "Upload bem-sucedido",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "path": {
+                      "type": "string"
+                    },
+                    "name": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Arquivo muito grande (> 30 MB)"
+          },
+          "415": {
+            "description": "Tipo de arquivo não permitido"
+          }
         }
       }
     },
     "/api/paste": {
       "post": {
-        "tags": ["Arquivos"],
+        "tags": [
+          "Arquivos"
+        ],
         "summary": "Salva conteúdo colado como arquivo temporário",
-        "requestBody": {
-          "content": { "application/json": { "schema": { "type": "object", "properties": { "content": { "type": "string" }, "filename": { "type": "string" } } } } }
-        },
-        "responses": { "200": { "description": "Arquivo salvo", "content": { "application/json": { "schema": { "type": "object", "properties": { "ok": { "type": "boolean" }, "path": { "type": "string" } } } } } } }
-      }
-    },
-    "/api/fetch_url": {
-      "post": {
-        "tags": ["Arquivos"],
-        "summary": "Faz download de uma URL e retorna o conteúdo",
-        "requestBody": {
-          "content": { "application/json": { "schema": { "type": "object", "required": ["url"], "properties": { "url": { "type": "string", "example": "https://example.com/arquivo.pdf" } } } } }
-        },
-        "responses": { "200": { "description": "Conteúdo baixado", "content": { "application/json": { "schema": { "type": "object", "properties": { "ok": { "type": "boolean" }, "path": { "type": "string" } } } } } } }
-      }
-    },
-    "/api/transcribe": {
-      "post": {
-        "tags": ["Arquivos"],
-        "summary": "Transcreve áudio para texto",
-        "requestBody": {
-          "content": { "multipart/form-data": { "schema": { "type": "object", "properties": { "file": { "type": "string", "format": "binary" } } } } }
-        },
-        "responses": { "200": { "description": "Transcrição", "content": { "application/json": { "schema": { "type": "object", "properties": { "ok": { "type": "boolean" }, "text": { "type": "string" } } } } } }
-      }
-    },
-    "/api/file_content": {
-      "get": {
-        "tags": ["Arquivos"],
-        "summary": "Lê conteúdo de um arquivo do VPS",
-        "parameters": [{ "name": "path", "in": "query", "required": true, "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "Conteúdo do arquivo" } }
-      }
-    },
-    "/api/export": {
-      "get": {
-        "tags": ["Arquivos"],
-        "summary": "Exporta transcrição de sessão",
-        "parameters": [{ "name": "key", "in": "query", "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "Arquivo exportado" } }
-      }
-    },
-    "/api/download": {
-      "get": {
-        "tags": ["Arquivos"],
-        "summary": "Download de arquivo por caminho",
-        "parameters": [{ "name": "path", "in": "query", "required": true, "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "Arquivo para download" } }
-      }
-    },
-    "/api/download_path": {
-      "get": {
-        "tags": ["Arquivos"],
-        "summary": "Download direto de um caminho do servidor",
-        "parameters": [{ "name": "path", "in": "query", "required": true, "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "Arquivo" } }
-      }
-    },
-    "/api/download_path_zip": {
-      "get": {
-        "tags": ["Arquivos"],
-        "summary": "Download de pasta como ZIP",
-        "parameters": [{ "name": "path", "in": "query", "required": true, "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "Arquivo ZIP" } }
-      }
-    },
-    "/api/ports": {
-      "get": {
-        "tags": ["Portas"],
-        "summary": "Lista todas as portas mapeadas",
-        "responses": { "200": { "description": "Mapa de portas" } }
-      }
-    },
-    "/api/ports/orphans": {
-      "get": {
-        "tags": ["Portas"],
-        "summary": "Lista portas órfãs (sem projeto associado)",
-        "responses": { "200": { "description": "Portas órfãs" } }
-      }
-    },
-    "/api/ports/kill": {
-      "post": {
-        "tags": ["Portas"],
-        "summary": "Mata processo em uma porta específica",
-        "requestBody": {
-          "content": { "application/json": { "schema": { "type": "object", "properties": { "port": { "type": "integer" } } } } }
-        },
-        "responses": { "200": { "description": "Processo finalizado" } }
-      }
-    },
-    "/api/ports/kill_many": {
-      "post": {
-        "tags": ["Portas"],
-        "summary": "Mata processos em múltiplas portas",
-        "requestBody": {
-          "content": { "application/json": { "schema": { "type": "object", "properties": { "ports": { "type": "array", "items": { "type": "integer" } } } } } }
-        },
-        "responses": { "200": { "description": "Processos finalizados" } }
-      }
-    },
-    "/api/ports/project": {
-      "post": {
-        "tags": ["Portas"],
-        "summary": "Associa porta a um projeto",
-        "requestBody": {
-          "content": { "application/json": { "schema": { "type": "object", "properties": { "port": { "type": "integer" }, "key": { "type": "string" } } } } }
-        },
-        "responses": { "200": { "description": "Associado" } }
-      }
-    },
-    "/api/ports/all_projects": {
-      "get": {
-        "tags": ["Portas"],
-        "summary": "Lista portas de todos os projetos",
-        "responses": { "200": { "description": "Mapa completo" } }
-      }
-    },
-    "/api/ports/cleanup": {
-      "post": {
-        "tags": ["Portas"],
-        "summary": "Remove entradas inativas do mapa de portas",
-        "responses": { "200": { "description": "Limpeza realizada" } }
-      }
-    },
-    "/api/ports/history": {
-      "get": {
-        "tags": ["Portas"],
-        "summary": "Histórico de alocação de portas",
-        "responses": { "200": { "description": "Histórico" } }
-      }
-    },
-    "/api/ports/health": {
-      "get": {
-        "tags": ["Portas"],
-        "summary": "Verifica saúde (ping) das portas mapeadas",
-        "responses": { "200": { "description": "Status de saúde por porta" } }
-      }
-    },
-    "/api/ports/detect": {
-      "get": {
-        "tags": ["Portas"],
-        "summary": "Detecta portas abertas no sistema",
-        "responses": { "200": { "description": "Portas detectadas" } }
-      }
-    },
-    "/api/ports/conflict_info": {
-      "get": {
-        "tags": ["Portas"],
-        "summary": "Info sobre conflitos de porta",
-        "responses": { "200": { "description": "Info de conflitos" } }
-      }
-    },
-    "/api/events": {
-      "get": {
-        "tags": ["Sistema"],
-        "summary": "Stream SSE de eventos da interface (respostas, status, permissões)",
-        "description": "Conecte-se para receber eventos em tempo real. Eventos incluem: `token`, `done`, `permission`, `status`, `error`.",
-        "parameters": [{ "name": "key", "in": "query", "schema": { "type": "string" }, "description": "Chave de sessão para filtrar eventos" }],
-        "responses": { "200": { "description": "SSE stream", "content": { "text/event-stream": { "schema": { "type": "string" } } } } }
-      }
-    },
-    "/api/usage": {
-      "get": {
-        "tags": ["Sistema"],
-        "summary": "Retorna estatísticas de uso de tokens/custo",
-        "responses": { "200": { "description": "Dados de uso" } }
-      }
-    },
-    "/api/usage_plan": {
-      "get": {
-        "tags": ["Sistema"],
-        "summary": "Retorna dados do plano de uso (limites)",
-        "responses": { "200": { "description": "Dados do plano" } }
-      }
-    },
-    "/api/save_state": {
-      "post": {
-        "tags": ["Sistema"],
-        "summary": "Força salvamento do estado atual",
-        "responses": { "200": { "description": "Estado salvo" } }
-      }
-    },
-    "/api/last_saved": {
-      "get": {
-        "tags": ["Sistema"],
-        "summary": "Timestamp do último save",
-        "responses": { "200": { "description": "Timestamp", "content": { "application/json": { "schema": { "type": "object", "properties": { "ts": { "type": "number" } } } } } }
-      }
-    },
-    "/api/clear": {
-      "post": {
-        "tags": ["Sistema"],
-        "summary": "Limpa a conversa de uma sessão",
-        "requestBody": {
-          "content": { "application/json": { "schema": { "type": "object", "properties": { "key": { "type": "string" } } } } }
-        },
-        "responses": { "200": { "description": "Limpo" } }
-      }
-    },
-    "/api/draft": {
-      "post": {
-        "tags": ["Sistema"],
-        "summary": "Salva rascunho de prompt",
-        "requestBody": {
-          "content": { "application/json": { "schema": { "type": "object", "properties": { "key": { "type": "string" }, "text": { "type": "string" } } } } }
-        },
-        "responses": { "200": { "description": "Rascunho salvo" } }
-      }
-    },
-    "/api/plan": {
-      "post": {
-        "tags": ["Sistema"],
-        "summary": "Alterna modo plan (planejamento antes de executar)",
-        "requestBody": {
-          "content": { "application/json": { "schema": { "type": "object", "properties": { "key": { "type": "string" }, "enabled": { "type": "boolean" } } } } }
-        },
-        "responses": { "200": { "description": "OK" } }
-      }
-    },
-    "/api/auto": {
-      "post": {
-        "tags": ["Sistema"],
-        "summary": "Alterna modo auto-aprovação de permissões",
-        "requestBody": {
-          "content": { "application/json": { "schema": { "type": "object", "properties": { "key": { "type": "string" }, "enabled": { "type": "boolean" } } } } }
-        },
-        "responses": { "200": { "description": "OK" } }
-      }
-    },
-    "/api/permission": {
-      "post": {
-        "tags": ["Sistema"],
-        "summary": "Responde a uma solicitação de permissão do Claude",
         "requestBody": {
           "content": {
             "application/json": {
               "schema": {
                 "type": "object",
                 "properties": {
-                  "key": { "type": "string" },
-                  "allow": { "type": "boolean" },
-                  "always": { "type": "boolean", "description": "Se true, cria regra permanente" }
+                  "content": {
+                    "type": "string"
+                  },
+                  "filename": {
+                    "type": "string"
+                  }
                 }
               }
             }
           }
         },
-        "responses": { "200": { "description": "Permissão respondida" } }
+        "responses": {
+          "200": {
+            "description": "Arquivo salvo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "path": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
-    "/api/prompt_history": {
-      "get": {
-        "tags": ["Sistema"],
-        "summary": "Histórico de prompts enviados",
-        "responses": { "200": { "description": "Lista de prompts" } }
-      }
-    },
-    "/api/prompt_history/clear": {
+    "/api/fetch_url": {
       "post": {
-        "tags": ["Sistema"],
-        "summary": "Limpa histórico de prompts",
-        "responses": { "200": { "description": "Limpo" } }
-      }
-    },
-    "/api/weburl": {
-      "post": {
-        "tags": ["Sistema"],
-        "summary": "Salva URL web associada a um projeto",
+        "tags": [
+          "Arquivos"
+        ],
+        "summary": "Faz download de uma URL e retorna o conteúdo",
         "requestBody": {
-          "content": { "application/json": { "schema": { "type": "object", "properties": { "key": { "type": "string" }, "url": { "type": "string" } } } } }
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "url"
+                ],
+                "properties": {
+                  "url": {
+                    "type": "string",
+                    "example": "https://example.com/arquivo.pdf"
+                  }
+                }
+              }
+            }
+          }
         },
-        "responses": { "200": { "description": "OK" } }
+        "responses": {
+          "200": {
+            "description": "Conteúdo baixado",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "path": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
-    "/api/groups": {
+    "/api/transcribe": {
       "post": {
-        "tags": ["Sistema"],
-        "summary": "Salva grupos de projetos",
-        "responses": { "200": { "description": "OK" } }
-      }
-    },
-    "/api/tag": {
-      "post": {
-        "tags": ["Sistema"],
-        "summary": "Define tags de um projeto",
-        "responses": { "200": { "description": "OK" } }
-      }
-    },
-    "/api/pipeline": {
-      "post": {
-        "tags": ["Sistema"],
-        "summary": "Salva pipeline de prompts",
-        "responses": { "200": { "description": "OK" } }
-      }
-    },
-    "/api/pipeline/history": {
-      "get": {
-        "tags": ["Sistema"],
-        "summary": "Histórico de execuções de pipeline",
-        "responses": { "200": { "description": "Histórico" } }
-      }
-    },
-    "/api/restart": {
-      "post": {
-        "tags": ["Sistema"],
-        "summary": "Reinicia o servidor claude-web",
-        "responses": { "200": { "description": "Reiniciando..." } }
-      }
-    },
-    "/api/shutdown": {
-      "post": {
-        "tags": ["Sistema"],
-        "summary": "Desliga o servidor claude-web",
-        "responses": { "200": { "description": "Desligando..." } }
-      }
-    },
-    "/api/contexts": {
-      "get": {
-        "tags": ["Config"],
-        "summary": "Lista contextos fixos configurados",
-        "responses": { "200": { "description": "Lista de contextos" } }
+        "tags": [
+          "Arquivos"
+        ],
+        "summary": "Transcreve áudio para texto",
+        "requestBody": {
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "file": {
+                    "type": "string",
+                    "format": "binary"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Transcrição",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       },
-      "post": {
-        "tags": ["Config"],
-        "summary": "Salva contextos fixos",
-        "responses": { "200": { "description": "Salvo" } }
-      }
-    },
-    "/api/contexts/delete": {
-      "post": {
-        "tags": ["Config"],
-        "summary": "Remove um contexto fixo",
-        "responses": { "200": { "description": "Removido" } }
-      }
-    },
-    "/api/contexts/reorder": {
-      "post": {
-        "tags": ["Config"],
-        "summary": "Reordena contextos fixos",
-        "responses": { "200": { "description": "Reordenado" } }
-      }
-    },
-    "/api/project-notes": {
-      "get": {
-        "tags": ["Projetos"],
-        "summary": "Lê notas do projeto",
-        "parameters": [{ "name": "key", "in": "query", "schema": { "type": "string" } }],
-        "responses": { "200": { "description": "Notas" } }
+      "/api/file_content": {
+        "get": {
+          "tags": [
+            "Arquivos"
+          ],
+          "summary": "Lê conteúdo de um arquivo do VPS",
+          "parameters": [
+            {
+              "name": "path",
+              "in": "query",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Conteúdo do arquivo"
+            }
+          }
+        }
       },
+      "/api/export": {
+        "get": {
+          "tags": [
+            "Arquivos"
+          ],
+          "summary": "Exporta transcrição de sessão",
+          "parameters": [
+            {
+              "name": "key",
+              "in": "query",
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Arquivo exportado"
+            }
+          }
+        }
+      },
+      "/api/download": {
+        "get": {
+          "tags": [
+            "Arquivos"
+          ],
+          "summary": "Download de arquivo por caminho",
+          "parameters": [
+            {
+              "name": "path",
+              "in": "query",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Arquivo para download"
+            }
+          }
+        }
+      },
+      "/api/download_path": {
+        "get": {
+          "tags": [
+            "Arquivos"
+          ],
+          "summary": "Download direto de um caminho do servidor",
+          "parameters": [
+            {
+              "name": "path",
+              "in": "query",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Arquivo"
+            }
+          }
+        }
+      },
+      "/api/download_path_zip": {
+        "get": {
+          "tags": [
+            "Arquivos"
+          ],
+          "summary": "Download de pasta como ZIP",
+          "parameters": [
+            {
+              "name": "path",
+              "in": "query",
+              "required": true,
+              "schema": {
+                "type": "string"
+              }
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "Arquivo ZIP"
+            }
+          }
+        }
+      },
+      "/api/ports": {
+        "get": {
+          "tags": [
+            "Portas"
+          ],
+          "summary": "Lista todas as portas mapeadas",
+          "responses": {
+            "200": {
+              "description": "Mapa de portas"
+            }
+          }
+        }
+      },
+      "/api/ports/orphans": {
+        "get": {
+          "tags": [
+            "Portas"
+          ],
+          "summary": "Lista portas órfãs (sem projeto associado)",
+          "responses": {
+            "200": {
+              "description": "Portas órfãs"
+            }
+          }
+        }
+      },
+      "/api/ports/kill": {
+        "post": {
+          "tags": [
+            "Portas"
+          ],
+          "summary": "Mata processo em uma porta específica",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "port": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Processo finalizado"
+            }
+          }
+        }
+      },
+      "/api/ports/kill_many": {
+        "post": {
+          "tags": [
+            "Portas"
+          ],
+          "summary": "Mata processos em múltiplas portas",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ports": {
+                      "type": "array",
+                      "items": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Processos finalizados"
+            }
+          }
+        }
+      },
+      "/api/ports/project": {
+        "post": {
+          "tags": [
+            "Portas"
+          ],
+          "summary": "Associa porta a um projeto",
+          "requestBody": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "port": {
+                      "type": "integer"
+                    },
+                    "key": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "responses": {
+            "200": {
+              "description": "Associado"
+            }
+          }
+        }
+      },
+      "/api/ports/all_projects": {
+        "get": {
+          "tags": [
+            "Portas"
+          ],
+          "summary": "Lista portas de todos os projetos",
+          "responses": {
+            "200": {
+              "description": "Mapa completo"
+            }
+          }
+        }
+      },
+      "/api/ports/cleanup": {
+        "post": {
+          "tags": [
+            "Portas"
+          ],
+          "summary": "Remove entradas inativas do mapa de portas",
+          "responses": {
+            "200": {
+              "description": "Limpeza realizada"
+            }
+          }
+        }
+      },
+      "/api/ports/history": {
+        "get": {
+          "tags": [
+            "Portas"
+          ],
+          "summary": "Histórico de alocação de portas",
+          "responses": {
+            "200": {
+              "description": "Histórico"
+            }
+          }
+        }
+      },
+      "/api/ports/health": {
+        "get": {
+          "tags": [
+            "Portas"
+          ],
+          "summary": "Verifica saúde (ping) das portas mapeadas",
+          "responses": {
+            "200": {
+              "description": "Status de saúde por porta"
+            }
+          }
+        }
+      },
+      "/api/ports/detect": {
+        "get": {
+          "tags": [
+            "Portas"
+          ],
+          "summary": "Detecta portas abertas no sistema",
+          "responses": {
+            "200": {
+              "description": "Portas detectadas"
+            }
+          }
+        }
+      },
+      "/api/ports/conflict_info": {
+        "get": {
+          "tags": [
+            "Portas"
+          ],
+          "summary": "Info sobre conflitos de porta",
+          "responses": {
+            "200": {
+              "description": "Info de conflitos"
+            }
+          }
+        }
+      },
+      "/api/events": {
+        "get": {
+          "tags": [
+            "Sistema"
+          ],
+          "summary": "Stream SSE de eventos da interface (respostas, status, permissões)",
+          "description": "Conecte-se para receber eventos em tempo real. Eventos incluem: `token`, `done`, `permission`, `status`, `error`.",
+          "parameters": [
+            {
+              "name": "key",
+              "in": "query",
+              "schema": {
+                "type": "string"
+              },
+              "description": "Chave de sessão para filtrar eventos"
+            }
+          ],
+          "responses": {
+            "200": {
+              "description": "SSE stream",
+              "content": {
+                "text/event-stream": {
+                  "schema": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      },
+      "/api/usage": {
+        "get": {
+          "tags": [
+            "Sistema"
+          ],
+          "summary": "Retorna estatísticas de uso de tokens/custo",
+          "responses": {
+            "200": {
+              "description": "Dados de uso"
+            }
+          }
+        }
+      },
+      "/api/usage_plan": {
+        "get": {
+          "tags": [
+            "Sistema"
+          ],
+          "summary": "Retorna dados do plano de uso (limites)",
+          "responses": {
+            "200": {
+              "description": "Dados do plano"
+            }
+          }
+        }
+      },
+      "/api/save_state": {
+        "post": {
+          "tags": [
+            "Sistema"
+          ],
+          "summary": "Força salvamento do estado atual",
+          "responses": {
+            "200": {
+              "description": "Estado salvo"
+            }
+          }
+        }
+      },
+      "/api/last_saved": {
+        "get": {
+          "tags": [
+            "Sistema"
+          ],
+          "summary": "Timestamp do último save",
+          "responses": {
+            "200": {
+              "description": "Timestamp",
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "ts": {
+                        "type": "number"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "/api/clear": {
+          "post": {
+            "tags": [
+              "Sistema"
+            ],
+            "summary": "Limpa a conversa de uma sessão",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "responses": {
+              "200": {
+                "description": "Limpo"
+              }
+            }
+          }
+        },
+        "/api/draft": {
+          "post": {
+            "tags": [
+              "Sistema"
+            ],
+            "summary": "Salva rascunho de prompt",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string"
+                      },
+                      "text": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "responses": {
+              "200": {
+                "description": "Rascunho salvo"
+              }
+            }
+          }
+        },
+        "/api/plan": {
+          "post": {
+            "tags": [
+              "Sistema"
+            ],
+            "summary": "Alterna modo plan (planejamento antes de executar)",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string"
+                      },
+                      "enabled": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "responses": {
+              "200": {
+                "description": "OK"
+              }
+            }
+          }
+        },
+        "/api/auto": {
+          "post": {
+            "tags": [
+              "Sistema"
+            ],
+            "summary": "Alterna modo auto-aprovação de permissões",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string"
+                      },
+                      "enabled": {
+                        "type": "boolean"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "responses": {
+              "200": {
+                "description": "OK"
+              }
+            }
+          }
+        },
+        "/api/permission": {
+          "post": {
+            "tags": [
+              "Sistema"
+            ],
+            "summary": "Responde a uma solicitação de permissão do Claude",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string"
+                      },
+                      "allow": {
+                        "type": "boolean"
+                      },
+                      "always": {
+                        "type": "boolean",
+                        "description": "Se true, cria regra permanente"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "responses": {
+              "200": {
+                "description": "Permissão respondida"
+              }
+            }
+          }
+        },
+        "/api/prompt_history": {
+          "get": {
+            "tags": [
+              "Sistema"
+            ],
+            "summary": "Histórico de prompts enviados",
+            "responses": {
+              "200": {
+                "description": "Lista de prompts"
+              }
+            }
+          }
+        },
+        "/api/prompt_history/clear": {
+          "post": {
+            "tags": [
+              "Sistema"
+            ],
+            "summary": "Limpa histórico de prompts",
+            "responses": {
+              "200": {
+                "description": "Limpo"
+              }
+            }
+          }
+        },
+        "/api/weburl": {
+          "post": {
+            "tags": [
+              "Sistema"
+            ],
+            "summary": "Salva URL web associada a um projeto",
+            "requestBody": {
+              "content": {
+                "application/json": {
+                  "schema": {
+                    "type": "object",
+                    "properties": {
+                      "key": {
+                        "type": "string"
+                      },
+                      "url": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                }
+              }
+            },
+            "responses": {
+              "200": {
+                "description": "OK"
+              }
+            }
+          }
+        },
+        "/api/groups": {
+          "post": {
+            "tags": [
+              "Sistema"
+            ],
+            "summary": "Salva grupos de projetos",
+            "responses": {
+              "200": {
+                "description": "OK"
+              }
+            }
+          }
+        },
+        "/api/tag": {
+          "post": {
+            "tags": [
+              "Sistema"
+            ],
+            "summary": "Define tags de um projeto",
+            "responses": {
+              "200": {
+                "description": "OK"
+              }
+            }
+          }
+        },
+        "/api/pipeline": {
+          "post": {
+            "tags": [
+              "Sistema"
+            ],
+            "summary": "Salva pipeline de prompts",
+            "responses": {
+              "200": {
+                "description": "OK"
+              }
+            }
+          }
+        },
+        "/api/pipeline/history": {
+          "get": {
+            "tags": [
+              "Sistema"
+            ],
+            "summary": "Histórico de execuções de pipeline",
+            "responses": {
+              "200": {
+                "description": "Histórico"
+              }
+            }
+          }
+        },
+        "/api/restart": {
+          "post": {
+            "tags": [
+              "Sistema"
+            ],
+            "summary": "Reinicia o servidor claude-web",
+            "responses": {
+              "200": {
+                "description": "Reiniciando..."
+              }
+            }
+          }
+        },
+        "/api/shutdown": {
+          "post": {
+            "tags": [
+              "Sistema"
+            ],
+            "summary": "Desliga o servidor claude-web",
+            "responses": {
+              "200": {
+                "description": "Desligando..."
+              }
+            }
+          }
+        },
+        "/api/contexts": {
+          "get": {
+            "tags": [
+              "Config"
+            ],
+            "summary": "Lista contextos fixos configurados",
+            "responses": {
+              "200": {
+                "description": "Lista de contextos"
+              }
+            }
+          },
+          "post": {
+            "tags": [
+              "Config"
+            ],
+            "summary": "Salva contextos fixos",
+            "responses": {
+              "200": {
+                "description": "Salvo"
+              }
+            }
+          }
+        },
+        "/api/contexts/delete": {
+          "post": {
+            "tags": [
+              "Config"
+            ],
+            "summary": "Remove um contexto fixo",
+            "responses": {
+              "200": {
+                "description": "Removido"
+              }
+            }
+          }
+        },
+        "/api/contexts/reorder": {
+          "post": {
+            "tags": [
+              "Config"
+            ],
+            "summary": "Reordena contextos fixos",
+            "responses": {
+              "200": {
+                "description": "Reordenado"
+              }
+            }
+          }
+        },
+        "/api/project-notes": {
+          "get": {
+            "tags": [
+              "Projetos"
+            ],
+            "summary": "Lê notas do projeto",
+            "parameters": [
+              {
+                "name": "key",
+                "in": "query",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            ],
+            "responses": {
+              "200": {
+                "description": "Notas"
+              }
+            }
+          },
+          "post": {
+            "tags": [
+              "Projetos"
+            ],
+            "summary": "Salva notas do projeto",
+            "responses": {
+              "200": {
+                "description": "Salvo"
+              }
+            }
+          }
+        },
+        "/api/claude-login/check": {
+          "get": {
+            "tags": [
+              "Auth"
+            ],
+            "summary": "Verifica status do login via Claude.ai",
+            "responses": {
+              "200": {
+                "description": "Status"
+              }
+            }
+          }
+        },
+        "/api/claude-login/start": {
+          "post": {
+            "tags": [
+              "Auth"
+            ],
+            "summary": "Inicia fluxo de login via Claude.ai",
+            "responses": {
+              "200": {
+                "description": "URL de login gerada"
+              }
+            }
+          }
+        },
+        "/api/claude-login/status": {
+          "get": {
+            "tags": [
+              "Auth"
+            ],
+            "summary": "Verifica se login Claude.ai foi concluído",
+            "responses": {
+              "200": {
+                "description": "Status do login"
+              }
+            }
+          }
+        },
+        "/api/claude-login/cancel": {
+          "post": {
+            "tags": [
+              "Auth"
+            ],
+            "summary": "Cancela fluxo de login Claude.ai",
+            "responses": {
+              "200": {
+                "description": "Cancelado"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/api/ask-image": {
       "post": {
-        "tags": ["Projetos"],
-        "summary": "Salva notas do projeto",
-        "responses": { "200": { "description": "Salvo" } }
-      }
-    },
-    "/api/claude-login/check": {
-      "get": {
-        "tags": ["Auth"],
-        "summary": "Verifica status do login via Claude.ai",
-        "responses": { "200": { "description": "Status" } }
-      }
-    },
-    "/api/claude-login/start": {
-      "post": {
-        "tags": ["Auth"],
-        "summary": "Inicia fluxo de login via Claude.ai",
-        "responses": { "200": { "description": "URL de login gerada" } }
-      }
-    },
-    "/api/claude-login/status": {
-      "get": {
-        "tags": ["Auth"],
-        "summary": "Verifica se login Claude.ai foi concluído",
-        "responses": { "200": { "description": "Status do login" } }
-      }
-    },
-    "/api/claude-login/cancel": {
-      "post": {
-        "tags": ["Auth"],
-        "summary": "Cancela fluxo de login Claude.ai",
-        "responses": { "200": { "description": "Cancelado" } }
+        "tags": [
+          "Claude / Ask"
+        ],
+        "summary": "Extrai texto de imagem(ns) via Claude (Read) — one-shot",
+        "requestBody": {
+          "required": true,
+          "content": {
+            "multipart/form-data": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "files": {
+                    "type": "array",
+                    "items": {
+                      "type": "string",
+                      "format": "binary"
+                    },
+                    "description": "Imagem(ns) a analisar (png/jpg/jpeg/gif/webp/bmp)"
+                  },
+                  "file": {
+                    "type": "string",
+                    "format": "binary",
+                    "description": "Atalho para 1 imagem"
+                  },
+                  "message": {
+                    "type": "string",
+                    "description": "Instrução extra (default: extrai todo o conteúdo)"
+                  },
+                  "system": {
+                    "type": "string",
+                    "description": "Prefixo [SYSTEM]"
+                  },
+                  "model": {
+                    "type": "string",
+                    "enum": [
+                      "claude-fable-5-1",
+                      "claude-opus-5",
+                      "claude-sonnet-5",
+                      "claude-haiku-4-5",
+                      "claude-fable-5",
+                      "claude-opus-4-8",
+                      "claude-opus-4-7",
+                      "claude-opus-4-6",
+                      "claude-sonnet-4-6",
+                      "claude-sonnet-4-5"
+                    ],
+                    "description": "Modelo (deixe em branco para o default do servidor)"
+                  },
+                  "timeout": {
+                    "type": "integer",
+                    "default": 120,
+                    "maximum": 300
+                  }
+                },
+                "required": [
+                  "files"
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Texto extraído",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    },
+                    "response": {
+                      "type": "string"
+                    },
+                    "elapsed_ms": {
+                      "type": "integer"
+                    },
+                    "images": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Nenhuma imagem enviada"
+          },
+          "403": {
+            "description": "Não autorizado"
+          },
+          "413": {
+            "description": "Imagem maior que 30 MB"
+          },
+          "415": {
+            "description": "Extensão não suportada"
+          },
+          "500": {
+            "description": "Erro no Claude"
+          },
+          "504": {
+            "description": "Timeout"
+          }
+        }
       }
     }
-  }
-}
   }
 }

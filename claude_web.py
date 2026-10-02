@@ -206,6 +206,7 @@ import os
 import sys
 import time
 import codecs
+import traceback
 import shutil
 import re
 
@@ -219,6 +220,33 @@ def get_claude_cmd():
     if sys.platform == "win32":
         return shutil.which("claude.cmd") or shutil.which("claude") or "claude"
     return shutil.which("claude") or "claude"
+
+
+def get_codex_cmd():
+    """Retorna o executável real do Codex, inclusive fora do PATH.
+
+    O servidor costuma ser iniciado pelo atalho oculto do Windows, cujo PATH
+    não inclui necessariamente o diretório usado pelo app do Codex. O pacote
+    ``openai-codex`` instala ``codex_cli_bin`` junto do Python, então esse é o
+    caminho mais estável para o backend e para a tela de autenticação.
+    """
+    configured = os.environ.get("CODEX_CLI_PATH", "").strip()
+    if configured and os.path.isfile(configured):
+        return configured
+
+    try:
+        import codex_cli_bin
+        package_dir = os.path.dirname(os.path.abspath(codex_cli_bin.__file__))
+        binary_name = "codex.exe" if sys.platform == "win32" else "codex"
+        bundled = os.path.join(package_dir, "bin", binary_name)
+        if os.path.isfile(bundled):
+            return bundled
+    except (ImportError, AttributeError, TypeError):
+        pass
+
+    if sys.platform == "win32":
+        return shutil.which("codex.exe") or shutil.which("codex.cmd") or shutil.which("codex") or "codex"
+    return shutil.which("codex") or "codex"
 import json
 import base64
 import socket
@@ -234,6 +262,8 @@ from collections import deque
 
 from starlette.applications import Starlette
 from starlette.routing import Mount, Route
+from starlette.middleware import Middleware
+from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
 from starlette.staticfiles import StaticFiles
 from starlette.datastructures import UploadFile
@@ -297,6 +327,20 @@ except ImportError:
 
 # ── Banco de dados (PostgreSQL + pgvector) ────────────────────────────────────
 import claude_web_db as _db
+
+# Impede que o DATABASE_URL do claudeweb VAZE para os processos filhos.
+#
+# O load_dotenv() acima injeta DATABASE_URL no os.environ deste processo, e
+# TODO filho herda: o claude.exe do SDK, o agente, e cada terminal/comando que
+# o agente abre. Projetos abertos pelo agente (que leem o próprio .env.local)
+# passavam a apontar, em silêncio, para o banco claudeweb — rodando migrações e
+# seeds contra o banco errado. Ver o guardrail em eng-iazan/app/scripts/ambiente.mjs.
+#
+# O módulo _db já capturou o valor em _db.DATABASE_URL no import (acima), e
+# init_db() usa esse valor de módulo — então remover do ambiente aqui NÃO
+# desliga o banco do próprio claudeweb, só corta a herança pelos filhos.
+_db.DATABASE_URL = _db.DATABASE_URL or os.environ.get("DATABASE_URL", "")
+os.environ.pop("DATABASE_URL", None)
 
 # Pasta para arquivos anexados (imagens, etc.) — mantidos em disco para o Claude ler
 UPLOAD_TMP_DIR = os.path.join(tempfile.gettempdir(), "claude_web_uploads")
@@ -2534,14 +2578,22 @@ async def api_agent_cancel(request):
 # HTTP
 # ---------------------------------------------------------------------------
 def authed(request):
-    """Verifica autenticação via token legado OU sessão DB."""
+    """Verifica autenticação via token legado (síncrono).
+
+    ATENÇÃO: NÃO valida o cookie `auth_sid` de sessão DB — isso é feito de
+    forma assíncrona em `get_request_user()` / `auth_middleware`. Aceitar o
+    simples fato de o cookie existir aqui seria um bypass de autenticação
+    (qualquer cookie forjado passaria). A barreira real de autenticação é o
+    `auth_middleware`; as chamadas a `authed()` nos endpoints são uma defesa
+    extra apenas para o token legado.
+    """
     if request.query_params.get("t") == TOKEN:
         return True
     if request.cookies.get("sid") == TOKEN:
         return True
-    # Sessão DB (cookie auth_sid)
-    if request.cookies.get("auth_sid"):
-        return True   # validação async feita em get_request_user()
+    # Sessão DB validada no middleware: se chegou até o endpoint, está OK.
+    if getattr(request.state, "user", None):
+        return True
     return False
 
 
@@ -2558,6 +2610,57 @@ async def get_request_user(request) -> dict | None:
     if auth_sid and _db.db_enabled():
         return await _db.get_session_user(auth_sid)
     return None
+
+
+# ── Middleware de autenticação ───────────────────────────────────────────────
+# Paths públicos (acessíveis sem autenticação). Tudo o mais exige usuário
+# autenticado (token legado ?t= / cookie sid, OU sessão DB via cookie auth_sid).
+_PUBLIC_PATHS = {
+    "/",
+    "/openapi.json",
+    "/docs",
+    "/api/auth/login",
+    "/api/auth/register",
+    "/api/auth/me",
+    "/api/ping",
+}
+
+
+def _is_public_path(path: str) -> bool:
+    if path in _PUBLIC_PATHS:
+        return True
+    # Assets estáticos do bundle + arquivos PWA servidos na raiz
+    if path.startswith("/assets/"):
+        return True
+    if path.lstrip("/") in _PWA_FILES:
+        return True
+    return False
+
+
+async def auth_middleware(request, call_next):
+    """
+    Barreira central de autenticação.
+
+    Valida a sessão (token legado OU sessão DB real) ANTES de qualquer endpoint
+    protegido, e guarda o usuário em `request.state.user`. Paths públicos
+    (login, PWA, assets, home) passam direto — a `home` decide se serve a SPA
+    ou a tela de login.
+    """
+    path = request.url.path
+    # Resolve o usuário uma única vez por request (valida auth_sid no DB).
+    try:
+        user = await get_request_user(request)
+    except Exception:
+        user = None
+    request.state.user = user
+
+    if _is_public_path(path):
+        return await call_next(request)
+
+    if user is None:
+        return JSONResponse({"error": "não autenticado"}, status_code=401)
+
+    return await call_next(request)
 
 
 async def home(request):
@@ -2686,7 +2789,12 @@ async def api_auth_register(request):
     ip = request.client.host if request.client else ""
     session_id = await _db.create_user_session(user["id"], user_agent, ip)
 
-    resp = JSONResponse({"ok": True, "user": user})
+    # Monta o dict do usuário manualmente: o retorno de create_user inclui
+    # `created_at` (datetime), que o JSONResponse não serializa → 500.
+    resp = JSONResponse({"ok": True, "user": {
+        "id": user["id"], "email": user["email"],
+        "name": user["name"], "is_admin": user.get("is_admin", False),
+    }})
     if session_id:
         resp.set_cookie(
             "auth_sid", session_id,
@@ -4151,6 +4259,24 @@ _ASK_IMAGE_PROMPT = (
 )
 
 
+# Semáforo próprio (independente do /api/ask) — visão é pesada e não deve
+# competir com as chamadas de texto pela mesma cota de concorrência.
+_ask_image_semaphore = asyncio.Semaphore(3)
+
+
+def _strip_code_fences(text: str) -> str:
+    """Remove cercas ```json … ``` (ou ``` … ```) que o modelo às vezes adiciona,
+    devolvendo só o conteúdo interno."""
+    t = text.strip()
+    if t.startswith("```"):
+        nl = t.find("\n")
+        if nl != -1:
+            t = t[nl + 1:]          # descarta a linha ```json / ```
+        if t.rstrip().endswith("```"):
+            t = t.rstrip()[:-3]     # descarta a cerca final
+    return t.strip()
+
+
 async def api_ask_image(request):
     """One-shot imagem→texto: recebe imagem(ns), o Claude lê com a ferramenta Read
     e devolve o texto extraído. Mesmo esquema de auth (?t=) e resposta ({ok, response})
@@ -4232,7 +4358,7 @@ async def api_ask_image(request):
             cmd.append("--dangerously-skip-permissions")
 
         t0 = time.monotonic()
-        async with _ask_semaphore:
+        async with _ask_image_semaphore:
             proc = await asyncio.create_subprocess_exec(
                 *cmd,
                 stdin=asyncio.subprocess.PIPE,
@@ -4245,7 +4371,7 @@ async def api_ask_image(request):
             )
 
         elapsed_ms = round((time.monotonic() - t0) * 1000)
-        response   = stdout.decode("utf-8", errors="replace").strip()
+        response   = _strip_code_fences(stdout.decode("utf-8", errors="replace").strip())
         stderr_txt = stderr.decode("utf-8", errors="replace").strip()
         if stderr_txt:
             log.warning("api_ask_image stderr: %s", stderr_txt[:500])
@@ -6416,12 +6542,8 @@ async def api_claude_login_cancel(request):
 # `codex login --device-auth` imprime URL + código de uso único no stdout.
 # O processo aguarda automaticamente (polling interno) até o usuário autorizar.
 
-# Caminho do binário codex (instalado pelo openai-codex-cli-bin)
-_CODEX_BIN = (
-    "/usr/local/lib/python3.12/site-packages/codex_cli_bin/bin/codex"
-    if os.path.exists("/usr/local/lib/python3.12/site-packages/codex_cli_bin/bin/codex")
-    else "codex"
-)
+# Caminho do binário codex (instalado pelo openai-codex-cli-bin).
+_CODEX_BIN = get_codex_cmd()
 
 _codex_proc: subprocess.Popen | None = None
 _codex_lines: list[str] = []
@@ -7120,7 +7242,11 @@ async def lifespan(app):
             S.codex = None
         await _db.close_db()
 
-app = Starlette(routes=routes, lifespan=lifespan)
+app = Starlette(
+    routes=routes,
+    lifespan=lifespan,
+    middleware=[Middleware(BaseHTTPMiddleware, dispatch=auth_middleware)],
+)
 
 
 def _maybe_build_frontend():
@@ -7257,5 +7383,34 @@ def main():
         uvicorn.run(app, host="0.0.0.0", port=_port, log_level="warning")
 
 
+def _main_guarded():
+    """Roda o main() sem deixar nenhuma excecao morrer silenciosa.
+
+    Sem isso o .bat parava no "pressione qualquer tecla" sem mostrar o motivo
+    da queda — o traceback se perdia junto com a janela. Cobre todo o startup
+    (porta ocupada, build do frontend, uvicorn), nao so o servidor.
+    """
+    try:
+        main()
+    except KeyboardInterrupt:
+        print("\n[claude_web] encerrado pelo usuario (Ctrl+C).")
+        return 0
+    except BaseException:
+        tb = traceback.format_exc()
+        print("\n" + "=" * 60)
+        print(" [ERRO] o Claude Web nao subiu / caiu. Motivo:")
+        print("=" * 60)
+        print(tb)
+        print(" (tambem salvo em claude_web_crashes.log)")
+        print("=" * 60 + "\n")
+        try:
+            crash_log.info("CRASH phase=startup\n%s", tb)
+        except Exception:
+            pass
+        return 1
+    print("\n[claude_web] servidor finalizado.")
+    return 0
+
+
 if __name__ == "__main__":
-    main()
+    sys.exit(_main_guarded())

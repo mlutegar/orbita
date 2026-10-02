@@ -52,6 +52,25 @@ Salve isso nos **favoritos do celular**. (O `?t=...` é a senha; sem ela ningué
 > O endereço `100.x` (Tailscale) funciona de qualquer lugar.
 > Os endereços atuais ficam salvos em `claude_web_url.txt`.
 
+## Login (e-mail + senha)
+Além do token `?t=` (atalho rápido do PC), o Órbita tem **login de verdade** com
+e-mail e senha, guardado num PostgreSQL. Útil pra acessar do celular sem expor o
+token na URL.
+
+**Ligar o login (uma vez):**
+1. Suba o banco: `docker compose up -d db` (confira com `docker compose ps` — tem
+   que ficar `healthy`). O `.env` já aponta pra ele (`DATABASE_URL=...localhost:5432`).
+2. Reinicie o Órbita. No log deve aparecer `✅ Banco de dados PostgreSQL conectado.`
+3. Abra a UI **sem** `?t=`. Vai aparecer a tela de login. No **primeiro acesso**,
+   clique em "Criar conta" e registre seu usuário admin (senha ≥ 8 caracteres).
+   Depois o registro fica desativado — só login.
+
+**Usar:** a sessão fica guardada num cookie por 30 dias. Pra sair, use ☰ → Conta → **Sair**.
+
+> O token `?t=mlute-7q2x9k` continua funcionando como acesso rápido do PC, mesmo
+> com o login ligado. Se o Postgres não estiver no ar, o Órbita cai no modo
+> só-token automaticamente (sem tela de login).
+
 ## Configurar o celular (uma vez só) — Tailscale
 O Tailscale já está instalado e ligado no Mac (IP `100.92.34.20`). No celular:
 1. Instale o app **Tailscale** (Play Store / App Store).

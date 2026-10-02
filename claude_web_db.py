@@ -37,12 +37,37 @@ except ImportError:
     )
 
 try:
-    from passlib.context import CryptContext
-    _pwd_ctx = CryptContext(schemes=["bcrypt"], deprecated="auto")
-    HAS_PASSLIB = True
+    import bcrypt as _bcrypt
+    HAS_PASSLIB = True   # nome mantido por compatibilidade com o restante do módulo
 except ImportError:
     HAS_PASSLIB = False
-    log.warning("passlib não instalado — autenticação por senha desabilitada.")
+    log.warning("bcrypt não instalado — autenticação por senha desabilitada.")
+
+
+# ── Hash de senha (bcrypt direto) ──────────────────────────────────────────────
+# Usamos a lib `bcrypt` diretamente em vez de passlib: o passlib 1.7.4 está
+# abandonado e é incompatível com bcrypt >= 4.1 (quebra ao sondar a versão e ao
+# truncar senhas > 72 bytes). O bcrypt tem limite de 72 bytes, então truncamos
+# explicitamente antes de hashear/verificar.
+_BCRYPT_MAX = 72
+
+
+def _pw_hash(password: str) -> str:
+    pw = password.encode("utf-8")[:_BCRYPT_MAX]
+    return _bcrypt.hashpw(pw, _bcrypt.gensalt()).decode("utf-8")
+
+
+def _pw_verify(password: str, password_hash: str) -> bool:
+    try:
+        pw = password.encode("utf-8")[:_BCRYPT_MAX]
+        return _bcrypt.checkpw(pw, password_hash.encode("utf-8"))
+    except Exception:
+        return False
+
+
+# Hash fixo usado para comparação em tempo constante quando o e-mail não existe
+# (evita timing attack que revelaria se o e-mail está cadastrado).
+_DUMMY_HASH = _bcrypt.hashpw(b"dummy-password", _bcrypt.gensalt()).decode("utf-8") if HAS_PASSLIB else ""
 
 # ── Estado global ─────────────────────────────────────────────────────────────
 
@@ -93,8 +118,9 @@ def db_enabled() -> bool:
 async def _create_tables():
     """Cria extensões e tabelas necessárias (idempotente)."""
     async with _pool.acquire() as conn:
-        # pgvector
-        await conn.execute("CREATE EXTENSION IF NOT EXISTS pgvector;")
+        # pgvector — o nome da EXTENSÃO é "vector" (o pacote/imagem chama-se
+        # pgvector, mas CREATE EXTENSION usa "vector").
+        await conn.execute("CREATE EXTENSION IF NOT EXISTS vector;")
 
         # Usuários
         await conn.execute("""
@@ -163,7 +189,7 @@ async def create_user(email: str, name: str, password: str,
     """
     if not db_enabled() or not HAS_PASSLIB:
         return None
-    password_hash = _pwd_ctx.hash(password)
+    password_hash = _pw_hash(password)
     async with _pool.acquire() as conn:
         try:
             row = await conn.fetchrow("""
@@ -203,10 +229,10 @@ async def verify_password(email: str, password: str) -> Optional[dict]:
         )
     if not row:
         # Tempo constante para evitar timing attacks
-        _pwd_ctx.dummy_verify()
+        _pw_verify(password, _DUMMY_HASH)
         return None
     user = dict(row)
-    if not _pwd_ctx.verify(password, user.pop("password_hash")):
+    if not _pw_verify(password, user.pop("password_hash")):
         return None
     return user
 
@@ -222,7 +248,7 @@ async def count_users() -> int:
 async def update_user_password(user_id: int, new_password: str) -> bool:
     if not db_enabled() or not HAS_PASSLIB:
         return False
-    password_hash = _pwd_ctx.hash(new_password)
+    password_hash = _pw_hash(new_password)
     async with _pool.acquire() as conn:
         result = await conn.execute(
             "UPDATE users SET password_hash=$1 WHERE id=$2",

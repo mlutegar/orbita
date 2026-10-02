@@ -1,6 +1,7 @@
 import React, { useEffect, lazy, Suspense } from 'react'
 import { AppProvider, useApp } from './context/AppContext'
 import { UiActionsProvider } from './context/UiActionsContext'
+import { AuthProvider } from './context/AuthContext'
 import useSSE from './hooks/useSSE'
 import useAuth from './hooks/useAuth'
 import TabBar from './components/TabBar'
@@ -59,6 +60,23 @@ function AppInner() {
       dispatch({ type: 'SET_SCREEN', screen: 'home' })
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Deep-link externo (ex.: botão "Abrir no Claude" do TaskFlow): a URL traz
+  // ?key=<tabKey>. Quando a aba correspondente já estiver carregada (via HELLO),
+  // focamos nela e limpamos o parâmetro da URL para não reativar em recargas.
+  useEffect(() => {
+    let key
+    try { key = new URLSearchParams(location.search).get('key') } catch { key = null }
+    if (!key) return
+    if (state.tabs[key]) {
+      dispatch({ type: 'SWITCH_TAB', key })
+      try {
+        const url = new URL(location.href)
+        url.searchParams.delete('key')
+        window.history.replaceState({}, '', url.toString())
+      } catch {}
+    }
+  }, [state.tabs, dispatch])
 
   // Título dinâmico da aba do browser (inclui custo da sessão)
   useEffect(() => {
@@ -128,7 +146,7 @@ function AppInner() {
 }
 
 function AuthGate() {
-  const { user, loading, dbEnabled, login } = useAuth()
+  const { user, loading, dbEnabled, login, logout } = useAuth()
 
   // Enquanto verifica autenticação, mostra loading mínimo
   if (loading) {
@@ -151,11 +169,13 @@ function AuthGate() {
 
   // Autenticado (ou modo legado sem DB)
   return (
-    <AppProvider>
-      <UiActionsProvider>
-        <AppInner />
-      </UiActionsProvider>
-    </AppProvider>
+    <AuthProvider value={{ user, dbEnabled, logout }}>
+      <AppProvider>
+        <UiActionsProvider>
+          <AppInner />
+        </UiActionsProvider>
+      </AppProvider>
+    </AuthProvider>
   )
 }
 

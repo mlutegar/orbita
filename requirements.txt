@@ -15,7 +15,7 @@ openai-codex>=0.147
 # --- Banco de dados (PostgreSQL + pgvector) ---
 # Instale para habilitar login e busca semântica:
 asyncpg>=0.29          # driver async para PostgreSQL
-passlib[bcrypt]>=1.7   # hash de senha com bcrypt
+bcrypt>=4.0            # hash de senha (usado diretamente; passlib 1.7.4 é incompatível com bcrypt>=4.1)
 python-dotenv>=1.0     # carrega DATABASE_URL do .env no servidor local
 
 # --- Opcionais (o codigo funciona sem elas, com a feature desligada) ---

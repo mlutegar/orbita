@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react'
 import { useApp } from '../context/AppContext'
 import { useUiActions } from '../context/UiActionsContext'
+import { useAuthContext } from '../context/AuthContext'
 import { T } from '../api'
 import SessionFilesPanel from './chat/SessionFilesPanel'
 import useSwipeClose from '../hooks/useSwipeClose'
@@ -28,6 +29,7 @@ export default function GlobalMenu() {
   const { canInstall, promptInstall } = useInstallPrompt()
   const { invoke } = useUiActions()
   const { activeKey, activeTab, closeTab, clearChat, interrupt } = useChatActions()
+  const { user, dbEnabled, logout } = useAuthContext()
 
   const close = () => dispatch({ type: 'SET_MENU', open: false })
   const swipe = useSwipeClose(close)
@@ -154,6 +156,23 @@ export default function GlobalMenu() {
         </button>
         {canInstall && (
           <button className="menu-item" role="menuitem" onClick={install}>📲 Instalar app</button>
+        )}
+
+        {/* ── Conta ───────────────────────────────────────────── */}
+        {dbEnabled && user && (
+          <>
+            <div className="menu-section-title">Conta</div>
+            <div className="menu-item" style={{ opacity: 0.7, cursor: 'default', fontSize: '13px' }}>
+              👤 {user.name || user.email}
+            </div>
+            <button
+              className="menu-item menu-item--danger"
+              role="menuitem"
+              onClick={() => { close(); logout() }}
+            >
+              🚪 Sair
+            </button>
+          </>
         )}
       </div>
     </div>

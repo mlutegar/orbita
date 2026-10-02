@@ -630,7 +630,7 @@ export default function TerminalScreen({ active }) {
             {/* ── Aviso de custo + preview do que será injetado ── */}
             <div className="term-ctx-foot">
               <span className="term-ctx-note" title="O contexto fixo é reenviado a cada mensagem e consome tokens continuamente — mantenha enxuto.">
-                ⓘ Injetado em <b>toda</b> mensagem (consome tokens). Ordem: global → projeto → sessão. Use <code>//</code> no início para pular.
+                ⓘ Injetado em <b>toda</b> mensagem (consome tokens). Ordem: global → projeto → sessão. Use <code>{'//'}</code> no início para pular.
               </span>
               <button className="term-ctx-preview-btn" onClick={openPreview} title="Ver exatamente o que será enviado ao Claude">
                 👁 Ver contexto fixo
