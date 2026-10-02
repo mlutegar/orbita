@@ -47,3 +47,35 @@ só-token (sem tela de login).
 - `/api/auth/me` reflete o usuário logado.
 - Logout invalida a sessão (401 depois).
 - Token legado `?t=` → 200 (ainda funciona).
+
+## Melhorias (pacote completo)
+Implementado por cima da ativação inicial:
+
+1. **Rate limiting anti brute-force** no login (em memória): 5 falhas por
+   `ip+e-mail` em 5 min → bloqueio de 5 min (HTTP 429). `_LOGIN_*` em `claude_web.py`.
+2. **Limpeza de sessões expiradas agendada**: `_session_cleanup_loop` roda
+   `cleanup_expired_sessions()` 1x/dia (antes a função existia mas nunca rodava).
+3. **Cookie `Secure` automático** quando a conexão é HTTPS (`_set_auth_cookie`,
+   olha `request.url.scheme` / `x-forwarded-proto`).
+4. **/docs e /openapi.json protegidos** (saíram da allowlist pública).
+5. **Trocar senha pela UI**: `POST /api/auth/change-password` (confere a senha
+   atual, valida a nova, e **encerra as outras sessões**). UI em `AccountPanel.jsx`.
+6. **Gestão de usuários (admin)**: `GET/POST /api/users`, `POST /api/users/delete`
+   — listar (com último login + sessões ativas), criar e remover. Trava: não
+   remove a si mesmo nem o último usuário. UI no `AccountPanel`.
+7. **Sair de todos os dispositivos**: `POST /api/auth/logout-all`
+   (`delete_all_user_sessions`).
+8. **Política de senha centralizada**: `validate_password()` em `claude_web_db.py`
+   (mín. 8, máx. 72 bytes), usada em registro/criação/troca.
+9. **Isolamento por usuário (multi-tenant)**: *não implementado de propósito* —
+   abas/projetos/configs são globais; o uso é pessoal (poucos usuários de
+   confiança). A tabela `messages` já tem `user_id` se um dia for necessário.
+10. **Auditoria de login**: coluna `users.last_login_at` (migração idempotente) +
+    `touch_last_login()`; exposta na lista de usuários do painel admin.
+
+### Peças novas no código
+- `claude_web_db.py`: `validate_password`, `touch_last_login`, `list_users`,
+  `delete_user`, `delete_all_user_sessions`; coluna `last_login_at`.
+- `claude_web.py`: rate limit, `_set_auth_cookie`, `_session_cleanup_loop`,
+  endpoints change-password / logout-all / users (list/create/delete).
+- Frontend: `AccountPanel.jsx` (painel de conta nas Configurações).

@@ -133,6 +133,10 @@ async def _create_tables():
                 created_at    TIMESTAMPTZ NOT NULL DEFAULT now()
             );
         """)
+        # Migração idempotente: coluna de auditoria de último login.
+        await conn.execute(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;"
+        )
 
         # Sessões de autenticação (login web)
         await conn.execute("""
@@ -257,6 +261,56 @@ async def update_user_password(user_id: int, new_password: str) -> bool:
         return result.endswith("1")
 
 
+# Política de senha única (usada no registro, criação e troca de senha).
+PASSWORD_MIN_LEN = 8
+
+
+def validate_password(password: str) -> Optional[str]:
+    """Retorna uma mensagem de erro se a senha for inválida, ou None se OK."""
+    if not password or len(password) < PASSWORD_MIN_LEN:
+        return f"a senha deve ter ao menos {PASSWORD_MIN_LEN} caracteres"
+    if len(password.encode("utf-8")) > _BCRYPT_MAX:
+        return f"a senha deve ter no máximo {_BCRYPT_MAX} bytes"
+    return None
+
+
+async def touch_last_login(user_id: int):
+    """Registra o momento do último login (auditoria)."""
+    if not db_enabled():
+        return
+    try:
+        async with _pool.acquire() as conn:
+            await conn.execute(
+                "UPDATE users SET last_login_at = now() WHERE id=$1", user_id
+            )
+    except Exception:
+        pass
+
+
+async def list_users() -> list:
+    """Lista todos os usuários (sem hash), com contagem de sessões ativas."""
+    if not db_enabled():
+        return []
+    async with _pool.acquire() as conn:
+        rows = await conn.fetch("""
+            SELECT u.id, u.email, u.name, u.is_admin, u.created_at, u.last_login_at,
+                   (SELECT COUNT(*) FROM user_sessions s
+                    WHERE s.user_id = u.id AND s.expires_at > now()) AS active_sessions
+            FROM users u
+            ORDER BY u.id
+        """)
+        return [dict(r) for r in rows]
+
+
+async def delete_user(user_id: int) -> bool:
+    """Remove um usuário (e suas sessões via ON DELETE CASCADE)."""
+    if not db_enabled():
+        return False
+    async with _pool.acquire() as conn:
+        result = await conn.execute("DELETE FROM users WHERE id=$1", user_id)
+        return result.endswith("1")
+
+
 # ── Sessões de autenticação ───────────────────────────────────────────────────
 
 async def create_user_session(user_id: int, user_agent: str = "",
@@ -306,6 +360,35 @@ async def delete_user_session(session_id: str):
             )
     except Exception:
         pass
+
+
+async def delete_all_user_sessions(user_id: int, keep_session_id: str = "") -> int:
+    """
+    Remove todas as sessões de um usuário (logout em todos os dispositivos).
+    Se `keep_session_id` for passado, essa sessão é preservada (ex.: a atual).
+    Retorna quantas foram removidas.
+    """
+    if not db_enabled():
+        return 0
+    async with _pool.acquire() as conn:
+        if keep_session_id:
+            try:
+                result = await conn.execute(
+                    "DELETE FROM user_sessions WHERE user_id=$1 AND id <> $2::uuid",
+                    user_id, keep_session_id,
+                )
+            except Exception:
+                result = await conn.execute(
+                    "DELETE FROM user_sessions WHERE user_id=$1", user_id
+                )
+        else:
+            result = await conn.execute(
+                "DELETE FROM user_sessions WHERE user_id=$1", user_id
+            )
+    try:
+        return int(result.split()[-1])
+    except Exception:
+        return 0
 
 
 async def cleanup_expired_sessions():

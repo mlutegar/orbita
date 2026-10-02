@@ -485,7 +485,7 @@ function ProjectRow({ f, isOpening, tabs, onOpen, onContextMenu }) {
    ══════════════════════════════════════════════════════════════════════════ */
 export default function PickerScreen({ active }) {
   const { state, dispatch } = useApp()
-  const { invoke } = useUiActions()
+  const { register } = useUiActions()
   const { folders, activeKey, tabs, usage } = state
 
   // 11 — busca persistida em sessionStorage
@@ -493,7 +493,6 @@ export default function PickerScreen({ active }) {
     try { return sessionStorage.getItem('picker-search') || '' } catch { return '' }
   })
   const [customPath,   setCustomPath]   = useState('')
-  const [menuOpen,     setMenuOpen]     = useState(false)
   const [lastSaved,    setLastSaved]    = useState('')
   const [saving,       setSaving]       = useState(false)
   const [defaultParent,setDefaultParent]= useState('')
@@ -634,8 +633,13 @@ export default function PickerScreen({ active }) {
     setTimeout(pollRestart, 1000)
   }
 
-  function openUsage() { invoke('openUsage') }
-  function closeMenu() { setMenuOpen(false) }
+  // Expõe as ações próprias da tela de projetos ao menu único (GlobalMenu).
+  // PickerScreen fica sempre montada (apenas escondida), então o registro
+  // permanece válido mesmo quando o menu é aberto de outra tela.
+  useEffect(() => register('createFolder', createFolder), [register, customPath, defaultParent]) // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => register('saveState', saveStateNow), [register])
+  useEffect(() => register('restartApp', restartApp), [register])
+  useEffect(() => register('shutdownApp', shutdown), [register])
 
   // 4 — handler do menu de contexto
   const handleContextMenu = useCallback((folder, x, y) => {
@@ -703,7 +707,7 @@ export default function PickerScreen({ active }) {
         <button className="pk-icon-btn pk-primary" onClick={createFolder} aria-label="Nova pasta">
           <IcoPlus />
         </button>
-        <button className="pk-icon-btn" onClick={() => setMenuOpen(true)} aria-label="Mais opções">
+        <button className="pk-icon-btn" onClick={() => dispatch({ type: 'SET_MENU', open: true })} aria-label="Mais opções">
           <IcoDots />
         </button>
       </div>
@@ -805,38 +809,7 @@ export default function PickerScreen({ active }) {
         <button className="pk-dock-btn" onClick={openCustom}>Abrir</button>
       </div>
 
-      {/* ── Menu sheet ── */}
-      {menuOpen && (
-        <div className="menu-overlay" onClick={closeMenu}>
-          <div className="menu-sheet" onClick={e => e.stopPropagation()}>
-            <div className="menu-handle" />
-            <button className="menu-item" onClick={() => { closeMenu(); dispatch({ type: 'SET_SCREEN', screen: 'settings' }) }}>
-              ⚙️ Configurações
-            </button>
-            <button className="menu-item" onClick={() => { closeMenu(); dispatch({ type: 'SET_SCREEN', screen: 'ports' }) }}>
-              🔌 Portas do sistema
-            </button>
-            <button className="menu-item" onClick={() => { closeMenu(); dispatch({ type: 'SET_SCREEN', screen: 'project_ports' }) }}>
-              📋 Portas dos projetos
-            </button>
-            <button className="menu-item" onClick={() => { closeMenu(); openUsage() }}>
-              💰 Ver uso / custo
-            </button>
-            <button className="menu-item" onClick={() => { closeMenu(); createFolder() }}>
-              📁 Criar nova pasta
-            </button>
-            <button className="menu-item" onClick={() => { closeMenu(); saveStateNow() }}>
-              💾 Salvar estado agora
-            </button>
-            <button className="menu-item menu-item--warn" onClick={() => { closeMenu(); restartApp() }}>
-              🔄 Reiniciar aplicação
-            </button>
-            <button className="menu-item menu-item--danger" onClick={() => { closeMenu(); shutdown() }}>
-              ⏻ Encerrar aplicação
-            </button>
-          </div>
-        </div>
-      )}
+      {/* Menu único (☰) agora vive em GlobalMenu.jsx — o botão "⋯" o abre via SET_MENU. */}
 
       {/* 4 — Menu de contexto (long-press / right-click) ── */}
       {ctxMenu && (

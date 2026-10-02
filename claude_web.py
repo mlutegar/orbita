@@ -2617,8 +2617,6 @@ async def get_request_user(request) -> dict | None:
 # autenticado (token legado ?t= / cookie sid, OU sessão DB via cookie auth_sid).
 _PUBLIC_PATHS = {
     "/",
-    "/openapi.json",
-    "/docs",
     "/api/auth/login",
     "/api/auth/register",
     "/api/auth/me",
@@ -2686,6 +2684,55 @@ async def home(request):
     return resp
 
 
+# ── Rate limiting de login (anti brute-force, em memória) ────────────────────
+# Janela deslizante simples por chave (ip + e-mail). Após MAX_FAILS falhas dentro
+# de WINDOW segundos, bloqueia por LOCKOUT segundos. Em memória do processo —
+# suficiente para um servidor single-process como este.
+_LOGIN_FAILS: dict = {}        # chave -> lista de timestamps de falha
+_LOGIN_LOCK:  dict = {}        # chave -> timestamp até quando está bloqueado
+_LOGIN_MAX_FAILS = 5
+_LOGIN_WINDOW    = 300.0       # 5 min
+_LOGIN_LOCKOUT   = 300.0       # 5 min de bloqueio
+
+
+def _login_key(request, email: str) -> str:
+    ip = request.client.host if request.client else "?"
+    return f"{ip}|{(email or '').lower().strip()}"
+
+
+def _login_locked_for(key: str) -> float:
+    """Retorna segundos restantes de bloqueio (0 se não bloqueado)."""
+    until = _LOGIN_LOCK.get(key, 0.0)
+    rem = until - time.time()
+    return rem if rem > 0 else 0.0
+
+
+def _login_register_fail(key: str):
+    now = time.time()
+    fails = [t for t in _LOGIN_FAILS.get(key, []) if now - t < _LOGIN_WINDOW]
+    fails.append(now)
+    _LOGIN_FAILS[key] = fails
+    if len(fails) >= _LOGIN_MAX_FAILS:
+        _LOGIN_LOCK[key] = now + _LOGIN_LOCKOUT
+        _LOGIN_FAILS[key] = []
+
+
+def _login_reset(key: str):
+    _LOGIN_FAILS.pop(key, None)
+    _LOGIN_LOCK.pop(key, None)
+
+
+def _set_auth_cookie(resp, request, session_id: str):
+    """Seta o cookie de sessão, marcando Secure quando a conexão é HTTPS."""
+    secure = (request.url.scheme == "https"
+              or request.headers.get("x-forwarded-proto", "") == "https")
+    resp.set_cookie(
+        "auth_sid", session_id,
+        httponly=True, samesite="strict", secure=secure,
+        max_age=_db.SESSION_TTL_DAYS * 86400,
+    )
+
+
 # ── Endpoints de autenticação (login / logout / me / register) ───────────────
 
 async def api_auth_me(request):
@@ -2719,26 +2766,34 @@ async def api_auth_login(request):
     if not email or not password:
         return JSONResponse({"error": "e-mail e senha são obrigatórios"}, status_code=400)
 
+    # Rate limiting: bloqueia tentativas repetidas (anti brute-force).
+    key = _login_key(request, email)
+    locked = _login_locked_for(key)
+    if locked > 0:
+        return JSONResponse(
+            {"error": f"muitas tentativas — tente novamente em {int(locked)}s"},
+            status_code=429,
+        )
+
     user = await _db.verify_password(email, password)
     if not user:
+        _login_register_fail(key)
         return JSONResponse({"error": "e-mail ou senha incorretos"}, status_code=401)
 
+    _login_reset(key)
     user_agent = request.headers.get("user-agent", "")
     ip = request.client.host if request.client else ""
     session_id = await _db.create_user_session(user["id"], user_agent, ip)
     if not session_id:
         return JSONResponse({"error": "erro ao criar sessão"}, status_code=500)
+    await _db.touch_last_login(user["id"])
 
     resp = JSONResponse({
         "ok": True,
         "user": {"id": user["id"], "email": user["email"],
                  "name": user["name"], "is_admin": user.get("is_admin", False)},
     })
-    resp.set_cookie(
-        "auth_sid", session_id,
-        httponly=True, samesite="strict",
-        max_age=_db.SESSION_TTL_DAYS * 86400,
-    )
+    _set_auth_cookie(resp, request, session_id)
     return resp
 
 
@@ -2776,10 +2831,11 @@ async def api_auth_register(request):
     name = (body.get("name") or "").strip() or email.split("@")[0]
     password = body.get("password") or ""
 
-    if not email or not password:
-        return JSONResponse({"error": "e-mail e senha são obrigatórios"}, status_code=400)
-    if len(password) < 8:
-        return JSONResponse({"error": "senha deve ter ao menos 8 caracteres"}, status_code=400)
+    if not email:
+        return JSONResponse({"error": "e-mail é obrigatório"}, status_code=400)
+    pw_err = _db.validate_password(password)
+    if pw_err:
+        return JSONResponse({"error": pw_err}, status_code=400)
 
     user = await _db.create_user(email, name, password, is_admin=True)
     if not user:
@@ -2788,6 +2844,7 @@ async def api_auth_register(request):
     user_agent = request.headers.get("user-agent", "")
     ip = request.client.host if request.client else ""
     session_id = await _db.create_user_session(user["id"], user_agent, ip)
+    await _db.touch_last_login(user["id"])
 
     # Monta o dict do usuário manualmente: o retorno de create_user inclui
     # `created_at` (datetime), que o JSONResponse não serializa → 500.
@@ -2796,12 +2853,131 @@ async def api_auth_register(request):
         "name": user["name"], "is_admin": user.get("is_admin", False),
     }})
     if session_id:
-        resp.set_cookie(
-            "auth_sid", session_id,
-            httponly=True, samesite="strict",
-            max_age=_db.SESSION_TTL_DAYS * 86400,
-        )
+        _set_auth_cookie(resp, request, session_id)
     return resp
+
+
+async def api_auth_change_password(request):
+    """POST /api/auth/change-password — troca a senha do usuário logado."""
+    user = getattr(request.state, "user", None)
+    if not user or not user.get("id"):
+        return JSONResponse({"error": "não autenticado"}, status_code=401)
+    if not _db.db_enabled():
+        return JSONResponse({"error": "banco de dados não disponível"}, status_code=503)
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"error": "JSON inválido"}, status_code=400)
+
+    current = body.get("current_password") or ""
+    new = body.get("new_password") or ""
+    # Confere a senha atual.
+    ok = await _db.verify_password(user["email"], current)
+    if not ok:
+        return JSONResponse({"error": "senha atual incorreta"}, status_code=401)
+    pw_err = _db.validate_password(new)
+    if pw_err:
+        return JSONResponse({"error": pw_err}, status_code=400)
+
+    if not await _db.update_user_password(user["id"], new):
+        return JSONResponse({"error": "erro ao atualizar senha"}, status_code=500)
+    # Invalida as outras sessões por segurança, mantendo a atual.
+    cur_sid = request.cookies.get("auth_sid", "")
+    await _db.delete_all_user_sessions(user["id"], keep_session_id=cur_sid)
+    return JSONResponse({"ok": True})
+
+
+async def api_auth_logout_all(request):
+    """POST /api/auth/logout-all — encerra todas as sessões do usuário logado."""
+    user = getattr(request.state, "user", None)
+    if not user or not user.get("id"):
+        return JSONResponse({"error": "não autenticado"}, status_code=401)
+    n = await _db.delete_all_user_sessions(user["id"])
+    resp = JSONResponse({"ok": True, "removed": n})
+    resp.delete_cookie("auth_sid")
+    return resp
+
+
+def _require_admin(request):
+    """Retorna o usuário admin logado, ou None (o chamador devolve 403)."""
+    user = getattr(request.state, "user", None)
+    if user and user.get("is_admin"):
+        return user
+    return None
+
+
+def _serialize_user(u: dict) -> dict:
+    """Converte um registro de usuário em JSON serializável."""
+    def _iso(v):
+        return v.isoformat() if hasattr(v, "isoformat") else v
+    return {
+        "id": u.get("id"),
+        "email": u.get("email"),
+        "name": u.get("name"),
+        "is_admin": u.get("is_admin", False),
+        "created_at": _iso(u.get("created_at")),
+        "last_login_at": _iso(u.get("last_login_at")),
+        "active_sessions": u.get("active_sessions"),
+    }
+
+
+async def api_users_list(request):
+    """GET /api/users — lista usuários (apenas admin)."""
+    if not _require_admin(request):
+        return JSONResponse({"error": "acesso restrito a administradores"}, status_code=403)
+    users = await _db.list_users()
+    return JSONResponse({"users": [_serialize_user(u) for u in users]})
+
+
+async def api_users_create(request):
+    """POST /api/users — cria um usuário (apenas admin)."""
+    if not _require_admin(request):
+        return JSONResponse({"error": "acesso restrito a administradores"}, status_code=403)
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"error": "JSON inválido"}, status_code=400)
+
+    email = (body.get("email") or "").strip()
+    name = (body.get("name") or "").strip() or email.split("@")[0]
+    password = body.get("password") or ""
+    is_admin = bool(body.get("is_admin", False))
+
+    if not email:
+        return JSONResponse({"error": "e-mail é obrigatório"}, status_code=400)
+    pw_err = _db.validate_password(password)
+    if pw_err:
+        return JSONResponse({"error": pw_err}, status_code=400)
+
+    user = await _db.create_user(email, name, password, is_admin=is_admin)
+    if not user:
+        return JSONResponse({"error": "e-mail já cadastrado"}, status_code=409)
+    return JSONResponse({"ok": True, "user": _serialize_user(user)})
+
+
+async def api_users_delete(request):
+    """POST /api/users/delete — remove um usuário (apenas admin)."""
+    admin = _require_admin(request)
+    if not admin:
+        return JSONResponse({"error": "acesso restrito a administradores"}, status_code=403)
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"error": "JSON inválido"}, status_code=400)
+    try:
+        uid = int(body.get("id"))
+    except Exception:
+        return JSONResponse({"error": "id inválido"}, status_code=400)
+
+    if uid == admin.get("id"):
+        return JSONResponse({"error": "você não pode remover a si mesmo"}, status_code=400)
+    # Não deixa remover o último usuário (travaria o acesso por login).
+    if await _db.count_users() <= 1:
+        return JSONResponse({"error": "não é possível remover o último usuário"}, status_code=400)
+
+    if not await _db.delete_user(uid):
+        return JSONResponse({"error": "usuário não encontrado"}, status_code=404)
+    return JSONResponse({"ok": True})
 
 
 # ── PWA: manifest, service worker e ícones (servidos SEM token) ────────────
@@ -6896,7 +7072,12 @@ routes = [
     Route("/api/auth/me",       api_auth_me,       methods=["GET"]),
     Route("/api/auth/login",    api_auth_login,    methods=["POST"]),
     Route("/api/auth/logout",   api_auth_logout,   methods=["POST"]),
+    Route("/api/auth/logout-all", api_auth_logout_all, methods=["POST"]),
     Route("/api/auth/register", api_auth_register, methods=["POST"]),
+    Route("/api/auth/change-password", api_auth_change_password, methods=["POST"]),
+    Route("/api/users",         api_users_list,    methods=["GET"]),
+    Route("/api/users",         api_users_create,  methods=["POST"]),
+    Route("/api/users/delete",  api_users_delete,  methods=["POST"]),
     Route("/api/projects", api_projects),
     Route("/api/open", api_open, methods=["POST"]),
     Route("/api/provider", api_provider, methods=["POST"]),
@@ -7125,6 +7306,18 @@ async def _autosave_loop():
             log.exception("erro no watchdog de busy")
 
 
+async def _session_cleanup_loop():
+    """Remove sessões de login expiradas periodicamente (1x/dia)."""
+    import asyncio
+    while True:
+        try:
+            if _db.db_enabled():
+                await _db.cleanup_expired_sessions()
+        except Exception:
+            log.exception("erro na limpeza de sessões expiradas")
+        await asyncio.sleep(24 * 3600)
+
+
 async def _flush_transcripts_loop():
     """Grava transcripts pendentes a cada 2s (debounce) — agrupa varias mensagens
     numa unica escrita em disco em vez de salvar a cada evento."""
@@ -7217,13 +7410,15 @@ async def lifespan(app):
     task = asyncio.create_task(_autosave_loop())
     flush_task = asyncio.create_task(_flush_transcripts_loop())
     watch_task = asyncio.create_task(_frontend_watch_loop())
+    cleanup_task = asyncio.create_task(_session_cleanup_loop())
     try:
         yield
     finally:
         task.cancel()
         flush_task.cancel()
         watch_task.cancel()
-        for t in (task, flush_task, watch_task):
+        cleanup_task.cancel()
+        for t in (task, flush_task, watch_task, cleanup_task):
             try:
                 await t
             except asyncio.CancelledError:

@@ -6,9 +6,10 @@ Vault de documentação do **Órbita** — gerenciador web de sessões Claude/Co
 ## Índice
 - [[1-Deep-Link-Aba-por-Key]] — abrir a UI já focada numa aba via `?key=` (integração com o TaskFlow)
 - [[2-Login-e-Autenticacao]] — login por e-mail + senha (PostgreSQL), middleware de auth e correção de segurança
+- [[3-Menu-Unificado]] — unificação dos dois menus num só (GlobalMenu) em todo o app
 
 ## Feature recente
-**Deep-link de aba (`?key=`)**: a UI passa a aceitar `?key=<tabKey>` na URL e, quando a aba
-correspondente já está carregada, foca nela automaticamente (limpando o parâmetro depois).
-Isso habilita o botão "Abrir no Claude" do **TaskFlow** (generalmast), que abre uma aba num
-projeto e envia o prompt automaticamente. Ver [[1-Deep-Link-Aba-por-Key]].
+**Menu unificado**: os dois menus (o global ☰ e o menu local da tela de projetos) viraram
+**um só** — o `GlobalMenu`. O botão "⋯" da picker agora abre o menu global, e as ações
+exclusivas da picker (criar pasta, salvar estado, reiniciar, encerrar) foram expostas via
+`UiActionsContext`. Ver [[3-Menu-Unificado]].

@@ -150,6 +150,21 @@ export default function GlobalMenu() {
         <button className={cls('file_download')} role="menuitem" onClick={() => go('file_download')}>📥 Baixar arquivo do PC</button>
         <button className={cls('image_gen')} role="menuitem" onClick={() => go('image_gen')}>🎨 Gerar Imagem (DALL-E)</button>
         <button className={cls('settings')} role="menuitem" onClick={() => go('settings')}>⚙️ Configurações</button>
+        {/* Ações da tela de Projetos — "Criar pasta" depende do contexto da picker. */}
+        {screen === 'picker' && (
+          <button className="menu-item" role="menuitem" onClick={() => { close(); invoke('createFolder') }}>
+            📁 Criar nova pasta
+          </button>
+        )}
+        <button className="menu-item" role="menuitem" onClick={() => { close(); invoke('saveState') }}>
+          💾 Salvar estado agora
+        </button>
+        <button className="menu-item menu-item--warn" role="menuitem" onClick={() => { close(); invoke('restartApp') }}>
+          🔄 Reiniciar aplicação
+        </button>
+        <button className="menu-item menu-item--danger" role="menuitem" onClick={() => { close(); invoke('shutdownApp') }}>
+          ⏻ Encerrar aplicação
+        </button>
         {/* Tema: só no mobile (no desktop já está na Sidebar). */}
         <button className="menu-item menu-item--mobile-only" role="menuitem" onClick={toggleTheme}>
           {theme === 'light' ? '🌙 Tema escuro' : '☀️ Tema claro'}
