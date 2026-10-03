@@ -1,0 +1,6 @@
+# Dependências só para gerar o executável/instalador (não precisam em runtime).
+# Instale junto com requirements.txt antes de buildar:
+#   pip install -r requirements.txt -r requirements-build.txt
+pyinstaller>=6.6
+# No Windows, o instalador usa o Inno Setup (iscc) — instalado à parte, fora do pip.
+# No macOS, o .dmg usa `create-dmg` — instalado via Homebrew (brew install create-dmg).

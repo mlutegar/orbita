@@ -39,3 +39,9 @@ claude_web_transcripts_archive.json
 
 # Secrets de deploy (nunca versionar)
 .env
+
+# Artefatos de empacotamento (PyInstaller / Inno Setup) — gerados por build/
+build/orbita/
+build/Output/
+dist/
+*.spec.bak

@@ -274,6 +274,20 @@ try:
     HAS_PDFPLUMBER = True
 except ImportError:
     HAS_PDFPLUMBER = False
+
+try:
+    from PIL import Image as _PILImage, ImageOps as _PILImageOps
+    HAS_PILLOW = True
+    try:
+        # Habilita leitura de HEIC/HEIF (fotos padrão do iPhone)
+        import pillow_heif as _pillow_heif
+        _pillow_heif.register_heif_opener()
+        HAS_HEIF = True
+    except Exception:
+        HAS_HEIF = False
+except ImportError:
+    HAS_PILLOW = False
+    HAS_HEIF = False
 import uvicorn
 
 try:
@@ -308,20 +322,58 @@ except Exception:
     AsyncCodex = CodexApprovalMode = CodexSandbox = None
     HAS_CODEX = False
 
-try:
-    _HERE = os.path.dirname(os.path.abspath(__file__))
-except NameError:
-    _HERE = os.getcwd()
+# Detecta se estamos rodando "congelado" (empacotado pelo PyInstaller).
+# Quando congelado, os recursos empacotados (static/) ficam em sys._MEIPASS,
+# e o .exe fica em sys.executable — enquanto os dados precisam ir para uma
+# pasta gravável do usuário (Program Files / Applications são read-only).
+_FROZEN = bool(getattr(sys, "frozen", False))
+if _FROZEN:
+    _HERE = getattr(sys, "_MEIPASS", os.path.dirname(os.path.abspath(sys.executable)))
+    _APP_DIR = os.path.dirname(os.path.abspath(sys.executable))
+else:
+    try:
+        _HERE = os.path.dirname(os.path.abspath(__file__))
+    except NameError:
+        _HERE = os.getcwd()
+    _APP_DIR = _HERE
 
-# Diretório de dados persistentes: pode ser sobrescrito por CLAUDE_WEB_DATA_DIR
-# (útil em Docker onde o volume é montado em /app/data mas o código fica em /app)
-DATA_DIR = os.environ.get("CLAUDE_WEB_DATA_DIR", _HERE)
+
+def _default_data_dir():
+    """Diretório de dados persistentes.
+
+    - Sobrescritível por CLAUDE_WEB_DATA_DIR (usado no Docker, onde o volume é
+      montado num caminho e o código fica em outro).
+    - Quando congelado (instalado em Program Files / Applications, read-only),
+      cai numa pasta gravável do usuário.
+    - Em modo fonte (dev), continua ao lado do .py, como sempre foi.
+    """
+    override = os.environ.get("CLAUDE_WEB_DATA_DIR")
+    if override:
+        return override
+    if _FROZEN:
+        if os.name == "nt":
+            base = os.environ.get("APPDATA") or os.path.expanduser("~")
+            return os.path.join(base, "Orbita")
+        if sys.platform == "darwin":
+            return os.path.expanduser("~/Library/Application Support/Orbita")
+        return os.path.join(
+            os.environ.get("XDG_DATA_HOME") or os.path.expanduser("~/.local/share"),
+            "Orbita",
+        )
+    return _HERE
+
+
+DATA_DIR = _default_data_dir()
 os.makedirs(DATA_DIR, exist_ok=True)
 
 # Carrega configurações locais antes de importar módulos que leem o ambiente.
+# No modo instalado o usuário edita o .env em DATA_DIR (ex.: %APPDATA%\Orbita);
+# em modo fonte o .env fica ao lado do código (_HERE). Carregamos os dois.
 try:
     from dotenv import load_dotenv
     load_dotenv(os.path.join(_HERE, ".env"))
+    if DATA_DIR != _HERE:
+        load_dotenv(os.path.join(DATA_DIR, ".env"), override=True)
 except ImportError:
     pass
 
@@ -346,13 +398,18 @@ os.environ.pop("DATABASE_URL", None)
 UPLOAD_TMP_DIR = os.path.join(tempfile.gettempdir(), "claude_web_uploads")
 os.makedirs(UPLOAD_TMP_DIR, exist_ok=True)
 
+# Pasta PERSISTENTE para imagens enviadas no chat — não é podada em 24h, para que
+# as fotos continuem aparecendo em conversas antigas (servida por /api/upload_view).
+ATTACH_DIR = os.path.join(DATA_DIR, "claude_web_attachments")
+os.makedirs(ATTACH_DIR, exist_ok=True)
+
 MAX_UPLOAD_SIZE = 30 * 1024 * 1024  # 30 MB por arquivo
 
 # Limite do buffer de JSON do subprocess Claude (padrão SDK = 1 MB, insuficiente p/ imagens grandes)
 SDK_MAX_BUFFER = 16 * 1024 * 1024  # 16 MB
 
 _ALLOWED_UPLOAD_EXTS = {
-    ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp",
+    ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".heic", ".heif",
     ".md", ".txt", ".csv", ".json", ".py", ".js", ".ts", ".jsx", ".tsx",
     ".html", ".css", ".xml", ".yaml", ".yml", ".toml",
     ".sh", ".bash", ".zsh", ".log", ".ini", ".cfg", ".env",
@@ -376,6 +433,44 @@ def prune_old_uploads(max_age_hours=24):
                     os.remove(fp)
             except OSError:
                 pass
+    except OSError:
+        pass
+
+
+# Retenção das imagens persistentes do chat (dias) e teto de tamanho total (bytes).
+ATTACH_MAX_AGE_DAYS = 90
+ATTACH_MAX_TOTAL_BYTES = 500 * 1024 * 1024  # 500 MB
+
+
+def prune_old_attachments():
+    """Poda as imagens persistentes do chat (ATTACH_DIR): por idade e por teto de
+    tamanho total (remove as mais antigas primeiro). Evita crescer o disco pra sempre."""
+    try:
+        entries = []
+        cutoff = time.time() - ATTACH_MAX_AGE_DAYS * 24 * 3600
+        for name in os.listdir(ATTACH_DIR):
+            fp = os.path.join(ATTACH_DIR, name)
+            try:
+                if not os.path.isfile(fp):
+                    continue
+                st = os.stat(fp)
+                if st.st_mtime < cutoff:
+                    os.remove(fp)
+                else:
+                    entries.append((fp, st.st_mtime, st.st_size))
+            except OSError:
+                pass
+        # Teto de tamanho total: remove as mais antigas até ficar sob o limite
+        total = sum(e[2] for e in entries)
+        if total > ATTACH_MAX_TOTAL_BYTES:
+            for fp, _m, size in sorted(entries, key=lambda e: e[1]):
+                try:
+                    os.remove(fp)
+                    total -= size
+                except OSError:
+                    pass
+                if total <= ATTACH_MAX_TOTAL_BYTES:
+                    break
     except OSError:
         pass
 
@@ -1350,6 +1445,52 @@ def get_tool_file_path(name, data):
     return data.get("file_path") or data.get("path") or data.get("notebook_path") or None
 
 
+# Extensões "de usuário" que valem como arquivo gerado (evita capturar .log/.tmp etc.)
+_BASH_FILE_EXTS = {
+    "md", "txt", "csv", "json", "pdf", "docx", "doc", "xlsx", "xls",
+    "pptx", "ppt", "png", "jpg", "jpeg", "gif", "webp", "svg", "html",
+    "zip", "py", "js", "ts", "jsx", "tsx", "yaml", "yml", "toml", "ini",
+}
+
+
+def extract_bash_written_files(cmd: str):
+    """Heurística: extrai caminhos de arquivos *escritos* por um comando Bash.
+    Cobre: redirecionamento (> / >>), `tee [-a] arquivo`, e flags de saída comuns
+    (-o arq, --output arq, -O arq). Retorna lista de paths (relativos ou absolutos),
+    sem duplicatas, só com extensões de 'usuário'."""
+    import re as _re
+    if not cmd:
+        return []
+    found = []
+    seen = set()
+
+    def _add(p):
+        if not p:
+            return
+        p = p.strip().strip('"').strip("'")
+        if not p or p.startswith("$") or p in ("/dev/null", "/dev/stdout", "/dev/stderr"):
+            return
+        tail = p.rsplit("/", 1)[-1]
+        ext = tail.rsplit(".", 1)[-1].lower() if "." in tail else ""
+        if ext not in _BASH_FILE_EXTS:
+            return
+        norm = p.replace("\\", "/")
+        if norm not in seen:
+            seen.add(norm)
+            found.append(p)
+
+    # Redirecionamento: > arquivo ou >> arquivo (ignora >&2, 2>&1, &>)
+    for m in _re.finditer(r'(?<![0-9&])>>?\s*("[^"]+"|\'[^\']+\'|[^\s|&;<>]+)', cmd):
+        _add(m.group(1))
+    # tee [-a] arquivo...
+    for m in _re.finditer(r'\btee\b\s+((?:-a\s+)?)("[^"]+"|\'[^\']+\'|[^\s|&;<>]+)', cmd):
+        _add(m.group(2))
+    # flags de saída: -o/-O/--output arquivo
+    for m in _re.finditer(r'(?:--output[=\s]+|-[oO]\s+)("[^"]+"|\'[^\']+\'|[^\s|&;<>]+)', cmd):
+        _add(m.group(1))
+    return found
+
+
 def compute_edit_diff(name, data):
     """Gera um diff unificado (lista de linhas) para Edit/MultiEdit/Write.
     Retorna None se não houver info suficiente."""
@@ -1673,9 +1814,12 @@ def proj_name(cwd):
 
 
 def proj_name_for_key(key):
-    """Nome de exibição de uma aba — usa label customizado por aba se houver."""
+    """Nome de exibição de uma aba — label por aba, senão label por projeto, senão pasta."""
     cwd = S.paths.get(key, key)
-    return S.labels.get(key) or os.path.basename(cwd.rstrip("\\/")) or cwd
+    return (S.labels.get(key)
+            or S.labels.get(norm(cwd))
+            or os.path.basename(cwd.rstrip("\\/"))
+            or cwd)
 
 
 def scan_url(text, key):
@@ -2123,6 +2267,11 @@ async def _run_send_locked(text, key, display_text=None, file_names=None):
                                      any(kw in _cmd for kw in ["nohup ", "disown", " &\n", "screen -dm", "tmux new-session -d"])
                             if _is_bg:
                                 emit(key, {"type": "bg_process", "cmd": _cmd[:150]})
+                            # Captura arquivos escritos via shell (>, tee, -o...) para
+                            # aparecerem no painel de arquivos da sessão.
+                            _written = extract_bash_written_files(_cmd)
+                            if _written:
+                                emit(key, {"type": "files_written", "paths": _written})
                     scan_url(str(block.input), key)
         elif UserMessage and isinstance(msg, UserMessage):
             for block in (getattr(msg, "content", None) or []):
@@ -3015,6 +3164,8 @@ async def api_projects(request):
             "path": f,
             "name": os.path.basename(f.rstrip("\\/")) or f,
             "recent": os.path.normcase(os.path.abspath(f)) in recent_keys,
+            # nome lembrado para o projeto (label por pasta), se houver
+            "saved_name": S.labels.get(norm(f)) or "",
         })
     default_parent = SCAN_ROOTS[0] if SCAN_ROOTS else (PROJECT_FOLDERS[0] if PROJECT_FOLDERS else "")
     return JSONResponse({"folders": out, "quick": QUICK_PROMPTS,
@@ -3077,6 +3228,22 @@ async def api_open(request):
     provider = (body.get("provider") or BACKEND or "claude").strip().lower()
     if provider not in {"claude", "codex", "antigravity"}:
         provider = "claude"
+    # Nome opcional da aba definido na criação (senão usa o nome da pasta)
+    label = (body.get("label") or "").strip()
+    remember = bool(body.get("remember"))
+    dirty = False
+    if label:
+        S.labels[key] = label
+        dirty = True
+    if remember:
+        # lembra (ou limpa) o nome padrão para este projeto
+        if label:
+            S.labels[norm(path)] = label
+        else:
+            S.labels.pop(norm(path), None)
+        dirty = True
+    if dirty:
+        save_labels(S.labels)
     asyncio.create_task(open_provider_session(path, session_id, provider))
     return JSONResponse({"ok": True, "key": key})
 
@@ -3193,12 +3360,21 @@ async def api_rename(request):
         # compatibilidade legada — key por path
         key = norm((body.get("path") or "").strip())
     label = (body.get("label") or "").strip()
+    remember = bool(body.get("remember"))
     if not key or key not in S.paths:
         return JSONResponse({"error": "aba nao encontrada"}, status_code=404)
     if label:
         S.labels[key] = label
     else:
         S.labels.pop(key, None)  # remove label -> volta ao nome da pasta
+    if remember:
+        # lembra (ou limpa) o nome padrão do projeto desta aba
+        proj = norm(S.paths.get(key, ""))
+        if proj:
+            if label:
+                S.labels[proj] = label
+            else:
+                S.labels.pop(proj, None)
     save_labels(S.labels)
     name = proj_name_for_key(key)
     broadcast({"type": "rename", "key": key, "name": name})
@@ -3741,8 +3917,18 @@ async def api_send(request):
         # Imagens sao lidas depois pelo Claude (Read), entao ficam em disco.
         # Para PDFs/texto o conteudo ja foi extraido inline: apaga o temporario.
         is_image = mime.startswith("image/") or fp.lower().endswith(
-            (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp"))
-        if not is_image:
+            (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".heic", ".heif"))
+        if is_image:
+            # Copia para a pasta persistente para exibir inline no chat mesmo
+            # depois que o temporario for podado (prune_old_uploads, 24h).
+            try:
+                import shutil as _shutil
+                dest = os.path.join(ATTACH_DIR, fname)
+                if not os.path.exists(dest):
+                    _shutil.copy2(fp, dest)
+            except OSError:
+                pass
+        else:
             try:
                 os.remove(fp)
             except OSError:
@@ -4490,6 +4676,7 @@ async def api_ask_image(request):
         timeout = 120
 
     prune_old_uploads()
+    prune_old_attachments()
     saved_paths = []
     try:
         # Salva cada imagem em disco (o Claude lê depois com Read)
@@ -4902,7 +5089,7 @@ def _extract_file_content(file_path: str, filename: str, mime: str) -> str:
     ext = os.path.splitext(filename)[1].lower()
 
     # --- Imagem: apenas referencia o caminho; Claude lê com Read ---
-    if ext in (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp") or mime.startswith("image/"):
+    if ext in (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".heic", ".heif") or mime.startswith("image/"):
         return (f"[Imagem: {file_path}]\n"
                 f"Use a ferramenta Read com o caminho acima para visualizar esta imagem.")
 
@@ -5054,6 +5241,109 @@ def _extract_file_content(file_path: str, filename: str, mime: str) -> str:
         return f"[Erro ao ler arquivo {filename}: {e}]"
 
 
+# ── Extração dedicada ao PREVIEW (cache + limite + xlsx→tabela + .doc) ────────
+_PREVIEW_CACHE = {}          # (path, mtime, size) -> {"text": str, "fmt": str}
+_PREVIEW_CACHE_MAX = 64
+_PREVIEW_MAX_CHARS = 200_000
+
+
+def _xlsx_to_markdown(file_path: str, filename: str) -> str:
+    """Renderiza planilhas como tabelas Markdown (bem mais legível no celular)."""
+    import openpyxl as _openpyxl
+    wb = _openpyxl.load_workbook(file_path, read_only=True, data_only=True)
+    MAX_ROWS, MAX_COLS = 200, 30
+    out = [f"# 📊 {filename}"]
+    for sheet_name in wb.sheetnames:
+        ws = wb[sheet_name]
+        out.append(f"\n## {sheet_name}\n")
+        rows = []
+        for row in ws.iter_rows(values_only=True):
+            vals = ["" if c is None else str(c).replace("|", "\\|").replace("\n", " ")
+                    for c in row[:MAX_COLS]]
+            if any(v.strip() for v in vals):
+                rows.append(vals)
+            if len(rows) >= MAX_ROWS:
+                break
+        if not rows:
+            out.append("*(vazia)*")
+            continue
+        ncols = max(len(r) for r in rows)
+        rows = [r + [""] * (ncols - len(r)) for r in rows]
+        header = rows[0]
+        out.append("| " + " | ".join(header) + " |")
+        out.append("| " + " | ".join(["---"] * ncols) + " |")
+        for r in rows[1:]:
+            out.append("| " + " | ".join(r) + " |")
+        total = ws.max_row or len(rows)
+        if total > MAX_ROWS:
+            out.append(f"\n*… {total - MAX_ROWS} linha(s) a mais — baixe para ver tudo.*")
+    wb.close()
+    return "\n".join(out)
+
+
+def _doc_to_text(file_path: str, filename: str):
+    """Converte .doc legado para texto via LibreOffice headless, se disponível.
+    Retorna (texto, True) em sucesso; (mensagem, False) caso contrário."""
+    import shutil as _shutil
+    import subprocess as _sp
+    import tempfile as _tf
+    soffice = _shutil.which("soffice") or _shutil.which("libreoffice")
+    if not soffice:
+        return ("[Documento Word legado (.doc): " + filename + "]\n"
+                "Para pré-visualizar .doc, instale o LibreOffice (fornece 'soffice').\n"
+                "Alternativa: converta para .docx.", False)
+    try:
+        tmp = _tf.mkdtemp(prefix="docprev_")
+        _sp.run([soffice, "--headless", "--convert-to", "txt:Text",
+                 "--outdir", tmp, file_path],
+                check=True, capture_output=True, timeout=60)
+        base = os.path.splitext(os.path.basename(file_path))[0] + ".txt"
+        out_path = os.path.join(tmp, base)
+        if os.path.isfile(out_path):
+            with open(out_path, "r", encoding="utf-8", errors="replace") as f:
+                return (f"[Documento Word: {filename}]\n\n{f.read()}", True)
+        return (f"[Falha ao converter {filename}: saída não encontrada]", False)
+    except Exception as e:
+        return (f"[Erro ao converter .doc {filename}: {e}]", False)
+
+
+def extract_for_preview(target) -> dict:
+    """Extrai texto para o preview, com cache por (path, mtime, size), limite de
+    tamanho e renderização especial de planilhas (Markdown). Retorna
+    {'text': str, 'fmt': 'markdown'|'text', 'truncated': bool}."""
+    try:
+        st = target.stat()
+        cache_key = (str(target), int(st.st_mtime), st.st_size)
+    except Exception:
+        cache_key = None
+    if cache_key and cache_key in _PREVIEW_CACHE:
+        return _PREVIEW_CACHE[cache_key]
+
+    ext = target.suffix.lower()
+    fmt = "text"
+    try:
+        if ext in (".xlsx", ".xls"):
+            text, fmt = _xlsx_to_markdown(str(target), target.name), "markdown"
+        elif ext == ".doc":
+            text, _ok = _doc_to_text(str(target), target.name)
+        else:
+            text = _extract_file_content(str(target), target.name, "")
+    except Exception as e:
+        text = f"[Erro ao extrair texto de {target.name}: {e}]"
+
+    truncated = len(text) > _PREVIEW_MAX_CHARS
+    if truncated:
+        text = (text[:_PREVIEW_MAX_CHARS] +
+                f"\n\n[... truncado: {_PREVIEW_MAX_CHARS:,} de {len(text):,} caracteres. "
+                "Baixe o arquivo para ver tudo. ...]")
+    result = {"text": text, "fmt": fmt, "truncated": truncated}
+    if cache_key:
+        if len(_PREVIEW_CACHE) >= _PREVIEW_CACHE_MAX:
+            _PREVIEW_CACHE.clear()
+        _PREVIEW_CACHE[cache_key] = result
+    return result
+
+
 async def api_upload(request):
     """Recebe um arquivo, salva em disco e retorna o caminho. Nao envia ao Claude ainda."""
     if not authed(request):
@@ -5065,6 +5355,7 @@ async def api_upload(request):
             return JSONResponse({"error": "arquivo ausente"}, status_code=400)
 
         prune_old_uploads()
+        prune_old_attachments()
         filename = file.filename or "arquivo"
         suffix = os.path.splitext(filename)[1].lower()
         if suffix and suffix not in _ALLOWED_UPLOAD_EXTS:
@@ -5581,6 +5872,26 @@ def _is_allowed_target(target, project_dir):
     return False
 
 
+def _is_in_allowed_roots(target) -> bool:
+    """Valida um caminho absoluto contra os roots globais permitidos
+    (PROJECT_FOLDERS + SCAN_ROOTS). Usado quando não há aba/projeto associado,
+    permitindo preview/download direto de qualquer arquivo dentro desses roots."""
+    try:
+        real_str = os.path.normcase(str(target))
+        allowed_roots = list(PROJECT_FOLDERS) + list(SCAN_ROOTS)
+        for r in allowed_roots:
+            base = os.path.normcase(os.path.realpath(r))
+            if real_str == base or real_str.startswith(base + os.sep):
+                return True
+    except Exception:
+        pass
+    return False
+
+
+# Extensões de documento que têm texto extraível (preview via _extract_file_content)
+_DOC_EXTS = {".docx", ".doc", ".pdf", ".xlsx", ".xls", ".pptx", ".ppt"}
+
+
 # Extensões binárias que não fazem sentido pré-visualizar como texto
 _BINARY_EXTS = {
     ".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".ico", ".pdf",
@@ -5602,25 +5913,63 @@ def _looks_binary(target) -> bool:
         return False
 
 
+async def api_file_exists(request):
+    """Verifica se um arquivo ainda existe (para marcar links quebrados no painel).
+    Aceita path relativo (com key) ou absoluto. Não valida roots (só checa existência
+    dentro do projeto/roots já conhecidos)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    key = request.query_params.get("key", "").strip()
+    rel = request.query_params.get("path", "").strip().replace("\\", "/")
+    if not rel:
+        return JSONResponse({"exists": False})
+    from pathlib import Path as _Path
+    candidate = _Path(rel)
+    project_dir_raw = S.paths.get(key) if key else None
+    try:
+        if candidate.is_absolute():
+            target = candidate
+        elif project_dir_raw:
+            target = _Path(project_dir_raw) / rel
+        else:
+            return JSONResponse({"exists": False})
+        return JSONResponse({"exists": target.is_file()})
+    except Exception:
+        return JSONResponse({"exists": False})
+
+
 async def api_file_content(request):
     """Retorna o conteúdo de um arquivo para pré-visualização no app."""
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     key = request.query_params.get("key", "").strip()
     rel = request.query_params.get("path", "").strip().replace("\\", "/")
-    if not key or not rel:
+    if not rel:
         return JSONResponse({"error": "parametros ausentes"}, status_code=400)
-    project_dir_raw = S.paths.get(key)
-    if not project_dir_raw:
-        return JSONResponse({"error": "aba nao encontrada"}, status_code=404)
     from pathlib import Path as _Path
-    project_dir = _Path(project_dir_raw).resolve()
     candidate = _Path(rel)
-    target = candidate.resolve() if candidate.is_absolute() else (project_dir / rel).resolve()
-    if not _is_allowed_target(target, project_dir):
-        return JSONResponse({"error": "acesso negado"}, status_code=403)
+    project_dir_raw = S.paths.get(key) if key else None
+    if project_dir_raw:
+        # Fluxo com aba: resolve relativo contra o projeto e valida por projeto/.claude.
+        project_dir = _Path(project_dir_raw).resolve()
+        target = candidate.resolve() if candidate.is_absolute() else (project_dir / rel).resolve()
+        if not _is_allowed_target(target, project_dir) and not _is_in_allowed_roots(target):
+            return JSONResponse({"error": "acesso negado"}, status_code=403)
+    else:
+        # Sem aba: exige caminho absoluto e valida pelos roots globais.
+        if not candidate.is_absolute():
+            return JSONResponse({"error": "aba nao encontrada"}, status_code=404)
+        target = candidate.resolve()
+        if not _is_in_allowed_roots(target):
+            return JSONResponse({"error": "acesso negado"}, status_code=403)
     if not target.is_file():
         return JSONResponse({"error": "arquivo nao encontrado"}, status_code=404)
+    # Documentos (docx/pdf/xlsx/pptx...): extrai texto em vez de tratar como binário.
+    if target.suffix.lower() in _DOC_EXTS:
+        res = extract_for_preview(target)
+        return JSONResponse({"ok": True, "content": res["text"], "name": target.name,
+                             "ext": target.suffix.lstrip("."), "extracted": True,
+                             "fmt": res["fmt"], "truncated": res["truncated"]})
     if _looks_binary(target):
         size = target.stat().st_size
         return JSONResponse({
@@ -5689,28 +6038,33 @@ async def api_download(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     key = request.query_params.get("key", "").strip()
     rel = request.query_params.get("path", "").strip().replace("\\", "/")
-    if not key or not rel:
+    if not rel:
         return JSONResponse({"error": "parametros ausentes"}, status_code=400)
-    project_dir_raw = S.paths.get(key)
-    if not project_dir_raw:
-        return JSONResponse({"error": "aba nao encontrada"}, status_code=404)
     from pathlib import Path as _Path
-    project_dir = _Path(project_dir_raw).resolve()
-    # Suporte a caminhos absolutos gerados pelo Claude (ex: C:\...\file.md)
     candidate = _Path(rel)
-    if candidate.is_absolute():
-        target = candidate.resolve()
+    project_dir_raw = S.paths.get(key) if key else None
+    if project_dir_raw:
+        project_dir = _Path(project_dir_raw).resolve()
+        # Suporte a caminhos absolutos gerados pelo Claude (ex: C:\...\file.md)
+        target = candidate.resolve() if candidate.is_absolute() else (project_dir / rel).resolve()
+        # Segurança: dentro do projeto, da .claude do usuário, ou dos roots globais
+        if not _is_allowed_target(target, project_dir) and not _is_in_allowed_roots(target):
+            return JSONResponse({"error": "acesso negado"}, status_code=403)
     else:
-        target = (project_dir / rel).resolve()
-    # Segurança: o arquivo deve estar dentro do projeto ou da pasta .claude do usuário
-    if not _is_allowed_target(target, project_dir):
-        return JSONResponse({"error": "acesso negado"}, status_code=403)
+        # Sem aba: exige caminho absoluto e valida pelos roots globais.
+        if not candidate.is_absolute():
+            return JSONResponse({"error": "aba nao encontrada"}, status_code=404)
+        target = candidate.resolve()
+        if not _is_in_allowed_roots(target):
+            return JSONResponse({"error": "acesso negado"}, status_code=403)
     if not target.is_file():
         return JSONResponse({"error": "arquivo nao encontrado"}, status_code=404)
+    inline = request.query_params.get("inline") in ("1", "true", "yes")
+    disp = "inline" if inline else "attachment"
     return FileResponse(
         path=str(target),
         filename=target.name,
-        headers={"Content-Disposition": f'attachment; filename="{target.name}"'},
+        headers={"Content-Disposition": f'{disp}; filename="{target.name}"'},
     )
 
 
@@ -5739,10 +6093,123 @@ async def api_download_path(request):
         }, status_code=403)
     if not target.is_file():
         return JSONResponse({"error": "arquivo nao encontrado"}, status_code=404)
+    inline = request.query_params.get("inline") in ("1", "true", "yes")
+    disp = "inline" if inline else "attachment"
     return FileResponse(
         path=str(target),
         filename=target.name,
-        headers={"Content-Disposition": f'attachment; filename="{target.name}"'},
+        headers={"Content-Disposition": f'{disp}; filename="{target.name}"'},
+    )
+
+
+async def api_add_scan_root(request):
+    """Adiciona uma pasta aos SCAN_ROOTS permitidos (persistido no config).
+    Usado pelo botão 'adicionar pasta' quando um download dá 'acesso negado'."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    folder = (body.get("path") or body.get("folder") or "").strip()
+    if not folder:
+        return JSONResponse({"error": "path ausente"}, status_code=400)
+    # Se vier o caminho de um arquivo, usa a pasta pai.
+    if os.path.isfile(folder):
+        folder = os.path.dirname(folder)
+    if not os.path.isdir(folder):
+        return JSONResponse({"error": "pasta nao encontrada"}, status_code=404)
+    folder = os.path.abspath(folder)
+    cfg_path = os.path.join(DATA_DIR, "claude_web_config.json")
+    try:
+        with open(cfg_path, "r", encoding="utf-8") as f:
+            cfg = json.load(f)
+    except Exception:
+        cfg = {}
+    roots = list(cfg.get("scan_roots") or SCAN_ROOTS)
+    if folder not in roots:
+        roots.append(folder)
+    cfg["scan_roots"] = roots
+    save_config(cfg)
+    return JSONResponse({"ok": True, "scan_roots": list(SCAN_ROOTS)})
+
+
+def _safe_dir_file(root_dir, base):
+    """Resolve root_dir/base de forma segura (sem path traversal). Retorna o
+    caminho se for um arquivo válido dentro de root_dir, senão None."""
+    target = os.path.realpath(os.path.join(root_dir, base))
+    root = os.path.realpath(root_dir)
+    expected = os.path.join(root, base)
+    if os.path.normcase(target) != os.path.normcase(expected):
+        return None
+    if not os.path.normcase(target).startswith(os.path.normcase(root) + os.sep):
+        return None
+    return target if os.path.isfile(target) else None
+
+
+async def api_upload_view(request):
+    """Serve inline (para exibição no chat) uma imagem enviada pelo usuário.
+    Identificada apenas pelo basename (que é o safe_name salvo no upload).
+    Procura primeiro na pasta persistente (ATTACH_DIR) e cai no temporário
+    (UPLOAD_TMP_DIR) como fallback. Protegido contra path traversal."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    name = (request.query_params.get("name") or "").strip()
+    if not name:
+        return JSONResponse({"error": "name ausente"}, status_code=400)
+    # Só o basename — bloqueia path traversal (../, caminhos absolutos, etc.)
+    base = os.path.basename(name.replace("\\", "/"))
+    if not base or base in (".", ".."):
+        return JSONResponse({"error": "nome invalido"}, status_code=400)
+    target = _safe_dir_file(ATTACH_DIR, base) or _safe_dir_file(UPLOAD_TMP_DIR, base)
+    if not target:
+        return JSONResponse({"error": "arquivo nao encontrado"}, status_code=404)
+
+    ext = os.path.splitext(base)[1].lower()
+    is_heic = ext in (".heic", ".heif")
+
+    # Largura máxima para thumbnail (ex.: ?w=400). Reduz banda no celular/Tailscale.
+    try:
+        want_w = int(request.query_params.get("w") or 0)
+    except ValueError:
+        want_w = 0
+    want_w = max(0, min(want_w, 2000))
+
+    # Converte HEIC→JPEG e/ou redimensiona via Pillow (aplica orientação EXIF).
+    if HAS_PILLOW and (is_heic or want_w):
+        if is_heic and not HAS_HEIF:
+            pass  # sem suporte HEIF: cai no FileResponse (frontend mostra fallback)
+        else:
+            try:
+                import io as _io
+                with _PILImage.open(target) as im:
+                    im = _PILImageOps.exif_transpose(im)  # corrige fotos giradas
+                    if want_w and im.width > want_w:
+                        ratio = want_w / float(im.width)
+                        im = im.resize((want_w, max(1, int(im.height * ratio))))
+                    buf = _io.BytesIO()
+                    if im.mode in ("RGBA", "LA", "P") and not is_heic and ext == ".png":
+                        im.save(buf, format="PNG")
+                        out_mime = "image/png"
+                    else:
+                        im.convert("RGB").save(buf, format="JPEG", quality=85)
+                        out_mime = "image/jpeg"
+                    buf.seek(0)
+                    return Response(
+                        content=buf.read(), media_type=out_mime,
+                        headers={"Content-Disposition": f'inline; filename="{base}.jpg"',
+                                 "Cache-Control": "private, max-age=86400"},
+                    )
+            except Exception:
+                pass  # qualquer falha → serve o arquivo original
+
+    import mimetypes
+    media, _ = mimetypes.guess_type(target)
+    return FileResponse(
+        path=target,
+        media_type=media or "application/octet-stream",
+        headers={"Content-Disposition": f'inline; filename="{base}"',
+                 "Cache-Control": "private, max-age=86400"},
     )
 
 
@@ -7143,10 +7610,13 @@ routes = [
     Route("/proxy/{port:int}/{path:path}", api_proxy, methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"]),
     Route("/proxy/{port:int}", api_proxy, methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"]),
     Route("/api/file_content", api_file_content),
+    Route("/api/file_exists", api_file_exists),
     Route("/api/export", api_export),
     Route("/api/download", api_download),
     Route("/api/download_path", api_download_path),
+    Route("/api/upload_view", api_upload_view),
     Route("/api/download_path_zip", api_download_path_zip),
+    Route("/api/add_scan_root", api_add_scan_root, methods=["POST"]),
     Route("/api/open_vscode", api_open_vscode),
     Route("/api/save_state", api_save_state, methods=["POST"]),
     Route("/api/last_saved", api_last_saved, methods=["GET"]),
@@ -7446,6 +7916,10 @@ app = Starlette(
 
 def _maybe_build_frontend():
     """Faz build automatico do frontend se o src for mais novo que o bundle."""
+    # Congelado: o static/ já vai pré-buildado no pacote e não há frontend/src
+    # nem npm disponíveis — não há o que (nem como) buildar.
+    if _FROZEN:
+        return
     src_dir = os.path.join(_HERE, "frontend", "src")
     static_dir = os.path.join(_HERE, "static", "assets")
     if not os.path.isdir(src_dir):
@@ -7570,6 +8044,8 @@ def main():
     # Modo dev: `python claude_web.py --reload` (ou env CLAUDE_WEB_RELOAD=1)
     # recarrega o servidor sozinho ao salvar o .py — sem fechar/reabrir o .bat.
     reload = ("--reload" in sys.argv) or bool(os.environ.get("CLAUDE_WEB_RELOAD"))
+    if _FROZEN:
+        reload = False  # congelado não tem o .py para observar/reimportar
     if reload:
         print(" [modo dev: --reload ligado — o servidor reinicia ao salvar]\n")
         uvicorn.run("claude_web:app", host="0.0.0.0", port=_port,
