@@ -1,0 +1,24 @@
+# Nunca vai para a imagem: segredos, histórico git, estado de runtime, artefatos
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+**/node_modules
+dist
+build
+obsidian-*
+.claude
+.pytest_cache
+__pycache__
+*.pyc
+*.tar.gz
+claude_web.log*
+claude_web_crashes.log
+claude_web_*.json
+claude_web_*.bak
+claude_web_history
+claude_web_history_archive
+claude_web_attachments
+claude_web_token.txt
+claude_web_url.txt
