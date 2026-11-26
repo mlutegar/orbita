@@ -32,9 +32,34 @@ Agora existe **apenas o `GlobalMenu`**. O botão "⋯" da tela de projetos abre 
     projetos, Ver uso/custo) **não** foram duplicados.
 
 ## Observações
-- Sem mudança de CSS: ambos os menus já compartilhavam as classes `.menu-overlay`,
-  `.menu-sheet`, `.menu-item` e variantes `--warn`/`--danger`.
 - O menu de contexto de pasta (long-press/right-click) da picker é outra feature e foi
   mantido intacto.
 - Padrão de registro de ações: `useUiActions().register` (`context/UiActionsContext.jsx`),
   exemplo original em `components/UsagePanel.jsx`.
+
+## Melhorias (2ª rodada)
+Depois da unificação, foram aplicadas melhorias de UX, acessibilidade e robustez:
+
+1. **Seção "Aplicativo" + divisor**: "Salvar estado", "Reiniciar" e "Encerrar" saíram da
+   seção Sistema para uma seção própria; um `.menu-divider` separa as ações destrutivas
+   (Reiniciar/Encerrar) para reduzir toque acidental. "Criar nova pasta" entrou nessa seção,
+   visível só quando `screen === 'picker'`.
+2. **Confirmações no tema do app**: novo `components/ConfirmDialog.jsx` (montado no `App.jsx`),
+   registrado como ação `confirm` no `UiActionsContext`. Substitui `window.confirm`/`prompt`.
+   - API: `const ok = await invoke('confirm', { title, message, danger })` (→ boolean);
+     com `input: { placeholder }` retorna a string digitada (ou `null`).
+   - Usado por Reiniciar/Encerrar (danger) e por "Criar nova pasta" (confirm + input num só).
+3. **Ciclo de vida global**: `hooks/useAppLifecycle.js` registra `restartApp`/`shutdownApp`
+   num ponto global (chamado em `AppInner`), tirando-os da PickerScreen — fim do acoplamento
+   implícito "só funciona porque a picker está montada". `createFolder`/`saveState` seguem
+   na picker (dependem do estado da tela), mas agora com feedback via **Flash** (toast):
+   `dispatch({ type: 'SET_FLASH', ... })` em sucesso/erro — visível de qualquer tela.
+4. **Acessibilidade**: ao fechar o menu, o foco volta para o botão que o abriu (☰/⋯);
+   itens de navegação ganharam `aria-current="page"` na tela ativa (helper `nav(target)`).
+5. **`invoke` não é mais silencioso**: `UiActionsContext.invoke` emite `console.warn` quando
+   não há handler registrado para o nome — facilita achar erro de ordem de montagem/nome.
+
+### Arquivos
+- Novos: `components/ConfirmDialog.jsx`, `hooks/useAppLifecycle.js`.
+- Alterados: `components/GlobalMenu.jsx`, `components/screens/PickerScreen.jsx`,
+  `context/UiActionsContext.jsx`, `App.jsx`, `index.css` (`.menu-divider`, `.confirm-*`).
