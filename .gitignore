@@ -45,3 +45,19 @@ build/orbita/
 build/Output/
 dist/
 *.spec.bak
+
+# --- P15: runtime/segredos (reforco) ---
+claude_web.log*
+claude_web_*.json
+claude_web_*.bak
+claude_web_*.json.bak
+claude_web_history/
+claude_web_history_archive/
+claude_web_attachments/
+.env.*
+!.env.example
+node_modules/
+.venv/
+logs/
+.pytest_cache/
+.claude/settings.local.json
