@@ -25,7 +25,7 @@ import useChatActions from '../hooks/useChatActions'
  */
 export default function GlobalMenu() {
   const { state, dispatch } = useApp()
-  const { menuOpen, screen, theme, backend, geminiModel } = state
+  const { menuOpen, screen, theme, backend, geminiModel, tabBarMode = 'hidden' } = state
   const { canInstall, promptInstall } = useInstallPrompt()
   const { invoke } = useUiActions()
   const { activeKey, activeTab, closeTab, clearChat, interrupt } = useChatActions()
@@ -34,10 +34,13 @@ export default function GlobalMenu() {
   const close = () => dispatch({ type: 'SET_MENU', open: false })
   const swipe = useSwipeClose(close)
   const sheetRef = useRef(null)
+  const triggerRef = useRef(null)
 
-  // Esc fecha + foco inicial no primeiro item ao abrir.
+  // Esc fecha + foco inicial no primeiro item ao abrir. Ao fechar, devolve o
+  // foco ao elemento que abriu o menu (☰ / ⋯) — acessibilidade.
   useEffect(() => {
     if (!menuOpen) return
+    triggerRef.current = document.activeElement
     const onKey = e => {
       if (e.key === 'Escape') { e.preventDefault(); close() }
     }
@@ -45,7 +48,12 @@ export default function GlobalMenu() {
     const t = setTimeout(() => {
       sheetRef.current?.querySelector('.menu-item')?.focus()
     }, 20)
-    return () => { window.removeEventListener('keydown', onKey); clearTimeout(t) }
+    return () => {
+      window.removeEventListener('keydown', onKey)
+      clearTimeout(t)
+      const el = triggerRef.current
+      if (el && typeof el.focus === 'function') setTimeout(() => el.focus(), 0)
+    }
   }, [menuOpen]) // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!menuOpen) return null
@@ -75,6 +83,12 @@ export default function GlobalMenu() {
   const hasTab = !!activeKey && !!activeTab
   // Marca o item da tela atual como ativo.
   const cls = target => 'menu-item' + (screen === target ? ' menu-item--active' : '')
+  // Props de item de navegação: classe ativa + aria-current (leitores de tela).
+  const nav = target => ({
+    className: cls(target),
+    role: 'menuitem',
+    'aria-current': screen === target ? 'page' : undefined,
+  })
 
   return (
     <div className="menu-overlay" onClick={close}>
@@ -133,37 +147,30 @@ export default function GlobalMenu() {
 
         {/* ── Navegação ───────────────────────────────────────── */}
         <div className="menu-section-title">Ir para</div>
-        <button className={cls('picker')} role="menuitem" onClick={() => go('picker')}>📂 Projetos</button>
+        <button {...nav('picker')} onClick={() => go('picker')}>📂 Projetos</button>
         <button className="menu-item" role="menuitem" onClick={() => {
           close()
           dispatch({ type: 'SET_PIPELINE_PENDING', value: true })
           dispatch({ type: 'SET_SCREEN', screen: 'picker' })
         }}>🏭 Linha de Produção</button>
-        <button className={cls('session_history')} role="menuitem" onClick={() => go('session_history')}>📚 Sessões anteriores</button>
-        <button className={cls('prompt_history')} role="menuitem" onClick={() => go('prompt_history')}>📜 Histórico de prompts</button>
+        <button {...nav('tab_history')} onClick={() => go('tab_history')}>🗂 Histórico de abas</button>
+        <button {...nav('session_history')} onClick={() => go('session_history')}>📚 Sessões anteriores</button>
+        <button {...nav('prompt_history')} onClick={() => go('prompt_history')}>📜 Histórico de prompts</button>
 
         {/* ── Sistema ─────────────────────────────────────────── */}
         <div className="menu-section-title">Sistema</div>
         <button className="menu-item" role="menuitem" onClick={openUsage}>💰 Ver uso / custo</button>
-        <button className={cls('ports')} role="menuitem" onClick={() => go('ports')}>🔌 Portas do sistema</button>
-        <button className={cls('project_ports')} role="menuitem" onClick={() => go('project_ports')}>📋 Portas dos projetos</button>
-        <button className={cls('file_download')} role="menuitem" onClick={() => go('file_download')}>📥 Baixar arquivo do PC</button>
-        <button className={cls('image_gen')} role="menuitem" onClick={() => go('image_gen')}>🎨 Gerar Imagem (DALL-E)</button>
-        <button className={cls('settings')} role="menuitem" onClick={() => go('settings')}>⚙️ Configurações</button>
-        {/* Ações da tela de Projetos — "Criar pasta" depende do contexto da picker. */}
-        {screen === 'picker' && (
-          <button className="menu-item" role="menuitem" onClick={() => { close(); invoke('createFolder') }}>
-            📁 Criar nova pasta
-          </button>
-        )}
-        <button className="menu-item" role="menuitem" onClick={() => { close(); invoke('saveState') }}>
-          💾 Salvar estado agora
-        </button>
-        <button className="menu-item menu-item--warn" role="menuitem" onClick={() => { close(); invoke('restartApp') }}>
-          🔄 Reiniciar aplicação
-        </button>
-        <button className="menu-item menu-item--danger" role="menuitem" onClick={() => { close(); invoke('shutdownApp') }}>
-          ⏻ Encerrar aplicação
+        <button {...nav('ports')} onClick={() => go('ports')}>🔌 Portas do sistema</button>
+        <button {...nav('project_ports')} onClick={() => go('project_ports')}>📋 Portas dos projetos</button>
+        <button {...nav('file_download')} onClick={() => go('file_download')}>📥 Baixar arquivo do PC</button>
+        <button {...nav('image_gen')} onClick={() => go('image_gen')}>🎨 Gerar Imagem (DALL-E)</button>
+        <button {...nav('settings')} onClick={() => go('settings')}>⚙️ Configurações</button>
+        <button className="menu-item" role="menuitem" onClick={() => dispatch({ type: 'SET_TABBAR_MODE' })}>
+          {tabBarMode === 'hidden'
+            ? '🗂️ Barra de abas: oculta (tocar: só no PC)'
+            : tabBarMode === 'mobile'
+              ? '🗂️ Barra de abas: só no PC (tocar: sempre)'
+              : '🗂️ Barra de abas: sempre (tocar: ocultar)'}
         </button>
         {/* Tema: só no mobile (no desktop já está na Sidebar). */}
         <button className="menu-item menu-item--mobile-only" role="menuitem" onClick={toggleTheme}>
@@ -172,6 +179,25 @@ export default function GlobalMenu() {
         {canInstall && (
           <button className="menu-item" role="menuitem" onClick={install}>📲 Instalar app</button>
         )}
+
+        {/* ── Aplicativo (ações destrutivas separadas por um divisor) ── */}
+        <div className="menu-section-title">Aplicativo</div>
+        {/* "Criar pasta" depende do contexto da tela de Projetos. */}
+        {screen === 'picker' && (
+          <button className="menu-item" role="menuitem" onClick={() => { close(); invoke('createFolder') }}>
+            📁 Criar nova pasta
+          </button>
+        )}
+        <button className="menu-item" role="menuitem" onClick={() => { close(); invoke('saveState') }}>
+          💾 Salvar estado agora
+        </button>
+        <div className="menu-divider" role="separator" />
+        <button className="menu-item menu-item--warn" role="menuitem" onClick={() => { close(); invoke('restartApp') }}>
+          🔄 Reiniciar aplicação
+        </button>
+        <button className="menu-item menu-item--danger" role="menuitem" onClick={() => { close(); invoke('shutdownApp') }}>
+          ⏻ Encerrar aplicação
+        </button>
 
         {/* ── Conta ───────────────────────────────────────────── */}
         {dbEnabled && user && (

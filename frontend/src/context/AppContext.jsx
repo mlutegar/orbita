@@ -83,6 +83,19 @@ function initSidebarCollapsed() {
   try { return localStorage.getItem('sidebarCollapsed') === '1' } catch { return false }
 }
 
+function initTabBarMode() {
+  // 'hidden' (sempre oculta) | 'mobile' (oculta só no celular) | 'shown' (sempre visível)
+  // Default: 'hidden' — troca de aba pelo sidebar.
+  try {
+    const v = localStorage.getItem('tabBarMode')
+    if (v === 'hidden' || v === 'mobile' || v === 'shown') return v
+    // Migração do flag antigo booleano.
+    const old = localStorage.getItem('hideTabBar')
+    if (old === '0') return 'shown'
+    return 'hidden'
+  } catch { return 'hidden' }
+}
+
 function initSidebarWidth() {
   try {
     const v = Number(localStorage.getItem('sidebarWidth'))
@@ -103,7 +116,8 @@ export const getPathFromKey = key => (key || '').split('::')[0]
 const initialState = {
   screen: 'picker',
   tabs: {},
-  recentlyClosed: initRecentlyClosed(),  // [{ key, name, path }, ...] — últimas abas fechadas (max 5)
+  recentlyClosed: initRecentlyClosed(),  // [{ key, name, path }, ...] — legado (local); a fonte da verdade agora é closedTabs
+  closedTabs: [],  // P08: abas fechadas recuperáveis (do servidor; últimas 50) — [{ key, name, project_name, path, group_*, model, closed_at, ... }]
   tabOrder: initTabOrder(),
   activeKey: initActiveKey(),
   openingNew: false,
@@ -132,6 +146,8 @@ const initialState = {
   contexts: { global: [], projects: {}, sessions: {} },  // contextos fixos injetados antes de cada mensagem
   sseDisconnected: false,
   focusMode: false,  // oculta TabBar para leitura sem distração
+  tabBarMode: initTabBarMode(),  // 'hidden' | 'mobile' | 'shown' — exibição da barra de abas de cima
+  tabBarHintSeen: (() => { try { return localStorage.getItem('tabBarHintSeen') === '1' } catch { return true } })(),
   tabDrafts: {},   // key -> bool: aba tem rascunho não enviado
   tabServerDrafts: {},   // key -> string: rascunho sincronizado do servidor (entre dispositivos)
   backend: 'claude',
@@ -219,6 +235,20 @@ function _reducer(state, action) {
     case 'TOGGLE_FOCUS_MODE':
       return { ...state, focusMode: !state.focusMode }
 
+    case 'SET_TABBAR_MODE': {
+      const order = ['hidden', 'mobile', 'shown']
+      const tabBarMode = action.mode && order.includes(action.mode)
+        ? action.mode
+        : order[(order.indexOf(state.tabBarMode) + 1) % order.length]  // cicla se não vier modo
+      try { localStorage.setItem('tabBarMode', tabBarMode) } catch {}
+      return { ...state, tabBarMode }
+    }
+
+    case 'TABBAR_HINT_SEEN': {
+      try { localStorage.setItem('tabBarHintSeen', '1') } catch {}
+      return { ...state, tabBarHintSeen: true }
+    }
+
     case 'SET_OPENING_NEW':
       // Ao cancelar abertura de nova aba, limpa o grupo pendente para não
       // associar acidentalmente a próxima aba aberta por outro motivo.
@@ -249,6 +279,9 @@ function _reducer(state, action) {
       const tagSuggest = state.tagSuggest?.key === action.key ? null : state.tagSuggest
       return { ...state, tabs, tabOrder, tabGroupAssign, recentlyClosed, portSuggestions, tagSuggest }
     }
+
+    case 'SET_CLOSED_TABS':
+      return { ...state, closedTabs: Array.isArray(action.items) ? action.items : [] }
 
     case 'CLEAR_RECENTLY_CLOSED':
       return { ...state, recentlyClosed: (state.recentlyClosed || []).filter(r => r.key !== action.key) }
@@ -341,6 +374,18 @@ function _reducer(state, action) {
 
     case 'CLEAR_STAGED_FILES':
       return { ...state, stagedFiles: [] }
+
+    case 'HISTORY_PREPEND': {
+      // Antepõe itens antigos (carregados via /api/history) sem duplicar (por id/seq). (BUG 1)
+      const tab = state.tabs[action.key]
+      if (!tab) return state
+      const existing = tab.items || []
+      const seen = new Set(existing.map(i => i.id || (i.type + '|' + i.ts + '|' + (i.seq ?? ''))))
+      const fresh = (action.items || []).filter(i => !seen.has(i.id || (i.type + '|' + i.ts + '|' + (i.seq ?? ''))))
+      return { ...state, tabs: { ...state.tabs, [action.key]: {
+        ...tab, items: [...fresh, ...existing], historyHasMore: !!action.hasMore,
+      } } }
+    }
 
     case 'SET_PREFILL':
       return { ...state, prefillInput: action.text }
@@ -521,7 +566,7 @@ function _reducer(state, action) {
           ? { ...t.pipeline, _source: 'server', _restored: true }
           : null
         const restoredPipeline = localPipeline.active ? localPipeline : (serverPipeline || localPipeline)
-        newTabs[t.key] = { ...newTabs[t.key], path: t.path, name: t.name, items: t.items || [], busy: !!t.busy, weburl: t.weburl || null, ports: t.ports || [], planOn: !!t.plan, pipeline: restoredPipeline, model: resolvedModel, backend: resolvedBackend, terms: { ...(newTabs[t.key].terms || {}), main: { lines: t.term || (newTabs[t.key].terms?.main?.lines) || [], running: !!t.term_running } }, termRunning: !!t.term_running }
+        newTabs[t.key] = { ...newTabs[t.key], path: t.path, name: t.name, items: t.items || [], busy: !!t.busy, weburl: t.weburl || null, ports: t.ports || [], planOn: !!t.plan, pipeline: restoredPipeline, model: resolvedModel, actualModel: t.claude_actual_model || null, actualModelConfirmed: !!t.claude_actual_confirmed, backend: resolvedBackend, queue: Array.isArray(t.queue) ? t.queue : (newTabs[t.key].queue || []), queueVersion: t.queue_version || 0, firstUser: t.first_user || null, historyHasMore: !!t.history_has_more, terms: { ...(newTabs[t.key].terms || {}), main: { lines: t.term || (newTabs[t.key].terms?.main?.lines) || [], running: !!t.term_running } }, termRunning: !!t.term_running }
         incoming[t.key] = true
       })
 
@@ -653,6 +698,12 @@ function _reducer(state, action) {
 
     case 'SET_GEMINI_MODEL':
       return { ...state, geminiModel: action.model }
+
+    case 'SET_TAB_MODEL': {
+      const tb = state.tabs[action.key]
+      if (!tb) return state
+      return { ...state, tabs: { ...state.tabs, [action.key]: { ...tb, model: action.model } } }
+    }
 
     case 'SET_PIPELINE_PENDING':
       return { ...state, pipelinePending: action.value }
@@ -811,6 +862,23 @@ function _reducer(state, action) {
       }
       if (m.type === 'usage') return { ...state, usageData: { ...state.usageData, ...m } }
       if (m.type === 'model_changed') return { ...state, geminiModel: m.model }
+      if (m.type === 'tab_model_changed') {
+        const tab = state.tabs[m.key]
+        if (!tab) return state
+        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, model: m.model } } }
+      }
+      if (m.type === 'queue') {
+        // Fila sincronizada entre dispositivos (BUG 2)
+        const tab = state.tabs[m.key]
+        if (!tab) return state
+        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, queue: Array.isArray(m.queue) ? m.queue : [], queueVersion: m.version || 0 } } }
+      }
+      if (m.type === 'tab_actual_model') {
+        // Modelo REAL reportado pela sessão (evento init/result do SDK).
+        const tab = state.tabs[m.key]
+        if (!tab) return state
+        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, actualModel: m.model, actualModelConfirmed: m.confirmed !== undefined ? !!m.confirmed : true } } }
+      }
       if (m.type === 'provider_changed') {
         const tab = state.tabs[m.key]
         if (!tab) return state
@@ -977,7 +1045,7 @@ function _reducer(state, action) {
           const restoredAgents = Object.fromEntries(
             Object.entries(loadAgents).map(([id, a]) => [id, { label: a.label, status: a.status, items: [], tool_count: a.tool_count, file_count: a.file_count, error: a.error }])
           )
-          const updated = { ...existingTab, path: m.path || existingTab.path, name: m.name || existingTab.name, items: loadItems, busy: !!m.busy, weburl: m.weburl || null, ports: m.ports || existingTab.ports || [], planOn, backend: m.backend || existingTab.backend || state.backend || 'claude', model: m.model || existingTab.model, sessionFiles: [], currentTool: null, projectQuickPrompts: m.project_quick_prompts || [], pipeline, firstMessage: m.first_message || existingTab.firstMessage || null, terms: { ...(existingTab.terms || {}), main: { lines: m.term || existingTab.terms?.main?.lines || [], running: m.term_running !== undefined ? !!m.term_running : !!(existingTab.terms?.main?.running) } }, termRunning: m.term_running !== undefined ? !!m.term_running : (existingTab.termRunning || false), agents: Object.keys(restoredAgents).length > 0 ? restoredAgents : (existingTab.agents || {}) }
+          const updated = { ...existingTab, path: m.path || existingTab.path, name: m.name || existingTab.name, items: loadItems, busy: !!m.busy, weburl: m.weburl || null, ports: m.ports || existingTab.ports || [], planOn, backend: m.backend || existingTab.backend || state.backend || 'claude', model: m.model || existingTab.model, actualModel: m.claude_actual_model || existingTab.actualModel || null, actualModelConfirmed: m.claude_actual_confirmed !== undefined ? !!m.claude_actual_confirmed : (existingTab.actualModelConfirmed || false), sessionFiles: [], currentTool: null, projectQuickPrompts: m.project_quick_prompts || [], pipeline, firstMessage: m.first_message || existingTab.firstMessage || null, queue: Array.isArray(m.queue) ? m.queue : (existingTab.queue || []), firstUser: m.first_user || existingTab.firstUser || null, historyHasMore: m.history_has_more !== undefined ? !!m.history_has_more : (existingTab.historyHasMore || false), terms: { ...(existingTab.terms || {}), main: { lines: m.term || existingTab.terms?.main?.lines || [], running: m.term_running !== undefined ? !!m.term_running : !!(existingTab.terms?.main?.running) } }, termRunning: m.term_running !== undefined ? !!m.term_running : (existingTab.termRunning || false), agents: Object.keys(restoredAgents).length > 0 ? restoredAgents : (existingTab.agents || {}) }
           newTabs[key] = updated
           let activeKey = state.activeKey
           let screen = state.screen
@@ -1014,7 +1082,14 @@ function _reducer(state, action) {
           if (state.activeKey === key) {
             activeKey = null
             if (tabOrder2.length) {
-              activeKey = tabOrder2[0]
+              // Preferir a aba mais recente do MESMO grupo da aba fechada;
+              // senão, a mais recente "Sem grupo"; senão, a mais recente qualquer.
+              const closedGroup = (state.tabGroupAssign || {})[key] || null
+              const recentFirst = [...tabOrder2].reverse()
+              activeKey =
+                recentFirst.find(k => (tabGroupAssign2[k] || null) === closedGroup) ||
+                recentFirst.find(k => !tabGroupAssign2[k]) ||
+                recentFirst[0]
               const tb0 = tabs2[activeKey]
               if (tb0) tabs2[activeKey] = { ...tb0, unread: false }
               screen = 'chat'
@@ -1052,7 +1127,8 @@ function _reducer(state, action) {
             const parts = []
             if (toolItems.length > 0) parts.push(`${toolItems.length} op.`)
             if (files.length > 0) parts.push(`📄 ${files.slice(0, 3).join(', ')}${files.length > 3 ? ` +${files.length - 3}` : ''}`)
-            if (m.cost) parts.push('$' + Number(m.cost).toFixed(4))
+            // '~' marca custo ESTIMADO (SDK não retornou total_cost_usd). (#2)
+            if (m.cost) parts.push((m.cost_estimated ? '~$' : '$') + Number(m.cost).toFixed(4))
             const summaryText = parts.length > 0 ? `🏁 ${parts.join(' · ')}` : null
             if (summaryText) items = [...items, { type: MSG_TYPE.SYS, text: summaryText }]
           }
@@ -1061,7 +1137,8 @@ function _reducer(state, action) {
           if (!m.busy && pipeline.active && pipeline.stage !== 'finalizado' && !pipeline.awaitingAdvance) {
             pipeline = { ...pipeline, awaitingAdvance: true }
           }
-          const updated = { ...existingTab, busy: !!m.busy, items, currentTool: m.busy ? existingTab.currentTool : null, pipeline }
+          const costEstimated = !m.busy ? (m.cost_estimated !== undefined ? !!m.cost_estimated : existingTab.costEstimated) : existingTab.costEstimated
+          const updated = { ...existingTab, busy: !!m.busy, items, currentTool: m.busy ? existingTab.currentTool : null, pipeline, costEstimated }
           newTabs[key] = updated
           return { ...newState, tabs: newTabs }
         }
@@ -1128,6 +1205,22 @@ function _reducer(state, action) {
             file_count: m.file_count ?? prevAgent.file_count,
           }}
           newTabs[key] = { ...existingTab, agents }
+          return { ...newState, tabs: newTabs }
+        }
+
+        case 'files_written': {
+          // Arquivos escritos via Bash (>, tee, -o...) — adiciona ao painel da
+          // sessão sem criar uma linha no chat.
+          let sessionFiles = existingTab.sessionFiles || []
+          for (const raw of (m.paths || [])) {
+            const norm = String(raw).replace(/\\/g, '/')
+            const fileName = norm.split('/').pop()
+            const isPlan = /\/\.claude\/plans\//i.test(norm)
+            if (!sessionFiles.some(f => f.path === norm)) {
+              sessionFiles = [...sessionFiles, { name: fileName, path: norm, tool: 'Bash', isPlan }]
+            }
+          }
+          newTabs[key] = { ...existingTab, sessionFiles }
           return { ...newState, tabs: newTabs }
         }
 

@@ -1,10 +1,14 @@
-import React, { useRef, useEffect, useState } from 'react'
+import React, { useRef, useEffect, useLayoutEffect, useState } from 'react'
 import { useApp } from '../context/AppContext'
 import useNav from '../hooks/useNav'
 import useTabActions from '../hooks/useTabActions'
 import { withShortcut } from '../hooks/shortcuts'
-import { MessageSquare, LayoutGrid, Plus, Terminal, Factory, Settings, Sun, Moon, Menu, Search, X, ChevronDown, ChevronRight, GripVertical, Pencil, Trash2, CheckSquare, Square, AlignLeft, User, Bot } from 'lucide-react'
+import { MessageSquare, LayoutGrid, Plus, Terminal, Factory, Settings, Sun, Moon, Menu, Search, X, ChevronDown, ChevronRight, ChevronLeft, GripVertical, Pencil, Trash2, CheckSquare, Square, AlignLeft, User, Bot, MoreHorizontal, PanelLeft } from 'lucide-react'
 import { formatCost, api } from '../api'
+import useMediaQuery from '../hooks/useMediaQuery'
+import useAutoHideScrollbar from '../hooks/useAutoHideScrollbar'
+import { haptic } from '../utils/haptics'
+import ClosedTabsSection from './ClosedTabsSection'
 
 /**
  * Sidebar vertical — desktop (≥900px) sempre visível (colapsável),
@@ -22,6 +26,7 @@ export default function Sidebar() {
   const activePipelineCount = Object.values(tabs || {}).filter(t => t?.pipeline?.active).length
   const dragging = useRef(false)
   const sidebarRef = useRef(null)
+  const listScrollRef = useAutoHideScrollbar()   // auto-hide da scrollbar da lista
 
   // ── Busca e criação de grupo ───────────────────────────────────────────
   const [search, setSearch] = useState('')
@@ -30,6 +35,12 @@ export default function Sidebar() {
   const [creatingGroup, setCreatingGroup] = useState(false)
   const [newGroupName, setNewGroupName] = useState('')
   const newGroupInputRef = useRef(null)
+
+  // ── Rail (sidebar colapsada) ───────────────────────────────────────────
+  const [railGroupPopover, setRailGroupPopover] = useState(null) // { gid, rect }
+  const [railSearchOpen, setRailSearchOpen] = useState(null)     // { rect } | null
+  const [railSearchTerm, setRailSearchTerm] = useState('')
+  const railSearchInputRef = useRef(null)
 
   // ── Renomear grupo inline ──────────────────────────────────────────────
   const [renamingGroupId, setRenamingGroupId] = useState(null)
@@ -162,11 +173,11 @@ export default function Sidebar() {
     const keys = [...selected]
     cancelSelectMode()
     for (const key of keys) {
-      await closeTab(key)
+      await closeTab(key, { silent: true })
     }
     dispatch({
       type: 'SET_FLASH',
-      flash: { text: `${count} aba${count > 1 ? 's' : ''} apagada${count > 1 ? 's' : ''}`, duration: 3000 },
+      flash: { text: `${count} aba${count > 1 ? 's' : ''} fechada${count > 1 ? 's' : ''} — reabra em "Fechadas recentemente"`, duration: 5000 },
     })
   }
 
@@ -187,37 +198,111 @@ export default function Sidebar() {
   const [hoveredTabKey, setHoveredTabKey] = useState(null)
 
   // ── Menu de contexto (botão direito / long press nas abas) ─────────────
+  // mobile (<768px): bottom sheet ; desktop: popover com detecção de colisão
+  const isPhone = useMediaQuery('(max-width: 767px)')
   const [ctxMenu, setCtxMenu] = useState(null) // { x, y, key }
+  const [ctxGroup, setCtxGroup] = useState(null) // menu de contexto de GRUPO { x, y, gid }
+  const [sheetView, setSheetView] = useState('main') // 'main' | 'groups' | 'confirmClose' | 'newgroup'
+  const [pressedKey, setPressedKey] = useState(null) // feedback visual durante long press
+  const [sheetDragY, setSheetDragY] = useState(0) // arrasto elástico do bottom-sheet
+  const sheetDragStart = useRef(null)
   const longPressTimer = useRef(null)
   const longPressActive = useRef(false)
+  const longPressStart = useRef(null) // { x, y } posição inicial do toque
   const ctxMenuOpenedAt = useRef(0) // timestamp para ignorar eventos imediatos após abrir
 
   const openCtxMenu = (e, key) => {
     e.preventDefault()
     e.stopPropagation()
     ctxMenuOpenedAt.current = Date.now()
+    setSheetView('main')
     setCtxMenu({ x: e.clientX, y: e.clientY, key })
+  }
+
+  // Abre o menu a partir de um elemento (botão "⋯"), ancorando no retângulo dele
+  const openCtxMenuFromEl = (el, key) => {
+    const r = el?.getBoundingClientRect?.()
+    ctxMenuOpenedAt.current = Date.now()
+    setSheetView('main')
+    setCtxMenu({ x: r ? r.right : 0, y: r ? r.bottom : 0, key })
   }
 
   const startLongPress = (key, touchX, touchY) => {
     longPressActive.current = false
+    longPressStart.current = { x: touchX, y: touchY }
+    setPressedKey(key)
     longPressTimer.current = setTimeout(() => {
       longPressActive.current = true
-      if (navigator.vibrate) navigator.vibrate(30)
+      haptic(10)
       ctxMenuOpenedAt.current = Date.now()
+      setPressedKey(null)
+      setSheetView('main')
       setCtxMenu({ x: touchX, y: touchY, key })
-    }, 500)
+    }, 450)
   }
 
   const cancelLongPress = () => {
     clearTimeout(longPressTimer.current)
     longPressTimer.current = null
+    longPressStart.current = null
+    setPressedKey(null)
+  }
+
+  // Cancela o long press só se o dedo mover mais de ~10px (não conflita com scroll)
+  const maybeCancelLongPress = (touchX, touchY) => {
+    const s = longPressStart.current
+    if (!s) return
+    if (Math.abs(touchX - s.x) > 10 || Math.abs(touchY - s.y) > 10) cancelLongPress()
   }
 
   // Fecha o menu — mas ignora eventos que chegam nos 400ms após abrir (touch sintético)
   const closeCtxMenu = () => {
     if (Date.now() - ctxMenuOpenedAt.current < 400) return
     setCtxMenu(null)
+    setCtxGroup(null)
+    setSheetView('main')
+  }
+
+  // Fecha o sheet imediatamente (overlay / swipe / escolha de ação), resetando estado
+  const hardCloseSheet = () => {
+    setCtxMenu(null)
+    setCtxGroup(null)
+    setSheetView('main')
+    setSheetDragY(0)
+  }
+
+  // ── Menu de contexto de GRUPO (long press / ⋯ no cabeçalho do grupo) ────
+  const openCtxGroupFromEl = (el, gid) => {
+    const r = el?.getBoundingClientRect?.()
+    ctxMenuOpenedAt.current = Date.now()
+    setSheetView('main')
+    setCtxGroup({ x: r ? r.right : 0, y: r ? r.bottom : 0, gid })
+  }
+  const startLongPressGroup = (gid, touchX, touchY) => {
+    longPressActive.current = false
+    longPressStart.current = { x: touchX, y: touchY }
+    longPressTimer.current = setTimeout(() => {
+      longPressActive.current = true
+      haptic(10)
+      ctxMenuOpenedAt.current = Date.now()
+      setSheetView('main')
+      setCtxGroup({ x: touchX, y: touchY, gid })
+    }, 450)
+  }
+
+  // ── Arrasto elástico do bottom-sheet (handle segue o dedo) ─────────────
+  const sheetDrag = {
+    onTouchStart(e) { sheetDragStart.current = e.touches[0].clientY; setSheetDragY(0) },
+    onTouchMove(e) {
+      if (sheetDragStart.current == null) return
+      const dy = e.touches[0].clientY - sheetDragStart.current
+      setSheetDragY(Math.max(0, dy))
+    },
+    onTouchEnd() {
+      if (sheetDragStart.current != null && sheetDragY > 100) { hardCloseSheet(); return }
+      sheetDragStart.current = null
+      setSheetDragY(0)
+    },
   }
 
   // ── Renomear aba inline ────────────────────────────────────────────────
@@ -240,15 +325,82 @@ export default function Sidebar() {
   }
 
   useEffect(() => {
-    if (!ctxMenu) return
+    if (!ctxMenu && !ctxGroup) return
     const close = () => closeCtxMenu()
+    const onKey = e => { if (e.key === 'Escape') close() }
     window.addEventListener('mousedown', close)
-    window.addEventListener('keydown', e => { if (e.key === 'Escape') close() })
+    window.addEventListener('keydown', onKey)
     return () => {
       window.removeEventListener('mousedown', close)
-      window.removeEventListener('keydown', close)
+      window.removeEventListener('keydown', onKey)
     }
-  }, [ctxMenu])
+  }, [ctxMenu, ctxGroup]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Popover desktop: detecção de colisão (flip + shift + size) ──────────
+  // Equivalente a Floating UI flip+shift+size, sem dependência externa.
+  function computeCollision(anchor, el) {
+    const M = 8 // margem da viewport
+    const vw = window.innerWidth, vh = window.innerHeight
+    const rect = el.getBoundingClientRect()
+    const w = rect.width, h = rect.height
+    // Horizontal: abre à direita; se não couber, alinha à esquerda do ponto
+    let left = anchor.x
+    if (left + w > vw - M) left = anchor.x - w
+    left = Math.max(M, Math.min(left, vw - w - M))
+    // Vertical: abre abaixo; se não couber (e houver mais espaço acima), abre acima
+    const below = vh - anchor.y
+    const above = anchor.y
+    let top, maxHeight
+    if (h <= below - M || below >= above) {
+      top = anchor.y
+      maxHeight = vh - top - M
+    } else {
+      maxHeight = above - M
+      top = Math.max(M, anchor.y - Math.min(h, maxHeight))
+    }
+    top = Math.max(M, Math.min(top, vh - M - Math.min(h, maxHeight)))
+    return { left, top, maxHeight }
+  }
+
+  // Popover de ABA
+  const ctxPopRef = useRef(null)
+  const [popPos, setPopPos] = useState(null)
+  useLayoutEffect(() => {
+    if (!ctxMenu || isPhone) { setPopPos(null); return }
+    const recalc = () => { if (ctxPopRef.current) setPopPos(computeCollision(ctxMenu, ctxPopRef.current)) }
+    recalc()
+    window.addEventListener('resize', recalc)
+    return () => window.removeEventListener('resize', recalc)
+  }, [ctxMenu, isPhone])
+
+  // Popover de GRUPO
+  const ctxGroupPopRef = useRef(null)
+  const [groupPopPos, setGroupPopPos] = useState(null)
+  useLayoutEffect(() => {
+    if (!ctxGroup || isPhone) { setGroupPopPos(null); return }
+    const recalc = () => { if (ctxGroupPopRef.current) setGroupPopPos(computeCollision(ctxGroup, ctxGroupPopRef.current)) }
+    recalc()
+    window.addEventListener('resize', recalc)
+    return () => window.removeEventListener('resize', recalc)
+  }, [ctxGroup, isPhone])
+
+  // Foco no bottom-sheet ao abrir (acessibilidade / focus trap básico)
+  const sheetRef = useRef(null)
+  useEffect(() => {
+    if (isPhone && (ctxMenu || ctxGroup)) {
+      const t = setTimeout(() => sheetRef.current?.focus(), 40)
+      return () => clearTimeout(t)
+    }
+  }, [isPhone, ctxMenu, ctxGroup, sheetView])
+  // Mantém o foco dentro do sheet (Tab circula entre os botões)
+  const trapSheetTab = (e) => {
+    if (e.key !== 'Tab' || !sheetRef.current) return
+    const f = sheetRef.current.querySelectorAll('button, input, [tabindex]:not([tabindex="-1"])')
+    if (!f.length) return
+    const first = f[0], last = f[f.length - 1]
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus() }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus() }
+  }
 
   // ── Misc ───────────────────────────────────────────────────────────────
   const collapsed = sidebarCollapsed
@@ -274,6 +426,30 @@ export default function Sidebar() {
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
   }, [selectMode]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Fecha popovers do rail com Esc / clique fora
+  useEffect(() => {
+    if (!railGroupPopover && !railSearchOpen) return
+    function closeAll() { setRailGroupPopover(null); setRailSearchOpen(null) }
+    function onKey(e) { if (e.key === 'Escape') closeAll() }
+    function onDown(e) {
+      if (e.target.closest?.('[data-rail-popover]') || e.target.closest?.('[data-rail-btn]')) return
+      closeAll()
+    }
+    window.addEventListener('keydown', onKey)
+    window.addEventListener('mousedown', onDown)
+    return () => { window.removeEventListener('keydown', onKey); window.removeEventListener('mousedown', onDown) }
+  }, [railGroupPopover, railSearchOpen])
+
+  useEffect(() => {
+    if (railSearchOpen) setTimeout(() => railSearchInputRef.current?.focus(), 30)
+    else setRailSearchTerm('')
+  }, [railSearchOpen])
+
+  // Fecha popovers do rail ao expandir a sidebar
+  useEffect(() => {
+    if (!collapsed) { setRailGroupPopover(null); setRailSearchOpen(null) }
+  }, [collapsed])
 
   // ── Resize por arraste da borda direita (desktop) ──────────────────────
   function onDragStart(e) {
@@ -391,11 +567,19 @@ export default function Sidebar() {
             longPressActive.current = false
           }
         }}
-        onTouchMove={() => cancelLongPress()}
+        onTouchMove={e => {
+          const t = e.touches[0]
+          maybeCancelLongPress(t.clientX, t.clientY)
+        }}
         style={{
           position: 'relative',
           opacity: isDragging ? 0.4 : 1,
-          transition: 'opacity 0.15s',
+          transition: 'opacity 0.15s, transform 0.12s',
+          transform: pressedKey === key ? 'scale(0.98)' : 'none',
+          userSelect: 'none',
+          WebkitUserSelect: 'none',
+          WebkitTouchCallout: 'none',
+          touchAction: 'pan-y',
         }}
       >
         {/* Indicador de drop */}
@@ -467,6 +651,22 @@ export default function Sidebar() {
           {cost > 0 && (
             <span style={{ fontSize: 10, color: 'rgb(82 82 91)', flexShrink: 0 }}>{formatCost(cost)}</span>
           )}
+          {/* Botão "⋯" — alternativa ao long press (sempre no phone, no hover no desktop) */}
+          {!selectMode && renamingTabKey !== key && (isPhone || isHov) && (
+            <button
+              onClick={e => { e.stopPropagation(); openCtxMenuFromEl(e.currentTarget, key) }}
+              onContextMenu={e => { e.preventDefault(); e.stopPropagation() }}
+              title="Opções da aba"
+              style={{
+                background: 'none', border: 'none', cursor: 'pointer',
+                color: 'rgb(113 113 122)', padding: '2px 2px', borderRadius: 4,
+                display: 'flex', alignItems: 'center', flexShrink: 0,
+              }}
+              className="hover:text-zinc-200"
+            >
+              <MoreHorizontal size={14} />
+            </button>
+          )}
         </div>
       </div>
     )
@@ -477,78 +677,103 @@ export default function Sidebar() {
   const ctxTab = ctxTabKey ? tabs[ctxTabKey] : null
   const ctxCurrentGroup = ctxTabKey ? tabGroupAssign[ctxTabKey] : null
   const hasGroups = tabGroupOrder.some(gid => tabGroups[gid])
+  const ctxGroupList = tabGroupOrder.filter(gid => tabGroups[gid])
 
-  const ctxMenuEl = ctxMenu && ctxTab && (
-    <div
-      onMouseDown={e => e.stopPropagation()}
-      style={{
-        position: 'fixed', zIndex: 9999,
-        left: Math.min(ctxMenu.x, window.innerWidth - 200),
-        top: Math.min(ctxMenu.y, window.innerHeight - 250),
-        width: 190,
-        background: 'rgb(24 24 27)',
-        border: '1px solid rgb(63 63 70)',
-        borderRadius: 8,
-        padding: '4px 0',
-        boxShadow: '0 8px 24px rgba(0,0,0,0.5)',
-        fontSize: 12,
-      }}
-    >
-      {/* Nome da aba */}
+  // Menu de contexto de GRUPO
+  const ctxGroupId = ctxGroup?.gid
+  const ctxGroupData = ctxGroupId ? tabGroups[ctxGroupId] : null
+
+  // ── Ações de ABA (lógica inalterada) ──────────────────────────────────
+  const actAssignGroup = (gid, isCurrent) => {
+    dispatch({ type: 'GROUP_ASSIGN_TAB', tabKey: ctxTabKey, groupId: isCurrent ? null : gid })
+    closeCtxMenu()
+  }
+  const actRemoveFromGroup = () => {
+    const prevGroupId = ctxCurrentGroup
+    dispatch({ type: 'GROUP_ASSIGN_TAB', tabKey: ctxTabKey, groupId: null })
+    dispatch({
+      type: 'SET_FLASH',
+      flash: {
+        text: 'Aba removida do grupo', duration: 4000,
+        action: { label: 'Desfazer', fn: () => dispatch({ type: 'GROUP_ASSIGN_TAB', tabKey: ctxTabKey, groupId: prevGroupId }) },
+      },
+    })
+    closeCtxMenu()
+  }
+  // Desktop: prompt() nativo ; Mobile: sub-tela com input inline (sem prompt)
+  const actCreateGroupPrompt = () => {
+    const name = prompt('Nome do novo grupo:')
+    if (!name?.trim()) return
+    const groupId = 'grp_' + Math.random().toString(36).slice(2, 8)
+    dispatch({ type: 'GROUP_CREATE', groupId, name: name.trim(), tabKey: ctxTabKey })
+    closeCtxMenu()
+  }
+  const submitNewGroup = () => {
+    const name = newGroupName.trim() || 'Novo grupo'
+    const groupId = 'grp_' + Math.random().toString(36).slice(2, 8)
+    dispatch({ type: 'GROUP_CREATE', groupId, name, tabKey: ctxTabKey })
+    setNewGroupName('')
+    hardCloseSheet()
+  }
+  const actDuplicate = () => { duplicateTab(ctxTabKey); closeCtxMenu(); closeMobile() }
+  const actRename = (e) => { startTabRename(ctxTabKey, e) } // startTabRename já fecha o menu
+  // Fecha aba: no mobile mostra confirmação dentro do sheet quando há histórico/ocupada
+  const actCloseTab = () => {
+    const needConfirm = !!ctxTab?.busy   // fechar não perde mais nada; só confirma se ocupada
+    if (isPhone && needConfirm) { setSheetView('confirmClose'); return }
+    closeTab(ctxTabKey); closeCtxMenu()
+  }
+  const actCloseConfirmed = () => { closeTab(ctxTabKey, { skipConfirm: true }); hardCloseSheet() }
+
+  // ── Ações de GRUPO ────────────────────────────────────────────────────
+  const actGroupNewTab = () => { dispatch({ type: 'SET_PENDING_NEW_GROUP', groupId: ctxGroupId }); newTab(); closeCtxMenu(); closeMobile() }
+  const actGroupRename = () => { const g = ctxGroupData; closeCtxMenu(); if (g) startRename(ctxGroupId, g.name) }
+  const actGroupDelete = () => {
+    const g = ctxGroupData
+    if (g && window.confirm(`Excluir grupo "${g.name}"?`)) dispatch({ type: 'GROUP_DELETE', groupId: ctxGroupId })
+    closeCtxMenu()
+  }
+
+  // ── Popover desktop (flip/shift/size) ─────────────────────────────────
+  const menuBtnStyle = (color = 'rgb(161 161 170)') => ({
+    display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '6px 12px',
+    background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', color, fontSize: 12,
+  })
+  const popChrome = (pos, ref) => ({
+    ref,
+    className: 'sb-scroll',
+    onMouseDown: e => e.stopPropagation(),
+    role: 'menu',
+    style: {
+      position: 'fixed', zIndex: 9999,
+      left: (pos?.left ?? 0), top: (pos?.top ?? 0),
+      width: 200, maxHeight: pos?.maxHeight, overflowY: 'auto',
+      visibility: pos ? 'visible' : 'hidden',
+      background: 'rgb(24 24 27)', border: '1px solid rgb(63 63 70)', borderRadius: 8,
+      padding: '4px 0', boxShadow: '0 8px 24px rgba(0,0,0,0.5)', fontSize: 12,
+    },
+  })
+  const desktopPopover = ctxMenu && ctxTab && !isPhone && (
+    <div {...popChrome(popPos, ctxPopRef)} aria-label={`Opções da aba ${ctxTab.name}`}>
       <div style={{ padding: '5px 12px 6px', color: 'rgb(82 82 91)', fontSize: 11, borderBottom: '1px solid rgb(39 39 42)', marginBottom: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
         {ctxTab.name}
       </div>
-
-      {/* Mover para grupo */}
       {hasGroups && (
         <>
           <div style={{ padding: '3px 12px 2px', fontSize: 10, color: 'rgb(63 63 70)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Mover para grupo</div>
-          {tabGroupOrder.filter(gid => tabGroups[gid]).map(gid => {
+          {ctxGroupList.map(gid => {
             const g = tabGroups[gid]
             const isCurrent = ctxCurrentGroup === gid
             return (
-              <button
-                key={gid}
-                onClick={() => {
-                  dispatch({ type: 'GROUP_ASSIGN_TAB', tabKey: ctxTabKey, groupId: isCurrent ? null : gid })
-                  closeCtxMenu()
-                }}
-                style={{
-                  display: 'flex', alignItems: 'center', gap: 8,
-                  width: '100%', padding: '6px 12px', background: 'none', border: 'none',
-                  cursor: 'pointer', textAlign: 'left', color: isCurrent ? 'rgb(228 228 231)' : 'rgb(161 161 170)',
-                  fontSize: 12,
-                }}
-                className="hover:bg-zinc-800"
-              >
+              <button key={gid} role="menuitem" onClick={() => actAssignGroup(gid, isCurrent)} style={menuBtnStyle(isCurrent ? 'rgb(228 228 231)' : 'rgb(161 161 170)')} className="hover:bg-zinc-800">
                 <span style={{ width: 8, height: 8, borderRadius: '50%', background: g.color, flexShrink: 0 }} />
                 <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.name}</span>
                 {isCurrent && <span style={{ fontSize: 10, color: 'rgb(82 82 91)' }}>✓ atual</span>}
               </button>
             )
           })}
-          {/* Remover do grupo */}
           {ctxCurrentGroup && (
-            <button
-              onClick={() => {
-                const prevGroupId = ctxCurrentGroup
-                dispatch({ type: 'GROUP_ASSIGN_TAB', tabKey: ctxTabKey, groupId: null })
-                dispatch({
-                  type: 'SET_FLASH',
-                  flash: {
-                    text: 'Aba removida do grupo',
-                    duration: 4000,
-                    action: {
-                      label: 'Desfazer',
-                      fn: () => dispatch({ type: 'GROUP_ASSIGN_TAB', tabKey: ctxTabKey, groupId: prevGroupId }),
-                    },
-                  },
-                })
-                closeCtxMenu()
-              }}
-              style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '6px 12px', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', color: 'rgb(161 161 170)', fontSize: 12 }}
-              className="hover:bg-zinc-800"
-            >
+            <button role="menuitem" onClick={actRemoveFromGroup} style={menuBtnStyle()} className="hover:bg-zinc-800">
               <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'rgb(63 63 70)', flexShrink: 0 }} />
               Remover do grupo
             </button>
@@ -556,56 +781,165 @@ export default function Sidebar() {
           <div style={{ height: 1, background: 'rgb(39 39 42)', margin: '3px 0' }} />
         </>
       )}
-
-      {/* Novo grupo com esta aba */}
-      <button
-        onClick={() => {
-          const name = prompt('Nome do novo grupo:')
-          if (!name?.trim()) return
-          const groupId = 'grp_' + Math.random().toString(36).slice(2, 8)
-          dispatch({ type: 'GROUP_CREATE', groupId, name: name.trim(), tabKey: ctxTabKey })
-          closeCtxMenu()
-        }}
-        style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '6px 12px', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', color: 'rgb(161 161 170)', fontSize: 12 }}
-        className="hover:bg-zinc-800"
-      >
-        <Plus size={12} />
-        Criar novo grupo
-      </button>
-
-      {/* Duplicar aba */}
-      <button
-        onClick={() => { duplicateTab(ctxTabKey); closeCtxMenu() }}
-        style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '6px 12px', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', color: 'rgb(161 161 170)', fontSize: 12 }}
-        className="hover:bg-zinc-800"
-      >
-        <Plus size={12} />
-        Duplicar aba
-      </button>
-
-      {/* Renomear aba */}
-      <button
-        onClick={e => startTabRename(ctxTabKey, e)}
-        style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '6px 12px', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', color: 'rgb(161 161 170)', fontSize: 12 }}
-        className="hover:bg-zinc-800"
-      >
-        <Pencil size={12} />
-        Renomear aba
-      </button>
-
+      <button role="menuitem" onClick={actCreateGroupPrompt} style={menuBtnStyle()} className="hover:bg-zinc-800"><Plus size={12} />Criar novo grupo</button>
+      <button role="menuitem" onClick={actDuplicate} style={menuBtnStyle()} className="hover:bg-zinc-800"><Plus size={12} />Duplicar aba</button>
+      <button role="menuitem" onClick={actRename} style={menuBtnStyle()} className="hover:bg-zinc-800"><Pencil size={12} />Renomear aba</button>
       <div style={{ height: 1, background: 'rgb(39 39 42)', margin: '3px 0' }} />
-
-      {/* Fechar aba */}
-      <button
-        onClick={() => { closeTab(ctxTabKey); closeCtxMenu() }}
-        style={{ display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '6px 12px', background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', color: 'rgb(248 113 113)', fontSize: 12 }}
-        className="hover:bg-zinc-800"
-      >
-        <X size={12} />
-        Fechar aba
-      </button>
+      <button role="menuitem" onClick={actCloseTab} style={menuBtnStyle('rgb(248 113 113)')} className="hover:bg-zinc-800"><X size={12} />Fechar aba</button>
     </div>
   )
+
+  const desktopGroupPopover = ctxGroup && ctxGroupData && !isPhone && (
+    <div {...popChrome(groupPopPos, ctxGroupPopRef)} aria-label={`Opções do grupo ${ctxGroupData.name}`}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 12px 6px', color: 'rgb(82 82 91)', fontSize: 11, borderBottom: '1px solid rgb(39 39 42)', marginBottom: 3 }}>
+        <span style={{ width: 8, height: 8, borderRadius: '50%', background: ctxGroupData.color, flexShrink: 0 }} />
+        <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ctxGroupData.name}</span>
+      </div>
+      <button role="menuitem" onClick={actGroupNewTab} style={menuBtnStyle()} className="hover:bg-zinc-800"><Plus size={12} />Nova aba no grupo</button>
+      <button role="menuitem" onClick={actGroupRename} style={menuBtnStyle()} className="hover:bg-zinc-800"><Pencil size={12} />Renomear grupo</button>
+      <div style={{ height: 1, background: 'rgb(39 39 42)', margin: '3px 0' }} />
+      <button role="menuitem" onClick={actGroupDelete} style={menuBtnStyle('rgb(248 113 113)')} className="hover:bg-zinc-800"><Trash2 size={12} />Excluir grupo</button>
+    </div>
+  )
+
+  // ── Bottom sheet mobile (<768px) ───────────────────────────────────────
+  const sheetAction = (icon, label, onClick, danger = false) => (
+    <button
+      onClick={onClick}
+      style={{
+        display: 'flex', alignItems: 'center', gap: 12, width: '100%',
+        padding: '15px 14px', margin: '4px 0', background: 'rgb(24 24 27)',
+        border: '1px solid rgb(39 39 42)', borderRadius: 12, textAlign: 'left',
+        color: danger ? 'rgb(248 113 113)' : 'rgb(228 228 231)', fontSize: 16, fontWeight: 500, cursor: 'pointer',
+      }}
+    >
+      {icon}
+      <span style={{ flex: 1 }}>{label}</span>
+    </button>
+  )
+  const sheetBackHeader = (title, onBack) => (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 4px 10px' }}>
+      <button onClick={onBack} style={{ display: 'flex', alignItems: 'center', gap: 4, background: 'none', border: 'none', color: 'rgb(161 161 170)', fontSize: 15, cursor: 'pointer', padding: '4px 6px' }}>
+        <ChevronLeft size={20} /> Voltar
+      </button>
+      <span style={{ flex: 1, textAlign: 'center', paddingRight: 48, color: 'rgb(228 228 231)', fontSize: 15, fontWeight: 600 }}>{title}</span>
+    </div>
+  )
+  // transform segue o dedo; transição suave no release
+  const sheetStyle = {
+    transform: sheetDragY ? `translateY(${sheetDragY}px)` : undefined,
+    transition: sheetDragStart.current != null ? 'none' : 'transform .2s ease',
+  }
+  const mobileSheetWrap = (label, children) => (
+    <div className="menu-overlay" onClick={hardCloseSheet}>
+      <div
+        ref={sheetRef}
+        tabIndex={-1}
+        role="dialog"
+        aria-modal="true"
+        aria-label={label}
+        className="menu-sheet"
+        style={sheetStyle}
+        onClick={e => e.stopPropagation()}
+        onMouseDown={e => e.stopPropagation()}
+        onKeyDown={trapSheetTab}
+      >
+        {/* Área de arrasto: só o handle+título fecham por swipe (não conflita com scroll) */}
+        <div {...sheetDrag} style={{ cursor: 'grab' }}>
+          <div className="menu-handle" />
+        </div>
+        <div className="sheet-view" key={sheetView}>
+          {children}
+        </div>
+      </div>
+    </div>
+  )
+
+  // Sheet de ABA
+  const mobileSheet = ctxMenu && ctxTab && isPhone && mobileSheetWrap(
+    `Opções da aba ${ctxTab.name}`,
+    sheetView === 'groups' ? (
+      <>
+        {sheetBackHeader('Mover para grupo', () => setSheetView('main'))}
+        {ctxGroupList.map(gid => {
+          const g = tabGroups[gid]
+          const isCurrent = ctxCurrentGroup === gid
+          return (
+            <button
+              key={gid}
+              onClick={() => actAssignGroup(gid, isCurrent)}
+              style={{
+                display: 'flex', alignItems: 'center', gap: 12, width: '100%', padding: '14px 14px', margin: '4px 0',
+                background: 'rgb(24 24 27)', border: `1px solid ${isCurrent ? 'rgb(63 63 70)' : 'rgb(39 39 42)'}`, borderRadius: 12,
+                textAlign: 'left', color: 'rgb(228 228 231)', fontSize: 15, cursor: 'pointer',
+              }}
+            >
+              <span style={{ width: 12, height: 12, borderRadius: '50%', background: g.color, flexShrink: 0 }} />
+              <span style={{ flex: 1, wordBreak: 'break-word' }}>{g.name}</span>
+              {isCurrent && <span style={{ fontSize: 12, color: 'rgb(82 82 91)' }}>✓ atual</span>}
+            </button>
+          )
+        })}
+        {ctxCurrentGroup && sheetAction(<X size={18} />, 'Remover do grupo', actRemoveFromGroup)}
+        {sheetAction(<Plus size={18} />, 'Criar novo grupo', () => setSheetView('newgroup'))}
+      </>
+    ) : sheetView === 'newgroup' ? (
+      <>
+        {sheetBackHeader('Novo grupo', () => setSheetView('groups'))}
+        <input
+          autoFocus
+          value={newGroupName}
+          onChange={e => setNewGroupName(e.target.value)}
+          placeholder="Nome do grupo…"
+          onKeyDown={e => { if (e.key === 'Enter') submitNewGroup() }}
+          style={{
+            width: '100%', padding: '14px', margin: '4px 0', borderRadius: 12, fontSize: 16,
+            background: 'rgb(24 24 27)', border: '1px solid rgb(63 63 70)', color: 'rgb(228 228 231)', outline: 'none', boxSizing: 'border-box',
+          }}
+        />
+        {sheetAction(<Plus size={18} />, 'Criar e mover para cá', submitNewGroup)}
+      </>
+    ) : sheetView === 'confirmClose' ? (
+      <>
+        {sheetBackHeader('Fechar aba?', () => setSheetView('main'))}
+        <div style={{ padding: '0 8px 12px', color: 'rgb(161 161 170)', fontSize: 14, lineHeight: 1.4 }}>
+          {ctxTab.busy ? 'Esta aba está ocupada (Claude trabalhando). ' : ''}
+          Fechar interrompe a tarefa. A conversa fica salva em &ldquo;Fechadas recentemente&rdquo;.
+        </div>
+        {sheetAction(<X size={18} />, 'Fechar aba', actCloseConfirmed, true)}
+        {sheetAction(<ChevronLeft size={18} />, 'Cancelar', () => setSheetView('main'))}
+      </>
+    ) : (
+      <>
+        {/* Nome completo da aba (sem truncar) */}
+        <div style={{ padding: '0 8px 10px', color: 'rgb(161 161 170)', fontSize: 14, fontWeight: 600, wordBreak: 'break-word', whiteSpace: 'normal', lineHeight: 1.35 }}>
+          {ctxTab.name}
+        </div>
+        {sheetAction(<Pencil size={18} />, 'Renomear', actRename)}
+        {sheetAction(<Plus size={18} />, 'Duplicar aba', actDuplicate)}
+        {sheetAction(<LayoutGrid size={18} />, 'Mover para grupo', () => setSheetView(hasGroups ? 'groups' : 'newgroup'))}
+        <div style={{ height: 1, background: 'rgb(39 39 42)', margin: '8px 0 4px' }} />
+        {sheetAction(<X size={18} />, 'Fechar aba', actCloseTab, true)}
+      </>
+    )
+  )
+
+  // Sheet de GRUPO
+  const mobileGroupSheet = ctxGroup && ctxGroupData && isPhone && mobileSheetWrap(
+    `Opções do grupo ${ctxGroupData.name}`,
+    <>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 8px 10px', color: 'rgb(161 161 170)', fontSize: 14, fontWeight: 600 }}>
+        <span style={{ width: 12, height: 12, borderRadius: '50%', background: ctxGroupData.color, flexShrink: 0 }} />
+        <span style={{ flex: 1, wordBreak: 'break-word' }}>{ctxGroupData.name}</span>
+      </div>
+      {sheetAction(<Plus size={18} />, 'Nova aba no grupo', actGroupNewTab)}
+      {sheetAction(<Pencil size={18} />, 'Renomear grupo', actGroupRename)}
+      <div style={{ height: 1, background: 'rgb(39 39 42)', margin: '8px 0 4px' }} />
+      {sheetAction(<Trash2 size={18} />, 'Excluir grupo', actGroupDelete, true)}
+    </>
+  )
+
+  const ctxMenuEl = <>{desktopPopover}{desktopGroupPopover}{mobileSheet}{mobileGroupSheet}</>
 
   // ── Conteúdo do sidebar (compartilhado desktop/mobile) ─────────────────
   const content = (
@@ -705,7 +1039,7 @@ export default function Sidebar() {
 
       {/* ── Lista de abas abertas com busca e grupos ─────────────────── */}
       {!collapsed && tabOrder.length > 0 && (
-        <div style={{ flex: 1, overflowY: 'auto', borderTop: '1px solid rgb(39 39 42)', padding: '8px 6px', display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <div ref={listScrollRef} className="sb-scroll" style={{ flex: 1, overflowY: 'auto', borderTop: '1px solid rgb(39 39 42)', padding: '8px 6px', display: 'flex', flexDirection: 'column', gap: 2 }}>
 
           {/* Indicador de modo de seleção */}
           {selectMode && (
@@ -865,7 +1199,7 @@ export default function Sidebar() {
 
               {/* Linha 2: submenu de grupos (aparece ao clicar "Grupo") */}
               {showMoveMenu && hasGroups && (
-                <div style={{
+                <div className="sb-scroll" style={{
                   background: 'rgb(24 24 27)', border: '1px solid rgb(88 28 135 / 0.3)',
                   borderTop: 'none', borderRadius: '0 0 8px 8px',
                   padding: '4px 0', maxHeight: 140, overflowY: 'auto',
@@ -895,7 +1229,7 @@ export default function Sidebar() {
 
           {/* ── Resultados de busca em mensagens ──────────────────── */}
           {searchMode === 'messages' && (
-            <div style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
+            <div className="sb-scroll" style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
               {!search.trim() ? (
                 <div style={{ padding: '20px 8px', textAlign: 'center', color: 'rgb(82 82 91)', fontSize: 12 }}>
                   Digite para buscar nas mensagens
@@ -1040,12 +1374,17 @@ export default function Sidebar() {
                   <div
                     onMouseEnter={() => setHoveredGroupId(gid)}
                     onMouseLeave={() => setHoveredGroupId(null)}
+                    onContextMenu={e => { e.preventDefault(); e.stopPropagation(); openCtxGroupFromEl(e.currentTarget, gid) }}
+                    onTouchStart={e => { const t = e.touches[0]; startLongPressGroup(gid, t.clientX, t.clientY) }}
+                    onTouchEnd={e => { cancelLongPress(); if (longPressActive.current) { e.preventDefault(); e.stopPropagation(); longPressActive.current = false } }}
+                    onTouchMove={e => { const t = e.touches[0]; maybeCancelLongPress(t.clientX, t.clientY) }}
                     style={{
                       display: 'flex', alignItems: 'center', gap: 4,
                       width: '100%', padding: '5px 4px 5px 2px', borderRadius: 7,
                       color: 'rgb(161 161 170)', fontSize: 12, fontWeight: 500,
                       background: isHovered ? 'rgb(24 24 27)' : 'transparent',
                       transition: 'background 0.15s',
+                      userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none',
                     }}
                   >
                     {/* Handle arrastar grupo */}
@@ -1104,8 +1443,20 @@ export default function Sidebar() {
                       }
                     </button>
 
-                    {/* Ações do grupo no hover */}
-                    {isHovered && (
+                    {/* Botão "⋯" no mobile — abre o sheet de opções do grupo */}
+                    {isPhone && (
+                      <button
+                        onClick={e => { e.stopPropagation(); openCtxGroupFromEl(e.currentTarget, gid) }}
+                        onContextMenu={e => { e.preventDefault(); e.stopPropagation() }}
+                        title="Opções do grupo"
+                        style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'rgb(113 113 122)', padding: '2px 3px', borderRadius: 4, display: 'flex', alignItems: 'center', flexShrink: 0 }}
+                      >
+                        <MoreHorizontal size={14} />
+                      </button>
+                    )}
+
+                    {/* Ações do grupo no hover (desktop) */}
+                    {isHovered && !isPhone && (
                       <span style={{ display: 'flex', gap: 2, flexShrink: 0 }}>
                         <button
                           onClick={e => { e.stopPropagation(); dispatch({ type: 'SET_PENDING_NEW_GROUP', groupId: gid }); newTab() }}
@@ -1177,6 +1528,7 @@ export default function Sidebar() {
         </>)}
         </div>
       )}
+      {!collapsed && <ClosedTabsSection pushDown={tabOrder.length === 0} onNavigate={closeMobile} />}
       {collapsed && <div style={{ flex: 1 }} />}
 
       {/* ── Rodapé: menu + tema ─────────────────────────────────────── */}
@@ -1218,12 +1570,207 @@ export default function Sidebar() {
     </div>
   )
 
+  // ── Rail (sidebar colapsada, só desktop) ───────────────────────────────
+  const fmtBadge = (n) => (n > 99 ? '99+' : String(n))
+
+  function railButton({ k, icon, tip, onClick, onContextMenu, active, disabled, dot, count }) {
+    return (
+      <button
+        key={k}
+        data-rail-btn
+        data-tip={tip}
+        onClick={disabled ? undefined : onClick}
+        onContextMenu={onContextMenu}
+        disabled={disabled}
+        aria-label={tip}
+        aria-current={active ? 'page' : undefined}
+        className={'rail-btn' + (active ? ' active' : '') + (disabled ? ' disabled' : '')}
+      >
+        {active && <span className="rail-active-bar" />}
+        <span style={{ display: 'flex' }}>{icon}</span>
+        {count > 0 && <span className="rail-badge">{fmtBadge(count)}</span>}
+        {dot && !(count > 0) && <span className="rail-dot" />}
+      </button>
+    )
+  }
+
+  const railGroups = tabGroupOrder.filter(gid => tabGroups[gid])
+
+  const rail = (
+    <div className="rail-inner">
+      {/* Topo: planeta + status + expandir */}
+      <div className="rail-section rail-top">
+        <button
+          data-rail-btn
+          data-tip="Expandir sidebar"
+          onClick={toggleCollapse}
+          aria-label="Expandir sidebar"
+          className="rail-btn rail-logo"
+        >
+          <span style={{ fontSize: 22, lineHeight: 1 }}>🪐</span>
+          <span
+            className="rail-status"
+            style={{ background: sseDisconnected ? 'rgb(248 113 113)' : 'rgb(52 211 153)' }}
+            title={sseDisconnected ? 'Desconectado' : 'Conectado'}
+          />
+        </button>
+      </div>
+
+      {/* Navegação principal */}
+      <div className="rail-section">
+        {[
+          { k: 'chat', icon: <MessageSquare size={20} />, tip: 'Chat', onClick: goChat, active: screen === 'chat', disabled: !activeKey },
+          { k: 'abas', icon: <LayoutGrid size={20} />, tip: 'Abas', onClick: goOverview, active: screen === 'overview', dot: badge },
+          { k: 'nova', icon: <Plus size={20} />, tip: withShortcut('Nova aba', 'newTab'), onClick: newTab, active: false },
+          { k: 'term', icon: <Terminal size={20} />, tip: 'Terminal', onClick: () => dispatch({ type: 'SET_SCREEN', screen: 'terminal' }), active: screen === 'terminal', disabled: !activeKey },
+          { k: 'prod', icon: <Factory size={20} />, tip: 'Produção', onClick: () => dispatch({ type: 'SET_SCREEN', screen: 'pipeline_manager' }), active: screen === 'pipeline_manager', count: activePipelineCount },
+        ].map(railButton)}
+      </div>
+
+      <div className="rail-divider" />
+
+      {/* Grupos (área rolável) */}
+      <div className="rail-section rail-scroll">
+        {railGroups.map(gid => {
+          const group = tabGroups[gid]
+          const groupKeys = tabOrder.filter(k => tabGroupAssign[k] === gid)
+          const hasBusy = groupKeys.some(k => tabs[k]?.busy)
+          const hasActive = groupKeys.includes(activeKey)
+          return (
+            <button
+              key={gid}
+              data-rail-btn
+              data-tip={group.name}
+              aria-label={group.name}
+              className={'rail-btn rail-group' + (hasActive ? ' active' : '')}
+              onClick={e => setRailGroupPopover({ gid, rect: e.currentTarget.getBoundingClientRect() })}
+              onContextMenu={e => { e.preventDefault(); e.stopPropagation(); openCtxGroupFromEl(e.currentTarget, gid) }}
+            >
+              {hasActive && <span className="rail-active-bar" style={{ background: group.color }} />}
+              <span className="rail-group-dot" style={{ background: group.color }}>
+                {hasBusy && <span className="rail-group-ring" style={{ borderColor: group.color }} />}
+              </span>
+            </button>
+          )
+        })}
+      </div>
+
+      <div className="rail-divider" />
+
+      {/* Busca */}
+      <div className="rail-section">
+        {railButton({
+          k: 'busca', icon: <Search size={20} />, tip: 'Buscar aba ou grupo',
+          active: !!railSearchOpen,
+          onClick: e => setRailSearchOpen({ rect: e.currentTarget.getBoundingClientRect() }),
+        })}
+      </div>
+
+      {/* Rodapé fixo */}
+      <div className="rail-section rail-footer">
+        {[
+          { k: 'settings', icon: <Settings size={20} />, tip: 'Configurações', onClick: () => dispatch({ type: 'SET_SCREEN', screen: 'settings' }), active: screen === 'settings' },
+          { k: 'menu', icon: <Menu size={20} />, tip: 'Menu global', onClick: openMenu },
+          { k: 'tema', icon: theme === 'light' ? <Moon size={20} /> : <Sun size={20} />, tip: theme === 'light' ? 'Tema escuro' : 'Tema claro', onClick: toggleTheme },
+          { k: 'expandir', icon: <PanelLeft size={20} />, tip: withShortcut('Expandir sidebar', 'toggleSidebar'), onClick: toggleCollapse },
+        ].map(railButton)}
+      </div>
+    </div>
+  )
+
+  // Popover das abas de um grupo (rail)
+  const railGroupPopoverEl = railGroupPopover && (() => {
+    const group = tabGroups[railGroupPopover.gid]
+    if (!group) return null
+    const keys = tabOrder.filter(k => tabGroupAssign[k] === railGroupPopover.gid)
+    const top = Math.min(railGroupPopover.rect.top, window.innerHeight - 320)
+    return (
+      <div
+        data-rail-popover
+        className="rail-popover"
+        style={{ left: railGroupPopover.rect.right + 8, top: Math.max(8, top) }}
+      >
+        <div className="rail-popover-title">
+          <span className="rail-group-dot" style={{ background: group.color, position: 'static' }} />
+          {group.name}
+        </div>
+        {keys.length === 0 && <div className="rail-popover-empty">Nenhuma aba</div>}
+        {keys.map(key => {
+          const tb = tabs[key]
+          if (!tb) return null
+          const cost = (usageData.tab_usd || {})[key]
+          return (
+            <button
+              key={key}
+              className={'rail-popover-item' + (key === activeKey ? ' active' : '')}
+              onClick={() => { switchTo(key); goChat(); setRailGroupPopover(null) }}
+            >
+              <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                {tb.busy ? '⏳ ' : ''}{tb.name}
+              </span>
+              {cost > 0 && <span className="rail-popover-cost">{formatCost(cost)}</span>}
+            </button>
+          )
+        })}
+      </div>
+    )
+  })()
+
+  // Popover de busca (rail)
+  const railSearchPopoverEl = railSearchOpen && (() => {
+    const q = railSearchTerm.toLowerCase().trim()
+    const matchedGroups = railGroups.filter(gid => (tabGroups[gid].name || '').toLowerCase().includes(q))
+    const matchedTabs = tabOrder.filter(k => (tabs[k]?.name || '').toLowerCase().includes(q))
+    const top = Math.min(railSearchOpen.rect.top, window.innerHeight - 360)
+    return (
+      <div
+        data-rail-popover
+        className="rail-popover"
+        style={{ left: railSearchOpen.rect.right + 8, top: Math.max(8, top), width: 240 }}
+      >
+        <input
+          ref={railSearchInputRef}
+          value={railSearchTerm}
+          onChange={e => setRailSearchTerm(e.target.value)}
+          placeholder="Buscar aba ou grupo…"
+          className="rail-search-input"
+        />
+        <div className="rail-popover-scroll">
+          {q && matchedGroups.map(gid => (
+            <button
+              key={'g' + gid}
+              className="rail-popover-item"
+              onClick={() => { setRailGroupPopover({ gid, rect: railSearchOpen.rect }); setRailSearchOpen(null) }}
+            >
+              <span className="rail-group-dot" style={{ background: tabGroups[gid].color, position: 'static' }} />
+              <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tabGroups[gid].name}</span>
+            </button>
+          ))}
+          {q && matchedTabs.map(key => (
+            <button
+              key={'t' + key}
+              className={'rail-popover-item' + (key === activeKey ? ' active' : '')}
+              onClick={() => { switchTo(key); goChat(); setRailSearchOpen(null) }}
+            >
+              <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tabs[key]?.name}</span>
+            </button>
+          ))}
+          {q && matchedGroups.length === 0 && matchedTabs.length === 0 && (
+            <div className="rail-popover-empty">Nada encontrado</div>
+          )}
+        </div>
+      </div>
+    )
+  })()
+
   return (
     <>
       {/* Versão desktop */}
-      <aside className={'sidebar' + (collapsed ? ' collapsed' : '')} style={collapsed ? undefined : { width: sidebarWidth + 'px' }}>
-        {content}
+      <aside className={'sidebar' + (collapsed ? ' rail' : '')} style={collapsed ? undefined : { width: sidebarWidth + 'px' }}>
+        {collapsed ? rail : content}
       </aside>
+      {collapsed && railGroupPopoverEl}
+      {collapsed && railSearchPopoverEl}
 
       {/* Versão mobile */}
       {sidebarOpen && (

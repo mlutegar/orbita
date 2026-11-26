@@ -15,9 +15,12 @@ import ChatScreen from './components/screens/ChatScreen'
 import TerminalScreen from './components/screens/TerminalScreen'
 import LoginScreen from './components/screens/LoginScreen'
 import GlobalMenu from './components/GlobalMenu'
+import ConfirmDialog from './components/ConfirmDialog'
 import Sidebar from './components/Sidebar'
 import useViewportHeight from './hooks/useViewportHeight'
 import useKeyboardShortcuts from './hooks/useKeyboardShortcuts'
+import useAppLifecycle from './hooks/useAppLifecycle'
+import useTabBarHidden from './hooks/useTabBarHidden'
 
 // Telas menos usadas carregadas sob demanda (reduz bundle inicial)
 const PortsScreen            = lazy(() => import('./components/screens/PortsScreen'))
@@ -25,6 +28,7 @@ const ProjectPortsManagerScreen = lazy(() => import('./components/screens/Projec
 const PromptHistoryScreen    = lazy(() => import('./components/screens/PromptHistoryScreen'))
 const OverviewScreen         = lazy(() => import('./components/screens/OverviewScreen'))
 const SessionHistoryScreen   = lazy(() => import('./components/screens/SessionHistoryScreen'))
+const TabHistoryScreen       = lazy(() => import('./components/screens/TabHistoryScreen'))
 const FileDownloadScreen     = lazy(() => import('./components/screens/FileDownloadScreen'))
 const PipelineManagerScreen  = lazy(() => import('./components/screens/PipelineManagerScreen'))
 const ImageGenScreen         = lazy(() => import('./components/screens/ImageGenScreen'))
@@ -39,10 +43,40 @@ function AppInner() {
 
   useViewportHeight()
   useKeyboardShortcuts()
+  useAppLifecycle()
+  const tabBarHidden = useTabBarHidden()
 
   useEffect(() => {
     document.body.classList.toggle('light', state.theme === 'light')
   }, [state.theme])
+
+  // Relatório da migração de histórico legado → store durável (uma vez). (#2)
+  useEffect(() => {
+    let done = false
+    import('./api').then(({ apiFetch }) => {
+      if (done) return
+      apiFetch('/api/history/migration').then(r => r.json()).then(d => {
+        const rep = d && d.report
+        if (rep && (rep.tabs || rep.items)) {
+          const failed = (rep.failed || []).length
+          dispatch({ type: 'SET_FLASH', flash: {
+            text: `🗄️ Histórico migrado: ${rep.tabs} aba(s), ${rep.items} mensagem(ns)`
+              + (failed ? ` · ${failed} não recuperável(is)` : ''),
+            kind: 'ok', duration: 6000,
+          } })
+        }
+      }).catch(() => {})
+    })
+    return () => { done = true }
+  }, [])  // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Dica única: quando a barra de abas está oculta, avisa onde as abas foram parar.
+  useEffect(() => {
+    if (tabBarHidden && !state.tabBarHintSeen) {
+      dispatch({ type: 'SET_FLASH', flash: { text: '💡 As abas agora ficam na barra lateral (toque em ☰)', kind: 'ok' } })
+      dispatch({ type: 'TABBAR_HINT_SEEN' })
+    }
+  }, [tabBarHidden, state.tabBarHintSeen])
 
   // Aplica tamanho de fonte salvo nas Settings ao carregar
   useEffect(() => {
@@ -97,7 +131,7 @@ function AppInner() {
       <SSEListener />
       {!state.focusMode && <Sidebar />}
       <div className="main-col">
-      <TabBar />
+      {!state.focusMode && !tabBarHidden && <TabBar />}
       <Toast />
       {state.sseDisconnected && (
         <div style={{
@@ -132,6 +166,7 @@ function AppInner() {
           <PromptHistoryScreen active={state.screen === 'prompt_history'} />
           <OverviewScreen active={state.screen === 'overview'} />
           <SessionHistoryScreen active={state.screen === 'session_history'} />
+          <TabHistoryScreen active={state.screen === 'tab_history'} />
           <FileDownloadScreen active={state.screen === 'file_download'} />
           <PipelineManagerScreen active={state.screen === 'pipeline_manager'} />
           <ImageGenScreen        active={state.screen === 'image_gen'} />
@@ -139,6 +174,7 @@ function AppInner() {
       </div>
       </div>
       <GlobalMenu />
+      <ConfirmDialog />
       <UsagePanel />
       <Flash />
     </>

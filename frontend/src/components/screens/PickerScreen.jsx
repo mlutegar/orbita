@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useUiActions } from '../../context/UiActionsContext'
-import { api, apiFetch, T } from '../../api'
+import { api, apiFetch } from '../../api'
 
 /* ── ícones ───────────────────────────────────────────────────────────────── */
 const IcoChevLeft = () => (
@@ -48,6 +48,10 @@ const IcoSortTime = () => (
     <path d="M12 7v5l3 3"/>
   </svg>
 )
+
+/* ── constantes do modal de nome ────────────────────────────────────────── */
+const NAME_EMOJIS = ['🐛', '✨', '🔧', '📝', '🚀', '🔍', '🧪', '🔥']
+const NAME_TEMPLATES = ['bug', 'feature', 'review', 'refactor', 'teste', 'hotfix']
 
 /* ── helpers ──────────────────────────────────────────────────────────────── */
 function relativeTime(iso) {
@@ -394,6 +398,129 @@ const CSS = `
   box-shadow: 0 12px 40px rgba(0,0,0,.6);
   min-width: 210px;
 }
+.pk-name-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  background: rgba(0,0,0,.5);
+}
+.pk-name-modal {
+  position: fixed;
+  z-index: 301;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(360px, calc(100vw - 48px));
+  background: var(--pk-surface-2);
+  border: 1px solid var(--pk-line);
+  border-radius: 16px;
+  padding: 18px;
+  box-shadow: 0 12px 40px rgba(0,0,0,.6);
+}
+.pk-name-title {
+  font: 600 13px/1.2 system-ui, sans-serif;
+  color: var(--pk-fg, #fff);
+  margin-bottom: 6px;
+}
+.pk-name-proj {
+  font: 500 12px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  color: var(--pk-muted);
+  margin-bottom: 12px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pk-name-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+.pk-name-chip {
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--pk-line);
+  background: var(--pk-surface, #1a1a1a);
+  color: var(--pk-muted);
+  font: 500 12px/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+.pk-name-chip:active { transform: scale(.95); }
+.pk-name-emoji { font-size: 15px; padding: 4px 9px; }
+.pk-name-inrow {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+.pk-name-input {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 11px 36px 11px 13px;
+  border-radius: 11px;
+  border: 1px solid var(--pk-line);
+  background: var(--pk-surface, #1a1a1a);
+  color: var(--pk-fg, #fff);
+  font: 500 14px/1 system-ui, sans-serif;
+  outline: none;
+}
+.pk-name-input:focus { border-color: var(--pk-accent, #5b8cff); }
+.pk-name-clear {
+  position: absolute;
+  right: 8px;
+  width: 22px;
+  height: 22px;
+  border: none;
+  border-radius: 50%;
+  background: var(--pk-line);
+  color: var(--pk-fg, #fff);
+  font: 600 15px/1 system-ui, sans-serif;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pk-name-count {
+  text-align: right;
+  font: 500 10px/1 system-ui, sans-serif;
+  color: var(--pk-muted);
+  margin: 4px 2px 0;
+}
+.pk-name-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-top: 10px;
+  font: 500 12px/1.2 system-ui, sans-serif;
+  color: var(--pk-muted);
+  cursor: pointer;
+}
+.pk-name-check input { accent-color: var(--pk-accent, #5b8cff); }
+.pk-name-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-top: 14px;
+}
+.pk-name-spacer { flex: 1; }
+.pk-name-ghost {
+  color: var(--pk-muted);
+  font-size: 12px !important;
+  padding: 9px 10px !important;
+}
+.pk-name-btn {
+  padding: 9px 16px;
+  border-radius: 10px;
+  border: 1px solid var(--pk-line);
+  background: none;
+  color: var(--pk-fg, #fff);
+  font: 600 13px/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+.pk-name-primary {
+  background: var(--pk-accent, #5b8cff);
+  border-color: var(--pk-accent, #5b8cff);
+  color: #fff;
+}
 .pk-ctx-title {
   padding: 12px 16px 8px;
   font: 600 12px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -485,7 +612,7 @@ function ProjectRow({ f, isOpening, tabs, onOpen, onContextMenu }) {
    ══════════════════════════════════════════════════════════════════════════ */
 export default function PickerScreen({ active }) {
   const { state, dispatch } = useApp()
-  const { register } = useUiActions()
+  const { register, invoke } = useUiActions()
   const { folders, activeKey, tabs, usage } = state
 
   // 11 — busca persistida em sessionStorage
@@ -504,6 +631,25 @@ export default function PickerScreen({ active }) {
   })
   // 4 — menu de contexto
   const [ctxMenu, setCtxMenu] = useState(null)  // { folder, x, y }
+
+  // 12 — modal de nome da aba na criação (opcional)
+  const [nameModal, setNameModal] = useState(null)  // { path } | null
+  const [nameInput, setNameInput] = useState('')
+  const [nameRemember, setNameRemember] = useState(false)   // #5 lembrar p/ projeto
+  const nameInputRef = useRef(null)
+  // #12 — perguntar o nome ao abrir? (toggle persistido)
+  const [askName, setAskName] = useState(() => {
+    try { return localStorage.getItem('picker-ask-name') !== '0' } catch { return true }
+  })
+  const NAME_MAX = 60   // #11 limite de tamanho do nome
+
+  function toggleAskName() {
+    setAskName(v => {
+      const next = !v
+      try { localStorage.setItem('picker-ask-name', next ? '1' : '0') } catch {}
+      return next
+    })
+  }
 
   // 10 — AbortController para loadProjects
   const loadingRef = useRef(false)
@@ -538,8 +684,13 @@ export default function PickerScreen({ active }) {
     try {
       const r = await api('/api/save_state', {})
       const d = await r.json()
-      if (d.saved_at) setLastSaved(d.saved_at)
-    } catch {}
+      if (d.saved_at) {
+        setLastSaved(d.saved_at)
+        dispatch({ type: 'SET_FLASH', flash: { text: '💾 Estado salvo ' + formatSavedTime(d.saved_at), kind: 'ok' } })
+      }
+    } catch {
+      dispatch({ type: 'SET_FLASH', flash: { text: 'Erro ao salvar estado.', kind: 'err', duration: 4000 } })
+    }
     setSaving(false)
   }
 
@@ -573,13 +724,92 @@ export default function PickerScreen({ active }) {
     }
   }
 
-  // 2 — abertura com feedback
+  // basename de um caminho (nome da pasta) — para pré-preencher o nome da aba
+  function baseName(p) {
+    return (p || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || p
+  }
+
+  // #9 — rascunho do nome por projeto (sobrevive a fechar o modal sem querer)
+  function draftKey(p) { return 'picker-name-draft:' + (p || '') }
+  function savedNameFor(p) {
+    const f = (folders || []).find(x => x.path === p)
+    return (f && f.saved_name) || ''
+  }
+
+  // 2 — abertura com feedback. Pergunta o nome da aba (opcional) antes de abrir.
   function openPath(p) {
+    // #12 — se o usuário desligou a pergunta, abre direto
+    if (!askName) { doOpen(p, savedNameFor(p), false); return }
+    let draft = ''
+    try { draft = sessionStorage.getItem(draftKey(p)) || '' } catch {}
+    setNameModal({ path: p })
+    setNameInput(draft || savedNameFor(p) || baseName(p))
+    setNameRemember(false)
+    setTimeout(() => { nameInputRef.current?.select() }, 60)
+  }
+
+  // Abre de fato a aba, com label opcional
+  function doOpen(p, label, remember) {
+    setNameModal(null)
+    try { sessionStorage.removeItem(draftKey(p)) } catch {}   // #9 limpa rascunho
     setOpeningPath(p)
     dispatch({ type: 'SET_OPENING_NEW', value: true })
-    api('/api/open', { path: p }).catch(() => {})
+    const body = { path: p }
+    const l = (label || '').trim().slice(0, NAME_MAX)
+    // só envia label se o usuário mudou o nome (diferente do nome da pasta)
+    if (l && l !== baseName(p)) body.label = l
+    if (remember) body.remember = true   // #5 lembrar nome p/ este projeto
+    // "Nova aba neste grupo": o backend grava o vínculo aba→grupo na criação
+    if (state.pendingNewGroupId) body.group_id = state.pendingNewGroupId
+    api('/api/open', body).catch(() => {})
     // limpa o estado de abertura após 4s (fallback caso SSE não chegue)
     setTimeout(() => setOpeningPath(v => v === p ? null : v), 4000)
+  }
+
+  // mantém rascunho enquanto digita (#9)
+  function onNameInputChange(v) {
+    const val = v.slice(0, NAME_MAX)
+    setNameInput(val)
+    if (nameModal) { try { sessionStorage.setItem(draftKey(nameModal.path), val) } catch {} }
+  }
+
+  // #6 — prefixar emoji sem duplicar
+  function prefixEmoji(emoji) {
+    setNameInput(prev => {
+      const rest = prev.replace(/^\p{Extended_Pictographic}+\s*/u, '').trimStart()
+      const val = `${emoji} ${rest}`.slice(0, NAME_MAX)
+      if (nameModal) { try { sessionStorage.setItem(draftKey(nameModal.path), val) } catch {} }
+      return val
+    })
+    nameInputRef.current?.focus()
+  }
+
+  // #7 — aplica template de nome
+  function applyTemplate(t) {
+    onNameInputChange(t)
+    nameInputRef.current?.focus()
+  }
+
+  // #2 — limpa o nome (volta ao nome da pasta)
+  function clearName() {
+    setNameInput('')
+    if (nameModal) { try { sessionStorage.removeItem(draftKey(nameModal.path)) } catch {} }
+    nameInputRef.current?.focus()
+  }
+
+  function confirmNameModal() {
+    if (!nameModal) return
+    doOpen(nameModal.path, nameInput, nameRemember)
+  }
+
+  function skipNameModal() {
+    if (!nameModal) return
+    doOpen(nameModal.path, '', nameRemember)
+  }
+
+  // fecha o modal sem abrir (mantém rascunho) — usado no overlay/Esc
+  function dismissNameModal() {
+    setNameModal(null)
   }
 
   function openCustom() {
@@ -589,57 +819,43 @@ export default function PickerScreen({ active }) {
 
   async function createFolder() {
     const parent = (customPath.trim() || defaultParent).trim()
-    if (!parent) { alert('Não foi possível determinar a pasta onde criar.'); return }
-    const name = prompt('Nome da nova pasta:')
+    if (!parent) {
+      dispatch({ type: 'SET_FLASH', flash: { text: 'Não foi possível determinar a pasta onde criar.', kind: 'err', duration: 4000 } })
+      return
+    }
+    const name = await invoke('confirm', {
+      title: 'Nova pasta',
+      message: 'Criar em:\n' + parent,
+      input: { placeholder: 'Nome da pasta' },
+      confirmLabel: 'Criar',
+    })
     if (!name || !name.trim()) return
-    if (!confirm(`Criar a pasta "${name.trim()}" em:\n${parent}?`)) return
     try {
       const r = await api('/api/create_folder', { parent_path: parent, name: name.trim() })
       const d = await r.json()
       if (d.ok) {
         setCustomPath('')
+        dispatch({ type: 'SET_FLASH', flash: { text: '📁 Pasta criada', kind: 'ok' } })
         await loadProjects()
         openPath(d.path)
       } else {
-        alert('Erro: ' + (d.error || 'não foi possível criar a pasta'))
+        dispatch({ type: 'SET_FLASH', flash: { text: 'Erro: ' + (d.error || 'não foi possível criar a pasta'), kind: 'err', duration: 4000 } })
       }
-    } catch { alert('Erro ao criar a pasta.') }
+    } catch {
+      dispatch({ type: 'SET_FLASH', flash: { text: 'Erro ao criar a pasta.', kind: 'err', duration: 4000 } })
+    }
   }
 
   function back() {
     if (activeKey && tabs[activeKey]) dispatch({ type: 'SET_SCREEN', screen: 'chat' })
   }
 
-  function shutdown() {
-    if (!confirm('Encerrar a aplicação? O servidor no PC vai desligar e você precisará iniciá-lo de novo.')) return
-    api('/api/shutdown', {}).catch(() => {})
-    document.body.innerHTML = '<div style="padding:40px;text-align:center;font-size:22px;color:#e8eaf0">⏻ Aplicação encerrada.<br><br>Você já pode fechar esta aba.</div>'
-  }
-
-  function restartApp() {
-    if (!confirm('Reiniciar a aplicação? O servidor vai recarregar com as últimas alterações.')) return
-    api('/api/restart', {}).catch(() => {})
-    document.body.innerHTML = '<div id="restartmsg" style="padding:40px;text-align:center;font-size:22px;color:#e8eaf0">🔄 Reiniciando...<br><br><span style="font-size:16px;color:#8bc34a">Reconectando automaticamente...</span></div>'
-    const deadline = Date.now() + 120_000
-    function pollRestart() {
-      if (Date.now() > deadline) {
-        document.body.innerHTML = '<div style="padding:40px;text-align:center;font-size:18px;color:#ef4444">❌ Não foi possível reconectar.<br><br><button onclick="location.reload()" style="margin-top:16px;padding:10px 24px;font-size:16px;background:#3b82f6;color:#fff;border:none;border-radius:10px;cursor:pointer">Tentar novamente</button></div>'
-        return
-      }
-      fetch('/api/projects?t=' + encodeURIComponent(T))
-        .then(() => location.reload())
-        .catch(() => setTimeout(pollRestart, 1500))
-    }
-    setTimeout(pollRestart, 1000)
-  }
-
   // Expõe as ações próprias da tela de projetos ao menu único (GlobalMenu).
   // PickerScreen fica sempre montada (apenas escondida), então o registro
   // permanece válido mesmo quando o menu é aberto de outra tela.
+  // (Reiniciar/Encerrar são globais e vivem em useAppLifecycle, não aqui.)
   useEffect(() => register('createFolder', createFolder), [register, customPath, defaultParent]) // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => register('saveState', saveStateNow), [register])
-  useEffect(() => register('restartApp', restartApp), [register])
-  useEffect(() => register('shutdownApp', shutdown), [register])
+  useEffect(() => register('saveState', saveStateNow), [register]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // 4 — handler do menu de contexto
   const handleContextMenu = useCallback((folder, x, y) => {
@@ -751,6 +967,15 @@ export default function PickerScreen({ active }) {
           {sortBy === 'name' ? <IcoSortName /> : <IcoSortTime />}
           {sortBy === 'name' ? 'A–Z' : 'Rec.'}
         </button>
+        {/* #12 — liga/desliga a pergunta de nome ao abrir */}
+        <button
+          className={'pk-sort-btn' + (askName ? ' pk-sort-active' : '')}
+          onClick={toggleAskName}
+          title={askName ? 'Perguntando o nome ao abrir — clique para desativar' : 'Não perguntando o nome — clique para ativar'}
+          aria-pressed={askName}
+        >
+          🏷
+        </button>
       </div>
 
       {/* ── Lista ── */}
@@ -823,6 +1048,79 @@ export default function PickerScreen({ active }) {
             <button className="pk-ctx-item pk-ctx-accent" onClick={ctxPipeline}>
               🏭 Abrir em Linha de Produção
             </button>
+          </div>
+        </>
+      )}
+
+      {/* 12 — Modal de nome da aba (opcional) ── */}
+      {nameModal && (
+        <>
+          <div className="pk-name-overlay" onClick={dismissNameModal} />
+          <div className="pk-name-modal" role="dialog" aria-modal="true" aria-labelledby="pk-name-title">
+            <div className="pk-name-title" id="pk-name-title">Nome da aba (opcional)</div>
+            <div className="pk-name-proj" title={nameModal.path}>📁 {baseName(nameModal.path)}</div>
+
+            {/* #6 — emojis */}
+            <div className="pk-name-chips" aria-label="Emojis">
+              {NAME_EMOJIS.map(e => (
+                <button key={e} type="button" className="pk-name-chip pk-name-emoji"
+                        onClick={() => prefixEmoji(e)} aria-label={`Emoji ${e}`}>{e}</button>
+              ))}
+            </div>
+
+            {/* #7 — templates de nome */}
+            <div className="pk-name-chips" aria-label="Modelos de nome">
+              {NAME_TEMPLATES.map(t => (
+                <button key={t} type="button" className="pk-name-chip"
+                        onClick={() => applyTemplate(t)}>{t}</button>
+              ))}
+            </div>
+
+            <div className="pk-name-inrow">
+              <input
+                ref={nameInputRef}
+                className="pk-name-input"
+                type="text"
+                value={nameInput}
+                maxLength={NAME_MAX}
+                autoFocus
+                inputMode="text"
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                placeholder={baseName(nameModal.path)}
+                onChange={e => onNameInputChange(e.target.value)}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') confirmNameModal()
+                  if (e.key === 'Escape') dismissNameModal()
+                }}
+                aria-label="Nome da aba"
+              />
+              {/* #2 — limpar nome */}
+              {nameInput && (
+                <button type="button" className="pk-name-clear" onClick={clearName}
+                        aria-label="Limpar nome (usar nome da pasta)">×</button>
+              )}
+            </div>
+            <div className="pk-name-count">{nameInput.length}/{NAME_MAX}</div>
+
+            {/* #5 — lembrar nome para este projeto */}
+            <label className="pk-name-check">
+              <input type="checkbox" checked={nameRemember}
+                     onChange={e => setNameRemember(e.target.checked)} />
+              Lembrar este nome para o projeto
+            </label>
+
+            <div className="pk-name-actions">
+              {/* #12 — não perguntar novamente */}
+              <button className="pk-name-btn pk-name-ghost" onClick={toggleAskName}
+                      title="Não perguntar o nome ao abrir (reative pelo ícone 🏷 no topo)">
+                Não perguntar
+              </button>
+              <span className="pk-name-spacer" />
+              <button className="pk-name-btn" onClick={skipNameModal}>Pular</button>
+              <button className="pk-name-btn pk-name-primary" onClick={confirmNameModal}>Abrir</button>
+            </div>
           </div>
         </>
       )}

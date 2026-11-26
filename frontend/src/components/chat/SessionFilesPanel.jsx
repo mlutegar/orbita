@@ -15,7 +15,28 @@ export default function SessionFilesPanel({ inline = false, onAction }) {
   const activeTab = activeKey ? tabs[activeKey] : null
   const files = activeTab?.sessionFiles || []
   const [open, setOpen] = useState(false)
+  const [missing, setMissing] = useState({})   // path -> true se não existe mais
   const wrapRef = useRef(null)
+
+  // Verifica existência dos arquivos quando a lista é exibida.
+  useEffect(() => {
+    if (!activeKey) return
+    const show = inline || open
+    if (!show || !files.length) return
+    let cancelled = false
+    ;(async () => {
+      const results = {}
+      await Promise.all(files.map(async (f) => {
+        try {
+          const r = await fetch(`/api/file_exists?key=${encodeURIComponent(activeKey)}&path=${encodeURIComponent(f.path)}&t=${encodeURIComponent(T)}`)
+          const j = await r.json()
+          if (!j.exists) results[f.path] = true
+        } catch {}
+      }))
+      if (!cancelled) setMissing(results)
+    })()
+    return () => { cancelled = true }
+  }, [activeKey, open, inline, files.length]) // eslint-disable-line react-hooks/exhaustive-deps
 
   // Fecha ao clicar fora (modo chip)
   useEffect(() => {
@@ -40,14 +61,26 @@ export default function SessionFilesPanel({ inline = false, onAction }) {
   const fileRow = (f, i) => {
     const downloadUrl = `/api/download?key=${encodeURIComponent(activeKey)}&path=${encodeURIComponent(f.path)}&t=${encodeURIComponent(T)}`
     const isEdit = f.tool === 'Edit' || f.tool === 'MultiEdit' || f.tool === 'str_replace_editor'
-    const icon = f.isPlan ? '📋' : (isEdit ? '✏️' : '📄')
+    const gone = !!missing[f.path]
+    const icon = gone ? '⚠️' : (f.isPlan ? '📋' : (isEdit ? '✏️' : '📄'))
     return (
-      <div key={i} className={'sf-row' + (f.isPlan ? ' sf-row--plan' : '') + (inline ? ' sf-row--inline' : '')}>
+      <div
+        key={i}
+        className={'sf-row' + (f.isPlan ? ' sf-row--plan' : '') + (inline ? ' sf-row--inline' : '')}
+        style={gone ? { opacity: 0.5 } : undefined}
+      >
         <span className="sf-icon">{icon}</span>
-        <span className="sf-name" title={f.path} onClick={() => openPreview(f)}>
+        <span
+          className="sf-name"
+          title={gone ? `${f.path} (arquivo não encontrado)` : f.path}
+          style={gone ? { textDecoration: 'line-through' } : undefined}
+          onClick={() => !gone && openPreview(f)}
+        >
           {f.name}
         </span>
-        <a href={downloadUrl} download={f.name} className="sf-dl" title="Baixar" onClick={e => e.stopPropagation()}>⬇</a>
+        {!gone && (
+          <a href={downloadUrl} download={f.name} className="sf-dl" title="Baixar" onClick={e => e.stopPropagation()}>⬇</a>
+        )}
       </div>
     )
   }

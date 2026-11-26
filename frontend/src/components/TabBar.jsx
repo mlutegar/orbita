@@ -1,4 +1,5 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react'
+import useClosedTabs from '../hooks/useClosedTabs'
 import { useApp } from '../context/AppContext'
 import { GROUP_COLORS, TAG_ORDER } from '../context/AppContext'
 import { api, formatCost } from '../api'
@@ -90,7 +91,7 @@ export default function TabBar() {
     tabGroups = {}, tabGroupAssign = {}, tabGroupOrder = [],
     // eslint-disable-next-line no-unused-vars
     collapsedGroups = [],
-    tabTags = {}, tagFilters = {}, recentlyClosed = [], focusMode = false,
+    tabTags = {}, tagFilters = {}, closedTabs: recentlyClosed = [], focusMode = false,
     contexts = { global: [], projects: {} },
   } = state
   const [newTabSheetOpen, setNewTabSheetOpen] = useState(false)
@@ -100,17 +101,9 @@ export default function TabBar() {
   const overflowRef = useRef(null)
   const overflowBtnRef = useRef(null)
 
-  async function reopenLastClosed() {
-    const last = recentlyClosed[0]
-    if (!last) return
-    try {
-      await api('/api/sessions/open', { key: last.key })
-      dispatch({ type: 'CLEAR_RECENTLY_CLOSED', key: last.key })
-      dispatch({ type: 'SET_SCREEN', screen: 'chat' })
-    } catch (e) {
-      console.error('Erro ao reabrir aba:', e)
-    }
-  }
+  // P08: reabre a última aba fechada (servidor) retomando a mesma sessão
+  const { reopen: reopenClosed } = useClosedTabs()
+  const reopenLastClosed = () => reopenClosed()
 
   const dragKey = useRef(null)
   const dragGroupKey = useRef(null)
@@ -251,6 +244,13 @@ export default function TabBar() {
   const [editingKey, setEditingKey] = useState(null)
   const [editingValue, setEditingValue] = useState('')
   const renameInputRef = useRef(null)
+  // Rename via modal (consistente com a criação) — #1
+  const [renameModal, setRenameModal] = useState(null)   // key | null
+  const [renameValue, setRenameValue] = useState('')
+  const [renameRemember, setRenameRemember] = useState(false)
+  const renameModalRef = useRef(null)
+  const RENAME_MAX = 60
+  const RENAME_EMOJIS = ['🐛', '✨', '🔧', '📝', '🚀', '🔍', '🧪', '🔥']
 
   // Group rename
   const [editingGroupId, setEditingGroupId] = useState(null)
@@ -375,19 +375,39 @@ export default function TabBar() {
     el.scrollBy({ left: dir * 200, behavior: 'smooth' })
   }
 
-  // ── Tab rename ──────────────────────────────────────────────────────────
+  // ── Tab rename (modal) ────────────────────────────────────────────────────
+  function projFolderOf(k) {
+    const p = tabs[k]?.path || ''
+    return p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || ''
+  }
+
   function startRename(k) {
-    setEditingKey(k)
-    setEditingValue(tabs[k]?.name || '')
-    setTimeout(() => { renameInputRef.current?.select() }, 50)
+    if (!tabs[k]) return
+    setRenameModal(k)
+    setRenameValue(tabs[k]?.name || '')
+    setRenameRemember(false)
+    setTimeout(() => { renameModalRef.current?.select() }, 60)
   }
 
   function commitRename(k) {
     const tb = tabs[k]
-    if (!tb) { setEditingKey(null); return }
-    const label = editingValue.trim()
-    api('/api/rename', { key: k, label }).catch(() => {})
-    setEditingKey(null)
+    if (!tb) { setRenameModal(null); return }
+    const label = (renameValue || '').trim().slice(0, RENAME_MAX)
+    api('/api/rename', { key: k, label, remember: renameRemember }).catch(() => {})
+    setRenameModal(null)
+  }
+
+  function renamePrefixEmoji(emoji) {
+    setRenameValue(prev => {
+      const rest = prev.replace(/^\p{Extended_Pictographic}+\s*/u, '').trimStart()
+      return `${emoji} ${rest}`.slice(0, RENAME_MAX)
+    })
+    renameModalRef.current?.focus()
+  }
+
+  function renameClear() {
+    setRenameValue('')
+    renameModalRef.current?.focus()
   }
 
   // ── Group rename ────────────────────────────────────────────────────────
@@ -642,7 +662,7 @@ export default function TabBar() {
       'group flex min-w-0 items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm transition-colors',
       'focus:outline-none cursor-pointer select-none',
       isActive
-        ? 'bg-zinc-800 text-zinc-100'
+        ? 'tab--active bg-zinc-800 text-zinc-100'
         : 'text-zinc-400 hover:bg-zinc-900 hover:text-zinc-200',
       isDragging ? 'opacity-40' : '',
       k === armedKey ? 'opacity-60' : '',
@@ -710,6 +730,20 @@ export default function TabBar() {
                 <span className="tab-ctx-dot" title="Contextos fixos ativos"> 📌</span>
               )}
             </span>
+            {/* Referência do projeto — sempre visível quando a aba foi renomeada */}
+            {(() => {
+              const projFolder = (tb.path || '').replace(/[\\/]+$/, '').split(/[\\/]/).pop() || ''
+              if (!projFolder || projFolder === tb.name) return null
+              return (
+                <span
+                  className="tab-proj"
+                  title={`Projeto: ${projFolder}\n${tb.path || ''}`}
+                  onDoubleClick={e => { e.stopPropagation(); startRename(k) }}
+                >
+                  {projFolder}
+                </span>
+              )
+            })()}
             {/* Badge de custo da sessão */}
             {tabCost > 0 && (
               <span className="tab-cost-badge" title={`Gasto desta sessão: ${formatCost(tabCost)}`}>
@@ -1363,6 +1397,58 @@ export default function TabBar() {
           tabKey={contextModalKey}
           onClose={() => setContextModalKey(null)}
         />
+      )}
+
+      {/* Modal de renomear aba (#1/#2/#5/#6) */}
+      {renameModal && tabs[renameModal] && (
+        <>
+          <div className="trn-overlay" onClick={() => setRenameModal(null)} />
+          <div className="trn-modal" role="dialog" aria-modal="true" aria-labelledby="trn-title">
+            <div className="trn-title" id="trn-title">Renomear aba</div>
+            <div className="trn-proj" title={tabs[renameModal].path}>
+              📁 Projeto: {projFolderOf(renameModal)}
+            </div>
+            <div className="trn-chips" aria-label="Emojis">
+              {RENAME_EMOJIS.map(e => (
+                <button key={e} type="button" className="trn-chip"
+                        onClick={() => renamePrefixEmoji(e)} aria-label={`Emoji ${e}`}>{e}</button>
+              ))}
+            </div>
+            <div className="trn-inrow">
+              <input
+                ref={renameModalRef}
+                className="trn-input"
+                type="text"
+                value={renameValue}
+                maxLength={RENAME_MAX}
+                autoFocus
+                autoCapitalize="off"
+                autoCorrect="off"
+                spellCheck={false}
+                placeholder={projFolderOf(renameModal)}
+                onChange={e => setRenameValue(e.target.value.slice(0, RENAME_MAX))}
+                onKeyDown={e => {
+                  if (e.key === 'Enter') { e.preventDefault(); commitRename(renameModal) }
+                  if (e.key === 'Escape') setRenameModal(null)
+                }}
+                aria-label="Nome da aba"
+              />
+              {renameValue && (
+                <button type="button" className="trn-clear" onClick={renameClear}
+                        aria-label="Limpar nome (voltar ao nome da pasta)">×</button>
+              )}
+            </div>
+            <label className="trn-check">
+              <input type="checkbox" checked={renameRemember}
+                     onChange={e => setRenameRemember(e.target.checked)} />
+              Lembrar este nome para o projeto
+            </label>
+            <div className="trn-actions">
+              <button className="trn-btn" onClick={() => setRenameModal(null)}>Cancelar</button>
+              <button className="trn-btn trn-primary" onClick={() => commitRename(renameModal)}>Salvar</button>
+            </div>
+          </div>
+        </>
       )}
     </div>
   )

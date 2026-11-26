@@ -12,13 +12,23 @@ const MAX_FILES = 10
 const MAX_SIZE = 30 * 1024 * 1024   // 30 MB por arquivo
 
 // ── Helpers de fila por aba ────────────────────────────────────────────────
-function loadQueue(key) {
+// A fila agora vive no SERVIDOR (sincroniza entre dispositivos — BUG 2). O
+// localStorage só é usado como fallback offline e para a migração inicial.
+function loadLocalQueue(key) {
   if (!key) return []
   try { return JSON.parse(localStorage.getItem(`queue_${key}`) || '[]') } catch { return [] }
 }
-function saveQueue(key, arr) {
+function pushLocalQueue(key, text) {
   if (!key) return
-  try { localStorage.setItem(`queue_${key}`, JSON.stringify(arr)) } catch {}
+  try {
+    const arr = loadLocalQueue(key)
+    arr.push(text)
+    localStorage.setItem(`queue_${key}`, JSON.stringify(arr))
+  } catch {}
+}
+function clearLocalQueue(key) {
+  if (!key) return
+  try { localStorage.removeItem(`queue_${key}`) } catch {}
 }
 
 // ── Detecta suporte a MediaRecorder (gravação de áudio) ───────────────────
@@ -56,7 +66,8 @@ export default function InputBar() {
   const [text, setText] = useState('')
   const [slashOpen, setSlashOpen] = useState(false)
   const uploadIdRef = useRef(0)
-  const [queue, setQueue] = useState(() => loadQueue(activeKey))
+  // Fila vem do servidor (sync entre dispositivos). Itens: {id, text, ...}
+  const queue = activeTab?.queue || []
   // ── Voz (MediaRecorder → Whisper) ────────────────────────────────────────
   const [voiceActive, setVoiceActive]       = useState(false)
   const [voiceTranscribing, setVoiceTranscribing] = useState(false)
@@ -132,10 +143,20 @@ export default function InputBar() {
         lastServerDraftRef.current = ''
       }
     }
-    setQueue(loadQueue(activeKey))
     prevKeyRef.current = activeKey
     setTimeout(() => autoResize(), 0)
   }, [activeKey]) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Migração/sync: sobe itens do localStorage (migração inicial + fila offline)
+  // para o servidor quando online e limpa a cópia local. (BUG 2)
+  useEffect(() => {
+    if (!activeKey || sseDisconnected) return
+    const local = loadLocalQueue(activeKey)
+    if (!local.length) return
+    api('/api/queue/migrate', { key: activeKey, items: local, device: navigator.userAgent.slice(0, 40) })
+      .then(() => clearLocalQueue(activeKey))
+      .catch(() => {})
+  }, [activeKey, sseDisconnected])
 
   // ── Recebe rascunho do servidor em tempo real (outro dispositivo está digitando) ──
   useEffect(() => {
@@ -306,31 +327,57 @@ export default function InputBar() {
 
   const busy = activeTab?.busy || false
 
-  // ── Fila de prompts ────────────────────────────────────────────────────────
+  // ── Fila de prompts (servidor, sincronizada entre dispositivos — BUG 2) ─────
   function enqueue() {
     const t = text.trim()
-    if (!t) return
-    const next = [...queue, t]
-    setQueue(next)
-    saveQueue(activeKey, next)
+    if (!t && stagedFiles.length === 0) return
+    // Anexos já enviados ao servidor entram na fila por referência. (#9)
+    const atts = stagedFiles
+      .filter(f => f.path && !f.failed)
+      .map(f => ({ path: f.path, name: f.name, mode: f.mode === 'text' ? 'text' : 'file' }))
+    if (sseDisconnected) {
+      // Offline: guarda localmente; sobe ao reconectar (effect de migração).
+      pushLocalQueue(activeKey, t)
+      dispatch({ type: 'SET_FLASH', flash: { text: '⏳ Sem conexão — item salvo localmente (sincroniza ao reconectar)', kind: 'err', duration: 3500 } })
+    } else {
+      api('/api/queue/add', { key: activeKey, text: t, attachments: atts, device: navigator.userAgent.slice(0, 40) }).catch(() => {})
+      if (atts.length) { stagedFiles.forEach(f => { if (f.previewUrl) URL.revokeObjectURL(f.previewUrl) }); dispatch({ type: 'CLEAR_STAGED_FILES' }) }
+    }
     setText('')
     setTimeout(() => autoResize(), 0)
   }
 
+  // Enviar a fila inteira (em ordem, respeitando o busy) e pausar/retomar. (#8)
+  const [queuePaused, setQueuePaused] = useState(false)
+  const autoDrainRef = useRef(false)
+  function sendWholeQueue() {
+    if (!activeKey || queuePaused) return
+    autoDrainRef.current = true
+    if (!busy) {
+      const first = queue[0]
+      if (first?.id) api('/api/queue/send', { key: activeKey, id: first.id }).catch(() => {})
+    }
+  }
+  // Drena o próximo item quando a aba fica ociosa (só após "enviar fila inteira").
+  useEffect(() => {
+    if (queue.length === 0) { autoDrainRef.current = false; return }
+    if (queuePaused || busy || !activeKey || !autoDrainRef.current) return
+    const first = queue[0]
+    if (first?.id) api('/api/queue/send', { key: activeKey, id: first.id }).catch(() => {})
+  }, [busy, queuePaused, activeKey, queue.length]) // eslint-disable-line react-hooks/exhaustive-deps
+
   function dequeue(idx) {
-    // Remove da fila e preenche o input com o item clicado
+    // Preenche o input com o item e o remove da fila do servidor.
     const item = queue[idx]
-    const next = queue.filter((_, i) => i !== idx)
-    setQueue(next)
-    saveQueue(activeKey, next)
-    setText(item)
+    if (!item) return
+    setText(item.text)
+    if (item.id) api('/api/queue/remove', { key: activeKey, id: item.id }).catch(() => {})
     setTimeout(() => { autoResize(); textareaRef.current?.focus() }, 0)
   }
 
   function removeFromQueue(idx) {
-    const next = queue.filter((_, i) => i !== idx)
-    setQueue(next)
-    saveQueue(activeKey, next)
+    const item = queue[idx]
+    if (item?.id) api('/api/queue/remove', { key: activeKey, id: item.id }).catch(() => {})
   }
 
   function moveQueue(from, to) {
@@ -338,8 +385,7 @@ export default function InputBar() {
     const next = [...queue]
     const [item] = next.splice(from, 1)
     next.splice(to, 0, item)
-    setQueue(next)
-    saveQueue(activeKey, next)
+    api('/api/queue/reorder', { key: activeKey, order: next.map(x => x.id), base_version: activeTab?.queueVersion || 0 }, { noRetry: true }).catch(() => {})
   }
 
   function addMsg(type, msgText) {
@@ -364,13 +410,10 @@ export default function InputBar() {
       : 'Reconectado ✓'
     dispatch({ type: 'SET_FLASH', flash: { text: msg, duration: 2500 } })
 
-    // Drena a fila
+    // Drena a fila via envio ATÔMICO no servidor (evita envio duplo entre dispositivos).
     if (qLen > 0 && !busy && activeTab) {
       const first = queue[0]
-      const next = queue.slice(1)
-      setQueue(next)
-      saveQueue(activeKey, next)
-      api('/api/send', { key: activeKey, text: first })
+      if (first?.id) api('/api/queue/send', { key: activeKey, id: first.id }).catch(() => {})
     }
   }, [sseDisconnected]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -381,12 +424,10 @@ export default function InputBar() {
     if (busy) { addMsg('sys', '(aguarde a resposta atual desta aba)'); return }
     // Bloqueia envio enquanto algum anexo ainda está subindo
     if (stagedFiles.some(f => f.loading)) { addMsg('sys', '(aguarde o upload dos anexos)'); return }
-    // Se desconectado, enfileira em vez de enviar (#8)
+    // Se desconectado, enfileira localmente (sobe ao reconectar) (#8 / BUG 2)
     if (sseDisconnected) {
       if (t) {
-        const next = [...queue, t]
-        setQueue(next)
-        saveQueue(activeKey, next)
+        pushLocalQueue(activeKey, t)
         setText('')
         setTimeout(() => autoResize(), 0)
         addMsg('sys', '⏳ Sem conexão — mensagem na fila (será enviada ao reconectar)')
@@ -404,8 +445,11 @@ export default function InputBar() {
     setTimeout(() => autoResize(), 0)
     const body = { key: activeKey }
     if (t) body.text = t
-    const paths = stagedFiles.map(f => f.path).filter(Boolean)
-    if (paths.length) body.file_paths = paths
+    // Novo formato: cada anexo com caminho, nome e modo (file | text).
+    const atts = stagedFiles
+      .filter(f => f.path)
+      .map(f => ({ path: f.path, name: f.name, mode: f.mode === 'text' ? 'text' : 'file' }))
+    if (atts.length) body.attachments = atts
     stagedFiles.forEach(f => { if (f.previewUrl) URL.revokeObjectURL(f.previewUrl) })
     dispatch({ type: 'CLEAR_STAGED_FILES' })
     if (isPipelineKickoff && t) {
@@ -439,7 +483,7 @@ export default function InputBar() {
     const previewUrl = file.type?.startsWith('image/') ? URL.createObjectURL(file) : null
     dispatch({ type: 'ADD_STAGED_FILE', file: {
       id, name: blobName || file.name, size: file.size, type: file.type,
-      path: null, loading: true, progress: 0, previewUrl,
+      path: null, loading: true, progress: 0, previewUrl, mode: 'file',
     } })
     const fd = new FormData()
     if (blobName) fd.append('file', file, blobName)
@@ -454,13 +498,15 @@ export default function InputBar() {
         if (j.ok) {
           dispatch({ type: 'UPDATE_STAGED_FILE', id, patch: { name: j.name || file.name, path: j.path, loading: false, progress: 100 } })
         } else {
-          dispatch({ type: 'REMOVE_STAGED_FILE', id })
-          flashErr('Erro no upload de ' + (file.name || 'arquivo'))
+          // Mantém o chip marcado como falho em vez de sumir silenciosamente (#3)
+          dispatch({ type: 'UPDATE_STAGED_FILE', id, patch: { loading: false, failed: true, error: j.error || 'erro no upload' } })
+          flashErr(j.error || ('Erro no upload de ' + (file.name || 'arquivo')))
         }
       })
       .catch((err) => {
-        dispatch({ type: 'REMOVE_STAGED_FILE', id })
-        if (!err.aborted) flashErr('Falha no upload de ' + (file.name || 'arquivo'))
+        if (err.aborted) { dispatch({ type: 'REMOVE_STAGED_FILE', id }); return }
+        dispatch({ type: 'UPDATE_STAGED_FILE', id, patch: { loading: false, failed: true, error: 'falha de rede' } })
+        flashErr('Falha no upload de ' + (file.name || 'arquivo'))
       })
       .finally(() => { finishUpload(id) })
   }
@@ -577,8 +623,25 @@ export default function InputBar() {
       {queue.length > 0 && (
         <div className="prompt-queue">
           <span className="prompt-queue-label">Fila</span>
+          {queue.length > 0 && (
+            <>
+              <button
+                className="prompt-queue-use"
+                onClick={sendWholeQueue}
+                disabled={queuePaused}
+                title="Enviar todos os itens em ordem (respeita a resposta atual)"
+                style={{ fontSize: 10, padding: '0 6px' }}
+              >▶ enviar tudo</button>
+              <button
+                className="prompt-queue-use"
+                onClick={() => setQueuePaused(p => !p)}
+                title={queuePaused ? 'Retomar envio automático da fila' : 'Pausar envio automático da fila'}
+                style={{ fontSize: 10, padding: '0 6px' }}
+              >{queuePaused ? '▶ retomar' : '⏸ pausar'}</button>
+            </>
+          )}
           {queue.map((item, i) => (
-            <div key={i} className="prompt-queue-chip" title={item}>
+            <div key={item.id || i} className="prompt-queue-chip" title={item.text}>
               {/* Botões de reordenação ↑↓ */}
               {queue.length > 1 && (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 0 }}>
@@ -599,7 +662,7 @@ export default function InputBar() {
                 </div>
               )}
               <button className="prompt-queue-use" onClick={() => dequeue(i)}>
-                <span className="prompt-queue-text">{item}</span>
+                <span className="prompt-queue-text">{item.text}</span>
               </button>
               <button className="prompt-queue-remove" onClick={() => removeFromQueue(i)} title="Remover">×</button>
             </div>

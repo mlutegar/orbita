@@ -40,18 +40,42 @@ const linkBtnStyle = {
  * Acessos subsequentes mostram o formulário de LOGIN.
  */
 export default function LoginScreen({ onAuth }) {
-  const [mode, setMode] = useState('login')   // 'login' | 'register'
+  const [mode, setMode] = useState('login')   // 'login' | 'register' | 'reset'
   const [email, setEmail] = useState('')
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
+  const [newPassword, setNewPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
+  const [success, setSuccess] = useState('')
   const [loading, setLoading] = useState(false)
 
   async function submit(e) {
     e.preventDefault()
     setError('')
+    setSuccess('')
     setLoading(true)
     try {
+      // Reset de senha
+      if (mode === 'reset') {
+        const res = await fetch('/api/auth/reset-password', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, new_password: newPassword }),
+        })
+        const data = await res.json()
+        if (!res.ok) {
+          setError(data.error || 'Erro ao redefinir senha')
+          return
+        }
+        setSuccess('Senha redefinida! Você pode fazer login agora.')
+        setMode('login')
+        setPassword('')
+        setNewPassword('')
+        return
+      }
+
+      // Login ou Registro
       const endpoint = mode === 'login' ? '/api/auth/login' : '/api/auth/register'
       const body = mode === 'login'
         ? { email, password }
@@ -64,7 +88,12 @@ export default function LoginScreen({ onAuth }) {
       })
       const data = await res.json()
       if (!res.ok) {
-        setError(data.error || 'Erro desconhecido')
+        // Se email duplicado, mostrar mensagem amigável
+        if (res.status === 409) {
+          setError(data.error || 'E-mail já cadastrado')
+        } else {
+          setError(data.error || 'Erro desconhecido')
+        }
         return
       }
       onAuth(data.user)
@@ -107,9 +136,31 @@ export default function LoginScreen({ onAuth }) {
             fontSize: '13px',
             color: 'var(--muted, #888)',
           }}>
-            {mode === 'login' ? 'Entre na sua conta' : 'Crie sua conta de administrador'}
+            {mode === 'login' ? 'Entre na sua conta' : mode === 'register' ? 'Crie sua conta' : 'Redefinir sua senha'}
           </p>
         </div>
+
+        {/* Aviso reset (apenas localhost) */}
+        {mode === 'reset' && (
+          <div style={{
+            background: '#1e3a5f',
+            border: '1px solid #3b82f6',
+            borderRadius: '8px',
+            padding: '12px 14px',
+            marginBottom: '20px',
+            fontSize: '12px',
+            color: '#93c5fd',
+            lineHeight: '1.5',
+          }}>
+            <strong>ℹ️ Importante:</strong> A redefinição de senha só funciona acessando de{' '}
+            <code style={{ background: '#0f172a', padding: '2px 6px', borderRadius: '4px' }}>
+              localhost
+            </code>. Se estiver acessando remotamente (Tailscale/IP externo), use o comando CLI no computador:{' '}
+            <code style={{ background: '#0f172a', padding: '2px 6px', borderRadius: '4px' }}>
+              python reset_password.py
+            </code>
+          </div>
+        )}
 
         <form onSubmit={submit}>
           {/* Nome (apenas no registro) */}
@@ -141,20 +192,88 @@ export default function LoginScreen({ onAuth }) {
             />
           </div>
 
-          {/* Senha */}
-          <div style={{ marginBottom: '20px' }}>
-            <label style={labelStyle}>Senha</label>
-            <input
-              type="password"
-              value={password}
-              onChange={e => setPassword(e.target.value)}
-              placeholder={mode === 'register' ? 'Mínimo 8 caracteres' : '••••••••'}
-              required
-              minLength={mode === 'register' ? 8 : undefined}
-              style={inputStyle}
-              autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-            />
-          </div>
+          {/* Senha (login e registro) */}
+          {mode !== 'reset' && (
+            <div style={{ marginBottom: '20px', position: 'relative' }}>
+              <label style={labelStyle}>Senha</label>
+              <input
+                type={showPassword ? 'text' : 'password'}
+                value={password}
+                onChange={e => setPassword(e.target.value)}
+                placeholder={mode === 'register' ? 'Mínimo 8 caracteres' : '••••••••'}
+                required
+                minLength={mode === 'register' ? 8 : undefined}
+                style={{ ...inputStyle, paddingRight: '40px' }}
+                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                style={{
+                  position: 'absolute',
+                  right: '8px',
+                  top: '32px',
+                  background: 'none',
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: '18px',
+                  padding: '4px 8px',
+                }}
+                title={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+              >
+                {showPassword ? '👁️' : '👁️‍🗨️'}
+              </button>
+            </div>
+          )}
+
+          {/* Nova Senha (reset) */}
+          {mode === 'reset' && (
+            <div style={{ marginBottom: '20px', position: 'relative' }}>
+              <label style={labelStyle}>Nova Senha</label>
+              <input
+                type={showPassword ? 'text' : 'password'}
+                value={newPassword}
+                onChange={e => setNewPassword(e.target.value)}
+                placeholder="Mínimo 8 caracteres"
+                required
+                minLength={8}
+                style={{ ...inputStyle, paddingRight: '40px' }}
+                autoComplete="new-password"
+              />
+              <button
+                type="button"
+                onClick={() => setShowPassword(!showPassword)}
+                style={{
+                  position: 'absolute',
+                  right: '8px',
+                  top: '32px',
+                  background: 'none',
+                  border: 'none',
+                  cursor: 'pointer',
+                  fontSize: '18px',
+                  padding: '4px 8px',
+                }}
+                title={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+              >
+                {showPassword ? '👁️' : '👁️‍🗨️'}
+              </button>
+            </div>
+          )}
+
+          {/* Sucesso */}
+          {success && (
+            <div style={{
+              background: '#003b00',
+              border: '1px solid #1d7f1d',
+              borderRadius: '8px',
+              padding: '10px 14px',
+              marginBottom: '16px',
+              fontSize: '13px',
+              color: '#a5fca5',
+            }}>
+              {success}
+            </div>
+          )}
 
           {/* Erro */}
           {error && (
@@ -190,9 +309,25 @@ export default function LoginScreen({ onAuth }) {
           >
             {loading
               ? 'Aguarde…'
-              : mode === 'login' ? 'Entrar' : 'Criar conta'}
+              : mode === 'login' ? 'Entrar' : mode === 'register' ? 'Criar conta' : 'Redefinir Senha'}
           </button>
         </form>
+
+        {/* Link "Esqueci minha senha" (apenas no modo login) */}
+        {mode === 'login' && (
+          <div style={{
+            marginTop: '12px',
+            textAlign: 'center',
+            fontSize: '13px',
+          }}>
+            <button
+              onClick={() => { setMode('reset'); setError(''); setSuccess('') }}
+              style={linkBtnStyle}
+            >
+              Esqueci minha senha
+            </button>
+          </div>
+        )}
 
         {/* Alternar modo */}
         <div style={{
@@ -205,15 +340,25 @@ export default function LoginScreen({ onAuth }) {
             <>
               Primeira vez?{' '}
               <button
-                onClick={() => { setMode('register'); setError('') }}
+                onClick={() => { setMode('register'); setError(''); setSuccess('') }}
                 style={linkBtnStyle}
               >
                 Criar conta
               </button>
             </>
-          ) : (
+          ) : mode === 'register' ? (
             <>
               Já tem conta?{' '}
+              <button
+                onClick={() => { setMode('login'); setError(''); setSuccess('') }}
+                style={linkBtnStyle}
+              >
+                Entrar
+              </button>
+            </>
+          ) : (
+            <>
+              Lembrou a senha?{' '}
               <button
                 onClick={() => { setMode('login'); setError('') }}
                 style={linkBtnStyle}

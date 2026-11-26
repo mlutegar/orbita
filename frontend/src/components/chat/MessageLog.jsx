@@ -1,8 +1,32 @@
 import React, { useEffect, useRef, useState, useCallback, useMemo, forwardRef, useImperativeHandle } from 'react'
 import { useApp } from '../../context/AppContext'
+import { apiFetch, T } from '../../api'
 import Message from './Message'
 import AgentBlock from './AgentBlock'
 import BgProcessBlock from './BgProcessBlock'
+
+// "📌 Pedido original" — 1ª mensagem do usuário, sempre acessível no topo (BUG 1)
+function PinnedOriginal({ item }) {
+  const [open, setOpen] = useState(false)
+  if (!item) return null
+  const text = item.text || ''
+  return (
+    <div style={{ alignSelf: 'stretch', border: '1px solid var(--border)', borderRadius: 10, background: 'var(--card)', overflow: 'hidden' }}>
+      <button
+        onClick={() => setOpen(o => !o)}
+        style={{ width: '100%', textAlign: 'left', background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--fg)', padding: '8px 12px', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}
+        title="Pedido original desta conversa"
+      >
+        <span>{open ? '▼' : '▶'}</span>
+        <span style={{ fontWeight: 600 }}>📌 Pedido original</span>
+        {!open && <span style={{ color: 'var(--muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>· {text.slice(0, 60)}</span>}
+      </button>
+      {open && (
+        <div style={{ padding: '0 12px 10px', fontSize: 14, whiteSpace: 'pre-wrap', color: 'rgb(228 228 231)' }}>{text}</div>
+      )}
+    </div>
+  )
+}
 
 // Quantidade de grupos renderizados inicialmente em conversas longas.
 // O usuário pode carregar mais clicando no botão no topo.
@@ -33,9 +57,10 @@ function ToolGroup({ entries, tabKey }) {
 }
 
 const MessageLog = forwardRef(function MessageLog(props, apiRef) {
-  const { state } = useApp()
+  const { state, dispatch } = useApp()
   const { activeKey, tabs } = state
   const logRef = useRef(null)
+  const [loadingOlder, setLoadingOlder] = useState(false)
 
   // Controla se o usuário está "preso" no fundo (auto-scroll ativo)
   const pinnedRef = useRef(true)
@@ -126,6 +151,31 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
   userMsgRefsRef.current = userMsgIndices.map(
     (_, pos) => userMsgRefsRef.current[pos] ?? React.createRef()
   )
+
+  // Carrega mensagens ANTERIORES do servidor (histórico durável paginado) (BUG 1)
+  const loadOlder = useCallback(async () => {
+    if (!activeKey || loadingOlder) return
+    setLoadingOlder(true)
+    try {
+      const withSeq = items.find(i => typeof i.seq === 'number')
+      const before = withSeq ? withSeq.seq : 0
+      const r = await apiFetch(`/api/history?key=${encodeURIComponent(activeKey)}&before_seq=${before}&limit=40&t=${encodeURIComponent(T)}`)
+      const d = await r.json()
+      if (d.ok && Array.isArray(d.items) && d.items.length) {
+        const el = logRef.current
+        const prevH = el ? el.scrollHeight : 0
+        dispatch({ type: 'HISTORY_PREPEND', key: activeKey, items: d.items, hasMore: d.has_more })
+        // mantém a posição visual após inserir no topo
+        requestAnimationFrame(() => {
+          if (el) el.scrollTop = el.scrollHeight - prevH + el.scrollTop
+        })
+      } else {
+        dispatch({ type: 'HISTORY_PREPEND', key: activeKey, items: [], hasMore: false })
+      }
+    } catch { /* ignore */ } finally {
+      setLoadingOlder(false)
+    }
+  }, [activeKey, items, loadingOlder, dispatch])
 
   // Rola pro fundo se estiver pinned
   const scrollToBottom = useCallback((force = false) => {
@@ -285,6 +335,26 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
               <span className="log-empty-icon">💬</span>
               <span>Envie uma mensagem para começar</span>
             </div>
+          )}
+
+          {/* Pedido original fixado (sempre acessível, mesmo em conversas longas) */}
+          {activeTab?.firstUser && <PinnedOriginal item={activeTab.firstUser} />}
+
+          {/* Carregar do SERVIDOR mensagens anteriores (histórico durável) — só quando
+              não há mais itens ocultos em memória para mostrar primeiro */}
+          {activeTab?.historyHasMore && hiddenCount === 0 && (
+            <button
+              onClick={loadOlder}
+              disabled={loadingOlder}
+              style={{
+                alignSelf: 'center', background: 'transparent',
+                border: '1px solid var(--border)', borderRadius: 20,
+                color: 'var(--fg-muted, #71717a)', cursor: 'pointer',
+                fontSize: 12, padding: '5px 16px',
+              }}
+            >
+              {loadingOlder ? '⟳ Carregando…' : '↑ Carregar mensagens anteriores'}
+            </button>
           )}
 
           {/* Botão "carregar mais" — aparece quando há mensagens ocultas no topo */}

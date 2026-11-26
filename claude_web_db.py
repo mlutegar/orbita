@@ -311,6 +311,48 @@ async def delete_user(user_id: int) -> bool:
         return result.endswith("1")
 
 
+async def get_user_by_email(email: str) -> Optional[dict]:
+    """
+    Busca um usuário por email.
+    Retorna o usuário (sem password_hash) se encontrado, None caso contrário.
+    """
+    if not db_enabled():
+        return None
+    async with _pool.acquire() as conn:
+        row = await conn.fetchrow(
+            "SELECT id, email, name, is_admin, created_at, last_login_at FROM users WHERE email=$1",
+            email.lower().strip()
+        )
+    return dict(row) if row else None
+
+
+async def reset_user_password(email: str, new_password: str) -> bool:
+    """
+    Redefine a senha de um usuário via email.
+    Retorna True se bem-sucedido, False se email não encontrado.
+    """
+    if not db_enabled() or not HAS_PASSLIB:
+        return False
+    password_hash = _pw_hash(new_password)
+    async with _pool.acquire() as conn:
+        result = await conn.execute(
+            "UPDATE users SET password_hash=$1 WHERE email=$2",
+            password_hash, email.lower().strip()
+        )
+        return result.endswith("1")
+
+
+async def logout_all_user_sessions_by_email(email: str):
+    """Invalida todas as sessões de um usuário (via email)."""
+    if not db_enabled():
+        return
+    async with _pool.acquire() as conn:
+        await conn.execute("""
+            DELETE FROM user_sessions
+            WHERE user_id = (SELECT id FROM users WHERE email=$1)
+        """, email.lower().strip())
+
+
 # ── Sessões de autenticação ───────────────────────────────────────────────────
 
 async def create_user_session(user_id: int, user_agent: str = "",

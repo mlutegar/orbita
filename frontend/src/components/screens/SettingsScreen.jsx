@@ -33,6 +33,10 @@ const defaultCfg = {
   gemini_api_key: '',
   gemini_model: 'gemini-2.0-flash',
   codex_model: '',
+  max_attachment_mb: 50,
+  attachments_cleanup_days: 0,
+  attachments_max_project_mb: 0,
+  history_max_items_per_tab: 0,
 }
 
 const CODEX_MODELS_FALLBACK = [
@@ -218,6 +222,60 @@ export default function SettingsScreen({ active }) {
             />
             {' '}Notificar Resposta Concluída
           </label>
+        </div>
+
+        <div style={{ background: 'var(--card)', padding: '16px', borderRadius: '12px' }}>
+          <h3 style={{ margin: '0 0 10px 0' }}>Anexos</h3>
+          <label style={{ fontSize: '14px', color: 'var(--muted)' }}>Tamanho máximo por arquivo (MB):</label>
+          <input
+            className="txt"
+            type="number" min="1" max="500"
+            style={{ padding: '10px', fontSize: '14px', marginBottom: '10px' }}
+            value={cfg.max_attachment_mb}
+            onChange={e => set('max_attachment_mb', Number(e.target.value) || 50)}
+          />
+          <label style={{ fontSize: '14px', color: 'var(--muted)' }}>
+            Apagar anexos com mais de (dias) — 0 = desligado:
+          </label>
+          <input
+            className="txt"
+            type="number" min="0" max="3650"
+            style={{ padding: '10px', fontSize: '14px', marginBottom: '10px' }}
+            value={cfg.attachments_cleanup_days}
+            onChange={e => set('attachments_cleanup_days', Number(e.target.value) || 0)}
+          />
+          <label style={{ fontSize: '14px', color: 'var(--muted)' }}>
+            Teto de anexos por projeto (MB) — 0 = desligado:
+          </label>
+          <input
+            className="txt"
+            type="number" min="0" max="10000"
+            style={{ padding: '10px', fontSize: '14px' }}
+            value={cfg.attachments_max_project_mb}
+            onChange={e => set('attachments_max_project_mb', Number(e.target.value) || 0)}
+          />
+          <p style={{ fontSize: '12px', color: 'var(--muted)', margin: '8px 0 0 0' }}>
+            Só apaga dentro de <code>.orbita/attachments</code>. Nunca remove arquivos que o
+            Claude já copiou para o projeto.
+          </p>
+        </div>
+
+        <div style={{ background: 'var(--card)', padding: '16px', borderRadius: '12px' }}>
+          <h3 style={{ margin: '0 0 10px 0' }}>Histórico</h3>
+          <label style={{ fontSize: '14px', color: 'var(--muted)' }}>
+            Máx. de mensagens guardadas por aba — 0 = ilimitado:
+          </label>
+          <input
+            className="txt"
+            type="number" min="0" max="100000"
+            style={{ padding: '10px', fontSize: '14px' }}
+            value={cfg.history_max_items_per_tab}
+            onChange={e => set('history_max_items_per_tab', Number(e.target.value) || 0)}
+          />
+          <p style={{ fontSize: '12px', color: 'var(--muted)', margin: '8px 0 0 0' }}>
+            Ao exceder, mantém sempre o <b>📌 pedido original</b> + marcadores de compactação +
+            as últimas N mensagens. Nunca apaga a primeira mensagem.
+          </p>
         </div>
 
         <div style={{ background: 'var(--card)', padding: '16px', borderRadius: '12px' }}>

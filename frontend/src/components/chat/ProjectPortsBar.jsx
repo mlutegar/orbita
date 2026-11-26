@@ -215,7 +215,7 @@ export default function ProjectPortsBar() {
     if (!adding || !activeKey) return
     apiFetch('/api/ports/history?key=' + encodeURIComponent(activeKey))
       .then(r => r.json())
-      .then(j => setPortHistory(j.ports || []))
+      .then(j => setPortHistory(j.history || j.ports || []))
       .catch(() => {})
   }, [adding, activeKey])
 

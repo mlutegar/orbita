@@ -43,11 +43,17 @@ export default function useSSE() {
 
         if (m.type === 'hello') {
           dispatch({ type: 'HANDLE_HELLO', m })
+          if (Array.isArray(m.closed_tabs)) dispatch({ type: 'SET_CLOSED_TABS', items: m.closed_tabs })
           return
         }
 
         if (m.type === 'port_conflict') {
           dispatch({ type: 'ADD_PORT_CONFLICT', conflict: { key: m.key, ports: m.ports, conflicts: m.conflicts } })
+          return
+        }
+
+        if (m.type === 'closed_tabs') {
+          dispatch({ type: 'SET_CLOSED_TABS', items: m.items })
           return
         }
 

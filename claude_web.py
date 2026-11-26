@@ -184,9 +184,29 @@ AUTO_APROVAR = "tudo"
 EDIT_TOOLS = {"Edit", "Write", "MultiEdit", "NotebookEdit"}
 
 PORT = 8765
+
+import os  # noqa: E402  (necessário aqui: o bloco abaixo lê variáveis de ambiente)
+
+
+def _env_flag(name: str, default: bool) -> bool:
+    """Lê um booleano de variável de ambiente (1/true/yes/on). Vazio/ausente = default."""
+    v = os.environ.get(name)
+    if v is None or not v.strip():
+        return default
+    return v.strip().lower() in ("1", "true", "yes", "on", "sim")
+
+
+# Endurecimento por ambiente (defaults = comportamento local de sempre).
+ALLOW_REGISTER = _env_flag("ALLOW_REGISTER", True)              # false: só cria conta se não houver nenhum usuário
+ALLOW_RESET_PASSWORD = _env_flag("ALLOW_RESET_PASSWORD", True)  # false: /api/auth/reset-password desativado
+COOKIE_SECURE = _env_flag("COOKIE_SECURE", False)               # true: auth_sid sempre com Secure
+HIDE_TOKEN = _env_flag("CLAUDE_WEB_HIDE_TOKEN", False)          # true: não imprime/grava o token no log/banner
+
 # Token de acesso (senha na URL). Fixo = a URL nao muda e voce salva nos favoritos.
 # Troque por algo so seu se quiser. Deixe "" para gerar um aleatorio a cada vez.
-TOKEN = "mlute-7q2x9k"
+# CLAUDE_WEB_TOKEN (ambiente) tem prioridade sobre este valor e sobre o config.
+_ENV_TOKEN = os.environ.get("CLAUDE_WEB_TOKEN", "").strip()
+TOKEN = _ENV_TOKEN or "mlute-7q2x9k"
 
 # Notificacoes PUSH no celular (ntfy) - chegam mesmo com a tela bloqueada.
 # Como ligar:
@@ -256,6 +276,7 @@ import secrets
 import tempfile
 import mimetypes
 import subprocess
+import threading
 import webbrowser
 import urllib.request
 from collections import deque
@@ -274,6 +295,12 @@ try:
     HAS_PDFPLUMBER = True
 except ImportError:
     HAS_PDFPLUMBER = False
+
+try:
+    import pypdfium2 as _pdfium   # render de 1ª página de PDF (thumbnail) (#7)
+    HAS_PDFIUM = True
+except ImportError:
+    HAS_PDFIUM = False
 
 try:
     from PIL import Image as _PILImage, ImageOps as _PILImageOps
@@ -403,7 +430,17 @@ os.makedirs(UPLOAD_TMP_DIR, exist_ok=True)
 ATTACH_DIR = os.path.join(DATA_DIR, "claude_web_attachments")
 os.makedirs(ATTACH_DIR, exist_ok=True)
 
-MAX_UPLOAD_SIZE = 30 * 1024 * 1024  # 30 MB por arquivo
+MAX_UPLOAD_SIZE = 30 * 1024 * 1024  # 30 MB por arquivo (temp de upload)
+# Limite p/ ANEXO virar arquivo real no projeto (configurável via config["max_attachment_mb"]).
+MAX_ATTACHMENT_MB_DEFAULT = 50
+ATTACHMENT_MAX_MB = MAX_ATTACHMENT_MB_DEFAULT
+# Limpeza automática de anexos antigos (0 = desligado). Só apaga dentro de .orbita/attachments.
+ATTACHMENT_CLEANUP_DAYS = 0
+# Teto de tamanho por projeto em MB (0 = desligado): remove os mais antigos. (#8)
+ATTACHMENT_MAX_PROJECT_MB = 0
+# Vacuum opcional do histórico durável (0 = desligado): mantém pedido original +
+# marcadores + últimos N itens. Nunca reintroduz o BUG 1. (#5)
+HISTORY_MAX_ITEMS_PER_TAB = 0
 
 # Limite do buffer de JSON do subprocess Claude (padrão SDK = 1 MB, insuficiente p/ imagens grandes)
 SDK_MAX_BUFFER = 16 * 1024 * 1024  # 16 MB
@@ -420,6 +457,223 @@ _ALLOWED_UPLOAD_EXTS = {
     # Documentos Office
     ".docx", ".doc", ".xlsx", ".xls", ".pptx", ".ppt",
 }
+
+
+# ── Anexos como ARQUIVOS reais no projeto da aba ────────────────────────────
+# <projeto>/.orbita/attachments/<session_id>/<arquivo>. Helpers puros e testáveis
+# (sem HTTP). Segurança: sanitização + containment (realpath dentro da root).
+
+ORBITA_ATTACH_SUBDIR = os.path.join(".orbita", "attachments")
+# Ignora a pasta .orbita/ inteira (Órbita pode guardar mais metadados ali). (#10)
+_GITIGNORE_LINE = ".orbita/"
+# Assinaturas (magic) por categoria p/ validar tipo pelo conteúdo, não só extensão.
+_IMG_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".heic", ".heif", ".svg"}
+
+
+def _attachments_root(cwd, session_id):
+    """Pasta de anexos desta sessão dentro do projeto (caminho absoluto)."""
+    sid = re.sub(r"[^A-Za-z0-9_-]", "", str(session_id or "")) or "sessao"
+    return os.path.join(cwd, ".orbita", "attachments", sid)
+
+
+def _sanitize_attachment_name(name):
+    """Reduz a um nome de arquivo seguro: só o basename, sem .. nem inválidos."""
+    base = os.path.basename(str(name or "").replace("\\", "/"))
+    base = base.replace("\x00", "")
+    # Remove caracteres inválidos no Windows e controles.
+    base = re.sub(r'[<>:"/\\|?*]', "_", base)
+    base = re.sub(r"[\x00-\x1f]", "", base).strip().strip(".")
+    if base in ("", ".", ".."):
+        base = "arquivo"
+    return base[:200]
+
+
+def _dedup_path(directory, name):
+    """Se `name` já existe em `directory`, acrescenta -1, -2… preservando extensão."""
+    stem, ext = os.path.splitext(name)
+    candidate = name
+    i = 0
+    while os.path.exists(os.path.join(directory, candidate)):
+        i += 1
+        candidate = f"{stem}-{i}{ext}"
+    return candidate
+
+
+def _is_within(root, target):
+    """True se `target` (realpath) está contido em `root` (realpath)."""
+    root_r = os.path.realpath(root)
+    target_r = os.path.realpath(target)
+    return os.path.normcase(target_r) == os.path.normcase(root_r) or \
+        os.path.normcase(target_r).startswith(os.path.normcase(root_r) + os.sep)
+
+
+def _sniff_type(path, ext):
+    """Valida a categoria declarada pela extensão contra os bytes iniciais.
+    Conservador: só rejeita incompatibilidade GROSSEIRA (ex.: .png sem assinatura
+    de imagem). Tipos textuais/desconhecidos são aceitos. Retorna (ok, motivo)."""
+    try:
+        with open(path, "rb") as f:
+            head = f.read(16)
+    except OSError:
+        return True, ""
+    e = (ext or "").lower()
+    sigs = {
+        ".png": [b"\x89PNG\r\n\x1a\n"],
+        ".gif": [b"GIF87a", b"GIF89a"],
+        ".jpg": [b"\xff\xd8\xff"], ".jpeg": [b"\xff\xd8\xff"],
+        ".pdf": [b"%PDF"],
+        ".zip": [b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"],
+        ".gz":  [b"\x1f\x8b"],
+    }
+    # docx/xlsx/pptx são ZIP por baixo
+    for office in (".docx", ".xlsx", ".pptx"):
+        sigs[office] = [b"PK\x03\x04", b"PK\x05\x06", b"PK\x07\x08"]
+    expected = sigs.get(e)
+    if not expected:
+        return True, ""  # sem assinatura conhecida → aceita
+    if any(head.startswith(s) for s in expected):
+        return True, ""
+    return False, f"conteúdo não corresponde à extensão {e}"
+
+
+def _ensure_gitignore(cwd):
+    """Garante a linha `.orbita/attachments/` no .gitignore do projeto (idempotente)."""
+    gi = os.path.join(cwd, ".gitignore")
+    try:
+        existing = ""
+        if os.path.exists(gi):
+            with open(gi, "r", encoding="utf-8", errors="replace") as f:
+                existing = f.read()
+            lines = {ln.strip() for ln in existing.splitlines()}
+            if _GITIGNORE_LINE in lines or ".orbita/" in lines:
+                return
+        sep = "" if (not existing or existing.endswith("\n")) else "\n"
+        with open(gi, "a", encoding="utf-8") as f:
+            f.write(f"{sep}# Órbita — anexos do chat\n{_GITIGNORE_LINE}\n")
+    except OSError as e:
+        log.warning("nao foi possivel atualizar .gitignore: %s", e)
+
+
+def _human_size(n):
+    n = float(n or 0)
+    for unit in ("B", "KB", "MB", "GB"):
+        if n < 1024 or unit == "GB":
+            return (f"{int(n)} {unit}" if unit == "B" else f"{n:.0f} {unit}" if n >= 100
+                    else f"{n:.1f} {unit}")
+        n /= 1024
+
+
+def _file_hash(path, chunk=1 << 20):
+    """SHA-1 do conteúdo do arquivo (para dedup por conteúdo). (#2)"""
+    import hashlib
+    h = hashlib.sha1()
+    try:
+        with open(path, "rb") as f:
+            while True:
+                b = f.read(chunk)
+                if not b:
+                    break
+                h.update(b)
+    except OSError:
+        return None
+    return h.hexdigest()
+
+
+def _meta_for(cwd, dest):
+    rel = os.path.relpath(dest, cwd).replace("\\", "/")
+    mime = mimetypes.guess_type(dest)[0] or "application/octet-stream"
+    size = os.path.getsize(dest) if os.path.exists(dest) else 0
+    return {"abs": dest, "rel": rel, "name": os.path.basename(dest), "size": size, "type": mime}
+
+
+def _store_attachment(cwd, session_id, tmp_path, orig_name):
+    """Move/copia o temp p/ <projeto>/.orbita/attachments/<id>/<nome> com sanitização,
+    dedup (por nome e por conteúdo) e containment. Retorna dict {abs, rel, name, size, type}."""
+    root = _attachments_root(cwd, session_id)
+    os.makedirs(root, exist_ok=True)
+
+    # Dedup por CONTEÚDO: se um anexo idêntico já existe nesta sessão, reusa. (#2)
+    new_hash = _file_hash(tmp_path)
+    new_size = os.path.getsize(tmp_path) if os.path.exists(tmp_path) else -1
+    if new_hash is not None:
+        try:
+            for existing in os.listdir(root):
+                ep = os.path.join(root, existing)
+                if not os.path.isfile(ep) or os.path.getsize(ep) != new_size:
+                    continue
+                if _file_hash(ep) == new_hash:
+                    try:
+                        os.remove(tmp_path)
+                    except OSError:
+                        pass
+                    return _meta_for(cwd, ep)
+        except OSError:
+            pass
+
+    name = _dedup_path(root, _sanitize_attachment_name(orig_name))
+    dest = os.path.join(root, name)
+    if not _is_within(root, dest):
+        raise ValueError("caminho de anexo invalido")
+    import shutil as _shutil
+    try:
+        _shutil.move(tmp_path, dest)
+    except OSError:
+        _shutil.copy2(tmp_path, dest)
+        try:
+            os.remove(tmp_path)
+        except OSError:
+            pass
+    return _meta_for(cwd, dest)
+
+
+def _build_attachments_block(items):
+    """Monta o bloco [Anexos] com caminho relativo, tipo e tamanho + instrução fixa."""
+    if not items:
+        return ""
+    linhas = [f"- {it['rel']} ({it['type']}, {_human_size(it['size'])})" for it in items]
+    return (
+        "[Anexos]\n" + "\n".join(linhas) + "\n"
+        "Os arquivos acima foram anexados pelo usuário e estão no disco. Leia-os quando "
+        "forem relevantes. Se precisarem ficar no projeto (ex.: public/, assets/, docs/), "
+        "copie para o local adequado e informe o caminho final."
+    )
+
+
+def _dir_size(path):
+    """Soma recursiva do tamanho dos arquivos em `path` (bytes). 0 se não existir."""
+    total = 0
+    if not os.path.isdir(path):
+        return 0
+    for root, _dirs, files in os.walk(path):
+        for fn in files:
+            try:
+                total += os.path.getsize(os.path.join(root, fn))
+            except OSError:
+                pass
+    return total
+
+
+_CLAMSCAN = shutil.which("clamscan")
+
+
+def _clamscan(path):
+    """Se houver clamscan no host, escaneia `path`. Retorna o nome da ameaça se
+    infectado, '' se limpo/indisponível. Best-effort, nunca levanta. (#12)"""
+    if not _CLAMSCAN:
+        return ""
+    try:
+        r = subprocess.run([_CLAMSCAN, "--no-summary", path],
+                           capture_output=True, text=True, timeout=60)
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    # clamscan: exit 0 = limpo, 1 = infectado, 2 = erro.
+    if r.returncode == 1:
+        out = (r.stdout or "").strip().splitlines()
+        for ln in out:
+            if ln.endswith("FOUND"):
+                return ln.split(":", 1)[-1].replace("FOUND", "").strip() or "ameaça detectada"
+        return "ameaça detectada"
+    return ""
 
 
 def prune_old_uploads(max_age_hours=24):
@@ -475,6 +729,53 @@ def prune_old_attachments():
         pass
 
 
+def prune_old_project_attachments():
+    """Apaga anexos antigos DENTRO de <projeto>/.orbita/attachments das abas abertas.
+    Desligado por padrão (ATTACHMENT_CLEANUP_DAYS=0). NUNCA toca em arquivos que o
+    Claude copiou para fora dessa pasta — só varre a própria pasta de anexos."""
+    days = ATTACHMENT_CLEANUP_DAYS
+    cap_bytes = ATTACHMENT_MAX_PROJECT_MB * 1024 * 1024
+    if (not days or days <= 0) and cap_bytes <= 0:
+        return
+    cutoff = time.time() - days * 24 * 3600 if days and days > 0 else None
+    roots = set()
+    for cwd in list(S.paths.values()):
+        roots.add(os.path.join(cwd, ".orbita", "attachments"))
+    for root in roots:
+        if not os.path.isdir(root):
+            continue
+        # 1) Por idade.
+        if cutoff is not None:
+            for dirpath, _dirs, files in os.walk(root):
+                for fn in files:
+                    fp = os.path.join(dirpath, fn)
+                    try:
+                        if os.stat(fp).st_mtime < cutoff:
+                            os.remove(fp)
+                    except OSError:
+                        pass
+        # 2) Por teto de tamanho: remove os mais antigos até ficar sob o limite. (#8)
+        if cap_bytes > 0:
+            entries = []
+            for dirpath, _dirs, files in os.walk(root):
+                for fn in files:
+                    fp = os.path.join(dirpath, fn)
+                    try:
+                        st = os.stat(fp)
+                        entries.append((fp, st.st_mtime, st.st_size))
+                    except OSError:
+                        pass
+            total = sum(e[2] for e in entries)
+            for fp, _m, size in sorted(entries, key=lambda e: e[1]):
+                if total <= cap_bytes:
+                    break
+                try:
+                    os.remove(fp)
+                    total -= size
+                except OSError:
+                    pass
+
+
 RECENTS_FILE = os.path.join(DATA_DIR, "claude_web_recents.json")
 TRANSCRIPTS_FILE = os.path.join(DATA_DIR, "claude_web_transcripts.json")
 USAGE_FILE = os.path.join(DATA_DIR, "claude_web_usage.json")
@@ -493,6 +794,10 @@ PIPELINE_HISTORY_FILE = os.path.join(DATA_DIR, "claude_web_pipeline_history.json
 DRAFTS_FILE           = os.path.join(DATA_DIR, "claude_web_drafts.json")
 TRANSCRIPTS_ARCHIVE_FILE = os.path.join(DATA_DIR, "claude_web_transcripts_archive.json")
 CONTEXTS_FILE             = os.path.join(DATA_DIR, "claude_web_contexts.json")
+QUEUES_FILE               = os.path.join(DATA_DIR, "claude_web_queues.json")
+# Histórico DURÁVEL (append-only, nunca truncado) — 1 arquivo JSONL por aba. (BUG 1)
+HISTORY_DIR               = os.path.join(DATA_DIR, "claude_web_history")
+os.makedirs(HISTORY_DIR, exist_ok=True)
 MAX_RECENTS = 30
 MAX_TRANSCRIPT_ITEMS = 200   # maximo de itens salvos por projeto (≈ N trocas completas)
 CONTEXT_REPLAY_TURNS = 10   # pares user/assistant repassados ao Claude ao reiniciar sessao
@@ -501,16 +806,29 @@ HELLO_ITEMS = 30             # mensagens enviadas no hello — reduzido de 100 p
                              # o restante é carregado sob demanda ao rolar para cima
 
 def _hello_items(key):
-    """Retorna os itens a enviar no HELLO: últimos HELLO_ITEMS + todas as msgs do usuário anteriores.
-    Garante que o usuário sempre veja seus próprios prompts, mesmo que o tail seja
-    dominado por blocos de ferramentas do Claude (comum em sessões de pipeline)."""
+    """Itens a enviar no HELLO: últimos HELLO_ITEMS do histórico DURÁVEL (JSONL).
+    O começo da conversa é carregado sob demanda via /api/history (scroll pra cima).
+    Fallback: S.transcripts em memória, se o JSONL ainda não existir (abas legadas)."""
+    if os.path.exists(_history_path(key)):
+        return _history_tail(key, HELLO_ITEMS)
     items = S.transcripts.get(key, [])
-    if len(items) <= HELLO_ITEMS:
-        return items
-    tail = items[-HELLO_ITEMS:]
-    tail_ids = set(id(x) for x in tail)
-    user_msgs = [x for x in items[:-HELLO_ITEMS] if x.get("type") == "user" and id(x) not in tail_ids]
-    return user_msgs + tail
+    return items[-HELLO_ITEMS:] if len(items) > HELLO_ITEMS else items
+
+
+def _hello_history_meta(key):
+    """Metadados do histórico p/ o hello/load: se há mais a carregar e o pedido original."""
+    if os.path.exists(_history_path(key)):
+        total = _history_count(key)
+        first_user = _history_first_user(key)
+    else:
+        items = S.transcripts.get(key, [])
+        total = len(items)
+        first_user = next((x for x in items if x.get("type") == "user"), None)
+    return {
+        "history_has_more": total > HELLO_ITEMS,
+        "history_total": total,
+        "first_user": first_user,
+    }
 TRANSCRIPT_ARCHIVE_DAYS = 30 # sessoes sem atividade ha N dias sao arquivadas (fora da memoria)
 
 def load_config():
@@ -519,6 +837,8 @@ def load_config():
     global PROJECT_FOLDERS, SCAN_ROOTS, QUICK_PROMPTS, PROJECT_QUICK_PROMPTS
     global GEMINI_API_KEY, GEMINI_MODEL, GEMINI_PRICES
     global TOKEN, CLAUDE_MODEL, CODEX_MODEL, CONTEXT_REPLAY_TURNS
+    global ATTACHMENT_MAX_MB, ATTACHMENT_CLEANUP_DAYS, ATTACHMENT_MAX_PROJECT_MB
+    global HISTORY_MAX_ITEMS_PER_TAB
     cfg_path = os.path.join(DATA_DIR, "claude_web_config.json")
     try:
         with open(cfg_path, "r", encoding="utf-8") as f:
@@ -543,10 +863,14 @@ def load_config():
         if "gemini_model" in cfg: GEMINI_MODEL = cfg["gemini_model"]
         if "claude_model" in cfg: CLAUDE_MODEL = cfg["claude_model"]
         if "context_replay_turns" in cfg: CONTEXT_REPLAY_TURNS = int(cfg["context_replay_turns"])
+        if "max_attachment_mb" in cfg: ATTACHMENT_MAX_MB = int(cfg["max_attachment_mb"] or MAX_ATTACHMENT_MB_DEFAULT)
+        if "attachments_cleanup_days" in cfg: ATTACHMENT_CLEANUP_DAYS = int(cfg["attachments_cleanup_days"] or 0)
+        if "attachments_max_project_mb" in cfg: ATTACHMENT_MAX_PROJECT_MB = int(cfg["attachments_max_project_mb"] or 0)
+        if "history_max_items_per_tab" in cfg: HISTORY_MAX_ITEMS_PER_TAB = int(cfg["history_max_items_per_tab"] or 0)
         if GEMINI_API_KEY:
             os.environ["GEMINI_API_KEY"] = GEMINI_API_KEY
         # Token: usa o do config se existir
-        if "token" in cfg and cfg["token"]:
+        if "token" in cfg and cfg["token"] and not _ENV_TOKEN:
             TOKEN = cfg["token"]
     except FileNotFoundError:
         pass
@@ -785,6 +1109,208 @@ def save_transcripts(transcripts):
         log.error(f"Erro ao salvar transcrições: {e}")
 
 
+# ── Histórico DURÁVEL por aba (append-only JSONL, nunca truncado) ────────────
+# Fonte de verdade da exibição: resolve o BUG 1 (mensagens antigas somem). O
+# S.transcripts em memória continua como cache quente (pode truncar), mas tudo
+# que importa fica no JSONL e é paginável via /api/history.
+_HISTORY_PERSIST_TYPES = ("user", "assistant", "sys", "error", "compacted")
+_history_seq = {}       # key -> último seq usado
+_history_seq_lock = threading.Lock()   # garante seq monotônico (#7)
+_history_buffer = {}    # key -> [recs pendentes de flush] (append em lote, #1)
+_history_buffer_lock = threading.Lock()
+HISTORY_ARCHIVE_DIR = os.path.join(DATA_DIR, "claude_web_history_archive")
+
+
+def _history_path(key):
+    import hashlib
+    h = hashlib.sha1(str(key).encode("utf-8")).hexdigest()
+    return os.path.join(HISTORY_DIR, h + ".jsonl")
+
+
+def _history_iter(key):
+    """Itera os itens persistidos + os ainda bufferizados (leitura consistente)."""
+    path = _history_path(key)
+    if os.path.exists(path):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                for line in f:
+                    line = line.strip()
+                    if not line:
+                        continue
+                    try:
+                        yield json.loads(line)
+                    except (ValueError, TypeError):
+                        continue
+        except OSError:
+            pass
+    # Itens ainda não gravados (buffer) — snapshot sob lock
+    with _history_buffer_lock:
+        pending = list(_history_buffer.get(key, []))
+    for rec in pending:
+        yield rec
+
+
+def _history_next_seq(key):
+    with _history_seq_lock:
+        if key not in _history_seq:
+            last = 0
+            for it in _history_iter(key):
+                s = it.get("seq")
+                if isinstance(s, int) and s > last:
+                    last = s
+            _history_seq[key] = last
+        _history_seq[key] += 1
+        return _history_seq[key]
+
+
+def _history_append(key, ev):
+    """Enfileira UM item p/ gravação em lote no JSONL durável (não bloqueia o loop)."""
+    rec = {k: v for k, v in ev.items() if k != "key"}
+    with _history_buffer_lock:
+        _history_buffer.setdefault(key, []).append(rec)
+    mark_transcripts_dirty()   # o flush loop grava o buffer junto
+
+
+def flush_history():
+    """Grava em disco todos os itens bufferizados (1 open por aba). (#1)"""
+    global _history_buffer
+    with _history_buffer_lock:
+        if not _history_buffer:
+            return
+        pending = _history_buffer
+        _history_buffer = {}
+    for key, recs in pending.items():
+        if not recs:
+            continue
+        try:
+            with open(_history_path(key), "a", encoding="utf-8") as f:
+                for rec in recs:
+                    f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+            if HISTORY_MAX_ITEMS_PER_TAB:
+                _vacuum_history(key, HISTORY_MAX_ITEMS_PER_TAB)
+        except OSError as e:
+            log.warning("falha ao gravar historico duravel (%s): %s", key, e)
+
+
+def _history_tail(key, n):
+    """Últimos n itens (memória O(n) via deque, não guarda o arquivo inteiro). (#6)"""
+    from collections import deque
+    dq = deque(maxlen=n) if n else None
+    if dq is None:
+        return list(_history_iter(key))
+    for it in _history_iter(key):
+        dq.append(it)
+    return list(dq)
+
+
+def _vacuum_history(key, keep_last):
+    """Reescreve o JSONL mantendo SEMPRE o pedido original + todos os marcadores de
+    compactação + os últimos `keep_last` itens. Controla o disco sem reintroduzir o
+    BUG 1 (a 1ª mensagem nunca é descartada). (#5)"""
+    items = list(_history_iter(key))
+    if len(items) <= keep_last:
+        return
+    first_user = next((x for x in items if x.get("type") == "user"), None)
+    tail = items[-keep_last:]
+    tail_seqs = {id(x) for x in tail}
+    head = []
+    if first_user is not None and id(first_user) not in tail_seqs:
+        head.append(first_user)
+    # preserva marcadores de compactação fora do tail
+    for x in items[:-keep_last]:
+        if x.get("type") == "compacted" and id(x) not in tail_seqs:
+            head.append(x)
+    kept = head + tail
+    # dedupe por seq preservando ordem
+    seen, out = set(), []
+    for x in kept:
+        s = x.get("seq")
+        if s in seen:
+            continue
+        seen.add(s)
+        out.append(x)
+    tmp = _history_path(key) + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            for x in out:
+                f.write(json.dumps(x, ensure_ascii=False) + "\n")
+        os.replace(tmp, _history_path(key))
+    except OSError as e:
+        log.warning("vacuum_history falhou (%s): %s", key, e)
+
+
+def _history_archive(key):
+    """Move o JSONL de uma aba arquivada p/ history_archive/ (evita órfãos). (#11)"""
+    src = _history_path(key)
+    if not os.path.exists(src):
+        return
+    try:
+        os.makedirs(HISTORY_ARCHIVE_DIR, exist_ok=True)
+        dst = os.path.join(HISTORY_ARCHIVE_DIR, os.path.basename(src))
+        os.replace(src, dst)
+    except OSError as e:
+        log.warning("nao consegui arquivar historico (%s): %s", key, e)
+
+
+def _history_before(key, before_seq, n):
+    """Até n itens imediatamente anteriores a `before_seq` (crescente)."""
+    older = [it for it in _history_iter(key)
+             if isinstance(it.get("seq"), int) and it["seq"] < before_seq]
+    return older[-n:] if n and len(older) > n else older
+
+
+def _history_first_user(key):
+    for it in _history_iter(key):
+        if it.get("type") == "user":
+            return it
+    return None
+
+
+def _history_count(key):
+    return sum(1 for _ in _history_iter(key))
+
+
+def migrate_history(transcripts, archive=None):
+    """Importa os transcripts legados (ativos + arquivo) para o store durável JSONL.
+    Idempotente POR ABA: pula abas que já têm JSONL (não depende de marcador global),
+    então backups legados restaurados depois também são migrados. (BUG 1 / #12)
+    Retorna um relatório {tabs, items, skipped_existing, failed}."""
+    report = {"tabs": 0, "items": 0, "skipped_existing": 0, "failed": []}
+    sources = {}
+    for src in (archive or {}, transcripts or {}):
+        for k, items in (src or {}).items():
+            sources.setdefault(k, [])
+            # mantém ordem: arquivo (mais antigo) primeiro, depois ativos
+            sources[k].extend(items or [])
+    for key, items in sources.items():
+        if os.path.exists(_history_path(key)):
+            report["skipped_existing"] += 1
+            continue
+        seq = 0
+        wrote = 0
+        try:
+            with open(_history_path(key), "a", encoding="utf-8") as f:
+                for it in items:
+                    if it.get("type") not in _HISTORY_PERSIST_TYPES:
+                        continue
+                    seq += 1
+                    rec = {k: v for k, v in it.items() if k != "key"}
+                    rec.setdefault("ts", time.time())
+                    rec.setdefault("id", secrets.token_hex(8))
+                    rec["seq"] = seq
+                    f.write(json.dumps(rec, ensure_ascii=False) + "\n")
+                    wrote += 1
+            _history_seq[key] = seq
+            if wrote:
+                report["tabs"] += 1
+                report["items"] += wrote
+        except OSError as e:
+            report["failed"].append({"key": key, "error": str(e)})
+    log.info("[migrate_history] abas=%d itens=%d já-tinham=%d falhas=%d",
+             report["tabs"], report["items"], report["skipped_existing"], len(report["failed"]))
+    return report
+
+
 def load_session_meta():
     """Carrega metadados de sessoes (timestamps de criacao e ultima atividade)."""
     try:
@@ -839,6 +1365,23 @@ def save_drafts(drafts):
         pass
 
 
+def load_queues():
+    """Carrega a fila de mensagens por aba (sync entre dispositivos). (BUG 2)"""
+    try:
+        with open(QUEUES_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+            return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_queues(queues):
+    try:
+        _atomic_write_json(QUEUES_FILE, queues)
+    except Exception:
+        pass
+
+
 def archive_old_transcripts(transcripts, session_meta):
     """Move sessoes inativas ha mais de TRANSCRIPT_ARCHIVE_DAYS dias para arquivo.
 
@@ -866,6 +1409,9 @@ def archive_old_transcripts(transcripts, session_meta):
                 pass
             existing.update(to_archive)
             _atomic_write_json(TRANSCRIPTS_ARCHIVE_FILE, existing)
+            # Move também o JSONL durável das abas arquivadas (evita órfãos). (#11)
+            for _k in to_archive:
+                _history_archive(_k)
             log.info("archive_old_transcripts: %d sessoes arquivadas", len(to_archive))
         except Exception:
             log.exception("archive_old_transcripts: erro ao arquivar")
@@ -938,6 +1484,18 @@ def save_groups(groups):
         pass
 
 
+def assign_tab_to_group(key, group_id):
+    """Vincula a aba `key` ao grupo `group_id`, persiste e transmite. Ignora grupo
+    inexistente. Retorna True se gravou."""
+    groups = S.groups
+    if group_id not in (groups.get("groups") or {}):
+        return False
+    groups.setdefault("assign", {})[key] = group_id
+    save_groups(groups)
+    broadcast({"type": "groups", "groups": groups})
+    return True
+
+
 # ── Tags de status por aba (planejando/implementando/testando/pensando melhorias/melhorando/finalizado) ──
 
 # Vocabulario fixo de status. O front usa as mesmas chaves.
@@ -961,6 +1519,30 @@ def save_tags(tags):
         _atomic_write_json(TAGS_FILE, tags)
     except Exception:
         pass
+
+
+# ── Abas fechadas (recuperáveis) — P08 ───────────────────────────────────────
+# Fechar uma aba NÃO apaga nada: guardamos aqui um snapshot (session_id do SDK,
+# nome, caminho, grupo, tag, ícone, modelo, data) para reabrir com a MESMA sessão.
+CLOSED_TABS_FILE = os.path.join(DATA_DIR, "claude_web_closed_tabs.json")
+CLOSED_BROADCAST_N = 50
+
+
+def load_closed_tabs():
+    """key -> snapshot da aba fechada (persistido; sobrevive a reinício)."""
+    try:
+        with open(CLOSED_TABS_FILE, "r", encoding="utf-8") as f:
+            raw = json.load(f)
+        return raw if isinstance(raw, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_closed_tabs(closed):
+    try:
+        _atomic_write_json(CLOSED_TABS_FILE, closed)
+    except Exception:
+        log.exception("erro ao salvar abas fechadas")
 
 
 # ── Pipeline de produção por aba (sincronizado entre dispositivos) ───────────
@@ -1583,10 +2165,22 @@ class State:
         self.session_meta = load_session_meta()  # key -> {created_at, last_active, path, name}
         _raw_transcripts = load_transcripts()
         self.transcripts = archive_old_transcripts(_raw_transcripts, self.session_meta)
+        # Migra o histórico legado para o store durável JSONL (uma vez, idempotente).
+        try:
+            _arch = {}
+            try:
+                with open(TRANSCRIPTS_ARCHIVE_FILE, "r", encoding="utf-8") as _af:
+                    _arch = json.load(_af)
+            except Exception:
+                _arch = {}
+            self.history_migration = migrate_history(self.transcripts, _arch)
+        except Exception as _e:
+            self.history_migration = {"error": str(_e)}
         self.prompt_history = load_prompt_history()  # key(cwd) -> lista de prompts enviados (restaurado do disco)
         self.weburls = load_weburls()         # key(cwd) -> URL do front (persistida em disco)
         self.groups = load_groups()           # grupos de abas (compartilhado entre dispositivos)
         self.tags = load_tags()               # key -> status da aba (compartilhado entre dispositivos)
+        self.closed_tabs = load_closed_tabs() # key -> snapshot de aba fechada (recuperável, P08)
         self.project_ports, self.manual_port_keys = load_project_ports()  # key -> [porta, ...] ; set de chaves com porta manual
         self.port_history = load_port_history()  # key -> [portas historicas, ...]
         self.project_notes = load_project_notes()  # norm(path) -> {notes, shortcuts}
@@ -1607,6 +2201,8 @@ class State:
         # ferramenta que nao seja somente-leitura (sem popup de permissao).
         self.plan_tabs = set()       # keys das abas com plan mode ativo (por aba)
         self.drafts = load_drafts()  # key -> texto rascunho ainda não enviado (sync entre dispositivos, persistido)
+        self.queues = load_queues()  # key -> [ {id, text, attachments, created_at, device} ] (fila sync, BUG 2)
+        self.queue_versions = {}     # key -> int (detecta reorder concorrente, #13)
         # Nivel de auto-aprovacao em tempo real (perguntar / edicoes / tudo).
         # Substitui AUTO_APROVAR em runtime sem precisar reiniciar.
         self._auto_level = AUTO_APROVAR  # herda o valor do arquivo de config
@@ -1708,6 +2304,7 @@ def flush_transcripts(force=False):
     global _transcripts_dirty, _session_meta_dirty
     if _transcripts_dirty or force:
         _transcripts_dirty = False
+        flush_history()                 # grava o buffer do histórico durável (#1)
         save_transcripts(S.transcripts)
     if _session_meta_dirty or force:
         _session_meta_dirty = False
@@ -1717,6 +2314,11 @@ def flush_transcripts(force=False):
 def emit(key, ev):
     """Guarda no historico do projeto E manda pra tela (marcando a aba)."""
     ev.setdefault("key", key)
+    ev.setdefault("ts", time.time())
+    ev.setdefault("id", secrets.token_hex(8))   # id estável p/ dedupe/paginação
+    persist = ev.get("type") in _HISTORY_PERSIST_TYPES
+    if persist and "seq" not in ev:
+        ev["seq"] = _history_next_seq(key)       # ordem monotônica durável
     # Salva a primeira mensagem do usuário nos metadados da sessão
     if ev.get("type") == "user":
         meta = S.session_meta.get(key)
@@ -1726,7 +2328,8 @@ def emit(key, ev):
     record(key, ev)
     broadcast(ev)
     # Persiste em disco so para tipos que valem a pena guardar (nao tool/result intermediarios)
-    if ev.get("type") in ("user", "assistant", "sys", "error"):
+    if persist:
+        _history_append(key, ev)                 # fonte de verdade durável (nunca trunca)
         mark_transcripts_dirty()
     # Log separado de erros para diagnóstico (#10)
     if ev.get("type") == "error":
@@ -1791,6 +2394,119 @@ def _set_provider(key, provider):
     if meta is not None and meta.get("provider") != provider:
         meta["provider"] = provider
         mark_session_meta_dirty()
+
+
+def claude_model_for_key(key):
+    """Modelo do Claude escolhido para esta aba (fallback: CLAUDE_MODEL global)."""
+    return (S.session_meta.get(key, {}) or {}).get("claude_model") or CLAUDE_MODEL
+
+
+def set_claude_model_for_key(key, model):
+    """Persiste o modelo do Claude por aba em session_meta (espelha _set_provider)."""
+    model = (model or "").strip()
+    if not model:
+        return
+    meta = S.session_meta.get(key)
+    if meta is not None and meta.get("claude_model") != model:
+        meta["claude_model"] = model
+        mark_session_meta_dirty()
+
+
+def claude_actual_model_for_key(key):
+    """Modelo REAL reportado pela sessão (evento init/result do SDK).
+
+    Fonte de verdade do que está de fato rodando — diferente do `claude_model`,
+    que é apenas o *selecionado* pelo usuário. Fallback: o selecionado.
+    """
+    return (S.session_meta.get(key, {}) or {}).get("claude_actual_model") \
+        or claude_model_for_key(key)
+
+
+# Modelos cujo init/result já foi confirmado NESTA execução do servidor.
+# Antes de confirmar, o actualModel exibido é apenas o "último conhecido"
+# (persistido em disco) — relevante para sessões retomadas (--resume). (#9)
+_ACTUAL_CONFIRMED = set()
+
+
+def set_claude_actual_model_for_key(key, model):
+    """Persiste o modelo REAL (reportado pela sessão) por aba e avisa o frontend."""
+    model = (model or "").strip()
+    if not model:
+        return
+    meta = S.session_meta.get(key)
+    if meta is None:
+        meta = S.session_meta.setdefault(key, {})
+    _ACTUAL_CONFIRMED.add(key)
+    selected = claude_model_for_key(key)
+    # Telemetria de divergência selecionado≠real (#8)
+    if _norm_model_id(model) != _norm_model_id(selected):
+        log.info("[model] divergencia key=%s selecionado=%s real=%s", key, selected, model)
+    if meta.get("claude_actual_model") != model:
+        meta["claude_actual_model"] = model
+        mark_session_meta_dirty()
+        broadcast({"type": "tab_actual_model", "key": key, "model": model,
+                   "confirmed": True})
+
+
+def claude_actual_confirmed(key):
+    """True se o modelo real já foi confirmado por um init/result nesta execução."""
+    return key in _ACTUAL_CONFIRMED
+
+
+def _norm_model_id(mid):
+    """Normaliza id de modelo p/ comparação: remove sufixo de data e prefixo de região.
+
+    Ex.: 'us.anthropic.claude-sonnet-4-5-20250929-v1:0' e 'claude-sonnet-4-5'
+    passam a comparar como iguais. Evita falsa divergência (#4).
+    """
+    import re as _re
+    s = (mid or "").strip().lower()
+    if not s:
+        return ""
+    s = s.rsplit("/", 1)[-1]                 # bedrock/vertex path
+    s = _re.sub(r"^(us|eu|apac)\.", "", s)   # região (bedrock)
+    s = _re.sub(r"^anthropic\.", "", s)      # provider prefix
+    s = _re.sub(r"-v\d+:\d+$", "", s)        # sufixo de versão bedrock
+    s = _re.sub(r"[-@]\d{8}$", "", s)        # sufixo de data YYYYMMDD
+    return s
+
+
+def _claude_price_for(model_id):
+    """Preço por MTok {input, output} do modelo (normalizado). None se desconhecido. (#2/#6)"""
+    target = _norm_model_id(model_id)
+    for m in _CLAUDE_MODELS_FALLBACK:
+        if _norm_model_id(m["id"]) == target:
+            if m.get("input_mtok") is not None and m.get("output_mtok") is not None:
+                return {"input": m["input_mtok"], "output": m["output_mtok"]}
+    return None
+
+
+def _estimate_cost(model_id, usage):
+    """Estima custo em USD a partir dos tokens do `usage` e do preço do modelo. (#2)
+
+    `usage` pode ser dict ou objeto com input_tokens/output_tokens (+ cache).
+    Retorna None se não der para estimar.
+    """
+    price = _claude_price_for(model_id)
+    if not price or not usage:
+        return None
+    def _g(name):
+        if isinstance(usage, dict):
+            return usage.get(name) or 0
+        return getattr(usage, name, 0) or 0
+    inp = _g("input_tokens") + _g("cache_read_input_tokens") + _g("cache_creation_input_tokens")
+    out = _g("output_tokens")
+    if not inp and not out:
+        return None
+    return (inp * price["input"] + out * price["output"]) / 1_000_000
+
+
+def _known_claude_model_ids():
+    """IDs de modelos Claude conhecidos (cache do /api/models + fallback). (#3)"""
+    ids = {m["id"] for m in _CLAUDE_MODELS_FALLBACK}
+    cached = (_MODELS_CACHE.get("data") or {}).get("claude", {}).get("models") or []
+    ids |= {m.get("id") for m in cached if m.get("id")}
+    return ids
 
 
 def _provider_label(provider):
@@ -1894,10 +2610,18 @@ async def _antigravity_session_loop(key, cwd):
                 item = await queue.get()
                 if item is None:          # sentinela — fechar sessão
                     break
-                text, display_text, file_names = item if len(item) == 3 else (*item, None)
+                if len(item) == 4:
+                    text, display_text, file_names, attachments_ag = item
+                elif len(item) == 3:
+                    text, display_text, file_names = item
+                    attachments_ag = None
+                else:
+                    text, display_text, file_names, attachments_ag = (*item, None, None)
                 user_emit_ag = {"type": "user", "text": text}
                 if file_names:
                     user_emit_ag["file_names"] = file_names
+                if attachments_ag:
+                    user_emit_ag["attachments"] = attachments_ag
                 emit(key, user_emit_ag)
                 S.busy[key] = True
                 broadcast({"type": "busy", "busy": True, "key": key})
@@ -1973,7 +2697,7 @@ async def open_session_antigravity(cwd, session_id=None, reset=False):
                    "busy": S.busy.get(key, False),
                    "weburl": S.weburls.get(key),
                    "ports": S.project_ports.get(cwd, []),
-                   "items": S.transcripts.get(key, []),
+                   "items": _hello_items(key), **_hello_history_meta(key),
                    "plan": key in S.plan_tabs,
                    "project_quick_prompts": project_quick_prompts_for(cwd),
                    "first_message": S.session_meta.get(key, {}).get("first_message"),
@@ -1982,7 +2706,7 @@ async def open_session_antigravity(cwd, session_id=None, reset=False):
         log.exception("erro open_session_antigravity")
         broadcast({"type": "error", "key": key if 'key' in dir() else norm(cwd), "text": f"Nao consegui abrir: {e!r}"})
 
-async def run_send_antigravity(text, key, display_text=None, file_names=None):
+async def run_send_antigravity(text, key, display_text=None, file_names=None, attachments=None):
     """Enfileira a mensagem para a sessão persistente do Gemini."""
     client_state = S.clients.get(key)
     if not client_state or client_state.get("type") != "antigravity":
@@ -1999,7 +2723,7 @@ async def run_send_antigravity(text, key, display_text=None, file_names=None):
             emit(key, {"type": "sys", "text": _fixed_context_summary(key)})
     queue = client_state.get("queue")
     if queue:
-        await queue.put((text, display_text, file_names))
+        await queue.put((text, display_text, file_names, attachments))
 async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
     try:
         if session_id is None:
@@ -2016,6 +2740,7 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
                                   can_use_tool=make_can_use_tool(key),
                                   disallowed_tools=["AskUserQuestion"],
                                   resume=resume_id, fork_session=forking,
+                                  model=claude_model_for_key(key) or None,
                                   max_buffer_size=SDK_MAX_BUFFER)
         client = ClaudeSDKClient(options=opts)
         try:
@@ -2028,6 +2753,7 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
                 opts = ClaudeAgentOptions(cwd=cwd, permission_mode=_sdk_mode_for_state(key),
                                           can_use_tool=make_can_use_tool(key),
                                           disallowed_tools=["AskUserQuestion"],
+                                          model=claude_model_for_key(key) or None,
                                           max_buffer_size=SDK_MAX_BUFFER)
                 client = ClaudeSDKClient(options=opts)
                 await client.connect()
@@ -2089,11 +2815,14 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
 
         # restaura o historico salvo deste projeto (abre/foca a aba no celular)
         broadcast({"type": "load", "key": key, "name": name, "path": cwd,
-                   "backend": "claude", "model": CLAUDE_MODEL,
+                   "backend": "claude", "model": claude_model_for_key(key),
+                   "claude_model": claude_model_for_key(key),
+                   "claude_actual_model": claude_actual_model_for_key(key),
+                   "claude_actual_confirmed": claude_actual_confirmed(key),
                    "busy": S.busy.get(key, False),
                    "weburl": S.weburls.get(key),
                    "ports": S.project_ports.get(path_key, []),
-                   "items": S.transcripts.get(key, []),
+                   "items": _hello_items(key), **_hello_history_meta(key),
                    "plan": key in S.plan_tabs,
                    "project_quick_prompts": project_quick_prompts_for(cwd),
                    "first_message": S.session_meta.get(key, {}).get("first_message"),
@@ -2132,6 +2861,7 @@ async def _reconnect_client(key):
                                   can_use_tool=make_can_use_tool(key),
                                   disallowed_tools=["AskUserQuestion"],
                                   resume=resume_id,
+                                  model=claude_model_for_key(key) or None,
                                   max_buffer_size=SDK_MAX_BUFFER)
         client = ClaudeSDKClient(options=opts)
         try:
@@ -2142,6 +2872,7 @@ async def _reconnect_client(key):
                 opts = ClaudeAgentOptions(cwd=cwd, permission_mode=_sdk_mode_for_state(key),
                                           can_use_tool=make_can_use_tool(key),
                                           disallowed_tools=["AskUserQuestion"],
+                                          model=claude_model_for_key(key) or None,
                                           max_buffer_size=SDK_MAX_BUFFER)
                 client = ClaudeSDKClient(options=opts)
                 await client.connect()
@@ -2157,10 +2888,11 @@ async def _reconnect_client(key):
         return None
 
 
-async def run_send(text, key, display_text=None, file_names=None):
+async def run_send(text, key, display_text=None, file_names=None, attachments=None):
     lock = S.send_locks.setdefault(key, asyncio.Lock())
     async with lock:
-        await _run_send_locked(text, key, display_text=display_text, file_names=file_names)
+        await _run_send_locked(text, key, display_text=display_text,
+                               file_names=file_names, attachments=attachments)
 
 
 def _build_context_prefix(key: str) -> str:
@@ -2191,7 +2923,7 @@ def _build_context_prefix(key: str) -> str:
     return "\n".join(lines)
 
 
-async def _run_send_locked(text, key, display_text=None, file_names=None):
+async def _run_send_locked(text, key, display_text=None, file_names=None, attachments=None):
     path = S.paths.get(key, "")
     client = S.clients.get(key)
     if not client:
@@ -2213,7 +2945,10 @@ async def _run_send_locked(text, key, display_text=None, file_names=None):
         prefix = _build_context_prefix(key)
         if prefix:
             text = prefix + "\n\n" + text
-            emit(key, {"type": "sys", "text": "↩️ Contexto anterior repassado ao Claude automaticamente."})
+            # Marcador DURÁVEL de compactação — preserva tudo acima e sinaliza o corte. (BUG 1)
+            emit(key, {"type": "compacted",
+                       "text": "Contexto compactado aqui — a sessão foi reiniciada e o histórico "
+                               "anterior foi repassado ao Claude. As mensagens acima continuam acessíveis."})
     # Injeta contextos fixos (globais + do projeto + sessão) antes de cada mensagem
     if not bypass_ctx:
         fixed_ctx = _build_fixed_context_prefix(key, backend_type="claude")
@@ -2226,11 +2961,14 @@ async def _run_send_locked(text, key, display_text=None, file_names=None):
     user_emit = {"type": "user", "text": original_text}
     if file_names:
         user_emit["file_names"] = file_names
+    if attachments:
+        user_emit["attachments"] = attachments
     emit(key, user_emit)
     touch_session_meta(key)
     S.busy[key] = True
     broadcast({"type": "busy", "busy": True, "key": key})
     cost = None
+    cost_estimated = False
     last_text = ""
     completed = False
     async def _drive(cli):
@@ -2240,13 +2978,15 @@ async def _run_send_locked(text, key, display_text=None, file_names=None):
             _handle_msg(msg)
 
     def _handle_msg(msg):
-        nonlocal last_text, cost
+        nonlocal last_text, cost, cost_estimated
         if isinstance(msg, AssistantMessage):
             for block in msg.content:
                 if isinstance(block, TextBlock):
                     if block.text.strip():
                         last_text = block.text
-                        emit(key, {"type": "assistant", "text": block.text})
+                        # Carimba o modelo real que gerou esta resposta (#1)
+                        emit(key, {"type": "assistant", "text": block.text,
+                                   "model": claude_actual_model_for_key(key)})
                         scan_url(block.text, key)
                 elif isinstance(block, ToolUseBlock):
                     _inp = dict(block.input or {})
@@ -2284,10 +3024,25 @@ async def _run_send_locked(text, key, display_text=None, file_names=None):
         elif isinstance(msg, ResultMessage):
             cost = getattr(msg, "total_cost_usd", None)
             set_claude_session_id(key, getattr(msg, "session_id", None))
+            # Fallback defensivo: alguns SDKs expõem o modelo também no result.
+            _rm = getattr(msg, "model", None)
+            if _rm:
+                set_claude_actual_model_for_key(key, _rm)
+            # Custo estimado quando o SDK não retorna total_cost_usd (#2)
+            if not cost:
+                _est = _estimate_cost(claude_actual_model_for_key(key),
+                                      getattr(msg, "usage", None))
+                if _est:
+                    cost = _est
+                    cost_estimated = True
         elif SystemMessage and isinstance(msg, SystemMessage):
             # init do CLI traz o session_id cedo (protege contra crash na 1a resposta)
             if getattr(msg, "subtype", None) == "init":
-                set_claude_session_id(key, (getattr(msg, "data", None) or {}).get("session_id"))
+                _data = getattr(msg, "data", None) or {}
+                set_claude_session_id(key, _data.get("session_id"))
+                # Fonte de verdade do modelo REAL em uso nesta aba.
+                if _data.get("model"):
+                    set_claude_actual_model_for_key(key, _data.get("model"))
 
     try:
         try:
@@ -2320,9 +3075,11 @@ async def _run_send_locked(text, key, display_text=None, file_names=None):
         S.current_tool.pop(key, None)
         # Fim do turno — garante durabilidade do historico agora (nao espera o debounce)
         flush_transcripts(force=True)
-        broadcast({"type": "busy", "busy": False, "cost": cost, "key": key})
+        broadcast({"type": "busy", "busy": False, "cost": cost,
+                   "cost_estimated": cost_estimated, "key": key})
         # Acumula custo no historico
-        _record_cost(key, cost, completed=completed, last_text=last_text, notify_label="Claude")
+        _record_cost(key, cost, completed=completed, last_text=last_text,
+                     notify_label="Claude", estimated=cost_estimated)
 
 
 # ---------------------------------------------------------------------------
@@ -2458,7 +3215,7 @@ async def open_session_codex(cwd, session_id=None, reset=False):
                    "backend": "codex", "model": CODEX_MODEL or "Codex",
                    "busy": False, "weburl": S.weburls.get(key),
                    "ports": S.project_ports.get(norm(cwd), []),
-                   "items": S.transcripts.get(key, []), "plan": key in S.plan_tabs,
+                   "items": _hello_items(key), **_hello_history_meta(key), "plan": key in S.plan_tabs,
                    "project_quick_prompts": project_quick_prompts_for(cwd),
                    "first_message": S.session_meta.get(key, {}).get("first_message"),
                    "agents": _agents_for_key(key)})
@@ -2477,7 +3234,7 @@ def _codex_item_dict(payload):
     return data, item if isinstance(item, dict) else {}
 
 
-async def run_send_codex(text, key, display_text=None, file_names=None):
+async def run_send_codex(text, key, display_text=None, file_names=None, attachments=None):
     lock = S.send_locks.setdefault(key, asyncio.Lock())
     async with lock:
         thread = S.clients.get(key)
@@ -2501,6 +3258,8 @@ async def run_send_codex(text, key, display_text=None, file_names=None):
         user_emit = {"type": "user", "text": original_text}
         if file_names:
             user_emit["file_names"] = file_names
+        if attachments:
+            user_emit["attachments"] = attachments
         emit(key, user_emit)
         touch_session_meta(key)
         S.busy[key] = True
@@ -2576,8 +3335,13 @@ async def run_send_codex(text, key, display_text=None, file_names=None):
 # ---------------------------------------------------------------------------
 # Helpers de custo
 # ---------------------------------------------------------------------------
-def _record_cost(key, cost, completed=False, last_text="", notify_label="Claude"):
-    """Acumula custo no histórico e emite evento 'usage'. Chamado ao fim de cada turno."""
+def _record_cost(key, cost, completed=False, last_text="", notify_label="Claude",
+                 estimated=False):
+    """Acumula custo no histórico e emite evento 'usage'. Chamado ao fim de cada turno.
+
+    `estimated=True` quando o custo foi calculado por nós (tokens × preço do modelo real)
+    porque o SDK não retornou total_cost_usd. (#2)
+    """
     if cost:
         import datetime
         S.session_usd += cost
@@ -2595,7 +3359,8 @@ def _record_cost(key, cost, completed=False, last_text="", notify_label="Claude"
                    "total_usd": S.usage["total_usd"],
                    "by_project": S.usage["by_project"],
                    "by_day": S.usage["by_day"],
-                   "tab_usd": S.tab_usd})
+                   "tab_usd": S.tab_usd,
+                   "estimated": estimated})
     if NOTIFY_ON_DONE and completed:
         preview = last_text.strip().replace("\n", " ")
         if len(preview) > 180:
@@ -2768,6 +3533,7 @@ _PUBLIC_PATHS = {
     "/",
     "/api/auth/login",
     "/api/auth/register",
+    "/api/auth/reset-password",
     "/api/auth/me",
     "/api/ping",
 }
@@ -2872,12 +3638,19 @@ def _login_reset(key: str):
 
 
 def _set_auth_cookie(resp, request, session_id: str):
-    """Seta o cookie de sessão, marcando Secure quando a conexão é HTTPS."""
-    secure = (request.url.scheme == "https"
+    """
+    Seta o cookie de sessão, com proteção CSRF mas compatível com acesso remoto.
+
+    Usa samesite="lax" (em vez de "strict") para permitir login via Tailscale/IP externo.
+    O navegador envia o cookie em navegações top-level (links, favoritos, acesso direto),
+    mas bloqueia em requests cross-origin de terceiros (CSRF ainda protegido).
+    """
+    secure = (COOKIE_SECURE
+              or request.url.scheme == "https"
               or request.headers.get("x-forwarded-proto", "") == "https")
     resp.set_cookie(
         "auth_sid", session_id,
-        httponly=True, samesite="strict", secure=secure,
+        httponly=True, samesite="lax", secure=secure,
         max_age=_db.SESSION_TTL_DAYS * 86400,
     )
 
@@ -2958,18 +3731,16 @@ async def api_auth_logout(request):
 
 async def api_auth_register(request):
     """
-    POST /api/auth/register — cria o primeiro usuário (admin).
-    Após o primeiro usuário criado, este endpoint fica desativado.
+    POST /api/auth/register — cria um novo usuário.
+    O primeiro usuário criado é admin. Usuários subsequentes são contas normais.
     """
     if not _db.db_enabled():
         return JSONResponse({"error": "banco de dados não disponível"}, status_code=503)
 
-    n = await _db.count_users()
-    if n > 0:
-        return JSONResponse(
-            {"error": "registro desativado — use a conta existente"},
-            status_code=403
-        )
+    # ALLOW_REGISTER=false: só permite criar a conta quando ainda não existe
+    # nenhum usuário (bootstrap do admin). Depois disso, registro fechado.
+    if not ALLOW_REGISTER and await _db.count_users() > 0:
+        return JSONResponse({"error": "registro desativado"}, status_code=403)
 
     try:
         body = await request.json()
@@ -2980,15 +3751,29 @@ async def api_auth_register(request):
     name = (body.get("name") or "").strip() or email.split("@")[0]
     password = body.get("password") or ""
 
-    if not email:
-        return JSONResponse({"error": "e-mail é obrigatório"}, status_code=400)
+    # Validações básicas
+    if not email or "@" not in email:
+        return JSONResponse({"error": "e-mail inválido"}, status_code=400)
     pw_err = _db.validate_password(password)
     if pw_err:
         return JSONResponse({"error": pw_err}, status_code=400)
 
-    user = await _db.create_user(email, name, password, is_admin=True)
+    # Verifica se já existe usuário com este email
+    existing = await _db.get_user_by_email(email)
+    if existing:
+        return JSONResponse(
+            {"error": "Já existe uma conta com este e-mail. Deseja entrar?"},
+            status_code=409  # Conflict
+        )
+
+    # Determina se é admin (primeiro usuário)
+    count = await _db.count_users()
+    is_admin = (count == 0)
+
+    # Cria o usuário
+    user = await _db.create_user(email, name, password, is_admin=is_admin)
     if not user:
-        return JSONResponse({"error": "e-mail já cadastrado"}, status_code=409)
+        return JSONResponse({"error": "erro ao criar usuário"}, status_code=500)
 
     user_agent = request.headers.get("user-agent", "")
     ip = request.client.host if request.client else ""
@@ -3045,6 +3830,54 @@ async def api_auth_logout_all(request):
     resp = JSONResponse({"ok": True, "removed": n})
     resp.delete_cookie("auth_sid")
     return resp
+
+
+async def api_auth_reset_password(request):
+    """
+    POST /api/auth/reset-password — redefine senha (apenas de localhost).
+
+    Permite redefinir senha APENAS se acessando de localhost.
+    Em produção/remoto, deve usar o comando CLI reset_password.py.
+    """
+    if not ALLOW_RESET_PASSWORD:
+        return JSONResponse(
+            {"error": "redefinição de senha desativada neste servidor (use o comando CLI)"},
+            status_code=403
+        )
+    # Restrição: apenas localhost
+    client_host = request.client.host if request.client else ""
+    if client_host not in ["127.0.0.1", "::1", "localhost"]:
+        return JSONResponse(
+            {"error": "redefinição de senha só permitida via localhost ou comando CLI"},
+            status_code=403
+        )
+
+    if not _db.db_enabled():
+        return JSONResponse({"error": "banco de dados não disponível"}, status_code=503)
+
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"error": "JSON inválido"}, status_code=400)
+
+    email = (body.get("email") or "").strip()
+    new_password = body.get("new_password") or ""
+
+    if not email:
+        return JSONResponse({"error": "e-mail é obrigatório"}, status_code=400)
+
+    pw_err = _db.validate_password(new_password)
+    if pw_err:
+        return JSONResponse({"error": pw_err}, status_code=400)
+
+    success = await _db.reset_user_password(email, new_password)
+    if not success:
+        return JSONResponse({"error": "e-mail não encontrado"}, status_code=404)
+
+    # Invalida todas as sessões do usuário (força novo login)
+    await _db.logout_all_user_sessions_by_email(email)
+
+    return JSONResponse({"ok": True, "message": "senha redefinida com sucesso"})
 
 
 def _require_admin(request):
@@ -3244,6 +4077,10 @@ async def api_open(request):
         dirty = True
     if dirty:
         save_labels(S.labels)
+    # Vínculo aba→grupo gravado no backend já na criação (sobrevive a reload).
+    group_id = body.get("group_id")
+    if isinstance(group_id, str) and group_id:
+        assign_tab_to_group(key, group_id)
     asyncio.create_task(open_provider_session(path, session_id, provider))
     return JSONResponse({"ok": True, "key": key})
 
@@ -3889,52 +4726,125 @@ async def api_send(request):
     body = await request.json()
     text = (body.get("text") or "").strip()
     key = (body.get("key") or "").strip()
-    # Aceita um caminho único (retrocompat) e/ou uma lista de caminhos
-    file_paths = body.get("file_paths") or []
-    if not isinstance(file_paths, list):
-        file_paths = []
-    single = (body.get("file_path") or "").strip()
-    if single:
-        file_paths = [single] + file_paths
-    file_paths = [p for p in (str(fp).strip() for fp in file_paths) if p]
+    # Formato novo: attachments=[{path, name, mode}]. Retrocompat: file_paths / file_path (modo 'file').
+    raw_attachments = body.get("attachments")
+    norm_attachments = []
+    if isinstance(raw_attachments, list):
+        for a in raw_attachments:
+            if not isinstance(a, dict):
+                continue
+            p = str(a.get("path") or "").strip()
+            if not p:
+                continue
+            _m = a.get("mode")
+            _m = _m if _m in ("text", "file", "file_summary") else "file"
+            norm_attachments.append({
+                "path": p,
+                "name": str(a.get("name") or os.path.basename(p)),
+                "mode": _m,
+            })
+    else:
+        file_paths = body.get("file_paths") or []
+        if not isinstance(file_paths, list):
+            file_paths = []
+        single = (body.get("file_path") or "").strip()
+        if single:
+            file_paths = [single] + file_paths
+        for fp in (str(x).strip() for x in file_paths):
+            if fp:
+                norm_attachments.append({"path": fp, "name": os.path.basename(fp), "mode": "file"})
 
     if not key or key not in S.paths:
         return JSONResponse({"ok": True})
 
     path = S.paths[key]
+    session_id = key.rsplit("::", 1)[-1] if "::" in key else "sessao"
+    max_attach_bytes = ATTACHMENT_MAX_MB * 1024 * 1024
 
-    # Monta texto para o agente e texto de exibicao (transcript)
-    claude_parts = []
-    file_names = []
+    # Monta texto para o agente (user + bloco de anexos + textos do modo "Só o texto").
+    file_parts = []        # texto do usuário
+    text_mode_parts = []   # conteúdo extraído (modo "Só o texto")
+    summary_parts = []     # resumos (modo "Arquivo + resumo") (#5)
+    block_items = []       # itens p/ o bloco [Anexos] (modo arquivo)
+    file_names = []        # retrocompat (imagens inline antigas)
+    tab_attachments = []   # metadados p/ o transcript (chips com ações)
     if text:
-        claude_parts.append(text)
-    for fp in file_paths:
-        fname = os.path.basename(fp)
-        file_names.append(fname)
-        mime = mimetypes.guess_type(fp)[0] or "application/octet-stream"
-        content = _extract_file_content(fp, fname, mime)
-        claude_parts.append(content)
-        # Imagens sao lidas depois pelo Claude (Read), entao ficam em disco.
-        # Para PDFs/texto o conteudo ja foi extraido inline: apaga o temporario.
-        is_image = mime.startswith("image/") or fp.lower().endswith(
-            (".png", ".jpg", ".jpeg", ".gif", ".webp", ".bmp", ".heic", ".heif"))
-        if is_image:
-            # Copia para a pasta persistente para exibir inline no chat mesmo
-            # depois que o temporario for podado (prune_old_uploads, 24h).
-            try:
-                import shutil as _shutil
-                dest = os.path.join(ATTACH_DIR, fname)
-                if not os.path.exists(dest):
-                    _shutil.copy2(fp, dest)
-            except OSError:
-                pass
-        else:
-            try:
-                os.remove(fp)
-            except OSError:
-                pass
+        file_parts.append(text)
 
-    agent_text = "\n\n".join(claude_parts)
+    for att in norm_attachments:
+        fp = att["path"]
+        fname = os.path.basename(fp)
+        ext = os.path.splitext(fname)[1].lower()
+        mime = mimetypes.guess_type(fp)[0] or "application/octet-stream"
+        if att["mode"] == "text":
+            # Comportamento antigo: extrai texto inline.
+            file_names.append(fname)
+            text_mode_parts.append(_extract_file_content(fp, fname, mime))
+            is_image = mime.startswith("image/") or ext in _IMG_EXTS
+            if is_image:
+                try:
+                    import shutil as _shutil
+                    dest = os.path.join(ATTACH_DIR, fname)
+                    if not os.path.exists(dest):
+                        _shutil.copy2(fp, dest)
+                except OSError:
+                    pass
+            else:
+                try:
+                    os.remove(fp)
+                except OSError:
+                    pass
+            continue
+
+        # Modo ARQUIVO (padrão) e ARQUIVO + RESUMO: grava no projeto. (#5)
+        try:
+            if os.path.exists(fp) and os.path.getsize(fp) > max_attach_bytes:
+                emit(key, {"type": "error",
+                           "text": f"❌ Anexo '{att['name']}' excede o limite de "
+                                   f"{max_attach_bytes // (1024*1024)} MB — não enviado."})
+                try:
+                    os.remove(fp)
+                except OSError:
+                    pass
+                continue
+            ok, motivo = _sniff_type(fp, ext)
+            if not ok:
+                emit(key, {"type": "error",
+                           "text": f"❌ Anexo '{att['name']}' rejeitado: {motivo}."})
+                try:
+                    os.remove(fp)
+                except OSError:
+                    pass
+                continue
+            # Extrai o resumo ANTES de mover (modo com resumo).
+            summary_text = None
+            if att["mode"] == "file_summary":
+                try:
+                    extracted = _extract_file_content(fp, fname, mime)
+                    summary_text = extracted[:4000]
+                    if len(extracted) > 4000:
+                        summary_text += "\n[... resumo truncado; leia o arquivo para o conteúdo completo ...]"
+                except Exception:
+                    summary_text = None
+            meta = _store_attachment(path, session_id, fp, att["name"])
+        except (ValueError, OSError) as e:
+            emit(key, {"type": "error", "text": f"❌ Falha ao salvar anexo '{att['name']}': {e}"})
+            continue
+        _ensure_gitignore(path)
+        block_items.append(meta)
+        if summary_text:
+            summary_parts.append(f"[Prévia de {meta['rel']}]\n{summary_text}")
+        tab_attachments.append({"name": meta["name"], "rel": meta["rel"],
+                                "size": meta["size"], "type": meta["type"],
+                                "mode": att["mode"]})
+
+    parts = list(file_parts)
+    block = _build_attachments_block(block_items)
+    if block:
+        parts.append(block)
+    parts.extend(summary_parts)
+    parts.extend(text_mode_parts)
+    agent_text = "\n\n".join(parts)
 
     # Comando shell: mensagens começando com "!" rodam direto no terminal
     if text.startswith("!"):
@@ -3951,12 +4861,13 @@ async def api_send(request):
 
     if agent_text:
         provider = provider_for_key(key)
+        _att = tab_attachments or None
         if provider == "antigravity":
-            asyncio.create_task(run_send_antigravity(agent_text, key, file_names=file_names or None))
+            asyncio.create_task(run_send_antigravity(agent_text, key, file_names=file_names or None, attachments=_att))
         elif provider == "codex":
-            asyncio.create_task(run_send_codex(agent_text, key, file_names=file_names or None))
+            asyncio.create_task(run_send_codex(agent_text, key, file_names=file_names or None, attachments=_att))
         else:
-            asyncio.create_task(run_send(agent_text, key, file_names=file_names or None))
+            asyncio.create_task(run_send(agent_text, key, file_names=file_names or None, attachments=_att))
     return JSONResponse({"ok": True})
 
 
@@ -4121,6 +5032,203 @@ async def api_draft(request):
     return JSONResponse({"ok": True})
 
 
+async def api_history_migration(request):
+    """Relatório da migração de histórico legado → store durável (mostra na UI). (#2)"""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    rep = getattr(S, "history_migration", None) or {}
+    return JSONResponse({"ok": True, "report": rep})
+
+
+# ── Histórico paginado (carregar mensagens anteriores) ──────────────────────
+async def api_history(request):
+    """Itens anteriores a `before_seq` (scroll infinito pra cima). (BUG 1)
+    GET /api/history?key=&before_seq=&limit="""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    key = (request.query_params.get("key") or "").strip()
+    if not key:
+        return JSONResponse({"error": "key ausente"}, status_code=400)
+    try:
+        before_seq = int(request.query_params.get("before_seq") or 0)
+    except ValueError:
+        before_seq = 0
+    try:
+        limit = int(request.query_params.get("limit") or 40)
+    except ValueError:
+        limit = 40
+    limit = max(1, min(limit, 200))
+    if before_seq <= 0:
+        # sem cursor: devolve o tail (comportamento do hello)
+        items = _history_tail(key, limit)
+    else:
+        items = _history_before(key, before_seq, limit)
+    first_seq = items[0].get("seq") if items else None
+    has_more = bool(first_seq and isinstance(first_seq, int) and first_seq > 1)
+    return JSONResponse({"ok": True, "items": items, "has_more": has_more,
+                         "first_user": _history_first_user(key)})
+
+
+# ── Fila de mensagens sincronizada (por aba, no servidor) (BUG 2) ───────────
+def _queue_broadcast(key):
+    broadcast({"type": "queue", "key": key, "queue": S.queues.get(key, []),
+               "version": S.queue_versions.get(key, 0)})
+
+
+def _queue_persist_and_sync(key):
+    S.queue_versions[key] = S.queue_versions.get(key, 0) + 1   # versiona p/ #13
+    save_queues(S.queues)
+    _queue_broadcast(key)
+
+
+async def api_queue_add(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    text = (body.get("text") or "").strip()
+    if not key or not text:
+        return JSONResponse({"error": "key e text obrigatorios"}, status_code=400)
+    q = S.queues.setdefault(key, [])
+    # Dedupe acidental: mesmo texto adicionado nos últimos 3s (dois dispositivos). (#3)
+    now = time.time()
+    dup = next((x for x in q if x.get("text") == text and now - (x.get("created_at") or 0) < 3), None)
+    if dup:
+        return JSONResponse({"ok": True, "item": dup, "queue": q, "deduped": True})
+    item = {
+        "id": secrets.token_hex(8),
+        "text": text,
+        "attachments": body.get("attachments") or [],
+        "created_at": now,
+        "device": (body.get("device") or "").strip()[:40],
+    }
+    q.append(item)
+    _queue_persist_and_sync(key)
+    return JSONResponse({"ok": True, "item": item, "queue": q})
+
+
+async def api_queue_remove(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    item_id = (body.get("id") or "").strip()
+    q = S.queues.get(key, [])
+    S.queues[key] = [x for x in q if x.get("id") != item_id]
+    _queue_persist_and_sync(key)
+    return JSONResponse({"ok": True, "queue": S.queues.get(key, [])})
+
+
+async def api_queue_reorder(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    order = body.get("order") or []  # lista de ids na nova ordem
+    # Conflito de reorder concorrente: se o cliente mandou base_version e ela já
+    # está obsoleta, rejeita e re-sincroniza (sem perder a mudança do outro). (#13)
+    base_version = body.get("base_version")
+    cur_version = S.queue_versions.get(key, 0)
+    if base_version is not None and base_version != cur_version:
+        _queue_broadcast(key)
+        return JSONResponse({"ok": False, "stale": True, "queue": S.queues.get(key, []),
+                             "version": cur_version}, status_code=409)
+    q = S.queues.get(key, [])
+    by_id = {x.get("id"): x for x in q}
+    new_q = [by_id[i] for i in order if i in by_id]
+    # preserva itens não listados (ao final, por segurança)
+    new_q += [x for x in q if x.get("id") not in set(order)]
+    S.queues[key] = new_q
+    _queue_persist_and_sync(key)
+    return JSONResponse({"ok": True, "queue": new_q})
+
+
+async def api_queue_clear(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    S.queues.pop(key, None)
+    _queue_persist_and_sync(key)
+    return JSONResponse({"ok": True, "queue": []})
+
+
+async def api_queue_migrate(request):
+    """Importa itens do localStorage de um dispositivo sem duplicar (por texto+ordem)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    items = body.get("items") or []
+    if not key or not isinstance(items, list):
+        return JSONResponse({"error": "key/items invalidos"}, status_code=400)
+    existing = S.queues.setdefault(key, [])
+    # Snapshot dos textos JÁ no servidor — só evitamos re-subir o que o servidor já tem;
+    # duplicatas intencionais DENTRO da lista local são preservadas. (#10)
+    server_texts = {x.get("text") for x in existing}
+    added = 0
+    for it in items:
+        txt = (it if isinstance(it, str) else it.get("text") or "").strip()
+        if not txt or txt in server_texts:
+            continue
+        existing.append({"id": secrets.token_hex(8), "text": txt,
+                         "attachments": (it.get("attachments") if isinstance(it, dict) else []) or [],
+                         "created_at": time.time(),
+                         "device": (body.get("device") or "").strip()[:40]})
+        added += 1
+    if added:
+        _queue_persist_and_sync(key)
+    return JSONResponse({"ok": True, "added": added, "queue": S.queues.get(key, [])})
+
+
+async def api_queue_send(request):
+    """Remove UM item da fila de forma ATÔMICA e o envia ao Claude. Evita que dois
+    dispositivos enviem o mesmo item (lock por aba + remoção antes do envio). (BUG 2)"""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    item_id = (body.get("id") or "").strip()  # opcional; senão usa o primeiro
+    if not key or key not in S.paths:
+        return JSONResponse({"error": "aba nao encontrada"}, status_code=404)
+    lock = S.send_locks.setdefault(key, asyncio.Lock())
+    async with lock:
+        q = S.queues.get(key, [])
+        if not q:
+            return JSONResponse({"ok": True, "sent": None, "queue": []})
+        if item_id:
+            idx = next((i for i, x in enumerate(q) if x.get("id") == item_id), None)
+            if idx is None:
+                # já foi enviado por outro dispositivo
+                return JSONResponse({"ok": True, "sent": None, "queue": q})
+        else:
+            idx = 0
+        item = q.pop(idx)
+        S.queues[key] = q
+        _queue_persist_and_sync(key)
+    # Fora do lock: dispara o envio. Se o envio FALHAR, devolve o item à fila
+    # (não "engole" a mensagem). (#4)
+    text = item.get("text") or ""
+    atts = item.get("attachments") or None
+    provider = provider_for_key(key)
+
+    async def _send_or_restore():
+        try:
+            if provider == "antigravity":
+                await run_send_antigravity(text, key, attachments=atts)
+            elif provider == "codex":
+                await run_send_codex(text, key, attachments=atts)
+            else:
+                await run_send(text, key, attachments=atts)
+        except Exception as e:
+            log.warning("envio da fila falhou (%s); devolvendo item: %r", key, e)
+            S.queues.setdefault(key, []).insert(0, item)
+            _queue_persist_and_sync(key)
+
+    asyncio.create_task(_send_or_restore())
+    return JSONResponse({"ok": True, "sent": item, "queue": S.queues.get(key, [])})
+
+
 def _deny_pending(key=None):
     """Nega permissoes pendentes (de uma aba especifica, ou todas)."""
     acted = False
@@ -4202,7 +5310,85 @@ async def api_interrupt(request):
     return JSONResponse({"ok": True})
 
 
+def _closed_summary(rec):
+    """Versão enxuta de um snapshot de aba fechada (para a UI)."""
+    gid = rec.get("group_id")
+    live_group = (S.groups.get("groups") or {}).get(gid) if gid else None
+    path = rec.get("path") or ""
+    return {
+        "key": rec.get("key"),
+        "name": rec.get("name") or os.path.basename(path.rstrip("\\/")) or path,
+        "project_name": os.path.basename(path.rstrip("\\/")) or path,
+        "path": path,
+        "path_exists": os.path.isdir(path) if path else False,
+        "group_id": gid,
+        "group_name": (live_group or {}).get("name") or rec.get("group_name"),
+        "group_color": (live_group or {}).get("color") or rec.get("group_color"),
+        "group_exists": bool(live_group),
+        "tag": rec.get("tag"),
+        "icon": rec.get("icon"),
+        "model": rec.get("model"),
+        "provider": rec.get("provider") or "claude",
+        "session_id": rec.get("session_id"),
+        "closed_at": rec.get("closed_at"),
+        "msg_count": rec.get("msg_count", 0),
+        "last_msg": rec.get("last_msg", ""),
+        "has_context": bool(rec.get("session_id") or rec.get("codex_thread_id")),
+    }
+
+
+def _closed_list_sorted():
+    return sorted(S.closed_tabs.values(), key=lambda r: r.get("closed_at") or 0, reverse=True)
+
+
+def _broadcast_closed_tabs():
+    """Avisa todos os dispositivos da lista (últimas N) de abas fechadas."""
+    broadcast({"type": "closed_tabs",
+               "items": [_closed_summary(r) for r in _closed_list_sorted()[:CLOSED_BROADCAST_N]]})
+
+
+def _snapshot_closed_tab(key):
+    """Guarda tudo o que é preciso p/ reabrir a aba depois. Chamado ANTES de limpar o
+    estado em memória. Abas vazias (sem conversa e sem sessão do SDK) não geram registro."""
+    path = S.paths.get(key)
+    if not path:
+        return None
+    meta = S.session_meta.get(key, {})
+    items = S.transcripts.get(key) or []
+    msgs = [i for i in items if i.get("type") in ("user", "assistant")]
+    sid = meta.get("claude_session_id")
+    codex_tid = meta.get("codex_thread_id")
+    if not sid and not codex_tid and not any(i.get("type") == "user" for i in msgs):
+        return None
+    gid = (S.groups.get("assign") or {}).get(key)
+    grp = (S.groups.get("groups") or {}).get(gid) or {}
+    last_user = next((i for i in reversed(msgs) if i.get("type") == "user"), None)
+    rec = {
+        "key": key,
+        "session_id": sid,                       # id real da sessão do SDK (resume)
+        "codex_thread_id": codex_tid,
+        "name": proj_name_for_key(key),
+        "path": path,                            # caminho absoluto original
+        "group_id": gid,
+        "group_name": grp.get("name"),
+        "group_color": grp.get("color"),
+        "tag": S.tags.get(key),
+        "icon": meta.get("icon"),
+        "model": meta.get("claude_model") or claude_model_for_key(key),
+        "provider": provider_for_key(key),
+        "closed_at": time.time(),
+        "msg_count": len(msgs),
+        "last_msg": ((last_user or {}).get("text") or "")[:160],
+    }
+    S.closed_tabs[key] = rec
+    save_closed_tabs(S.closed_tabs)
+    return rec
+
+
 async def api_close(request):
+    """Fecha a aba SEM apagar nada: grava o snapshot em S.closed_tabs (reabrível) e
+    mantém transcript, histórico durável e metadados. Exclusão definitiva é
+    /api/closed/delete."""
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     body = await request.json()
@@ -4212,6 +5398,8 @@ async def api_close(request):
         key = norm(cwd) if cwd else None
     if not key:
         return JSONResponse({"error": "aba invalida"}, status_code=400)
+    # Snapshot ANTES de limpar o estado (precisa de S.paths/groups/tags/meta).
+    snapshot = _snapshot_closed_tab(key)
     # Nega permissoes pendentes e encerra a sessao desta aba.
     _deny_pending(key)
     await _detach_provider_client(key)
@@ -4219,7 +5407,9 @@ async def api_close(request):
     S.paths.pop(key, None)
     S.providers.pop(key, None)
     S.weburls.pop(key, None)
-    S.transcripts.pop(key, None)
+    if snapshot is None:
+        S.transcripts.pop(key, None)   # aba vazia: nada a recuperar
+    # (com snapshot, o transcript fica em memória/disco p/ busca e reabertura)
     S.tab_usd.pop(key, None)
     S.send_locks.pop(key, None)  # libera o lock serializado desta aba
     S.plan_tabs.discard(key)   # garante que plan mode não vaza ao fechar a aba
@@ -4231,8 +5421,10 @@ async def api_close(request):
         for tk in [k for k in list(S.term_output) if k == proj or k.startswith(proj + "##")]:
             S.term_output.pop(tk, None)
     broadcast({"type": "closed", "key": key})
+    if snapshot is not None:
+        _broadcast_closed_tabs()
     save_open_tabs()
-    return JSONResponse({"ok": True})
+    return JSONResponse({"ok": True, "recoverable": snapshot is not None})
 
 
 async def api_shutdown(request):
@@ -4677,6 +5869,7 @@ async def api_ask_image(request):
 
     prune_old_uploads()
     prune_old_attachments()
+    prune_old_project_attachments()
     saved_paths = []
     try:
         # Salva cada imagem em disco (o Claude lê depois com Read)
@@ -4851,16 +6044,22 @@ async def api_events(request):
                         "name": proj_name_for_key(key),
                         "path": cwd,
                         "backend": provider_for_key(key),
-                        "model": (CODEX_MODEL or "Codex") if provider_for_key(key) == "codex" else (GEMINI_MODEL if provider_for_key(key) == "antigravity" else CLAUDE_MODEL),
+                        "model": (CODEX_MODEL or "Codex") if provider_for_key(key) == "codex" else (GEMINI_MODEL if provider_for_key(key) == "antigravity" else claude_model_for_key(key)),
+                        "claude_model": claude_model_for_key(key),
+                        "claude_actual_model": claude_actual_model_for_key(key),
+                        "claude_actual_confirmed": claude_actual_confirmed(key),
                         "busy": S.busy.get(key, False),
                         "weburl": S.weburls.get(key),
                         "ports": S.project_ports.get(norm(cwd), []),
                         "items": _hello_items(key),
+                        **_hello_history_meta(key),
                         "plan": key in S.plan_tabs,
                         "term": S.term_output.get(_tkey(key, "main"), []),
                         "term_running": _tkey(key, "main") in S.term_procs,
                         "pipeline": S.pipelines.get(key),
                         "draft": S.drafts.get(key, ""),
+                        "queue": S.queues.get(key, []),
+                        "queue_version": S.queue_versions.get(key, 0),
                     })
                 hello_payload = json.dumps({"type": "hello", "tabs": tabs,
                                            "auto": S.auto_on,
@@ -4879,7 +6078,8 @@ async def api_events(request):
                                            "ts_ip": TS_IP,
                                            "lan_ip": LAN_IP,
                                            "contexts": S.contexts,
-                                           "session_contexts": S.session_contexts})
+                                           "session_contexts": S.session_contexts,
+                                           "closed_tabs": [_closed_summary(r) for r in _closed_list_sorted()[:CLOSED_BROADCAST_N]]})
             except Exception as _hello_err:
                 log.exception("api_events: erro ao montar hello — enviando hello vazio")
                 hello_payload = json.dumps({"type": "hello", "tabs": [],
@@ -5078,6 +6278,11 @@ async def api_config_get(request):
         "quick_prompts": "\n".join(QUICK_PROMPTS),
         "gemini_api_key_set": bool(GEMINI_API_KEY),
         "gemini_model": GEMINI_MODEL,
+        "max_attachment_mb": ATTACHMENT_MAX_MB,
+        "attachments_cleanup_days": ATTACHMENT_CLEANUP_DAYS,
+        "attachments_max_project_mb": ATTACHMENT_MAX_PROJECT_MB,
+        "history_max_items_per_tab": HISTORY_MAX_ITEMS_PER_TAB,
+        "pdf_preview": HAS_PDFIUM,
     })
 
 def _extract_file_content(file_path: str, filename: str, mime: str) -> str:
@@ -5359,27 +6564,55 @@ async def api_upload(request):
         filename = file.filename or "arquivo"
         suffix = os.path.splitext(filename)[1].lower()
         if suffix and suffix not in _ALLOWED_UPLOAD_EXTS:
+            _exts = ", ".join(sorted(e.lstrip(".") for e in _ALLOWED_UPLOAD_EXTS))
             return JSONResponse(
                 {"error": f"Tipo de arquivo não suportado: {suffix or filename}. "
-                           "Envie imagens, PDF, ZIP, DOCX, XLSX, texto ou código-fonte."},
+                          f"Extensões permitidas: {_exts}."},
                 status_code=415,
             )
-        # Verifica tamanho via Content-Length antes de gravar em disco
+        # Verifica tamanho via Content-Length antes de gravar em disco.
+        # Usa o maior entre o limite de upload e o de anexo (configurável).
+        max_bytes = max(MAX_UPLOAD_SIZE, ATTACHMENT_MAX_MB * 1024 * 1024)
         content_length = request.headers.get("content-length")
-        if content_length and int(content_length) > MAX_UPLOAD_SIZE + 8192:  # 8 KB de overhead do multipart
+        if content_length and int(content_length) > max_bytes + 8192:  # 8 KB de overhead do multipart
             return JSONResponse(
-                {"error": f"Arquivo muito grande. Máximo permitido: 30 MB."},
+                {"error": f"Arquivo muito grande. Máximo permitido: {max_bytes // (1024*1024)} MB."},
                 status_code=413,
             )
         # os.path.basename garante que nomes como "../../evil.sh" não escapem do diretório
         safe_name = f"{secrets.token_hex(4)}_{os.path.basename(filename)}"
         tmp_path = os.path.join(UPLOAD_TMP_DIR, safe_name)
+        # Verificação de tamanho DURANTE a escrita (Content-Length pode faltar/mentir). (#11)
+        written = 0
+        too_big = False
         with open(tmp_path, "wb") as f:
             while True:
                 chunk = await file.read(65536)
                 if not chunk:
                     break
+                written += len(chunk)
+                if written > max_bytes:
+                    too_big = True
+                    break
                 f.write(chunk)
+        if too_big:
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+            return JSONResponse(
+                {"error": f"Arquivo muito grande. Máximo permitido: {max_bytes // (1024*1024)} MB."},
+                status_code=413,
+            )
+        # Antivírus opcional: se houver clamscan no host, rejeita infectados. (#12)
+        virus = _clamscan(tmp_path)
+        if virus:
+            try:
+                os.remove(tmp_path)
+            except OSError:
+                pass
+            return JSONResponse({"error": f"Arquivo rejeitado pelo antivírus: {virus}"},
+                                status_code=422)
 
         return JSONResponse({"ok": True, "path": tmp_path, "name": filename})
     except Exception as e:
@@ -5508,6 +6741,47 @@ async def api_switch_model(request):
     return JSONResponse({"ok": True, "model": model})
 
 
+async def api_tab_model(request):
+    """Troca o modelo do Claude de UMA aba (por aba, persistido em session_meta).
+
+    - Se a aba estiver ociosa: reabre a sessão Claude já com o novo modelo
+      (contexto preservado via claude_session_id). Aplica imediatamente.
+    - Se a aba estiver ocupada: só persiste; o novo modelo vale a partir da
+      próxima abertura/mensagem, sem interromper a execução atual (deferred).
+    """
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    model = (body.get("model") or "").strip()
+    if not model:
+        return JSONResponse({"error": "model obrigatorio"}, status_code=400)
+    if key not in S.paths:
+        return JSONResponse({"error": "aba nao encontrada"}, status_code=404)
+    if provider_for_key(key) != "claude":
+        return JSONResponse({"error": "troca de modelo disponivel apenas para Claude"}, status_code=400)
+
+    # Valida contra os modelos conhecidos (cache /api/models + fallback). (#3)
+    # Não bloqueia — apenas avisa, pois a conta pode ter modelos fora da lista.
+    known = _known_claude_model_ids()
+    unknown = bool(known) and model not in known \
+        and not any(_norm_model_id(k) == _norm_model_id(model) for k in known)
+
+    set_claude_model_for_key(key, model)
+    save_open_tabs()
+
+    deferred = bool(S.busy.get(key))
+    if not deferred:
+        cwd = S.paths[key]
+        session_id = key.rsplit("::", 1)[-1] if "::" in key else None
+        await _detach_provider_client(key)
+        await open_provider_session(cwd, session_id, "claude")
+
+    broadcast({"type": "tab_model_changed", "key": key, "model": model, "deferred": deferred})
+    return JSONResponse({"ok": True, "model": model, "deferred": deferred,
+                         "unknown": unknown})
+
+
 async def api_config_post(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
@@ -5525,6 +6799,10 @@ async def api_config_post(request):
         "gemini_api_key": body.get("gemini_api_key", GEMINI_API_KEY),
         "gemini_model": body.get("gemini_model", GEMINI_MODEL),
         "codex_model": body.get("codex_model", CODEX_MODEL),
+        "max_attachment_mb": int(body.get("max_attachment_mb", ATTACHMENT_MAX_MB) or MAX_ATTACHMENT_MB_DEFAULT),
+        "attachments_cleanup_days": int(body.get("attachments_cleanup_days", ATTACHMENT_CLEANUP_DAYS) or 0),
+        "attachments_max_project_mb": int(body.get("attachments_max_project_mb", ATTACHMENT_MAX_PROJECT_MB) or 0),
+        "history_max_items_per_tab": int(body.get("history_max_items_per_tab", HISTORY_MAX_ITEMS_PER_TAB) or 0),
     }
     save_config(cfg)
     return JSONResponse({"ok": True})
@@ -6213,6 +7491,133 @@ async def api_upload_view(request):
     )
 
 
+def _resolve_attachment(key, rel):
+    """Resolve `rel` dentro da pasta de anexos do projeto da aba `key`.
+    Retorna o caminho absoluto se for arquivo válido e contido, senão None.
+    Isola abas/projetos: só serve o que está sob <projeto>/.orbita/attachments."""
+    cwd = S.paths.get(key)
+    if not cwd:
+        return None
+    root = os.path.join(cwd, ".orbita", "attachments")
+    rel = str(rel or "").replace("\\", "/").lstrip("/")
+    if ".." in rel.split("/"):
+        return None
+    target = os.path.realpath(os.path.join(cwd, rel))
+    if not _is_within(root, target) or not os.path.isfile(target):
+        return None
+    return target
+
+
+async def api_attachment_view(request):
+    """Serve um anexo gravado no projeto da aba (imagem = thumbnail; resto = inline)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    key = (request.query_params.get("key") or "").strip()
+    rel = (request.query_params.get("rel") or "").strip()
+    target = _resolve_attachment(key, rel)
+    if not target:
+        return JSONResponse({"error": "arquivo nao encontrado"}, status_code=404)
+    base = os.path.basename(target)
+    ext = os.path.splitext(base)[1].lower()
+    try:
+        want_w = int(request.query_params.get("w") or 0)
+    except ValueError:
+        want_w = 0
+    want_w = max(0, min(want_w, 2000))
+    if HAS_PILLOW and want_w and ext in _IMG_EXTS and ext not in (".svg",):
+        try:
+            import io as _io
+            with _PILImage.open(target) as im:
+                im = _PILImageOps.exif_transpose(im)
+                if im.width > want_w:
+                    ratio = want_w / float(im.width)
+                    im = im.resize((want_w, max(1, int(im.height * ratio))))
+                buf = _io.BytesIO()
+                im.convert("RGB").save(buf, format="JPEG", quality=85)
+                buf.seek(0)
+                return Response(content=buf.read(), media_type="image/jpeg",
+                                headers={"Cache-Control": "private, max-age=86400"})
+        except Exception:
+            pass
+    # Thumbnail da 1ª página de PDF (best-effort, se pypdfium2 estiver instalado). (#7)
+    if ext == ".pdf" and want_w and HAS_PDFIUM:
+        try:
+            import io as _io
+            pdf = _pdfium.PdfDocument(target)
+            try:
+                page = pdf[0]
+                scale = max(0.5, min(want_w / 612.0, 3.0))  # 612pt = largura carta
+                pil = page.render(scale=scale).to_pil()
+                buf = _io.BytesIO()
+                pil.convert("RGB").save(buf, format="JPEG", quality=85)
+                buf.seek(0)
+                return Response(content=buf.read(), media_type="image/jpeg",
+                                headers={"Cache-Control": "private, max-age=86400"})
+            finally:
+                pdf.close()
+        except Exception:
+            pass
+    import mimetypes as _mt
+    media, _ = _mt.guess_type(target)
+    return FileResponse(path=target, media_type=media or "application/octet-stream",
+                        headers={"Content-Disposition": f'inline; filename="{base}"',
+                                 "Cache-Control": "private, max-age=86400"})
+
+
+async def api_attachment_reveal(request):
+    """Abre o Explorer destacando o anexo (Mostrar na pasta)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    target = _resolve_attachment((body.get("key") or "").strip(), body.get("rel"))
+    if not target:
+        return JSONResponse({"error": "arquivo nao encontrado"}, status_code=404)
+    try:
+        if sys.platform == "win32":
+            subprocess.Popen(["explorer", "/select,", target])
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", target])
+        else:
+            subprocess.Popen(["xdg-open", os.path.dirname(target)])
+    except OSError as e:
+        return JSONResponse({"error": str(e)}, status_code=500)
+    return JSONResponse({"ok": True})
+
+
+async def api_attachments_usage(request):
+    """Espaço ocupado pelos anexos do projeto desta aba (todas as sessões)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    key = (request.query_params.get("key") or "").strip()
+    cwd = S.paths.get(key)
+    if not cwd:
+        return JSONResponse({"error": "aba nao encontrada"}, status_code=404)
+    root = os.path.join(cwd, ".orbita", "attachments")
+    total = _dir_size(root)
+    return JSONResponse({"ok": True, "bytes": total, "human": _human_size(total)})
+
+
+async def api_attachments_clear(request):
+    """Apaga TODOS os anexos de .orbita/attachments do projeto desta aba. (#8)
+    Só remove dentro dessa pasta — nunca o que o Claude copiou para fora."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    cwd = S.paths.get(key)
+    if not cwd:
+        return JSONResponse({"error": "aba nao encontrada"}, status_code=404)
+    root = os.path.join(cwd, ".orbita", "attachments")
+    # Blindagem extra: só prossegue se a root for exatamente a pasta de anexos do projeto.
+    if not _is_within(os.path.join(cwd, ".orbita"), root):
+        return JSONResponse({"error": "caminho invalido"}, status_code=400)
+    freed = _dir_size(root)
+    import shutil as _shutil
+    if os.path.isdir(root):
+        _shutil.rmtree(root, ignore_errors=True)
+    return JSONResponse({"ok": True, "freed": freed, "human": _human_size(freed)})
+
+
 async def api_download_path_zip(request):
     """Empacota múltiplos arquivos absolutos em um ZIP e serve para download."""
     import zipfile, io
@@ -6630,10 +8035,16 @@ async def api_search_transcripts(request):
         return JSONResponse({"results": [], "total": 0, "has_more": False})
     prefix = (norm(path) + "::") if path else None
     results = []
-    for key, items in list(S.transcripts.items()):
+    # Abas abertas + em memória, e abas FECHADAS (P08) cujo transcript não está em memória
+    # (arquivado) — nesse caso lê do histórico durável JSONL.
+    sources = list(S.transcripts.items())
+    sources += [(k, None) for k in list(S.closed_tabs) if k not in S.transcripts]
+    for key, items in sources:
         if prefix and not key.startswith(prefix):
             continue
-        proj = S.paths.get(key, "")
+        if items is None:
+            items = list(_history_iter(key))
+        proj = S.paths.get(key) or S.session_meta.get(key, {}).get("path", "") or S.closed_tabs.get(key, {}).get("path", "")
         proj_name = proj.split("\\")[-1].split("/")[-1] if proj else ""
         for it in items:
             if it.get("type") not in ("user", "assistant"):
@@ -6646,6 +8057,7 @@ async def api_search_transcripts(request):
                     "ts": it.get("ts"),
                     "project": proj_name,
                     "key": key,
+                    "closed": key in S.closed_tabs,
                 })
     results.sort(key=lambda r: r.get("ts") or 0, reverse=True)
     total = len(results)
@@ -6771,11 +8183,14 @@ async def api_sessions_open(request):
         broadcast({"type": "load", "key": key,
                    "name": proj_name_for_key(key), "path": path,
                    "backend": provider_for_key(key),
-                   "model": (CODEX_MODEL or "Codex") if provider_for_key(key) == "codex" else (GEMINI_MODEL if provider_for_key(key) == "antigravity" else CLAUDE_MODEL),
+                   "model": (CODEX_MODEL or "Codex") if provider_for_key(key) == "codex" else (GEMINI_MODEL if provider_for_key(key) == "antigravity" else claude_model_for_key(key)),
+                   "claude_model": claude_model_for_key(key),
+                   "claude_actual_model": claude_actual_model_for_key(key),
+                   "claude_actual_confirmed": claude_actual_confirmed(key),
                    "busy": S.busy.get(key, False),
                    "weburl": S.weburls.get(key),
                    "ports": S.project_ports.get(norm(path), []),
-                   "items": S.transcripts.get(key, []),
+                   "items": _hello_items(key), **_hello_history_meta(key),
                    "plan": key in S.plan_tabs,
                    "project_quick_prompts": project_quick_prompts_for(path),
                    "agents": _agents_for_key(key)})
@@ -6828,6 +8243,9 @@ async def api_sessions_delete(request):
         return JSONResponse({"error": "Feche a aba antes de apagar a sessão."}, status_code=400)
     S.transcripts.pop(key, None)
     S.session_meta.pop(key, None)
+    if S.closed_tabs.pop(key, None) is not None:
+        save_closed_tabs(S.closed_tabs)
+        _broadcast_closed_tabs()
     # Limpa buffers associados à sessão deletada para evitar memory leak
     proj = _proj(key)
     for tk in [k for k in list(S.term_output) if k == proj or k.startswith(proj + "##")]:
@@ -6839,6 +8257,339 @@ async def api_sessions_delete(request):
     save_session_meta(S.session_meta)
     save_term_output()
     return JSONResponse({"ok": True})
+
+
+# ── P08: abas fechadas — listar / reabrir / excluir / importar ───────────────
+CLAUDE_PROJECTS_DIR = os.path.join(os.path.expanduser("~"), ".claude", "projects")
+_SID_RE = re.compile(r"^[0-9A-Za-z-]{8,64}$")
+
+
+def _path_allowed(path):
+    """Mesma regra de /api/open: a pasta precisa estar dentro dos roots permitidos."""
+    real_path = os.path.normcase(os.path.realpath(path))
+    for r in list(PROJECT_FOLDERS) + list(SCAN_ROOTS):
+        rr = os.path.normcase(os.path.realpath(r))
+        if real_path == rr or real_path.startswith(rr + os.sep):
+            return True
+    return False
+
+
+def _history_delete(key):
+    """Apaga o histórico durável (JSONL ativo e arquivado) de uma aba."""
+    with _history_buffer_lock:
+        _history_buffer.pop(key, None)
+    with _history_seq_lock:
+        _history_seq.pop(key, None)
+    src = _history_path(key)
+    for p in (src, os.path.join(HISTORY_ARCHIVE_DIR, os.path.basename(src))):
+        try:
+            if os.path.exists(p):
+                os.remove(p)
+        except OSError as e:
+            log.warning("nao consegui apagar historico %s: %s", p, e)
+
+
+async def api_closed_list(request):
+    """Lista TODAS as abas fechadas (mais recentes primeiro). Filtros por nome/pasta/projeto/
+    grupo são feitos no cliente; a busca por conteúdo usa /api/search_transcripts."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    items = [_closed_summary(r) for r in _closed_list_sorted()]
+    return JSONResponse({"items": items, "total": len(items)})
+
+
+async def api_closed_reopen(request):
+    """Reabre uma aba fechada (ou a última, se `key` omitido) retomando a MESMA sessão do
+    Claude (resume pelo session_id) e restaurando nome, modelo, tag e grupo."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    if not key:
+        latest = _closed_list_sorted()
+        if not latest:
+            return JSONResponse({"error": "nenhuma aba fechada"}, status_code=404)
+        key = latest[0]["key"]
+    rec = S.closed_tabs.get(key)
+    if not rec:
+        return JSONResponse({"error": "aba fechada nao encontrada"}, status_code=404)
+    if key in S.clients:
+        S.closed_tabs.pop(key, None)
+        save_closed_tabs(S.closed_tabs)
+        _broadcast_closed_tabs()
+        return JSONResponse({"ok": True, "key": key, "already_open": True})
+    path = rec.get("path") or ""
+    if not path or not os.path.isdir(path):
+        return JSONResponse({"error": f"A pasta nao existe mais: {path}"}, status_code=400)
+    provider = rec.get("provider") or "claude"
+    session_id = key.rsplit("::", 1)[-1]
+    # Restaura metadados (mesmo que tenham sido limpos): sessão do SDK, modelo, provedor, nome, tag.
+    meta = S.session_meta.setdefault(key, {"created_at": time.time(), "last_active": time.time(),
+                                           "path": path, "name": rec.get("name"), "first_message": None})
+    if rec.get("session_id"):
+        meta["claude_session_id"] = rec["session_id"]
+    if rec.get("codex_thread_id"):
+        meta["codex_thread_id"] = rec["codex_thread_id"]
+    if rec.get("model"):
+        meta["claude_model"] = rec["model"]
+    if rec.get("icon"):
+        meta["icon"] = rec["icon"]
+    meta["provider"] = provider
+    save_session_meta(S.session_meta)
+    if rec.get("name") and S.labels.get(key) != rec["name"]:
+        S.labels[key] = rec["name"]
+        save_labels(S.labels)
+    if rec.get("tag") in TAG_VALUES and S.tags.get(key) != rec["tag"]:
+        S.tags[key] = rec["tag"]
+        save_tags(S.tags)
+        broadcast({"type": "tag", "key": key, "tag": rec["tag"]})
+    await open_provider_session(path, session_id=session_id, provider=provider)
+    if key not in S.clients:
+        return JSONResponse({"error": "nao foi possivel reabrir a sessao"}, status_code=500)
+    # Grupo: só depois que a aba existe no front (evita o SYNC_GROUPS descartar o vínculo).
+    gid = rec.get("group_id")
+    group_restored = bool(gid) and assign_tab_to_group(key, gid)
+    if not group_restored:
+        if (S.groups.get("assign") or {}).pop(key, None) is not None:
+            save_groups(S.groups)
+            broadcast({"type": "groups", "groups": S.groups})
+    S.closed_tabs.pop(key, None)
+    save_closed_tabs(S.closed_tabs)
+    _broadcast_closed_tabs()
+    return JSONResponse({"ok": True, "key": key, "name": rec.get("name"),
+                         "group_restored": group_restored,
+                         "group_fallback": bool(gid) and not group_restored})
+
+
+async def api_closed_delete(request):
+    """EXCLUSÃO DEFINITIVA de uma aba fechada: apaga transcript, histórico durável,
+    metadados, nome, tag e o registro de fechada. (Não toca nos arquivos do próprio CLI
+    em ~/.claude/projects.)"""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    if not key:
+        return JSONResponse({"error": "key obrigatorio"}, status_code=400)
+    if key in S.clients:
+        return JSONResponse({"error": "Feche a aba antes de excluir."}, status_code=400)
+    if key not in S.closed_tabs and key not in S.session_meta and key not in S.transcripts:
+        return JSONResponse({"error": "sessao nao encontrada"}, status_code=404)
+    S.closed_tabs.pop(key, None)
+    S.transcripts.pop(key, None)
+    S.session_meta.pop(key, None)
+    S.labels.pop(key, None)
+    S.drafts.pop(key, None)
+    S.tab_usd.pop(key, None)
+    if S.tags.pop(key, None) is not None:
+        save_tags(S.tags)
+    if (S.groups.get("assign") or {}).pop(key, None) is not None:
+        save_groups(S.groups)
+        broadcast({"type": "groups", "groups": S.groups})
+    _history_delete(key)
+    # Remove também do arquivo de transcripts arquivados (se estiver lá).
+    try:
+        with open(TRANSCRIPTS_ARCHIVE_FILE, "r", encoding="utf-8") as f:
+            arch = json.load(f)
+        if key in arch:
+            arch.pop(key)
+            _atomic_write_json(TRANSCRIPTS_ARCHIVE_FILE, arch)
+    except Exception:
+        pass
+    save_closed_tabs(S.closed_tabs)
+    save_session_meta(S.session_meta)
+    save_labels(S.labels)
+    save_transcripts(S.transcripts)
+    _broadcast_closed_tabs()
+    return JSONResponse({"ok": True})
+
+
+def _msg_text(msg):
+    c = (msg or {}).get("content")
+    if isinstance(c, str):
+        return c
+    if isinstance(c, list):
+        return "\n".join(b.get("text", "") for b in c
+                         if isinstance(b, dict) and b.get("type") == "text")
+    return ""
+
+
+def _is_meta_text(t):
+    t = (t or "").lstrip()
+    return (not t) or t.startswith("<") or t.startswith("Caveat:")
+
+
+def _iso_to_ts(s):
+    try:
+        return _dt.datetime.fromisoformat(str(s).replace("Z", "+00:00")).timestamp()
+    except Exception:
+        return None
+
+
+def _scan_external_sessions(known_sids, limit=200, max_files=800):
+    """Sessões do CLI em ~/.claude/projects que NÃO estão no Órbita (síncrono — rode em thread)."""
+    files = []
+    try:
+        for d in os.scandir(CLAUDE_PROJECTS_DIR):
+            if not d.is_dir():
+                continue
+            for f in os.scandir(d.path):
+                if f.name.endswith(".jsonl") and not f.name.startswith("agent-"):
+                    try:
+                        files.append((f.stat().st_mtime, f.path, f.name[:-6]))
+                    except OSError:
+                        pass
+    except OSError:
+        return []
+    files.sort(reverse=True)
+    out = []
+    for mtime, fpath, sid in files[:max_files]:
+        if sid in known_sids:
+            continue
+        cwd = first_user = title = None
+        user_n = 0
+        try:
+            with open(fpath, "r", encoding="utf-8", errors="replace") as fh:
+                for i, line in enumerate(fh):
+                    if i > 400 and cwd and first_user:
+                        break
+                    try:
+                        d = json.loads(line)
+                    except ValueError:
+                        continue
+                    cwd = cwd or d.get("cwd")
+                    t = d.get("type")
+                    if t == "summary" and d.get("summary"):
+                        title = title or d["summary"]
+                    elif t == "user" and not d.get("isMeta"):
+                        txt = _msg_text(d.get("message"))
+                        if not _is_meta_text(txt):
+                            user_n += 1
+                            first_user = first_user or txt.strip()
+            # título dado pelo CLI costuma ficar no fim do arquivo
+            with open(fpath, "rb") as fh:
+                fh.seek(0, os.SEEK_END)
+                fh.seek(max(0, fh.tell() - 32768))
+                for line in fh.read().decode("utf-8", "replace").splitlines():
+                    if '"custom-title"' in line or '"ai-title"' in line:
+                        try:
+                            d = json.loads(line)
+                            title = d.get("customTitle") or d.get("aiTitle") or title
+                        except ValueError:
+                            pass
+        except OSError:
+            continue
+        if not cwd or not first_user:
+            continue
+        out.append({
+            "session_id": sid,
+            "path": cwd,
+            "path_exists": os.path.isdir(cwd),
+            "project_name": os.path.basename(cwd.rstrip("\\/")) or cwd,
+            "name": (title or first_user)[:80].replace("\n", " "),
+            "first_msg": first_user[:200],
+            "last_active": mtime,
+            "file": fpath,
+        })
+        if len(out) >= limit:
+            break
+    return out
+
+
+def _known_claude_sids():
+    sids = {m.get("claude_session_id") for m in S.session_meta.values() if m.get("claude_session_id")}
+    sids |= {r.get("session_id") for r in S.closed_tabs.values() if r.get("session_id")}
+    return sids
+
+
+async def api_closed_external(request):
+    """Sessões que existem em ~/.claude/projects mas não estão no Órbita (recuperar abas
+    fechadas antes do P08)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    items = await asyncio.to_thread(_scan_external_sessions, _known_claude_sids())
+    for it in items:
+        it.pop("file", None)
+    return JSONResponse({"items": items, "total": len(items)})
+
+
+def _find_external_file(sid):
+    if not _SID_RE.match(sid or ""):
+        return None
+    try:
+        for d in os.scandir(CLAUDE_PROJECTS_DIR):
+            p = os.path.join(d.path, sid + ".jsonl")
+            if d.is_dir() and os.path.isfile(p):
+                return p
+    except OSError:
+        pass
+    return None
+
+
+def _read_external_transcript(fpath, max_items=400):
+    """user/assistant em texto puro de um .jsonl do CLI, p/ mostrar o histórico no chat."""
+    items, cwd = [], None
+    with open(fpath, "r", encoding="utf-8", errors="replace") as fh:
+        for line in fh:
+            try:
+                d = json.loads(line)
+            except ValueError:
+                continue
+            cwd = cwd or d.get("cwd")
+            t = d.get("type")
+            if t not in ("user", "assistant") or d.get("isMeta") or d.get("isSidechain"):
+                continue
+            txt = _msg_text(d.get("message")).strip()
+            if t == "user" and _is_meta_text(txt):
+                continue
+            if not txt:
+                continue
+            items.append({"type": t, "text": txt[:20000], "ts": _iso_to_ts(d.get("timestamp"))})
+    return cwd, items[-max_items:]
+
+
+async def api_closed_import(request):
+    """Traz p/ o Órbita uma sessão antiga do CLI (~/.claude/projects) e a abre, retomando
+    pelo session_id e populando o histórico visível."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    sid = (body.get("session_id") or "").strip()
+    fpath = _find_external_file(sid)
+    if not fpath:
+        return JSONResponse({"error": "sessao nao encontrada em ~/.claude/projects"}, status_code=404)
+    if sid in _known_claude_sids():
+        return JSONResponse({"error": "esta sessao ja esta no Orbita"}, status_code=409)
+    cwd, items = await asyncio.to_thread(_read_external_transcript, fpath)
+    if not cwd or not os.path.isdir(cwd):
+        return JSONResponse({"error": f"A pasta da sessao nao existe mais: {cwd}"}, status_code=400)
+    if not _path_allowed(cwd):
+        return JSONResponse({"error": "acesso negado: pasta fora dos projetos permitidos"}, status_code=403)
+    short = secrets.token_hex(6)
+    key = f"{norm(cwd)}::{short}"
+    name = (body.get("name") or "").strip() or (items[0]["text"][:60].replace("\n", " ") if items else os.path.basename(cwd))
+    now = time.time()
+    S.session_meta[key] = {"created_at": items[0]["ts"] if items and items[0].get("ts") else now,
+                           "last_active": now, "path": cwd, "name": name,
+                           "first_message": next((i["text"] for i in items if i["type"] == "user"), None),
+                           "claude_session_id": sid, "provider": "claude", "imported": True}
+    save_session_meta(S.session_meta)
+    S.labels[key] = name
+    save_labels(S.labels)
+    S.transcripts[key] = []
+    for it in items:
+        ev = {"type": it["type"], "text": it["text"], "ts": it["ts"] or now,
+              "id": secrets.token_hex(8), "seq": _history_next_seq(key)}
+        S.transcripts[key].append(dict(ev))
+        _history_append(key, ev)
+    mark_transcripts_dirty()
+    gid = body.get("group_id")
+    await open_provider_session(cwd, session_id=short, provider="claude")
+    if key not in S.clients:
+        return JSONResponse({"error": "nao foi possivel abrir a sessao"}, status_code=500)
+    if isinstance(gid, str) and gid:
+        assign_tab_to_group(key, gid)
+    return JSONResponse({"ok": True, "key": key, "imported_messages": len(items)})
 
 
 async def api_sessions_export(request):
@@ -7367,17 +9118,27 @@ async def api_codex_login_set_key(request):
 
 # ── Modelos disponíveis ────────────────────────────────────────────────────────
 
+# Fonte ÚNICA de modelos Claude: id técnico, nome de exibição, descrição,
+# preço por MTok (input/output) e janela de contexto. Consumida pelo header,
+# pelo menu "Modelo" da aba e pelo cálculo/estimativa de custo.
+# Cache da resposta de /api/models (TTL curto) p/ revalidar sem reload. (#5)
+_MODELS_CACHE = {"data": None, "ts": 0.0}
+_MODELS_CACHE_TTL = 300  # segundos
+
 _CLAUDE_MODELS_FALLBACK = [
-    {"id": "claude-fable-5-1",   "name": "Claude Fable 5.1",  "description": "Raciocínio avançado, tarefas longas • 1M ctx • $10/50 MTok"},
-    {"id": "claude-opus-5",      "name": "Claude Opus 5",     "description": "Codificação e enterprise complexo • 1M ctx • $5/25 MTok"},
-    {"id": "claude-sonnet-5",    "name": "Claude Sonnet 5",   "description": "Equilíbrio velocidade/inteligência • 1M ctx • $2/10 MTok"},
-    {"id": "claude-haiku-4-5",   "name": "Claude Haiku 4.5",  "description": "Mais rápido, próximo à fronteira • 200K ctx • $1/5 MTok"},
-    {"id": "claude-fable-5",     "name": "Claude Fable 5",    "description": "Legado"},
-    {"id": "claude-opus-4-8",    "name": "Claude Opus 4.8",   "description": "Legado"},
-    {"id": "claude-opus-4-7",    "name": "Claude Opus 4.7",   "description": "Legado"},
-    {"id": "claude-opus-4-6",    "name": "Claude Opus 4.6",   "description": "Legado"},
-    {"id": "claude-sonnet-4-6",  "name": "Claude Sonnet 4.6", "description": "Legado"},
-    {"id": "claude-sonnet-4-5",  "name": "Claude Sonnet 4.5", "description": "Legado"},
+    {"id": "claude-fable-5-1",   "name": "Claude Fable 5.1",  "description": "Raciocínio avançado, tarefas longas • 1M ctx • $10/50 MTok", "input_mtok": 10.0, "output_mtok": 50.0, "context": "1M"},
+    {"id": "claude-opus-5-5",    "name": "Claude Opus 5.5",   "description": "Codificação e enterprise complexo • 1M ctx • $5/25 MTok",  "input_mtok": 5.0,  "output_mtok": 25.0, "context": "1M"},
+    {"id": "claude-sonnet-5-5",  "name": "Claude Sonnet 5.5", "description": "Equilíbrio velocidade/inteligência • 1M ctx • $2/10 MTok",  "input_mtok": 2.0,  "output_mtok": 10.0, "context": "1M"},
+    {"id": "claude-haiku-5-5",   "name": "Claude Haiku 5.5",  "description": "Mais rápido, próximo à fronteira • 200K ctx • $1/5 MTok",   "input_mtok": 1.0,  "output_mtok": 5.0,  "context": "200K"},
+    {"id": "claude-opus-5",      "name": "Claude Opus 5",     "description": "Legado", "input_mtok": 5.0,  "output_mtok": 25.0, "context": "1M"},
+    {"id": "claude-sonnet-5",    "name": "Claude Sonnet 5",   "description": "Legado", "input_mtok": 2.0,  "output_mtok": 10.0, "context": "1M"},
+    {"id": "claude-haiku-4-5",   "name": "Claude Haiku 4.5",  "description": "Legado", "input_mtok": 1.0,  "output_mtok": 5.0,  "context": "200K"},
+    {"id": "claude-fable-5",     "name": "Claude Fable 5",    "description": "Legado", "input_mtok": 10.0, "output_mtok": 50.0, "context": "1M"},
+    {"id": "claude-opus-4-8",    "name": "Claude Opus 4.8",   "description": "Legado", "input_mtok": 5.0,  "output_mtok": 25.0, "context": "1M"},
+    {"id": "claude-opus-4-7",    "name": "Claude Opus 4.7",   "description": "Legado", "input_mtok": 5.0,  "output_mtok": 25.0, "context": "200K"},
+    {"id": "claude-opus-4-6",    "name": "Claude Opus 4.6",   "description": "Legado", "input_mtok": 5.0,  "output_mtok": 25.0, "context": "200K"},
+    {"id": "claude-sonnet-4-6",  "name": "Claude Sonnet 4.6", "description": "Legado", "input_mtok": 3.0,  "output_mtok": 15.0, "context": "200K"},
+    {"id": "claude-sonnet-4-5",  "name": "Claude Sonnet 4.5", "description": "Legado", "input_mtok": 3.0,  "output_mtok": 15.0, "context": "200K"},
 ]
 
 _OPENAI_MODELS_FALLBACK = [
@@ -7396,9 +9157,16 @@ _OPENAI_MODELS_FALLBACK = [
 
 async def api_models(request):
     """Retorna modelos disponíveis para Claude e OpenAI/Codex.
-    Tenta buscar via API com as chaves salvas; fallback é lista hardcoded."""
+    Tenta buscar via API com as chaves salvas; fallback é lista hardcoded.
+    Cacheia o resultado por _MODELS_CACHE_TTL segundos (#5)."""
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
+
+    force = request.query_params.get("refresh") in ("1", "true", "yes")
+    now = time.time()
+    if (not force and _MODELS_CACHE["data"] is not None
+            and (now - _MODELS_CACHE["ts"]) < _MODELS_CACHE_TTL):
+        return JSONResponse(_MODELS_CACHE["data"])
 
     import urllib.request as _urlreq
     import json as _json
@@ -7416,10 +9184,18 @@ async def api_models(request):
             )
             with _urlreq.urlopen(req, timeout=6) as resp:
                 data = _json.loads(resp.read())
-            claude_models = [
-                {"id": m["id"], "name": m.get("display_name", m["id"]), "description": ""}
-                for m in data.get("data", [])
-            ]
+            _price_by_id = {m["id"]: m for m in _CLAUDE_MODELS_FALLBACK}
+            claude_models = []
+            for m in data.get("data", []):
+                _p = _price_by_id.get(m["id"], {})
+                claude_models.append({
+                    "id": m["id"],
+                    "name": m.get("display_name", m["id"]),
+                    "description": _p.get("description", ""),
+                    "input_mtok": _p.get("input_mtok"),
+                    "output_mtok": _p.get("output_mtok"),
+                    "context": _p.get("context"),
+                })
         except Exception as e:
             log.warning("Falha ao buscar modelos Anthropic: %s", e)
 
@@ -7442,7 +9218,7 @@ async def api_models(request):
         except Exception as e:
             log.warning("Falha ao buscar modelos OpenAI: %s", e)
 
-    return JSONResponse({
+    payload = {
         "claude": {
             "models": claude_models if claude_models is not None else _CLAUDE_MODELS_FALLBACK,
             "source": "api" if claude_models is not None else "fallback",
@@ -7451,7 +9227,10 @@ async def api_models(request):
             "models": openai_models if openai_models is not None else _OPENAI_MODELS_FALLBACK,
             "source": "api" if openai_models is not None else "fallback",
         },
-    })
+    }
+    _MODELS_CACHE["data"] = payload
+    _MODELS_CACHE["ts"] = now
+    return JSONResponse(payload)
 
 
 # ── Geração de imagens (OpenAI DALL-E / gpt-image-2) ─────────────────────────
@@ -7542,6 +9321,7 @@ routes = [
     Route("/api/auth/logout-all", api_auth_logout_all, methods=["POST"]),
     Route("/api/auth/register", api_auth_register, methods=["POST"]),
     Route("/api/auth/change-password", api_auth_change_password, methods=["POST"]),
+    Route("/api/auth/reset-password", api_auth_reset_password, methods=["POST"]),
     Route("/api/users",         api_users_list,    methods=["GET"]),
     Route("/api/users",         api_users_create,  methods=["POST"]),
     Route("/api/users/delete",  api_users_delete,  methods=["POST"]),
@@ -7572,6 +9352,14 @@ routes = [
     Route("/api/auto", api_auto, methods=["POST"]),
     Route("/api/plan", api_plan, methods=["POST"]),
     Route("/api/draft", api_draft, methods=["POST"]),
+    Route("/api/history", api_history),
+    Route("/api/history/migration", api_history_migration),
+    Route("/api/queue/add", api_queue_add, methods=["POST"]),
+    Route("/api/queue/remove", api_queue_remove, methods=["POST"]),
+    Route("/api/queue/reorder", api_queue_reorder, methods=["POST"]),
+    Route("/api/queue/clear", api_queue_clear, methods=["POST"]),
+    Route("/api/queue/migrate", api_queue_migrate, methods=["POST"]),
+    Route("/api/queue/send", api_queue_send, methods=["POST"]),
     Route("/api/theme", api_theme, methods=["POST"]),
     Route("/api/clear", api_clear, methods=["POST"]),
     Route("/api/close", api_close, methods=["POST"]),
@@ -7588,6 +9376,7 @@ routes = [
     Route("/api/config", api_config_get, methods=["GET"]),
     Route("/api/config", api_config_post, methods=["POST"]),
     Route("/api/switch_model", api_switch_model, methods=["POST"]),
+    Route("/api/tab_model", api_tab_model, methods=["POST"]),
     Route("/api/rename", api_rename, methods=["POST"]),
     Route("/api/weburl", api_weburl_set, methods=["POST"]),
     Route("/api/groups", api_groups_set, methods=["POST"]),
@@ -7615,6 +9404,10 @@ routes = [
     Route("/api/download", api_download),
     Route("/api/download_path", api_download_path),
     Route("/api/upload_view", api_upload_view),
+    Route("/api/attachment_view", api_attachment_view),
+    Route("/api/attachment_reveal", api_attachment_reveal, methods=["POST"]),
+    Route("/api/attachments_usage", api_attachments_usage),
+    Route("/api/attachments_clear", api_attachments_clear, methods=["POST"]),
     Route("/api/download_path_zip", api_download_path_zip),
     Route("/api/add_scan_root", api_add_scan_root, methods=["POST"]),
     Route("/api/open_vscode", api_open_vscode),
@@ -7627,6 +9420,11 @@ routes = [
     Route("/api/sessions/open", api_sessions_open, methods=["POST"]),
     Route("/api/sessions/fork", api_sessions_fork, methods=["POST"]),
     Route("/api/sessions/delete", api_sessions_delete, methods=["POST"]),
+    Route("/api/closed", api_closed_list, methods=["GET"]),
+    Route("/api/closed/reopen", api_closed_reopen, methods=["POST"]),
+    Route("/api/closed/delete", api_closed_delete, methods=["POST"]),
+    Route("/api/closed/external", api_closed_external, methods=["GET"]),
+    Route("/api/closed/import", api_closed_import, methods=["POST"]),
     Route("/api/sessions/export", api_sessions_export, methods=["GET"]),
     Route("/api/agent/cancel", api_agent_cancel, methods=["POST"]),
     Route("/api/claude-login/check",       api_claude_login_check,       methods=["GET"]),
@@ -8011,9 +9809,12 @@ def main():
 
     _free_port(_port)
     _maybe_build_frontend()
-    lan = f"http://{LAN_IP}:{_port}/?t={TOKEN}"
-    local = f"http://127.0.0.1:{_port}/?t={TOKEN}"
-    ts = f"http://{TS_IP}:{_port}/?t={TOKEN}" if TS_IP else None
+    # CLAUDE_WEB_HIDE_TOKEN=true: o token nunca vai para stdout/log nem para o
+    # claude_web_url.txt (servidor/Docker). Local continua igual.
+    _tok = "<oculto>" if HIDE_TOKEN else TOKEN
+    lan = f"http://{LAN_IP}:{_port}/?t={_tok}"
+    local = f"http://127.0.0.1:{_port}/?t={_tok}"
+    ts = f"http://{TS_IP}:{_port}/?t={_tok}" if TS_IP else None
 
     lines = []
     if ts:

@@ -19,7 +19,15 @@ export function UiActionsProvider({ children }) {
     return () => { if (registry.current[name] === fn) delete registry.current[name] }
   }, [])
 
-  const invoke = useCallback((name, ...args) => registry.current[name]?.(...args), [])
+  const invoke = useCallback((name, ...args) => {
+    const fn = registry.current[name]
+    if (!fn) {
+      // Ajuda a depurar ordem de montagem / nomes trocados — antes falhava em silêncio.
+      console.warn(`[UiActions] invoke("${name}") ignorado: nenhum handler registrado.`)
+      return undefined
+    }
+    return fn(...args)
+  }, [])
 
   const value = useRef({ register, invoke }).current
   return <UiActionsContext.Provider value={value}>{children}</UiActionsContext.Provider>

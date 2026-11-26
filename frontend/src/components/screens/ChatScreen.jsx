@@ -1,10 +1,27 @@
 import React, { useEffect, useState, useRef } from 'react'
-import { Zap, Square } from 'lucide-react'
+import {
+  Zap, Square, PanelLeft, Plus, ChevronDown,
+  ChevronRight, ChevronLeft, Check, Trash2, History, FileText,
+  Star, Download, Globe, Telescope, Cpu,
+} from 'lucide-react'
+import useNav from '../../hooks/useNav'
+import useTabActions from '../../hooks/useTabActions'
+import useTabBarHidden from '../../hooks/useTabBarHidden'
+
+// Cor do dot de status da aba ativa (espelha resolveTabDot da TabBar).
+function activeDotColor(tb, tag) {
+  if (tb?.busy) return '#34d399'          // emerald — ocupada
+  if (tb?.permId) return '#fbbf24'        // amber — permissão pendente
+  if (tag === 'finalizado') return '#22c55e'
+  if (tag) return '#fbbf24'
+  return '#52525b'                        // zinc — ociosa
+}
 import { useNetworkQuality } from '../../hooks/useNetworkQuality'
 import { useWakeLock } from '../../hooks/useWakeLock'
 import { useBusyNotification } from '../../hooks/useBusyNotification'
 import { useApp } from '../../context/AppContext'
-import { api, T, formatCost } from '../../api'
+import { api, apiFetch, T, formatCost } from '../../api'
+import { deriveModelHeader, modelNameFor as modelNameForUtil } from '../../utils/model'
 import MessageLog from '../chat/MessageLog'
 import PermissionPanel from '../chat/PermissionPanel'
 import QuickPromptsBar from '../chat/QuickPromptsBar'
@@ -14,6 +31,8 @@ import useSwipeClose from '../../hooks/useSwipeClose'
 import { withShortcut } from '../../hooks/shortcuts'
 import { PortOpenModal } from '../chat/ProjectPortsBar'
 import ProjectPortsBar from '../chat/ProjectPortsBar'
+import PortEditSheet from '../chat/PortEditSheet'
+import { Pencil, Paperclip } from 'lucide-react'
 import PromptHistoryPanel from '../chat/PromptHistoryPanel'
 import FilePreviewModal from '../chat/FilePreviewModal'
 
@@ -39,17 +58,31 @@ const GEMINI_MODELS = [
 
 export default function ChatScreen({ active }) {
   const { state, dispatch } = useApp()
-  const { activeKey, tabs, autoLevel, backend, geminiModel, usageData, sseDisconnected, focusMode } = state
+  const { newTab, pending, done } = useNav()
+  const tabBarHidden = useTabBarHidden()
+  const { activeKey, tabs, tabOrder = [], tabTags = {}, autoLevel, backend, geminiModel, usageData, sseDisconnected, focusMode } = state
+  // Rename inline do título (toque longo) e dropdown rápido de abas (#9).
+  const [editingTitle, setEditingTitle] = useState(false)
+  const [titleDraft, setTitleDraft] = useState('')
+  const titleInputRef = useRef(null)
+  const longPressRef = useRef(null)
+  const [tabJumpOpen, setTabJumpOpen] = useState(false)
   const [editingUrl, setEditingUrl] = useState(false)
   const [urlDraft, setUrlDraft] = useState('')
   const [openPort, setOpenPort] = useState(null)   // porta do PortOpenModal (inline)
+  const [editPort, setEditPort] = useState(null)   // porta sendo editada (PortEditSheet)
+  const portLongPressRef = useRef(null)            // controle de toque longo no chip de porta
   const [addPortOpen, setAddPortOpen] = useState(false)
   const [modeOpen, setModeOpen] = useState(false)
   const [planConfirmOpen, setPlanConfirmOpen] = useState(false)
   const [planPoints, setPlanPoints] = useState([])
   const modeSwipe = useSwipeClose(() => setModeOpen(false))
   const [moreOpen, setMoreOpen] = useState(false)
-  const moreSwipe = useSwipeClose(() => setMoreOpen(false))
+  const [moreView, setMoreView] = useState('main')   // 'main' | 'model'
+  const moreSwipe = useSwipeClose(() => { setMoreOpen(false); setMoreView('main') })
+  const [claudeModels, setClaudeModels] = useState(null)
+  const [loadingModels, setLoadingModels] = useState(false)
+  const [switchingTabModel, setSwitchingTabModel] = useState(false)
   const [modelPickerOpen, setModelPickerOpen] = useState(false)
   const [switchingModel, setSwitchingModel] = useState(false)
   const [switchingProvider, setSwitchingProvider] = useState(false)
@@ -62,6 +95,51 @@ export default function ChatScreen({ active }) {
   const tabProvider = activeTab?.backend || backend || 'claude'
   useWakeLock(!!activeTab?.busy)
   useBusyNotification(!!activeTab?.busy, activeTab?.name)
+
+  // ── Rename inline do título na barra de contexto (toque longo) ───────────
+  function startTitleRename() {
+    if (!activeKey || !activeTab) return
+    setTitleDraft(activeTab.name || '')
+    setEditingTitle(true)
+    setTimeout(() => titleInputRef.current?.select(), 50)
+  }
+  function commitTitleRename() {
+    const label = (titleDraft || '').trim().slice(0, 60)
+    if (activeKey && label) api('/api/rename', { key: activeKey, label, remember: false }).catch(() => {})
+    setEditingTitle(false)
+  }
+  function onTitlePressStart() {
+    clearTimeout(longPressRef.current)
+    longPressRef.current = setTimeout(startTitleRename, 550)
+  }
+  function onTitlePressEnd() { clearTimeout(longPressRef.current) }
+
+  // ── Trocar de aba (anterior/próxima) — usado pelo swipe no chat (#3) ─────
+  function cycleTab(dir) {
+    if (!tabOrder.length) return
+    const idx = tabOrder.indexOf(activeKey)
+    if (idx === -1) return
+    const next = tabOrder[(idx + dir + tabOrder.length) % tabOrder.length]
+    if (next && next !== activeKey) dispatch({ type: 'SWITCH_TAB', key: next })
+  }
+
+  // ── Gestos de swipe no chat: borda esquerda abre sidebar (#2); ───────────
+  //    swipe horizontal troca de aba (#3). Só no mobile e com a barra oculta.
+  const swipeStart = useRef(null)
+  function onChatTouchStart(e) {
+    if (e.touches?.length !== 1) { swipeStart.current = null; return }
+    const t = e.touches[0]
+    swipeStart.current = { x: t.clientX, y: t.clientY }
+  }
+  function onChatTouchEnd(e) {
+    const s = swipeStart.current; swipeStart.current = null
+    if (!s || !tabBarHidden || window.innerWidth >= 900) return
+    const t = e.changedTouches?.[0]; if (!t) return
+    const dx = t.clientX - s.x, dy = t.clientY - s.y
+    if (Math.abs(dx) < 60 || Math.abs(dx) < Math.abs(dy) * 2) return  // não é horizontal
+    if (s.x < 28 && dx > 0) { dispatch({ type: 'SIDEBAR_TOGGLE' }); return }  // borda esquerda → abre
+    cycleTab(dx < 0 ? 1 : -1)  // ← próxima / → anterior
+  }
 
   // ── Repetir última tarefa (#2) ───────────────────────────────────────────
   function repeatLastTask() {
@@ -100,7 +178,8 @@ export default function ChatScreen({ active }) {
 
   // Ações da aba compartilhadas com o menu global unificado.
   const { interrupt } = useChatActions()
-  const { register } = useUiActions()
+  const { register, invoke } = useUiActions()
+  const { closeTab } = useTabActions()
 
   function togglePlan() {
     if (!activeKey) return
@@ -266,22 +345,30 @@ export default function ChatScreen({ active }) {
       if (!activeTab) return
       const items = e.clipboardData?.items
       if (!items) return
-      const images = Array.from(items).filter(it => it.type.startsWith('image/'))
-      if (!images.length) return
+      // Qualquer arquivo colado (imagem OU outros tipos vindos do Windows). (#6)
+      const files = Array.from(items)
+        .filter(it => it.kind === 'file')
+        .map(it => it.getAsFile())
+        .filter(Boolean)
+      if (!files.length) return
       e.preventDefault()
-      images.forEach((item) => {
-        const blob = item.getAsFile()
-        if (!blob) return
+      files.forEach((blob) => {
+        const isImg = (blob.type || '').startsWith('image/')
+        const name = blob.name || (isImg ? 'colado.png' : 'colado.bin')
         const id = 'paste_' + (++pasteIdRef.current)
-        const previewUrl = URL.createObjectURL(blob)
+        const previewUrl = isImg ? URL.createObjectURL(blob) : null
         dispatch({ type: 'ADD_STAGED_FILE', file: {
-          id, name: 'colado.png', size: blob.size, type: blob.type,
-          path: null, loading: true, progress: 0, previewUrl,
+          id, name, size: blob.size, type: blob.type,
+          path: null, loading: true, progress: 0, previewUrl, mode: 'file',
         } })
         const fd = new FormData()
-        fd.append('file', blob, 'colado.png')
+        fd.append('file', blob, name)
+        // Imagem → /api/paste (trata HEIC etc.); outros → /api/upload.
+        const endpoint = isImg
+          ? '/api/paste?t=' + encodeURIComponent(T)
+          : '/api/upload?t=' + encodeURIComponent(T)
         const { promise, abort } = uploadWithProgress(
-          '/api/paste?t=' + encodeURIComponent(T), fd,
+          endpoint, fd,
           (pct) => dispatch({ type: 'UPDATE_STAGED_FILE', id, patch: { progress: pct } })
         )
         registerUpload(id, abort)
@@ -290,13 +377,14 @@ export default function ChatScreen({ active }) {
             if (j.ok) {
               dispatch({ type: 'UPDATE_STAGED_FILE', id, patch: { name: j.name, path: j.path, loading: false, progress: 100 } })
             } else {
-              dispatch({ type: 'REMOVE_STAGED_FILE', id })
-              dispatch({ type: 'SET_FLASH', flash: { text: 'Erro ao colar imagem', kind: 'err' } })
+              dispatch({ type: 'UPDATE_STAGED_FILE', id, patch: { loading: false, failed: true, error: j.error || 'erro' } })
+              dispatch({ type: 'SET_FLASH', flash: { text: j.error || 'Erro ao colar arquivo', kind: 'err', duration: 5000 } })
             }
           })
           .catch((err) => {
-            dispatch({ type: 'REMOVE_STAGED_FILE', id })
-            if (!err.aborted) dispatch({ type: 'SET_FLASH', flash: { text: 'Erro ao colar imagem', kind: 'err' } })
+            if (err.aborted) { dispatch({ type: 'REMOVE_STAGED_FILE', id }); return }
+            dispatch({ type: 'UPDATE_STAGED_FILE', id, patch: { loading: false, failed: true, error: 'falha de rede' } })
+            dispatch({ type: 'SET_FLASH', flash: { text: 'Erro ao colar arquivo', kind: 'err' } })
           })
           .finally(() => { finishUpload(id) })
       })
@@ -358,6 +446,72 @@ export default function ChatScreen({ active }) {
     }
   }
 
+  // ── Modelo do Claude por aba (lista vem de /api/models) ───────────────────
+  const claudeModelList = claudeModels?.claude?.models || []
+  // Lógica pura centralizada em utils/model.js (testável sem React). (#4/#9)
+  const modelNameFor = (id) => modelNameForUtil(id, claudeModelList)
+  const { selectedModelId, actualModelId, isAutoModel, actualConfirmed, currentModelId, currentModelName, modelMismatch } =
+    deriveModelHeader(activeTab, state.claudeModel, tabProvider, claudeModelList)
+  const modelTooltip = (tabProvider === 'claude')
+    ? `Claude${isAutoModel ? ' (Auto)' : ''}\nEm uso: ${actualModelId || selectedModelId || '—'}`
+      + (actualModelId && !actualConfirmed ? ' (último conhecido — confirma na próxima mensagem)' : '')
+      + (modelMismatch ? `\n⚠ Selecionado: ${activeTab.model}` : '')
+      + `\n(toque para alternar provedor)`
+    : ''
+
+  function loadClaudeModels() {
+    if (claudeModels || loadingModels) return
+    setLoadingModels(true)
+    apiFetch('/api/models')
+      .then(r => r.json())
+      .then(d => { setClaudeModels(d); setLoadingModels(false) })
+      .catch(() => setLoadingModels(false))
+  }
+
+  async function pickClaudeModel(model) {
+    if (!activeKey || switchingTabModel) return
+    const niceName = (claudeModelList.find(m => m.id === model)?.name) || model
+    setSwitchingTabModel(true)
+    try {
+      const res = await api('/api/tab_model', { model, key: activeKey }, { timeout: 30000, noRetry: true })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'Não foi possível trocar o modelo')
+      dispatch({ type: 'SET_TAB_MODEL', key: activeKey, model })
+      const extra = data.deferred ? ' — será usado a partir da próxima mensagem' : ''
+      if (data.unknown) {
+        dispatch({ type: 'SET_FLASH', flash: { text: `⚠ ${niceName} não está na lista da sua conta — se não houver acesso, a sessão usará outro modelo`, kind: 'warn', duration: 6000 } })
+      } else {
+        dispatch({ type: 'SET_FLASH', flash: { text: `✓ Modelo alterado para ${niceName}${extra}`, kind: 'ok', duration: data.deferred ? 4500 : 3000 } })
+      }
+      setMoreOpen(false); setMoreView('main')
+    } catch (e) {
+      dispatch({ type: 'SET_FLASH', flash: { text: `❌ ${e.message || 'Erro ao trocar o modelo'}`, kind: 'err', duration: 5000 } })
+    } finally {
+      setSwitchingTabModel(false)
+    }
+  }
+
+  // ── Fechar a aba pelo menu (reusa closeTab de useTabActions) ──────────────
+  async function handleCloseTabFromMenu() {
+    if (!activeKey || !activeTab) return
+    const key = activeKey
+    setMoreOpen(false); setMoreView('main')
+    if (activeTab.busy) {
+      const ok = await invoke('confirm', {
+        title: 'Esta aba está executando uma tarefa.',
+        message: 'Fechar vai interrompê-la. Fechar mesmo assim?',
+        confirmLabel: 'Fechar aba',
+        cancelLabel: 'Cancelar',
+        danger: true,
+      })
+      if (!ok) return
+      closeTab(key, { skipConfirm: true })
+      return
+    }
+    // Aba ociosa: fecha direto; closeTab já mostra o aviso "Aba fechada. Desfazer".
+    closeTab(key, { skipConfirm: true })
+  }
+
   // ── Swipe down para sair do focus mode ────────────────────────────────────
   const swipeTouchY = React.useRef(null)
   function onSwipeTouchStart(e) {
@@ -383,8 +537,13 @@ export default function ChatScreen({ active }) {
       <PromptHistoryPanel />
       {/* ── Barra de contexto (nova) ───────────────────────────────────── */}
       {!focusMode && <div
-        className="flex shrink-0 items-center gap-2 px-3 py-2 text-sm"
-        style={{ borderBottom: '1px solid rgb(39 39 42)', background: 'rgb(9 9 11)', minHeight: 38 }}
+        className="chat-context-bar flex shrink-0 items-center gap-2 py-2 text-sm"
+        style={{
+          borderBottom: '1px solid rgb(39 39 42)', background: 'rgb(9 9 11)', minHeight: 38,
+          minWidth: 0, overflow: 'hidden',
+          paddingLeft: 'max(12px, env(safe-area-inset-left))',
+          paddingRight: 'max(12px, env(safe-area-inset-right))',
+        }}
       >
         {editingUrl ? (
           <div className="url-edit-row" style={{ flex: 1, display: 'flex', gap: 6 }}>
@@ -402,6 +561,34 @@ export default function ChatScreen({ active }) {
           </div>
         ) : (
           <>
+            {/* Botão de sidebar (com badge de alertas) — só quando a barra de abas está oculta */}
+            {tabBarHidden && (
+              <button
+                onClick={() => window.innerWidth < 900
+                  ? dispatch({ type: 'SIDEBAR_TOGGLE' })
+                  : dispatch({ type: 'SET_SIDEBAR' })}
+                title={pending ? `${pending} aba(s) pedindo permissão` : done ? `${done} aba(s) prontas` : 'Abrir barra lateral (abas)'}
+                className="shrink-0 text-zinc-400 hover:text-zinc-100 transition-colors focus:outline-none"
+                style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '2px', display: 'flex', alignItems: 'center', position: 'relative' }}
+              >
+                <PanelLeft size={16} />
+                {(pending || done) > 0 && (
+                  <span style={{
+                    position: 'absolute', top: -2, right: -2, width: 8, height: 8, borderRadius: '50%',
+                    background: pending ? '#fbbf24' : '#34d399', boxShadow: '0 0 0 1.5px rgb(9 9 11)',
+                  }} />
+                )}
+              </button>
+            )}
+
+            {/* Dot de status da aba ativa (#6) */}
+            {activeTab && (
+              <span
+                title={activeTab.busy ? 'Ocupada' : tabTags[activeKey] ? tabTags[activeKey] : 'Ociosa'}
+                style={{ width: 8, height: 8, borderRadius: '50%', background: activeDotColor(activeTab, tabTags[activeKey]), flexShrink: 0, display: 'inline-block' }}
+              />
+            )}
+
             {/* Dot de grupo */}
             {(() => {
               const { tabGroupAssign = {}, tabGroups = {} } = state
@@ -414,30 +601,123 @@ export default function ChatScreen({ active }) {
               ) : null
             })()}
 
-            {/* Título do projeto */}
-            <span className="font-medium text-zinc-100 truncate" style={{ maxWidth: 160 }}>{title}</span>
+            {/* Título do projeto — toque longo renomeia (#5) */}
+            {editingTitle ? (
+              <input
+                ref={titleInputRef}
+                className="txt"
+                value={titleDraft}
+                onChange={e => setTitleDraft(e.target.value)}
+                onBlur={commitTitleRename}
+                onKeyDown={e => { if (e.key === 'Enter') commitTitleRename(); if (e.key === 'Escape') setEditingTitle(false) }}
+                style={{ maxWidth: 160, fontSize: 14, padding: '1px 6px' }}
+              />
+            ) : (
+              <span
+                className="font-medium text-zinc-100 truncate"
+                style={{ maxWidth: 160, cursor: 'pointer', userSelect: 'none' }}
+                title="Toque longo / duplo-clique para renomear"
+                onDoubleClick={startTitleRename}
+                onMouseDown={onTitlePressStart}
+                onMouseUp={onTitlePressEnd}
+                onMouseLeave={onTitlePressEnd}
+                onTouchStart={onTitlePressStart}
+                onTouchEnd={onTitlePressEnd}
+              >{title}</span>
+            )}
+
+            {/* Custo da aba ativa (#4) */}
+            {(() => {
+              const c = (usageData.tab_usd || {})[activeKey]
+              const est = !!activeTab?.costEstimated
+              return c > 0 ? (
+                <span className="tab-cost-badge shrink-0" title={est ? 'Gasto desta aba (estimado por tokens × preço do modelo)' : 'Gasto desta aba'} style={{ fontSize: 11, color: '#a1a1aa' }}>
+                  {(est ? '~' : '') + formatCost(c)}
+                </span>
+              ) : null
+            })()}
+
+            {/* Dropdown rápido de abas (#9) — só quando a barra de abas está oculta e há várias abas */}
+            {tabBarHidden && tabOrder.length > 1 && (
+              <div style={{ position: 'relative', flexShrink: 0 }}>
+                <button
+                  onClick={() => setTabJumpOpen(o => !o)}
+                  title="Trocar de aba"
+                  className="text-zinc-500 hover:text-zinc-200 transition-colors focus:outline-none"
+                  style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '0 2px', display: 'flex', alignItems: 'center', gap: 1 }}
+                >
+                  <span style={{ fontSize: 11 }}>{tabOrder.length}</span>
+                  <ChevronDown size={13} />
+                </button>
+                {tabJumpOpen && (
+                  <>
+                    <div onClick={() => setTabJumpOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 60 }} />
+                    <div style={{
+                      position: 'absolute', top: '100%', left: 0, marginTop: 4, zIndex: 61,
+                      background: 'rgb(24 24 27)', border: '1px solid rgb(39 39 42)', borderRadius: 8,
+                      minWidth: 180, maxHeight: 320, overflowY: 'auto', boxShadow: '0 8px 24px rgba(0,0,0,0.5)', padding: 4,
+                    }}>
+                      {tabOrder.map(k => {
+                        const tb = tabs[k]; if (!tb) return null
+                        const isAct = k === activeKey
+                        return (
+                          <button
+                            key={k}
+                            onClick={() => { dispatch({ type: 'SWITCH_TAB', key: k }); setTabJumpOpen(false) }}
+                            className="focus:outline-none"
+                            style={{
+                              display: 'flex', alignItems: 'center', gap: 6, width: '100%', textAlign: 'left',
+                              padding: '6px 8px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 13,
+                              background: isAct ? 'rgb(39 39 42)' : 'transparent', color: isAct ? '#fafafa' : '#a1a1aa',
+                            }}
+                          >
+                            <span style={{ width: 7, height: 7, borderRadius: '50%', background: activeDotColor(tb, tabTags[k]), flexShrink: 0 }} />
+                            <span className="truncate" style={{ flex: 1 }}>{tb.name}</span>
+                            {tb.permId && <span>⚠</span>}
+                            {!isAct && tb.unread && <span>🟢</span>}
+                          </button>
+                        )
+                      })}
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
 
             {/* Separador */}
             <span className="text-zinc-700 shrink-0">/</span>
 
-            {/* Portas ativas — clique abre PortOpenModal */}
-            {activeTab?.ports && activeTab.ports.length > 0 && activeTab.ports.map(p => (
-              <button
-                key={p}
-                onClick={() => setOpenPort(p)}
-                className="font-mono text-xs text-zinc-500 shrink-0 hover:text-zinc-300 transition-colors focus:outline-none"
-                style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: 0 }}
-                title={`Abrir :${p}`}
-              >
-                :{p}
-              </button>
-            ))}
+            {/* Portas ativas — tap edita (PortEditSheet); toque longo abre URL */}
+            {activeTab?.ports && activeTab.ports.length > 0 && activeTab.ports.map(p => {
+              const pressStart = () => { portLongPressRef.current = { p, t: setTimeout(() => { portLongPressRef.current = { p, fired: true }; setOpenPort(p) }, 500) } }
+              const pressEnd = () => {
+                const st = portLongPressRef.current
+                if (st?.t) clearTimeout(st.t)
+                if (st && !st.fired && st.p === p) setEditPort(p)
+                portLongPressRef.current = null
+              }
+              return (
+                <button
+                  key={p}
+                  onMouseDown={pressStart}
+                  onMouseUp={pressEnd}
+                  onMouseLeave={() => { if (portLongPressRef.current?.t) { clearTimeout(portLongPressRef.current.t); portLongPressRef.current = null } }}
+                  onTouchStart={pressStart}
+                  onTouchEnd={e => { e.preventDefault(); pressEnd() }}
+                  className="port-chip-editable font-mono text-xs text-zinc-400 shrink-0 hover:text-zinc-200 transition-colors focus:outline-none"
+                  title={`Tocar: trocar :${p}  ·  Toque longo: abrir URL`}
+                >
+                  :{p}
+                  <Pencil size={10} className="port-chip-pencil" />
+                </button>
+              )
+            })}
 
-            {/* Botão + adicionar porta */}
+            {/* Botão + adicionar porta (vai para o menu ⋯ no mobile) */}
             <button
               onClick={() => setAddPortOpen(true)}
               title="Adicionar / gerenciar portas"
-              className="shrink-0 text-zinc-600 hover:text-zinc-400 transition-colors focus:outline-none"
+              className="hdr-desktop-only shrink-0 text-zinc-600 hover:text-zinc-400 transition-colors focus:outline-none"
               style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: 15, padding: '0 2px', lineHeight: 1, display: 'flex', alignItems: 'center' }}
             >
               +
@@ -470,12 +750,35 @@ export default function ChatScreen({ active }) {
               />
             )}
 
-            {/* Badge do modo (Plan/Auto) */}
+            {/* Editor de porta (trocar número, validar, reconectar) */}
+            {editPort != null && (
+              <PortEditSheet
+                port={editPort}
+                onClose={() => setEditPort(null)}
+                onOpenUrl={(p) => { setEditPort(null); setOpenPort(p) }}
+              />
+            )}
+
+            {/* Espaçador: empurra o grupo da direita */}
+            <div className="hdr-spacer" style={{ flex: 1, minWidth: 8 }} />
+
+            {/* Seletor unificado modo+modelo (mobile): "◆ Claude · Auto ⌄" */}
             <button
-              className="mode-chip shrink-0"
+              className="mode-chip shrink-0 hdr-mobile-only"
+              onClick={() => setModeOpen(true)}
+              title="Modelo e modo de permissão"
+              style={{ fontSize: 11 }}
+            >
+              {tabProvider === 'antigravity' ? '✦' : tabProvider === 'codex' ? '◉' : '◆'}{' '}
+              {planOn ? 'Plan' : autoLevel === 'tudo' ? 'Auto' : autoLevel === 'edicoes' ? 'Edições' : 'Seguro'} ⌄
+            </button>
+
+            {/* Badge do modo (Plan/Auto) — desktop */}
+            <button
+              className="mode-chip shrink-0 hdr-desktop-only"
               onClick={() => setModeOpen(true)}
               title={withShortcut('Modo de permissão / Plan', 'togglePlan')}
-              style={{ marginLeft: 'auto', fontSize: 11 }}
+              style={{ fontSize: 11 }}
             >
               {planOn ? '📋 Plan' : autoLevel === 'tudo' ? '⚡ Auto' : autoLevel === 'edicoes' ? '✏️ Edições' : '🔒'}
             </button>
@@ -502,12 +805,12 @@ export default function ChatScreen({ active }) {
               </button>
             )}
 
-            {/* Badge de modelo */}
+            {/* Badge de modelo — desktop (no mobile vive no seletor unificado) */}
             {tabProvider === 'antigravity' ? (
               <button
                 onClick={() => setModelPickerOpen(true)}
                 title={`Gemini — toque para trocar modelo\nAtual: ${geminiModel}`}
-                className="shrink-0 rounded-md border border-zinc-800 text-xs text-zinc-400 hover:border-zinc-700 hover:text-zinc-200 transition-colors focus:outline-none"
+                className="hdr-desktop-only shrink-0 rounded-md border border-zinc-800 text-xs text-zinc-400 hover:border-zinc-700 hover:text-zinc-200 transition-colors focus:outline-none"
                 style={{ background: 'transparent', cursor: 'pointer', padding: '2px 8px', whiteSpace: 'nowrap', opacity: switchingModel ? 0.6 : 1 }}
               >
                 {switchingModel ? '⟳' : '✦'} {geminiModel?.replace('gemini-', 'G').replace(/-/g, ' ')}
@@ -516,17 +819,29 @@ export default function ChatScreen({ active }) {
               <button
                 onClick={switchProvider}
                 disabled={switchingProvider || !!activeTab?.busy}
-                title={`Usando ${tabProvider === 'codex' ? 'Codex' : 'Claude'} — toque para alternar`}
-                className="shrink-0 rounded-md border border-zinc-800 text-xs text-zinc-400 hover:border-zinc-700 hover:text-zinc-200 transition-colors focus:outline-none"
+                title={tabProvider === 'codex' ? 'Usando Codex — toque para alternar' : modelTooltip}
+                className="hdr-desktop-only shrink-0 rounded-md border border-zinc-800 text-xs text-zinc-400 hover:border-zinc-700 hover:text-zinc-200 transition-colors focus:outline-none"
                 style={{ background: 'transparent', cursor: activeTab?.busy ? 'not-allowed' : 'pointer', padding: '2px 8px', whiteSpace: 'nowrap', opacity: switchingProvider ? 0.6 : 1 }}
               >
-                {switchingProvider ? '⟳ Trocando' : tabProvider === 'codex' ? '◉ Codex' : '◆ Claude'}
+                {switchingProvider ? '⟳ Trocando' : tabProvider === 'codex' ? '◉ Codex' : `◆ ${currentModelName}`}
+              </button>
+            )}
+            {/* Aviso discreto: selecionado ≠ em uso (modo manual) */}
+            {modelMismatch && (
+              <button
+                onClick={() => pickClaudeModel(activeTab.model)}
+                disabled={switchingTabModel || !!activeTab?.busy}
+                title={`Selecionado: ${modelNameFor(activeTab.model)} · em uso: ${modelNameFor(actualModelId)}\nToque para aplicar o modelo selecionado`}
+                className="hdr-desktop-only shrink-0 rounded-md text-xs focus:outline-none"
+                style={{ background: 'rgba(234,179,8,0.12)', color: 'rgb(234 179 8)', border: '1px solid rgba(234,179,8,0.35)', cursor: activeTab?.busy ? 'not-allowed' : 'pointer', padding: '2px 8px', whiteSpace: 'nowrap', opacity: switchingTabModel ? 0.6 : 1 }}
+              >
+                ⚠ Selecionado: {modelNameFor(activeTab.model).replace(/^Claude\s+/i, '')} · em uso: {modelNameFor(actualModelId).replace(/^Claude\s+/i, '')} — Aplicar
               </button>
             )}
 
-            {/* Browser por aba */}
+            {/* Browser por aba — desktop (no mobile vive no menu ⋯) */}
             <button
-              className="mode-chip shrink-0"
+              className="mode-chip shrink-0 hdr-desktop-only"
               onClick={() => activeKey && dispatch({ type: 'BROWSER_TOGGLE', key: activeKey })}
               title={activeTab?.browserOpen ? 'Fechar browser' : 'Abrir browser'}
               style={{
@@ -538,6 +853,18 @@ export default function ChatScreen({ active }) {
             >
               🌐
             </button>
+
+            {/* Nova aba — só quando a barra de abas de cima está oculta (desktop) */}
+            {tabBarHidden && (
+              <button
+                className="mode-chip shrink-0 hdr-desktop-only"
+                onClick={newTab}
+                title="Nova aba"
+                style={{ padding: '2px 6px', display: 'flex', alignItems: 'center' }}
+              >
+                <Plus size={15} />
+              </button>
+            )}
 
             {/* Mais opções ⋯ */}
             <button
@@ -597,6 +924,30 @@ export default function ChatScreen({ active }) {
                 ))}
               </>
             )}
+
+            {/* Modelo / provedor — aparece no sheet unificado (mobile) */}
+            <div className="menu-section-title hdr-mobile-only">Modelo</div>
+            <div className="hdr-mobile-only" style={{ flexDirection: 'column', alignItems: 'stretch' }}>
+              {tabProvider === 'antigravity' ? (
+                GEMINI_MODELS.map(m => (
+                  <button
+                    key={m.value}
+                    className={'menu-item' + (geminiModel === m.value ? ' menu-item--active' : '')}
+                    onClick={() => { switchModel(m.value); setModeOpen(false) }}
+                  >
+                    ✦ {m.label} {geminiModel === m.value ? '✓' : ''}
+                  </button>
+                ))
+              ) : (
+                <button
+                  className="menu-item"
+                  disabled={switchingProvider || !!activeTab?.busy}
+                  onClick={() => { switchProvider(); setModeOpen(false) }}
+                >
+                  {tabProvider === 'codex' ? '◉ Codex — trocar para Claude' : '◆ Claude — trocar para Codex'}
+                </button>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -605,81 +956,212 @@ export default function ChatScreen({ active }) {
       {moreOpen && (() => {
         const cost = (usageData?.tab_usd || {})[activeKey]
         const canRepeat = !activeTab?.busy && (activeTab?.items || []).some(it => it.type === 'user')
+        const IC = { size: 18, strokeWidth: 1.75 }
+        const closeSheet = () => { setMoreOpen(false); setMoreView('main') }
         return (
-          <div className="menu-overlay" onClick={() => setMoreOpen(false)}>
+          <div className="menu-overlay" onClick={closeSheet}>
             <div className="menu-sheet" onClick={e => e.stopPropagation()} {...moreSwipe}>
               <div className="menu-handle" />
 
-              {/* Custo da aba (info) */}
-              {cost > 0 && (
-                <div style={{ padding: '4px 16px 8px', display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span className="chat-cost-badge" title="Custo acumulado desta aba">{formatCost(cost)}</span>
-                  <span style={{ fontSize: '12px', color: 'var(--muted)' }}>custo desta aba</span>
+              {moreView === 'model' ? (
+                /* ── Subtela: escolher modelo do Claude ───────────────── */
+                <div className="sheet-view" key="model">
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 4px 10px' }}>
+                    <button
+                      onClick={() => setMoreView('main')}
+                      style={{ display: 'flex', alignItems: 'center', gap: 4, background: 'none', border: 'none', color: 'var(--muted)', fontSize: 15, cursor: 'pointer', padding: '4px 6px' }}
+                    >
+                      <ChevronLeft size={20} /> Voltar
+                    </button>
+                    <span style={{ flex: 1, textAlign: 'center', paddingRight: 48, fontSize: 15, fontWeight: 600 }}>Modelo</span>
+                  </div>
+
+                  {loadingModels && (
+                    <div style={{ color: 'var(--muted)', fontSize: 13, textAlign: 'center', padding: '16px 0' }}>Carregando…</div>
+                  )}
+
+                  {!loadingModels && claudeModelList.map(m => {
+                    const inUse = m.id === currentModelId         // o que a sessão reporta
+                    const isSelected = m.id === activeTab?.model   // escolha explícita do usuário
+                    return (
+                      <button
+                        key={m.id}
+                        className={'menu-item' + (inUse ? ' menu-item--active' : '')}
+                        disabled={switchingTabModel}
+                        onClick={() => pickClaudeModel(m.id)}
+                        style={{ alignItems: 'flex-start' }}
+                        title={m.id}
+                      >
+                        <Cpu {...IC} style={{ marginTop: 2, flexShrink: 0 }} />
+                        <span style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
+                          <span style={{ display: 'block', fontWeight: 600 }}>
+                            {m.name}
+                            {inUse && <span style={{ fontSize: 10, color: 'var(--blue)', marginLeft: 6 }}>em uso</span>}
+                            {isSelected && !inUse && <span style={{ fontSize: 10, color: 'rgb(234 179 8)', marginLeft: 6 }}>selecionado</span>}
+                            {inUse && !isSelected && <span style={{ fontSize: 10, color: 'var(--muted)', marginLeft: 6 }}>{isAutoModel ? 'Auto' : 'sessão'}</span>}
+                          </span>
+                          {m.description && (
+                            <span style={{ display: 'block', fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>{m.description}</span>
+                          )}
+                        </span>
+                        {inUse && <Check size={18} style={{ flexShrink: 0, color: 'var(--blue)' }} />}
+                      </button>
+                    )
+                  })}
+
+                  {!loadingModels && claudeModelList.length === 0 && (
+                    <div style={{ color: 'var(--muted)', fontSize: 13, textAlign: 'center', padding: '16px 0' }}>
+                      Nenhum modelo disponível.
+                    </div>
+                  )}
                 </div>
-              )}
+              ) : (
+                /* ── Tela principal do menu ───────────────────────────── */
+                <div className="sheet-view" key="main">
+                  {/* Ações movidas do header no mobile */}
+                  <button
+                    className="menu-item hdr-mobile-only"
+                    onClick={() => { closeSheet(); setAddPortOpen(true) }}
+                  >
+                    <Plus {...IC} /> Adicionar / gerenciar portas
+                  </button>
+                  <button
+                    className="menu-item hdr-mobile-only"
+                    onClick={() => { closeSheet(); activeKey && dispatch({ type: 'BROWSER_TOGGLE', key: activeKey }) }}
+                  >
+                    <Globe {...IC} /> {activeTab?.browserOpen ? 'Fechar browser' : 'Abrir browser'}
+                  </button>
+                  <button
+                    className="menu-item hdr-mobile-only"
+                    onClick={() => { closeSheet(); newTab() }}
+                  >
+                    <Plus {...IC} /> Nova aba
+                  </button>
 
-              <button
-                className="menu-item"
-                onClick={() => { setMoreOpen(false); dispatch({ type: 'SET_SCREEN', screen: 'session_history' }) }}
-              >
-                📚 Histórico de sessões
-              </button>
+                  {/* Custo da aba (info) */}
+                  {cost > 0 && (
+                    <div style={{ padding: '4px 16px 8px', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span className="chat-cost-badge" title="Custo acumulado desta aba">{formatCost(cost)}</span>
+                      <span style={{ fontSize: '12px', color: 'var(--muted)' }}>custo desta aba</span>
+                    </div>
+                  )}
 
-              {weburl && (
-                <a
-                  className="menu-item"
-                  href={weburl}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  onClick={() => setMoreOpen(false)}
-                  style={{ textDecoration: 'none', color: 'inherit', display: 'flex', alignItems: 'center', gap: 8 }}
-                >
-                  🌐 Abrir site do projeto
-                </a>
-              )}
+                  {/* Modelo do Claude — abre subtela */}
+                  {tabProvider === 'claude' && (
+                    <button
+                      className="menu-item"
+                      onClick={() => { setMoreView('model'); loadClaudeModels() }}
+                    >
+                      <Cpu {...IC} />
+                      <span style={{ flex: 1, textAlign: 'left' }}>Modelo: {currentModelName || '—'}</span>
+                      <ChevronRight size={18} style={{ color: 'var(--muted)' }} />
+                    </button>
+                  )}
 
-              <button
-                className="menu-item"
-                onClick={() => { setMoreOpen(false); setPromptsOpen(true) }}
-                disabled={userPrompts.length === 0}
-                style={{ opacity: userPrompts.length === 0 ? 0.4 : 1 }}
-              >
-                📝 Meus prompts{userPrompts.length > 0 ? ` (${userPrompts.length})` : ''}
-              </button>
+                  {/* Ações da sessão */}
+                  <button
+                    className="menu-item"
+                    onClick={() => { closeSheet(); dispatch({ type: 'SET_SCREEN', screen: 'session_history' }) }}
+                  >
+                    <History {...IC} /> Histórico de sessões
+                  </button>
 
-              {canRepeat && (
-                <button
-                  className="menu-item"
-                  onClick={() => { setMoreOpen(false); repeatLastTask() }}
-                >
-                  ↩ Repetir última tarefa
-                </button>
-              )}
+                  <button
+                    className="menu-item"
+                    onClick={() => { closeSheet(); setPromptsOpen(true) }}
+                    disabled={userPrompts.length === 0}
+                    style={{ opacity: userPrompts.length === 0 ? 0.4 : 1 }}
+                  >
+                    <FileText {...IC} /> Meus prompts{userPrompts.length > 0 ? ` (${userPrompts.length})` : ''}
+                  </button>
 
-              <button
-                className="menu-item"
-                onClick={() => { setMoreOpen(false); hasTemplate ? clearTemplate() : saveTemplate() }}
-              >
-                {hasTemplate ? '⭐ Remover template desta aba' : '☆ Salvar último prompt como template'}
-              </button>
+                  {canRepeat && (
+                    <button
+                      className="menu-item"
+                      onClick={() => { closeSheet(); repeatLastTask() }}
+                    >
+                      <History {...IC} /> Repetir última tarefa
+                    </button>
+                  )}
 
-              <button
-                className="menu-item"
-                onClick={() => { setMoreOpen(false); dispatch({ type: 'TOGGLE_FOCUS_MODE' }) }}
-              >
-                🔭 {focusMode ? 'Desativar focus mode' : 'Ativar focus mode (oculta abas)'}
-              </button>
+                  <button
+                    className="menu-item"
+                    onClick={() => { closeSheet(); hasTemplate ? clearTemplate() : saveTemplate() }}
+                  >
+                    <Star {...IC} /> {hasTemplate ? 'Remover template desta aba' : 'Salvar último prompt como template'}
+                  </button>
 
-              {activeKey && (activeTab?.items || []).length > 0 && (
-                <a
-                  className="menu-item"
-                  href={`/api/sessions/export?key=${encodeURIComponent(activeKey)}&t=${encodeURIComponent(T)}`}
-                  download
-                  onClick={() => setMoreOpen(false)}
-                  style={{ textDecoration: 'none', color: 'inherit', display: 'flex', alignItems: 'center', gap: 8 }}
-                >
-                  💾 Exportar conversa (.md)
-                </a>
+                  {activeKey && (activeTab?.items || []).length > 0 && (
+                    <a
+                      className="menu-item"
+                      href={`/api/sessions/export?key=${encodeURIComponent(activeKey)}&t=${encodeURIComponent(T)}`}
+                      download
+                      onClick={closeSheet}
+                      style={{ textDecoration: 'none', color: 'inherit' }}
+                    >
+                      <Download {...IC} /> Exportar conversa (.md)
+                    </a>
+                  )}
+
+                  {/* Visualização / projeto */}
+                  {weburl && (
+                    <a
+                      className="menu-item"
+                      href={weburl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      onClick={closeSheet}
+                      style={{ textDecoration: 'none', color: 'inherit' }}
+                    >
+                      <Globe {...IC} /> Abrir site do projeto
+                    </a>
+                  )}
+
+                  <button
+                    className="menu-item"
+                    onClick={() => { closeSheet(); dispatch({ type: 'TOGGLE_FOCUS_MODE' }) }}
+                  >
+                    <Telescope {...IC} /> {focusMode ? 'Desativar focus mode' : 'Ativar focus mode (oculta abas)'}
+                  </button>
+
+                  {tabProvider === 'claude' && (
+                    <button
+                      className="menu-item"
+                      onClick={async () => {
+                        try {
+                          const r = await apiFetch(`/api/attachments_usage?key=${encodeURIComponent(activeKey)}`)
+                          const d = await r.json()
+                          dispatch({ type: 'SET_FLASH', flash: { text: `📎 Anexos deste projeto: ${d.human || '0 B'}`, kind: 'ok', duration: 4000 } })
+                        } catch { /* ignore */ }
+                      }}
+                    >
+                      <Paperclip {...IC} /> Espaço de anexos
+                    </button>
+                  )}
+                  {tabProvider === 'claude' && (
+                    <button
+                      className="menu-item"
+                      onClick={async () => {
+                        try {
+                          const r = await api('/api/attachments_clear', { key: activeKey })
+                          dispatch({ type: 'SET_FLASH', flash: { text: `🧹 Anexos apagados (${r.human || '0 B'} liberados)`, kind: 'ok', duration: 4000 } })
+                          closeSheet()
+                        } catch { dispatch({ type: 'SET_FLASH', flash: { text: 'Erro ao limpar anexos', kind: 'err' } }) }
+                      }}
+                    >
+                      <Trash2 {...IC} /> Limpar anexos agora
+                    </button>
+                  )}
+
+                  {/* Divisor + ação destrutiva */}
+                  <div className="menu-divider" />
+                  <button
+                    className="menu-item menu-item--danger"
+                    onClick={handleCloseTabFromMenu}
+                  >
+                    <Trash2 {...IC} /> Fechar aba
+                  </button>
+                </div>
               )}
             </div>
           </div>
@@ -821,7 +1303,9 @@ export default function ChatScreen({ active }) {
           </div>
         ) : null
       })()}
-      <MessageLog ref={logRef} />
+      <div onTouchStart={onChatTouchStart} onTouchEnd={onChatTouchEnd} style={{ display: 'contents' }}>
+        <MessageLog ref={logRef} />
+      </div>
       <BrowserPanel />
       <PermissionPanel />
       <TestModePanel onSuccess={pipelineTestSuccess} onFailure={pipelineTestFailure} />
@@ -860,7 +1344,14 @@ export default function ChatScreen({ active }) {
               <span>{activeTab.items.length} msgs</span>
             )}
             <div style={{ flex: 1 }} />
-            <span>ctrl+k comandos</span>
+            <span className="hdr-desktop-only">ctrl+k comandos</span>
+            <button
+              className="footer-cmd-btn hdr-mobile-only"
+              onClick={() => dispatch({ type: 'SET_MENU', open: true })}
+              title="Abrir paleta de comandos"
+            >
+              ⌘ Comandos
+            </button>
           </div>
         )
       })()}

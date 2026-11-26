@@ -14,15 +14,46 @@ export default function useTabActions() {
     dispatch({ type: 'SET_FLASH', flash: { text, kind: 'err', duration: 4000 } })
   }
 
-  function closeTab(key) {
+  // Fechar NÃO apaga nada (P08): a aba vai para "Fechadas recentemente" e pode ser
+  // reaberta com a mesma sessão. Só confirma se estiver ocupada (interrompe a tarefa).
+  // skipConfirm: quando quem chama já confirmou na própria UI (ex.: bottom-sheet)
+  function closeTab(key, { skipConfirm = false, silent = false } = {}) {
     const tb = tabs[key]
     if (!tb) return
-    if (tb.busy && !confirm('Esta aba está ocupada (Claude trabalhando). Fechar mesmo assim?')) return
-    const userMsgs = (tb.items || []).filter(i => i.type === 'user').length
-    if (userMsgs > 0 && !confirm(
-      `Fechar "${tb.name}"?\n\nEsta conversa tem ${userMsgs} mensagem${userMsgs > 1 ? 's' : ''} — o histórico será perdido.`
-    )) return
-    api('/api/close', { key }).catch(() => flashErr('Erro ao fechar aba. Tente novamente.'))
+    if (!skipConfirm && tb.busy && !confirm('Esta aba está ocupada (Claude trabalhando). Fechar mesmo assim?')) return
+    const name = tb.name || 'aba'
+    return api('/api/close', { key }).then(() => {
+      if (silent) return
+      // Aviso rápido com "Desfazer" (~6s)
+      dispatch({
+        type: 'SET_FLASH',
+        flash: {
+          text: `Aba "${name.length > 28 ? name.slice(0, 27) + '…' : name}" fechada`, kind: 'info', duration: 6000,
+          action: {
+            label: 'Desfazer',
+            fn: async () => {
+              dispatch({ type: 'SET_OPENING_NEW', value: true })
+              try {
+                const r = await api('/api/closed/reopen', { key }, { timeout: 45000, noRetry: true })
+                const d = await r.json().catch(() => ({}))
+                if (!r.ok || d.error) throw new Error(d.error || 'falha')
+                dispatch({ type: 'SET_SCREEN', screen: 'chat' })
+              } catch (e) {
+                dispatch({ type: 'SET_OPENING_NEW', value: false })
+                flashErr(`Não foi possível desfazer: ${e.message}`)
+              }
+            },
+          },
+        },
+      })
+    }).catch(() => flashErr('Erro ao fechar aba. Tente novamente.'))
+  }
+
+  // Conta mensagens do usuário — usado pela UI para decidir se precisa confirmar
+  function tabUserMsgCount(key) {
+    const tb = tabs[key]
+    if (!tb) return 0
+    return (tb.items || []).filter(i => i.type === 'user').length
   }
 
   function clearChat(key) {
@@ -57,5 +88,5 @@ export default function useTabActions() {
     return `/api/export?key=${encodeURIComponent(key)}&t=${encodeURIComponent(T)}`
   }
 
-  return { closeTab, clearChat, interrupt, openTerminal, duplicateTab, exportUrl }
+  return { closeTab, clearChat, interrupt, openTerminal, duplicateTab, exportUrl, tabUserMsgCount }
 }

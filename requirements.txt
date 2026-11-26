@@ -20,6 +20,8 @@ python-dotenv>=1.0     # carrega DATABASE_URL do .env no servidor local
 
 # --- Opcionais (o codigo funciona sem elas, com a feature desligada) ---
 # pdfplumber          # extrair texto de PDF anexado
+# Pillow              # thumbnails/redimensionamento e exibicao de imagens no chat
+# pillow-heif         # exibir fotos .heic/.heif do iPhone (converte p/ JPEG ao servir)
 # anthropic           # botao "melhorar prompt"
 # openai-whisper      # transcricao de audio gravado pelo celular
 # httpx               # proxy de URLs (cai para urllib se ausente)

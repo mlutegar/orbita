@@ -8,6 +8,7 @@
 }
 
 :root {
+  color-scheme: dark;      /* controles nativos (scrollbars, inputs) seguem o tema */
   --msg-font-size: 15px;   /* configurável via slider nas Settings */
   --bg:    #09090b;   /* zinc-950 */
   --card:  #18181b;   /* zinc-900 */
@@ -26,6 +27,10 @@
   --amber-dim: #451a03;
   --purple: #7c3aed;
   --border: rgba(255,255,255,.06);
+  --sb-thumb: rgba(255,255,255,.14);        /* scrollbar (tema escuro) */
+  --sb-thumb-hover: rgba(255,255,255,.28);
+  --sb-size: 8px;                            /* largura/altura da barra */
+  --sb-radius: 8px;
   --radius: 16px;
   --radius-sm: 10px;
   --shadow: 0 2px 12px rgba(0,0,0,.4);
@@ -33,6 +38,9 @@
 
 /* Tema claro */
 body.light {
+  color-scheme: light;
+  --sb-thumb: rgba(0,0,0,.22);
+  --sb-thumb-hover: rgba(0,0,0,.38);
   --bg: #f0f2f8;
   --card: #ffffff;
   --card2: #eef0f6;
@@ -55,6 +63,53 @@ body.light {
 * {
   box-sizing: border-box;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* ── Scrollbars (coerentes com o tema via tokens) ───────────────────────────
+   Resolve a faixa clara da barra nativa do Windows no tema escuro. O track é
+   sempre transparente; o thumb usa os tokens --sb-thumb. Tamanho/raio via
+   tokens (--sb-size/--sb-radius). O thumb tem borda transparente + clip no
+   padding-box p/ parecer mais fino e "flutuante". */
+* {
+  scrollbar-width: thin;                               /* Firefox */
+  scrollbar-color: var(--sb-thumb) transparent;        /* Firefox: thumb track */
+}
+*::-webkit-scrollbar { width: var(--sb-size); height: var(--sb-size); } /* Chromium/Edge/Electron */
+*::-webkit-scrollbar-track { background: transparent; }
+*::-webkit-scrollbar-thumb {
+  background: var(--sb-thumb);
+  border-radius: var(--sb-radius);
+  border: 2px solid transparent;
+  background-clip: padding-box;
+}
+*::-webkit-scrollbar-thumb:hover { background: var(--sb-thumb-hover); background-clip: padding-box; }
+*::-webkit-scrollbar-corner { background: transparent; }
+
+/* Utilitário: esconde a barra por completo (padroniza .rail-scroll/.tabbar). */
+.no-scrollbar { scrollbar-width: none; }
+.no-scrollbar::-webkit-scrollbar { width: 0; height: 0; display: none; }
+
+/* Variante discreta: thumb invisível em repouso; aparece no hover, no foco
+   e durante a rolagem ativa (classe .scrolling via useAutoHideScrollbar). O
+   gutter estável evita o "pulo" de largura quando a barra aparece/some. */
+.sb-scroll {
+  scrollbar-gutter: stable;
+  scrollbar-color: transparent transparent;            /* Firefox: oculto em repouso */
+}
+.sb-scroll:hover,
+.sb-scroll:focus-within,
+.sb-scroll.scrolling { scrollbar-color: var(--sb-thumb) transparent; }
+.sb-scroll::-webkit-scrollbar-thumb { background: transparent; }
+.sb-scroll:hover::-webkit-scrollbar-thumb,
+.sb-scroll:focus-within::-webkit-scrollbar-thumb,
+.sb-scroll.scrolling::-webkit-scrollbar-thumb { background: var(--sb-thumb); background-clip: padding-box; }
+.sb-scroll:hover::-webkit-scrollbar-thumb:hover { background: var(--sb-thumb-hover); background-clip: padding-box; }
+
+/* Touch (sem hover): o :hover nunca dispara, então mostra o thumb sempre —
+   discreto, mas visível ao arrastar. */
+@media (hover: none) {
+  .sb-scroll { scrollbar-color: var(--sb-thumb) transparent; }
+  .sb-scroll::-webkit-scrollbar-thumb { background: var(--sb-thumb); background-clip: padding-box; }
 }
 
 html, body {
@@ -378,6 +433,198 @@ body.kb-open .bottom-nav { display: none; }
 }
 .sidebar .sb-resize:hover { background: var(--blue); opacity: .4; }
 
+/* ───────── Rail (sidebar colapsada, estilo VS Code/Discord) ───────── */
+.rail-inner {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  width: 56px;
+  background: rgb(9 9 11);
+  border-right: 1px solid rgb(39 39 42);
+}
+.rail-section {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 0;
+  flex-shrink: 0;
+}
+.rail-scroll { flex: 1; overflow-y: auto; overflow-x: visible; min-height: 0; }
+.rail-scroll::-webkit-scrollbar { width: 0; }
+.rail-footer { margin-top: auto; }
+.rail-divider { height: 1px; margin: 0 10px; background: rgb(39 39 42); flex-shrink: 0; }
+
+.rail-btn {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  border: none;
+  border-radius: 10px;
+  background: transparent;
+  color: rgb(113 113 122);
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background .15s, color .15s;
+}
+.rail-btn:hover { color: rgb(228 228 231); background: rgb(24 24 27); }
+.rail-btn.active { background: rgb(39 39 42); color: rgb(96 165 250); }
+.rail-btn.disabled { opacity: .4; cursor: default; }
+.rail-logo:hover { background: transparent; }
+
+.rail-active-bar {
+  position: absolute;
+  left: -8px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 3px;
+  height: 20px;
+  border-radius: 2px;
+  background: rgb(96 165 250);
+}
+
+.rail-status {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  border: 1.5px solid rgb(9 9 11);
+}
+.rail-badge {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 8px;
+  background: rgb(245 158 11);
+  color: #000;
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 15px;
+  text-align: center;
+}
+.rail-dot {
+  position: absolute;
+  top: 6px;
+  right: 6px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: rgb(245 158 11);
+  border: 1.5px solid rgb(9 9 11);
+}
+
+.rail-group-dot {
+  position: relative;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.rail-group-ring {
+  position: absolute;
+  inset: -4px;
+  border-radius: 50%;
+  border: 1.5px solid;
+  opacity: .6;
+  animation: railPulse 1.6s ease-in-out infinite;
+}
+@keyframes railPulse {
+  0%, 100% { transform: scale(1); opacity: .55; }
+  50% { transform: scale(1.25); opacity: .15; }
+}
+
+/* Tooltip à direita (aparece após ~300ms) */
+.rail-btn::after {
+  content: attr(data-tip);
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  background: rgb(39 39 42);
+  color: rgb(228 228 231);
+  border: 1px solid rgb(63 63 70);
+  padding: 5px 9px;
+  border-radius: 8px;
+  font-size: 12px;
+  white-space: nowrap;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity .12s;
+  z-index: 60;
+}
+.rail-btn:hover::after { opacity: 1; transition-delay: .3s; }
+
+/* Popovers do rail */
+.rail-popover {
+  position: fixed;
+  z-index: 9998;
+  min-width: 180px;
+  max-width: 280px;
+  max-height: 320px;
+  overflow-y: auto;
+  padding: 6px;
+  background: rgb(24 24 27);
+  border: 1px solid rgb(63 63 70);
+  border-radius: 10px;
+  box-shadow: 0 8px 24px rgba(0,0,0,.5);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.rail-popover-title {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 8px 6px;
+  font-size: 12px;
+  font-weight: 700;
+  color: rgb(161 161 170);
+}
+.rail-popover-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 8px;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: rgb(212 212 216);
+  font-size: 13px;
+  text-align: left;
+  cursor: pointer;
+}
+.rail-popover-item:hover { background: rgb(39 39 42); }
+.rail-popover-item.active { background: rgb(39 39 42); color: rgb(228 228 231); }
+.rail-popover-cost { font-size: 10px; color: rgb(111 207 111); flex-shrink: 0; }
+.rail-popover-empty { padding: 8px; font-size: 12px; color: rgb(113 113 122); text-align: center; }
+.rail-popover-scroll { display: flex; flex-direction: column; gap: 2px; overflow-y: auto; }
+.rail-search-input {
+  width: 100%;
+  padding: 7px 9px;
+  margin-bottom: 4px;
+  background: rgb(9 9 11);
+  border: 1px solid rgb(63 63 70);
+  border-radius: 7px;
+  color: rgb(228 228 231);
+  font-size: 13px;
+  outline: none;
+}
+.rail-search-input:focus { border-color: rgb(96 165 250); }
+
+@media (prefers-reduced-motion: reduce) {
+  .rail-btn, .rail-btn::after, .sidebar { transition: none; }
+  .rail-group-ring { animation: none; }
+}
+
 /* Desktop: sidebar visível, layout em linha, bottom-nav escondida */
 @media (min-width: 900px) {
   #root { flex-direction: row; }
@@ -393,6 +640,7 @@ body.kb-open .bottom-nav { display: none; }
     transition: width .18s ease;
   }
   .sidebar.collapsed { width: 62px; overflow: visible; }
+  .sidebar.rail { width: 56px; overflow: visible; padding: 0; }
   .bottom-nav { display: none; }
 
   /* Largura de leitura confortável no chat */
@@ -462,6 +710,21 @@ body.kb-open .bottom-nav { display: none; }
   background: var(--blue-dim);
   color: var(--blue);
   border-color: var(--blue);
+}
+
+/* Divisor entre grupos de ações no bottom-sheet */
+.menu-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 8px 6px;
+}
+
+/* Ação destrutiva (ex.: Fechar aba) */
+.menu-item.menu-item--danger {
+  color: var(--red);
+}
+.menu-item.menu-item--danger:hover {
+  border-color: var(--red);
 }
 
 /* URL edit inline */
@@ -1974,6 +2237,7 @@ body.light .md-codeblock { background: #f3f4f6; }
   border-top: 1px solid var(--border);
   animation: slideUp .2s ease;
   max-height: 85vh;
+  max-height: 85dvh;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
@@ -1988,6 +2252,13 @@ body.light .md-codeblock { background: #f3f4f6; }
   background: var(--gray2);
   border-radius: 2px;
   margin: 0 auto 14px;
+}
+
+/* Transição ao navegar entre telas do bottom-sheet (main ↔ grupos ↔ etc.) */
+.sheet-view { animation: sheetViewIn .18s ease; }
+@keyframes sheetViewIn {
+  from { transform: translateX(10px); opacity: 0; }
+  to   { transform: translateX(0);    opacity: 1; }
 }
 
 .menu-item {
@@ -2958,6 +3229,19 @@ body.light .ov-badge-cost {
   object-fit: contain;
   cursor: zoom-in;
   display: block;
+  image-orientation: from-image;
+}
+/* Spinner enquanto a imagem inline carrega */
+.inline-img-spinner {
+  width: 22px;
+  height: 22px;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  border-top-color: rgba(255, 255, 255, 0.85);
+  border-radius: 50%;
+  animation: inline-img-spin 0.8s linear infinite;
+}
+@keyframes inline-img-spin {
+  to { transform: rotate(360deg); }
 }
 
 /* ── Agrupamento colapsável de ferramentas ───────────────────────────────── */
@@ -4198,6 +4482,92 @@ a.menu-item {
   letter-spacing: 0.01em;
 }
 
+/* ── Referência do projeto na aba (quando renomeada) ──────────────── */
+.tab-proj {
+  font-size: 0.6rem;
+  font-weight: 500;
+  color: rgba(148, 163, 184, 0.7);
+  background: rgba(148, 163, 184, 0.08);
+  border-radius: 4px;
+  padding: 0 4px;
+  max-width: 7rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  flex-shrink: 0;
+  line-height: 1.5;
+  /* #8 — adaptativo: escondido por padrão, visível na aba ativa ou no hover */
+  display: none;
+}
+.tab-proj::before {
+  content: "📁 ";
+  opacity: 0.6;
+}
+.tab--active .tab-proj,
+.tab:hover .tab-proj {
+  display: inline-block;
+}
+@media (max-width: 640px) {
+  .tab-proj { max-width: 4.5rem; }
+}
+
+/* ── Modal de renomear aba (#1/#2) ────────────────────────────────── */
+.trn-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 300;
+  background: rgba(0,0,0,.5);
+}
+.trn-modal {
+  position: fixed;
+  z-index: 301;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  width: min(360px, calc(100vw - 48px));
+  background: #18181b;
+  border: 1px solid #27272a;
+  border-radius: 16px;
+  padding: 18px;
+  box-shadow: 0 12px 40px rgba(0,0,0,.6);
+}
+.trn-title { font: 600 13px/1.2 system-ui, sans-serif; color: #fafafa; margin-bottom: 6px; }
+.trn-proj {
+  font: 500 12px/1 ui-monospace, Menlo, Consolas, monospace;
+  color: #a1a1aa; margin-bottom: 12px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.trn-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 10px; }
+.trn-chip {
+  font-size: 15px; padding: 4px 9px; border-radius: 999px;
+  border: 1px solid #27272a; background: #101014; cursor: pointer;
+}
+.trn-chip:active { transform: scale(.95); }
+.trn-inrow { position: relative; display: flex; align-items: center; }
+.trn-input {
+  width: 100%; box-sizing: border-box; padding: 11px 36px 11px 13px;
+  border-radius: 11px; border: 1px solid #27272a; background: #101014;
+  color: #fafafa; font: 500 14px/1 system-ui, sans-serif; outline: none;
+}
+.trn-input:focus { border-color: #5b8cff; }
+.trn-clear {
+  position: absolute; right: 8px; width: 22px; height: 22px; border: none;
+  border-radius: 50%; background: #27272a; color: #fafafa;
+  font: 600 15px/1 system-ui, sans-serif; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+.trn-check {
+  display: flex; align-items: center; gap: 8px; margin-top: 12px;
+  font: 500 12px/1.2 system-ui, sans-serif; color: #a1a1aa; cursor: pointer;
+}
+.trn-check input { accent-color: #5b8cff; }
+.trn-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 14px; }
+.trn-btn {
+  padding: 9px 16px; border-radius: 10px; border: 1px solid #27272a;
+  background: none; color: #fafafa; font: 600 13px/1 system-ui, sans-serif; cursor: pointer;
+}
+.trn-primary { background: #5b8cff; border-color: #5b8cff; color: #fff; }
+
 /* ── Badge de sessão antiga (>7 dias) ─────────────────────────────── */
 .tab-old-badge {
   font-size: 0.7rem;
@@ -4928,4 +5298,217 @@ a.menu-item {
   color: rgb(248 113 113);
 }
 .agent-action-btn:disabled { opacity: 0.4; cursor: default; }
+
+/* ── Divisor dentro do menu (separa ações destrutivas) ───────────────────── */
+.menu-divider {
+  height: 1px;
+  background: var(--border);
+  margin: 10px 8px 6px;
+  border: 0;
+}
+
+/* ── Diálogo de confirmação global (ConfirmDialog) ───────────────────────── */
+.confirm-overlay {
+  align-items: center;
+  justify-content: center;
+  z-index: 400;
+  padding: 20px;
+}
+.confirm-box {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  width: 100%;
+  max-width: 380px;
+  padding: 20px;
+  box-shadow: 0 16px 48px rgba(0,0,0,.4);
+  animation: slideUp .18s ease;
+}
+.confirm-title {
+  font-size: 17px;
+  font-weight: 700;
+  color: var(--fg);
+  margin-bottom: 8px;
+}
+.confirm-msg {
+  font-size: 14px;
+  color: var(--muted);
+  line-height: 1.5;
+  white-space: pre-line;
+  margin-bottom: 14px;
+}
+.confirm-input {
+  width: 100%;
+  padding: 11px 12px;
+  font-size: 15px;
+  background: var(--card2);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  color: var(--fg);
+  margin-bottom: 16px;
+  box-sizing: border-box;
+}
+.confirm-input:focus {
+  outline: none;
+  border-color: var(--blue);
+}
+.confirm-actions {
+  display: flex;
+  gap: 10px;
+  justify-content: flex-end;
+}
+.confirm-btn {
+  padding: 10px 18px;
+  font-size: 15px;
+  font-weight: 600;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+  background: var(--card2);
+  color: var(--fg);
+  cursor: pointer;
+}
+.confirm-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.confirm-btn--cancel:active { background: var(--gray2); }
+.confirm-btn--primary {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #fff;
+}
+.confirm-btn--danger {
+  background: var(--red);
+  border-color: var(--red);
+  color: #fff;
+}
+
+/* ════════════════════════════════════════════════════════════════════
+   Header/toolbar responsivo + porta editável
+   ════════════════════════════════════════════════════════════════════ */
+
+/* Visibilidade por breakpoint (mobile first, 640px) */
+.hdr-mobile-only { display: none; }
+@media (max-width: 639.98px) {
+  .hdr-mobile-only { display: flex; }
+  .hdr-desktop-only { display: none !important; }
+}
+
+/* Impedir scroll horizontal em qualquer parte da tela */
+html, body, #root { max-width: 100%; overflow-x: hidden; }
+
+/* Barra de contexto do chat — nunca estoura a largura */
+.chat-context-bar { max-width: 100%; }
+.chat-context-bar > * { min-width: 0; }
+
+/* Porta editável no header (afordância: sublinhado pontilhado + lápis) */
+.port-chip-editable {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  padding: 2px 4px;
+  border-radius: 6px;
+  min-height: 28px;
+  border-bottom: 1px dotted var(--border);
+}
+.port-chip-editable .port-chip-pencil { opacity: 0.55; }
+.port-chip-editable:hover .port-chip-pencil { opacity: 0.9; }
+
+/* ── Área de toque mínima 44x44 nos botões do header (mobile) ── */
+@media (max-width: 639.98px) and (pointer: coarse) {
+  .chat-context-bar .mode-chip,
+  .chat-context-bar .port-chip-editable,
+  .chat-context-bar button {
+    min-height: 44px;
+  }
+  .chat-context-bar .mode-chip { min-width: 44px; }
+}
+
+/* Botão "Comandos" no rodapé (mobile) */
+.footer-cmd-btn {
+  background: var(--card2);
+  border: 1px solid var(--border);
+  color: var(--fg);
+  border-radius: 10px;
+  padding: 6px 12px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  min-height: 40px;
+}
+.footer-cmd-btn:active { background: var(--border); }
+
+/* ── PortEditSheet (bottom-sheet mobile / modal desktop via .menu-sheet) ── */
+.port-edit-sheet { max-width: 460px; }
+.port-edit-body { padding: 4px 16px 8px; display: flex; flex-direction: column; gap: 10px; }
+.port-edit-field-label { font-size: 12px; color: var(--muted); }
+.port-edit-service { font-size: 12px; color: var(--muted); font-weight: 500; }
+.port-edit-input-row { display: flex; gap: 8px; align-items: stretch; }
+.port-edit-input {
+  flex: 1;
+  width: 100%;
+  font-size: 18px;
+  font-family: ui-monospace, monospace;
+  padding: 12px 14px;
+  border-radius: 12px;
+  border: 1px solid var(--border);
+  background: var(--bg2, var(--card2));
+  color: var(--fg);
+  min-height: 48px;
+}
+.port-edit-input:focus { outline: none; border-color: var(--blue); }
+.port-edit-detect-btn {
+  flex-shrink: 0;
+  background: var(--card2); border: 1px solid var(--border); color: var(--fg);
+  border-radius: 12px; padding: 0 12px; font-size: 13px; cursor: pointer;
+  min-height: 48px; white-space: nowrap;
+}
+.port-edit-detect-btn:disabled { opacity: 0.5; cursor: default; }
+.port-edit-hint { font-size: 11px; color: var(--muted); }
+.port-edit-error { color: var(--red); font-size: 12px; }
+.port-edit-warn {
+  font-size: 12px; color: #fbbf24;
+  background: rgba(251,191,36,0.08); border: 1px solid rgba(251,191,36,0.25);
+  border-radius: 8px; padding: 8px 10px;
+}
+.port-edit-recents { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.port-edit-recents-label { font-size: 11px; color: var(--muted); }
+.port-edit-checkbox {
+  display: flex; align-items: center; gap: 8px;
+  font-size: 13px; color: var(--fg); cursor: pointer;
+  min-height: 44px;
+}
+.port-edit-checkbox input { width: 18px; height: 18px; }
+.port-edit-status {
+  display: flex; flex-direction: column; gap: 8px;
+  font-size: 13px; padding: 10px 12px; border-radius: 10px;
+  background: var(--card2); border: 1px solid var(--border);
+}
+.port-edit-status.ok { border-color: rgba(34,197,94,0.4); }
+.port-edit-status.bad { border-color: rgba(239,68,68,0.4); }
+.port-edit-revert-btn {
+  align-self: flex-start;
+  background: var(--card2); border: 1px solid var(--border);
+  color: var(--fg); border-radius: 8px; padding: 8px 12px;
+  font-size: 13px; cursor: pointer; min-height: 40px;
+}
+.port-edit-actions {
+  display: flex; align-items: center; gap: 8px;
+  padding: 10px 16px 4px;
+}
+.port-edit-link-btn {
+  background: transparent; border: none; color: var(--muted);
+  font-size: 13px; cursor: pointer; padding: 8px; min-height: 40px;
+}
+.port-edit-cancel-btn {
+  background: var(--card2); border: 1px solid var(--border);
+  color: var(--fg); border-radius: 10px; padding: 10px 16px;
+  font-size: 14px; cursor: pointer; min-height: 44px;
+}
+.port-edit-save-btn {
+  background: var(--blue); border: 1px solid var(--blue);
+  color: #fff; border-radius: 10px; padding: 10px 18px;
+  font-size: 14px; font-weight: 600; cursor: pointer; min-height: 44px;
+}
+.port-edit-save-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 

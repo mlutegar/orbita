@@ -1,11 +1,13 @@
 import { useEffect } from 'react'
 import { useApp } from '../context/AppContext'
 import { api } from '../api'
+import useClosedTabs from './useClosedTabs'
 
 /**
  * Atalhos de teclado (desktop):
  *   Ctrl/Cmd+B          → colapsar/expandir a sidebar
  *   Ctrl/Cmd+T          → nova aba
+ *   Ctrl/Cmd+Shift+T    → reabrir a última aba fechada (mesma sessão do Claude)
  *   Ctrl/Cmd+1..9       → trocar para a N-ésima aba
  *   Ctrl+Tab            → próxima aba   |  Ctrl+Shift+Tab → aba anterior
  *   Alt+P               → ligar/desligar Plan mode
@@ -15,6 +17,7 @@ import { api } from '../api'
  */
 export default function useKeyboardShortcuts() {
   const { state, dispatch } = useApp()
+  const { reopen } = useClosedTabs()
 
   useEffect(() => {
     function onKey(e) {
@@ -89,6 +92,12 @@ export default function useKeyboardShortcuts() {
         dispatch({ type: 'SET_SCREEN', screen: 'settings' })
         return
       }
+      // ── Ctrl/Cmd+Shift+T → reabrir a última aba fechada ───────────────
+      if (e.shiftKey && k === 't') {
+        e.preventDefault()
+        reopen()
+        return
+      }
       if (k === 't') {
         e.preventDefault()
         dispatch({ type: 'SET_OPENING_NEW', value: true })
@@ -106,5 +115,5 @@ export default function useKeyboardShortcuts() {
     }
     window.addEventListener('keydown', onKey)
     return () => window.removeEventListener('keydown', onKey)
-  }, [state.tabOrder, state.activeKey, state.tabs, state.menuOpen, state.promptHistoryOpen]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [state.tabOrder, state.activeKey, state.tabs, state.menuOpen, state.promptHistoryOpen, state.closedTabs]) // eslint-disable-line react-hooks/exhaustive-deps
 }

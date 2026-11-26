@@ -45,6 +45,19 @@ export default function StagedFileChip() {
     dispatch({ type: 'REMOVE_STAGED_FILE', id: f.id })
   }
 
+  // Alterna entre os 3 modos: arquivo → arquivo+resumo → só texto → arquivo
+  const MODE_CYCLE = { file: 'file_summary', file_summary: 'text', text: 'file' }
+  const MODE_LABEL = { file: '📎 arquivo', file_summary: '📎+📝 resumo', text: '📝 só texto' }
+  const MODE_HINT = {
+    file: 'Arquivo (padrão — grava no projeto)',
+    file_summary: 'Arquivo + resumo (grava e injeta uma prévia do conteúdo)',
+    text: 'Só o texto (comportamento antigo — não grava arquivo)',
+  }
+  function toggleMode(f) {
+    const cur = MODE_CYCLE[f.mode] ? f.mode : 'file'
+    dispatch({ type: 'UPDATE_STAGED_FILE', id: f.id, patch: { mode: MODE_CYCLE[cur] } })
+  }
+
   if (!stagedFiles || stagedFiles.length === 0) return <div className="filechip" />
 
   return (
@@ -65,25 +78,44 @@ export default function StagedFileChip() {
             className={
               'filechip on' +
               (f.loading ? ' filechip--loading' : '') +
-              (!f.loading && tooBig ? ' filechip--warn' : '')
+              (f.failed ? ' filechip--error' : '') +
+              (!f.loading && !f.failed && tooBig ? ' filechip--warn' : '')
             }
-            title={tooltip}
+            title={f.failed ? ('Falhou: ' + (f.error || 'erro no upload')) : tooltip}
+            style={f.failed ? { borderColor: 'rgb(220 38 38)', color: 'rgb(248 113 113)' } : undefined}
           >
-            {f.previewUrl
-              ? <img className="chipthumb" src={f.previewUrl} alt="" />
-              : <span className="chipicon">{f.loading ? '⏳' : icon}</span>}
+            {f.previewUrl && !f.failed
+              ? <img
+                  className="chipthumb"
+                  src={f.previewUrl}
+                  alt=""
+                  onError={(e) => { e.currentTarget.style.display = 'none' }}
+                />
+              : <span className="chipicon">{f.failed ? '⚠️' : f.loading ? '⏳' : icon}</span>}
 
             <span className="chipname" title={f.name}>
               {f.name}
-              {f.loading
-                ? <span className="chipsize"> · {pct}%</span>
-                : size && <span className="chipsize"> · {size}</span>}
-              {!f.loading && tooBig && <span className="chipwarn"> ⚠️ arquivo grande</span>}
+              {f.failed
+                ? <span className="chipsize"> · falhou</span>
+                : f.loading
+                  ? <span className="chipsize"> · {pct}%</span>
+                  : size && <span className="chipsize"> · {size}</span>}
+              {!f.loading && !f.failed && tooBig && <span className="chipwarn"> ⚠️ arquivo grande</span>}
               {f.loading && (
                 <span className="chipprogress"><span className="chipprogress-bar" style={{ width: pct + '%' }} /></span>
               )}
             </span>
 
+            {!f.loading && !f.failed && (
+              <button
+                className="chipmode"
+                onClick={() => toggleMode(f)}
+                title={'Enviar como: ' + (MODE_HINT[f.mode] || MODE_HINT.file) + '. Toque para alternar.'}
+                style={{ fontSize: 10, opacity: 0.8 }}
+              >
+                {MODE_LABEL[f.mode] || MODE_LABEL.file}
+              </button>
+            )}
             <button className="chipdel" onClick={() => removeFile(f)}>
               {f.loading ? '✕ cancelar' : '✕ remover'}
             </button>

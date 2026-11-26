@@ -8,6 +8,7 @@ export const SHORTCUTS = {
   nextTab:       { combo: 'Ctrl+Tab',       label: 'Próxima aba' },
   prevTab:       { combo: 'Ctrl+Shift+Tab', label: 'Aba anterior' },
   newTab:        { combo: 'Ctrl+T',         label: 'Nova aba' },
+  reopenTab:     { combo: 'Ctrl+Shift+T',   label: 'Reabrir última aba fechada' },
   toggleSidebar: { combo: 'Ctrl+B',         label: 'Mostrar/ocultar sidebar' },
   openMenu:      { combo: 'Ctrl+K',         label: 'Abrir/fechar menu' },
   settings:      { combo: 'Ctrl+,',         label: 'Configurações' },

@@ -26,6 +26,8 @@ export default function FileDownloadScreen({ active }) {
   const [tip, setTip]             = useState('')
   const [history, setHistory]     = useState(loadHistory)
   const [showHistory, setShowHistory] = useState(false)
+  const [denied, setDenied]       = useState(false)   // erro de 'acesso negado'
+  const [addingRoot, setAddingRoot] = useState(false)
 
   // Pré-preenche o caminho quando vem do botão 📥 do chat
   useEffect(() => {
@@ -59,6 +61,7 @@ export default function FileDownloadScreen({ active }) {
     if (!res.ok) {
       let msg = `Erro ${res.status}`
       try { const data = await res.json(); msg = data.error || msg } catch {}
+      if (res.status === 403) setDenied(true)
       throw new Error(msg)
     }
     const contentLength = res.headers.get('Content-Length')
@@ -80,9 +83,36 @@ export default function FileDownloadScreen({ active }) {
     return { blob, contentType: res.headers.get('Content-Type') || '' }
   }, [])
 
+  async function addRootAndRetry() {
+    const p = path.trim()
+    if (!p) return
+    setAddingRoot(true)
+    try {
+      const res = await fetch(`/api/add_scan_root?t=${T}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path: p }),
+      })
+      const j = await res.json()
+      if (res.ok && j.ok) {
+        setDenied(false)
+        setError('')
+        dispatch({ type: 'SET_FLASH', flash: { text: '✓ Pasta adicionada às permitidas', kind: 'ok' } })
+        download()
+      } else {
+        setError(j.error || 'Falha ao adicionar pasta')
+      }
+    } catch (e) {
+      setError('Falha ao adicionar pasta: ' + e.message)
+    } finally {
+      setAddingRoot(false)
+    }
+  }
+
   async function download() {
     const p = validate()
     if (!p) return
+    setDenied(false)
     setDownloading(true)
     setTip('')
     const fileName = p.split(/[\\/]/).pop()
@@ -173,6 +203,20 @@ export default function FileDownloadScreen({ active }) {
           />
           {error && (
             <p style={{ color: 'var(--red)', fontSize: 13, margin: '0 0 12px 0' }}>{error}</p>
+          )}
+          {denied && (
+            <button
+              onClick={addRootAndRetry}
+              disabled={addingRoot}
+              style={{
+                width: '100%', background: 'var(--card-hover, #2a2a2a)',
+                border: '1px solid var(--blue, #3b82f6)', color: 'var(--blue, #3b82f6)',
+                padding: 12, borderRadius: 10, fontSize: 14, fontWeight: 600,
+                marginBottom: 12, cursor: addingRoot ? 'default' : 'pointer',
+              }}
+            >
+              {addingRoot ? '⏳ Adicionando…' : '➕ Permitir esta pasta e tentar de novo'}
+            </button>
           )}
 
           {/* Barra de progresso */}
