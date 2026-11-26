@@ -68,3 +68,7 @@ test_login.py
 test_register_api.py
 test_register_simple.py
 claude_web_token.txt
+
+# P15: tarballs de deploy (continham logs/config; nunca versionar)
+*.tar.gz
+..claude_web_deploy.tar.gz

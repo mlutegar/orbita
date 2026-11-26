@@ -2,6 +2,9 @@
 # Defaults seguros: app só em 127.0.0.1, Postgres sem porta no host, app como
 # usuário não-root, sem /var/run/docker.sock.
 # Em servidor: ORBITA_DIR=/root/orbita  (data/, claude-home/, workspace/, pgdata/)
+# Nome fixo do projeto: trocar a pasta do checkout não cria volumes/containers novos.
+name: orbita
+
 services:
   db:
     image: pgvector/pgvector:pg16
