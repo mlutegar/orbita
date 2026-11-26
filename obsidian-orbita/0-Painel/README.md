@@ -12,6 +12,7 @@ O Órbita é um programa LOCAL que permite gerenciar conversas do Claude diretam
 - [[3-Frontend/Abas-Fechadas|🗂 Abas fechadas (P08)]] - Recuperar abas, histórico e importação
 - [[4-Migracao/P09-Migracao-kvm2-kvm8|🚚 Migração kvm2 → kvm8 (P09)]] - Inventário, cópia e teste paralelo
 - [[4-Migracao/P12-Migracao-codigo-local|🚚 Migração com o código local (P12)]] - Cópia, segurança, testes e passo a passo do corte
+- [[4-Migracao/P15-Deploy-via-git|🚀 Deploy via git (P15)]] - deploy-orbita.ps1, deploy key e pendências de segurança
 
 ## Últimas Mudanças
 
