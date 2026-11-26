@@ -68,6 +68,7 @@ def _fake_db(monkeypatch, users):
     return created
 
 
+_OLD_TOKEN = "mlute-" + "7q2x9k"  # token legado removido (montado para não reaparecer no grep)
 _NEW = {"email": "a@b.com", "name": "A", "password": "senha-forte-123"}
 
 
@@ -152,3 +153,39 @@ def test_token_do_ambiente_e_banner_sem_token(tmp_path):
     assert "TOK=novo-token-de-teste" in out.stdout, out.stdout + out.stderr
     assert "TOKEN-VELHO-DO-CONFIG" not in out.stdout
     assert "HIDE=True" in out.stdout
+
+
+def _run_import(tmp_path, extra_env=None):
+    import os
+    env = {k: v for k, v in os.environ.items() if k != "CLAUDE_WEB_TOKEN"}
+    env.update(CLAUDE_WEB_DATA_DIR=str(tmp_path), DATABASE_URL="")
+    env.update(extra_env or {})
+    code = "import claude_web as c; print('TOK=' + c.TOKEN)"
+    return subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, env=env,
+                          cwd=os.path.dirname(os.path.abspath(__file__)), timeout=120)
+
+
+def test_sem_env_gera_token_aleatorio_grava_e_reusa(tmp_path):
+    a = _run_import(tmp_path)
+    tok_a = [l for l in a.stdout.splitlines() if l.startswith("TOK=")][0][4:]
+    assert len(tok_a) >= 24
+    assert tok_a != _OLD_TOKEN            # nao existe mais token padrao
+    f = tmp_path / "claude_web_token.txt"
+    assert f.read_text().strip() == tok_a
+    # o token gerado nunca vai para stderr/log (so o print controlado do teste)
+    assert tok_a not in a.stderr
+    assert tok_a not in "".join(p.read_text(errors="ignore") for p in tmp_path.glob("*.log"))
+    b = _run_import(tmp_path)                  # segundo startup reusa o mesmo
+    assert f"TOK={tok_a}" in b.stdout
+
+
+def test_token_de_ambiente_nao_grava_arquivo(tmp_path):
+    out = _run_import(tmp_path, {"CLAUDE_WEB_TOKEN": "token-de-ambiente-123"})
+    assert "TOK=token-de-ambiente-123" in out.stdout
+    assert not (tmp_path / "claude_web_token.txt").exists()
+
+
+def test_codigo_nao_tem_token_padrao():
+    import os
+    src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "claude_web.py"), encoding="utf-8").read()
+    assert _OLD_TOKEN not in src

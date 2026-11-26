@@ -43,11 +43,12 @@ async def main():
     print("ÓRBITA - REDEFINIÇÃO DE SENHA")
     print("=" * 60)
 
-    # Tenta pegar DATABASE_URL do ambiente ou usa padrão
-    database_url = os.environ.get(
-        "DATABASE_URL",
-        "postgresql://claude:claudeweb_secret@localhost:5432/claudeweb"
-    )
+    # DATABASE_URL do ambiente (no container já vem definida). Sem senha padrão.
+    database_url = os.environ.get("DATABASE_URL", "").strip()
+    if not database_url:
+        print("\n❌ DATABASE_URL não definida. Rode dentro do container:")
+        print("   docker exec -it claude-web python reset_password.py")
+        sys.exit(1)
 
     email = input("\nE-mail da conta: ").strip()
 

@@ -12,7 +12,7 @@ O Órbita usa **PostgreSQL** com extensão **pgvector** para armazenamento de:
 ### Variável de Ambiente
 
 ```bash
-DATABASE_URL=postgresql://claude:claudeweb_secret@localhost:5432/claudeweb
+DATABASE_URL=postgresql://claude:<DB_PASSWORD>@localhost:5432/claudeweb
 ```
 
 Definida em `.env` (raiz do projeto).

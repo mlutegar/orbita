@@ -10,7 +10,7 @@ services:
     environment:
       POSTGRES_DB: claudeweb
       POSTGRES_USER: claude
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-claudeweb_secret}
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?defina DB_PASSWORD no .env}
     volumes:
       - ${ORBITA_DIR:-.}/pgdata:/var/lib/postgresql/data
     # sem "ports": o app acessa por db:5432 na rede interna do compose
@@ -32,7 +32,7 @@ services:
       db:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql://claude:${DB_PASSWORD:-claudeweb_secret}@db:5432/claudeweb
+      DATABASE_URL: postgresql://claude:${DB_PASSWORD:?defina DB_PASSWORD no .env}@db:5432/claudeweb
       CLAUDE_WEB_DATA_DIR: /app/data
     volumes:
       # Estado JSON em runtime

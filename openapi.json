@@ -26,7 +26,7 @@
         "type": "apiKey",
         "in": "query",
         "name": "t",
-        "description": "Token de acesso. Valor padrão: `mlute-7q2x9k`"
+        "description": "Token de acesso (valor de CLAUDE_WEB_TOKEN; sem a variável é gerado no 1º startup e guardado em claude_web_token.txt)"
       }
     },
     "schemas": {

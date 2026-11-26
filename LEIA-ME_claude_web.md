@@ -44,7 +44,7 @@ cd ~/orbita && .venv/bin/python claude_web.py --reload
 
 ## Seu endereço (FIXO) pra usar na RUA
 ```
-http://100.92.34.20:8765/?t=mlute-7q2x9k
+http://100.92.34.20:8765/?t=<seu-token>
 ```
 Salve isso nos **favoritos do celular**. (O `?t=...` é a senha; sem ela ninguém entra.)
 
@@ -67,7 +67,8 @@ token na URL.
 
 **Usar:** a sessão fica guardada num cookie por 30 dias. Pra sair, use ☰ → Conta → **Sair**.
 
-> O token `?t=mlute-7q2x9k` continua funcionando como acesso rápido do PC, mesmo
+> O token `?t=<seu-token>` (definido em `CLAUDE_WEB_TOKEN`; sem a variável, o app gera um
+> aleatório e o guarda em `claude_web_token.txt` no data dir) continua funcionando como acesso rápido do PC, mesmo
 > com o login ligado. Se o Postgres não estiver no ar, o Órbita cai no modo
 > só-token automaticamente (sem tela de login).
 

@@ -202,11 +202,12 @@ ALLOW_RESET_PASSWORD = _env_flag("ALLOW_RESET_PASSWORD", True)  # false: /api/au
 COOKIE_SECURE = _env_flag("COOKIE_SECURE", False)               # true: auth_sid sempre com Secure
 HIDE_TOKEN = _env_flag("CLAUDE_WEB_HIDE_TOKEN", False)          # true: não imprime/grava o token no log/banner
 
-# Token de acesso (senha na URL). Fixo = a URL nao muda e voce salva nos favoritos.
-# Troque por algo so seu se quiser. Deixe "" para gerar um aleatorio a cada vez.
-# CLAUDE_WEB_TOKEN (ambiente) tem prioridade sobre este valor e sobre o config.
+# Token de acesso (senha na URL). Vem SOMENTE de CLAUDE_WEB_TOKEN (ambiente/.env).
+# Sem a variavel, o app gera um token aleatorio no 1o startup e o guarda em
+# <data dir>/claude_web_token.txt (modo 600), reusando-o nos reinicios.
+# Nao existe mais token padrao no codigo.
 _ENV_TOKEN = os.environ.get("CLAUDE_WEB_TOKEN", "").strip()
-TOKEN = _ENV_TOKEN or "mlute-7q2x9k"
+TOKEN = _ENV_TOKEN
 
 # Notificacoes PUSH no celular (ntfy) - chegam mesmo com a tela bloqueada.
 # Como ligar:
@@ -937,20 +938,24 @@ def log_crash(key, err, phase):
     except Exception:
         pass
 
+TOKEN_FILE = os.path.join(DATA_DIR, "claude_web_token.txt")
 if not TOKEN:
-    TOKEN = secrets.token_urlsafe(24)
-    # Persiste o token gerado no config para que a URL nao mude a cada reinicio
-    _cfg_path_for_token = os.path.join(DATA_DIR, "claude_web_config.json")
+    # Sem CLAUDE_WEB_TOKEN e sem token no config: reusa o arquivo do data dir
+    # ou gera um novo (aleatorio) e grava com permissao 600. Nunca vai para o log.
     try:
-        try:
-            with open(_cfg_path_for_token, "r", encoding="utf-8") as _f:
-                _cfg_data = json.load(_f)
-        except Exception:
-            _cfg_data = {}
-        _cfg_data["token"] = TOKEN
-        _atomic_write_json(_cfg_path_for_token, _cfg_data)
+        with open(TOKEN_FILE, "r", encoding="utf-8") as _f:
+            TOKEN = _f.read().strip()
     except Exception:
-        pass
+        TOKEN = ""
+    if not TOKEN:
+        TOKEN = secrets.token_urlsafe(24)
+        try:
+            os.makedirs(DATA_DIR, exist_ok=True)
+            _fd = os.open(TOKEN_FILE, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(_fd, "w", encoding="utf-8") as _f:
+                _f.write(TOKEN)
+        except Exception:
+            pass
 
 URL_RE = re.compile(
     r'https?://(?:localhost|127\.0\.0\.1|0\.0\.0\.0|\[::1\])(?::\d+)?(?:/[^\s"\')\]]*)?',
@@ -9811,7 +9816,11 @@ def main():
     _maybe_build_frontend()
     # CLAUDE_WEB_HIDE_TOKEN=true: o token nunca vai para stdout/log nem para o
     # claude_web_url.txt (servidor/Docker). Local continua igual.
+    # O token so aparece no stdout se for um terminal interativo (nunca em log/
+    # redirecionamento/docker logs). O arquivo claude_web_url.txt (data dir) guarda
+    # o link completo, exceto com HIDE_TOKEN.
     _tok = "<oculto>" if HIDE_TOKEN else TOKEN
+    _tok_print = _tok if (not HIDE_TOKEN and sys.stdout.isatty()) else "<oculto>"
     lan = f"http://{LAN_IP}:{_port}/?t={_tok}"
     local = f"http://127.0.0.1:{_port}/?t={_tok}"
     ts = f"http://{TS_IP}:{_port}/?t={_tok}" if TS_IP else None
@@ -9835,8 +9844,12 @@ def main():
     print(" CLAUDE WEB no ar!")
     print("=" * 60)
     for ln in lines:
-        print(" " + ln)
-    print(" (enderecos tambem salvos em claude_web_url.txt)")
+        # stdout nunca recebe o token fora de um terminal interativo
+        print(" " + (ln if _tok_print == _tok else ln.replace(f"?t={_tok}", f"?t={_tok_print}")))
+    if _tok_print != _tok or HIDE_TOKEN:
+        print(" (token oculto; veja claude_web_url.txt no data dir ou CLAUDE_WEB_TOKEN)")
+    else:
+        print(" (enderecos tambem salvos em claude_web_url.txt)")
     print("=" * 60 + "\n")
     try:
         webbrowser.open(local)
