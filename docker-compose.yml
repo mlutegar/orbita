@@ -1,3 +1,7 @@
+# Órbita — Postgres (pgvector) + app.
+# Defaults seguros: app só em 127.0.0.1, Postgres sem porta no host, app como
+# usuário não-root, sem /var/run/docker.sock.
+# Em servidor: ORBITA_DIR=/root/orbita  (data/, claude-home/, workspace/, pgdata/)
 services:
   db:
     image: pgvector/pgvector:pg16
@@ -8,9 +12,8 @@ services:
       POSTGRES_USER: claude
       POSTGRES_PASSWORD: ${DB_PASSWORD:-claudeweb_secret}
     volumes:
-      - pgdata:/var/lib/postgresql/data
-    ports:
-      - "5432:5432"
+      - ${ORBITA_DIR:-.}/pgdata:/var/lib/postgresql/data
+    # sem "ports": o app acessa por db:5432 na rede interna do compose
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U claude -d claudeweb"]
       interval: 10s
@@ -21,8 +24,9 @@ services:
     build: .
     container_name: claude-web
     restart: unless-stopped
+    user: "1000:1000"
     ports:
-      - "${HOST_PORT:-8765}:8765"
+      - "${BIND_ADDR:-127.0.0.1}:${HOST_PORT:-8765}:8765"
     env_file: .env
     depends_on:
       db:
@@ -31,11 +35,9 @@ services:
       DATABASE_URL: postgresql://claude:${DB_PASSWORD:-claudeweb_secret}@db:5432/claudeweb
       CLAUDE_WEB_DATA_DIR: /app/data
     volumes:
-      # Persiste arquivos de estado JSON gerados em runtime
-      - ./data:/app/data
-      # Persiste credenciais do Claude CLI (login via claude auth login)
-      - ./claude-cli:/root/.claude
-      - ./claude-cli-root.json:/root/.claude.json
-
-volumes:
-  pgdata:
+      # Estado JSON em runtime
+      - ${ORBITA_DIR:-.}/data:/app/data
+      # Login e sessões do Claude CLI (claude auth login)
+      - ${ORBITA_DIR:-.}/claude-home:/home/orbita/.claude
+      # Projetos: MESMO caminho absoluto do kvm2 (resume das sessões)
+      - ${ORBITA_DIR:-.}/workspace:/root/plataforma

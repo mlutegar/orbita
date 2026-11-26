@@ -1,0 +1,154 @@
+"""P12 — endurecimento por ambiente (ALLOW_REGISTER, ALLOW_RESET_PASSWORD,
+COOKIE_SECURE, CLAUDE_WEB_TOKEN / HIDE_TOKEN).
+
+Rodar:  python -m pytest test_auth_hardening.py -q
+Não precisa de servidor nem de Postgres (o módulo de DB é simulado).
+"""
+import asyncio
+import importlib
+import json
+import subprocess
+import sys
+
+import claude_web as cw
+
+
+class _URL:
+    scheme = "http"
+
+
+class _Client:
+    def __init__(self, host):
+        self.host = host
+
+
+class _Req:
+    def __init__(self, body=None, host="172.18.0.1", headers=None):
+        self._body = body if body is not None else {}
+        self.client = _Client(host)
+        self.headers = headers or {}
+        self.cookies = {}
+        self.url = _URL()
+        self.query_params = {}
+
+    async def json(self):
+        return self._body
+
+
+def _run(coro):
+    return asyncio.run(coro)
+
+
+def _fake_db(monkeypatch, users):
+    created = []
+
+    async def count_users():
+        return users
+
+    async def get_user_by_email(e):
+        return None
+
+    async def create_user(email, name, pw, is_admin=False):
+        created.append((email, is_admin))
+        return {"id": 1, "email": email, "name": name, "is_admin": is_admin}
+
+    async def create_user_session(*a, **k):
+        return "sid123"
+
+    async def touch_last_login(*a, **k):
+        return None
+
+    monkeypatch.setattr(cw._db, "db_enabled", lambda: True)
+    monkeypatch.setattr(cw._db, "count_users", count_users)
+    monkeypatch.setattr(cw._db, "get_user_by_email", get_user_by_email)
+    monkeypatch.setattr(cw._db, "create_user", create_user)
+    monkeypatch.setattr(cw._db, "create_user_session", create_user_session)
+    monkeypatch.setattr(cw._db, "touch_last_login", touch_last_login)
+    monkeypatch.setattr(cw._db, "validate_password", lambda p: None)
+    return created
+
+
+_NEW = {"email": "a@b.com", "name": "A", "password": "senha-forte-123"}
+
+
+def test_register_default_continua_aberto(monkeypatch):
+    created = _fake_db(monkeypatch, users=3)
+    monkeypatch.setattr(cw, "ALLOW_REGISTER", True)
+    r = _run(cw.api_auth_register(_Req(_NEW)))
+    assert r.status_code == 200 and created
+
+
+def test_register_fechado_depois_do_admin(monkeypatch):
+    created = _fake_db(monkeypatch, users=1)
+    monkeypatch.setattr(cw, "ALLOW_REGISTER", False)
+    r = _run(cw.api_auth_register(_Req(_NEW)))
+    assert r.status_code == 403
+    assert not created
+
+
+def test_register_fechado_ainda_cria_o_primeiro_admin(monkeypatch):
+    created = _fake_db(monkeypatch, users=0)
+    monkeypatch.setattr(cw, "ALLOW_REGISTER", False)
+    r = _run(cw.api_auth_register(_Req(_NEW)))
+    assert r.status_code == 200
+    assert created == [("a@b.com", True)]
+
+
+def test_reset_password_desativado(monkeypatch):
+    _fake_db(monkeypatch, users=1)
+    monkeypatch.setattr(cw, "ALLOW_RESET_PASSWORD", False)
+    # mesmo vindo de localhost
+    r = _run(cw.api_auth_reset_password(_Req({"email": "a@b.com", "new_password": "x"}, host="127.0.0.1")))
+    assert r.status_code == 403
+    assert "desativad" in json.loads(r.body)["error"]
+
+
+def test_reset_password_default_continua_so_localhost(monkeypatch):
+    _fake_db(monkeypatch, users=1)
+    monkeypatch.setattr(cw, "ALLOW_RESET_PASSWORD", True)
+    r = _run(cw.api_auth_reset_password(_Req({}, host="172.18.0.1")))
+    assert r.status_code == 403
+    assert "localhost" in json.loads(r.body)["error"]
+
+
+def _cookie_header(resp):
+    return " ".join(v.decode() for k, v in resp.raw_headers if k == b"set-cookie")
+
+
+def test_cookie_secure_forcado(monkeypatch):
+    from starlette.responses import JSONResponse
+    monkeypatch.setattr(cw, "COOKIE_SECURE", True)
+    resp = JSONResponse({})
+    cw._set_auth_cookie(resp, _Req(), "sid")  # http puro, sem x-forwarded-proto
+    assert "Secure" in _cookie_header(resp)
+
+
+def test_cookie_secure_atras_de_https(monkeypatch):
+    from starlette.responses import JSONResponse
+    monkeypatch.setattr(cw, "COOKIE_SECURE", False)
+    resp = JSONResponse({})
+    cw._set_auth_cookie(resp, _Req(headers={"x-forwarded-proto": "https"}), "sid")
+    assert "Secure" in _cookie_header(resp)
+
+
+def test_cookie_sem_secure_no_http_local(monkeypatch):
+    from starlette.responses import JSONResponse
+    monkeypatch.setattr(cw, "COOKIE_SECURE", False)
+    resp = JSONResponse({})
+    cw._set_auth_cookie(resp, _Req(), "sid")
+    assert "Secure" not in _cookie_header(resp)
+
+
+def test_token_do_ambiente_e_banner_sem_token(tmp_path):
+    """Subprocesso: CLAUDE_WEB_TOKEN vence o config; HIDE_TOKEN não vaza o token."""
+    import os
+    (tmp_path / "claude_web_config.json").write_text(json.dumps({"token": "TOKEN-VELHO-DO-CONFIG"}))
+    env = dict(os.environ, CLAUDE_WEB_DATA_DIR=str(tmp_path), CLAUDE_WEB_TOKEN="novo-token-de-teste",
+               CLAUDE_WEB_HIDE_TOKEN="true", DATABASE_URL="")
+    code = ("import claude_web as c; c.load_config() if hasattr(c,'load_config') else None; "
+            "print('TOK=' + c.TOKEN, 'HIDE=' + str(c.HIDE_TOKEN))")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                         env=env, cwd=os.path.dirname(os.path.abspath(__file__)), timeout=120)
+    assert "TOK=novo-token-de-teste" in out.stdout, out.stdout + out.stderr
+    assert "TOKEN-VELHO-DO-CONFIG" not in out.stdout
+    assert "HIDE=True" in out.stdout
