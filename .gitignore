@@ -61,3 +61,10 @@ node_modules/
 logs/
 .pytest_cache/
 .claude/settings.local.json
+
+# P15: scripts manuais locais (nao versionar) e token gerado no data dir
+check_users.py
+test_login.py
+test_register_api.py
+test_register_simple.py
+claude_web_token.txt
