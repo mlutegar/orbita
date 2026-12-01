@@ -1,6 +1,6 @@
 # Roteiro de teste manual - instalador Windows do Orbita
 
-Instalador: `build\Output\Orbita-Setup-0.1.0.exe` (~24 MB, por usuario, sem UAC).
+Instalador: `build\Output\Orbita-Setup-0.2.0-rc1.exe` (~24 MB, por usuario, sem UAC).
 Gerar de novo: `powershell -ExecutionPolicy Bypass -File build\build_win.ps1`.
 
 Dica: para nao misturar com seus dados reais, rode antes de abrir o app:

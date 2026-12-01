@@ -15,7 +15,7 @@ permissions:
   contents: read
 
 env:
-  # vazio fora de tag -> build/version.py cai para git describe / arquivo VERSION
+  # vazio fora de tag -> build/version.py cai para o arquivo VERSION
   ORBITA_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
 
 jobs:
@@ -74,11 +74,15 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { path: artifacts, merge-multiple: true }
-      - name: Cria o Release
+      - name: Cria o Release (ou anexa, se ja existir - sobrescreve o mesmo nome)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          gh release create "${{ github.ref_name }}" artifacts/* \
-            --repo "${{ github.repository }}" \
-            --title "Orbita ${{ github.ref_name }}" --generate-notes \
-            $( [[ "${{ github.ref_name }}" == *-* ]] && echo --prerelease )
+          TAG="${{ github.ref_name }}"
+          REPO="${{ github.repository }}"
+          if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
+            gh release upload "$TAG" artifacts/* --repo "$REPO" --clobber
+          else
+            FLAG=""; [[ "$TAG" == *-* ]] && FLAG="--prerelease"
+            gh release create "$TAG" artifacts/* --repo "$REPO"               --title "Orbita $TAG" --generate-notes $FLAG
+          fi
