@@ -36,7 +36,21 @@ ANTHROPIC_API_KEY=sk-ant-...
 
 ### Opção B — macOS
 
-Baixe o **`Orbita-x.y.z.dmg`** nos Releases, arraste o **Órbita** para *Aplicativos* e abra.
+**Qual arquivo baixar:** Windows baixa o `.exe`; Mac baixa o `.dmg` — `arm64` para chip Apple (M1 a M4) ou `intel` para processador Intel (Menu Apple > Sobre este Mac). Não é preciso usar o Terminal para instalar.
+
+O app ainda não tem assinatura da Apple, então o macOS bloqueia a primeira abertura. No macOS recente o "botão direito > Abrir" não aparece para esse tipo de app (só "Mover para o Lixo"). Passo a passo:
+
+1. Abra o `.dmg` e arraste o **Órbita** para **Aplicativos**.
+2. Abra o Órbita pela pasta Aplicativos; o macOS avisa que não pode abri-lo. Clique em **OK**.
+3. Vá em **Ajustes do Sistema > Privacidade e Segurança**, role até "Segurança", clique em **Abrir Mesmo Assim** e confirme.
+
+Alternativa (Terminal), com o app já em Aplicativos:
+
+```bash
+xattr -dr com.apple.quarantine /Applications/Orbita.app
+```
+
+Não digite o nome do `.dmg` ou do `.exe` no Terminal: são instaladores, não comandos. O mesmo passo a passo está no arquivo "Leia antes de abrir" dentro do `.dmg`.
 Os dados ficam em `~/Library/Application Support/Orbita`. Mesmos pré-requisitos acima.
 
 ### Opção C — Rodar do código-fonte (desenvolvimento)

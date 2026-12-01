@@ -1,0 +1,38 @@
+LEIA ANTES DE ABRIR - Orbita para Mac
+
+O Orbita ainda nao tem assinatura da Apple, por isso o macOS bloqueia a
+primeira abertura. E normal e seguro. Nao e preciso usar o Terminal.
+
+PASSO A PASSO
+
+1. Arraste o icone "Orbita" para a pasta "Aplicativos" (ao lado, nesta janela).
+
+2. Abra o Orbita pela pasta Aplicativos (ou pelo Launchpad). O macOS vai
+   avisar que nao pode abri-lo. Clique em "OK" (ou "Concluido").
+   Nao clique em "Mover para o Lixo".
+
+3. Abra "Ajustes do Sistema" > "Privacidade e Seguranca".
+   Role ate a secao "Seguranca": aparece a mensagem sobre o "Orbita".
+   Clique em "Abrir Mesmo Assim", confirme com sua senha (ou Touch ID)
+   e clique em "Abrir".
+
+4. Pronto. Nas proximas vezes o Orbita abre normalmente.
+
+OBS.: o "botao direito > Abrir" nao funciona mais nos macOS recentes para
+apps sem assinatura. Use o caminho acima.
+
+ALTERNATIVA (se preferir o Terminal)
+
+Depois de arrastar o Orbita para Aplicativos, abra o app "Terminal", cole
+a linha abaixo e tecle Enter:
+
+xattr -dr com.apple.quarantine /Applications/Orbita.app
+
+Depois abra o Orbita normalmente. Copie so a linha acima; nao digite o
+nome do .dmg nem do .exe no Terminal: eles sao arquivos de instalacao, nao
+comandos.
+
+QUAL ARQUIVO BAIXAR
+- Windows: o arquivo .exe.
+- Mac com chip Apple (M1 a M4): o .dmg "arm64".
+- Mac com processador Intel: o .dmg "intel".

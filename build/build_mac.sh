@@ -37,10 +37,19 @@ echo "==> 4/5  Varredura de segredos no conteudo do pacote"
 echo "==> 5/5  DMG (dist/Orbita-${VERSION}-${LABEL}.dmg)"
 DMG="dist/Orbita-${VERSION}-${LABEL}.dmg"
 rm -f "$DMG"
+# Pasta de montagem do dmg: o app + "Leia antes de abrir.txt" (o app nao tem assinatura da Apple;
+# o texto explica "Abrir Mesmo Assim"). Fonte unica do texto: build/dmg/LEIA_ANTES_DE_ABRIR.txt.
+STAGE="dist/dmg-src"
+rm -rf "$STAGE"; mkdir -p "$STAGE"
+ditto dist/Orbita.app "$STAGE/Orbita.app"
+cp build/dmg/LEIA_ANTES_DE_ABRIR.txt "$STAGE/Leia antes de abrir.txt"
 if command -v create-dmg >/dev/null 2>&1; then
-  create-dmg --volname "Orbita" --app-drop-link 450 120 "$DMG" dist/Orbita.app
+  # janela 660x400: app a esquerda, seta (no fundo) e Aplicativos a direita, leia-me embaixo
+  create-dmg --volname "Orbita"     --background build/dmg/background.png     --window-size 660 400 --icon-size 96 --text-size 13     --icon "Orbita.app" 180 170     --app-drop-link 480 170     --icon "Leia antes de abrir.txt" 330 335     "$DMG" "$STAGE"
 else
-  echo "create-dmg nao instalado - usando hdiutil"
-  hdiutil create -volname "Orbita" -srcfolder dist/Orbita.app -ov -format UDZO "$DMG"
+  echo "create-dmg nao instalado - usando hdiutil (sem fundo/seta)"
+  ln -s /Applications "$STAGE/Applications"
+  hdiutil create -volname "Orbita" -srcfolder "$STAGE" -ov -format UDZO "$DMG"
 fi
+rm -rf "$STAGE"
 echo "OK: $DMG"

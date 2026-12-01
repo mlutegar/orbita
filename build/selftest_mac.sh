@@ -18,6 +18,7 @@ echo "==> monta $DMG"
 hdiutil attach "$DMG" -mountpoint "$MNT" -nobrowse -readonly -quiet || exit 1
 APP="$MNT/Orbita.app"
 [ -d "$APP" ] || { echo "FALHA: Orbita.app nao existe no dmg"; ls -la "$MNT"; exit 1; }
+[ -f "$MNT/Leia antes de abrir.txt" ] || { echo "FALHA: Leia antes de abrir.txt ausente no dmg"; ls -la "$MNT"; exit 1; }
 BIN="$APP/Contents/MacOS/Orbita"
 [ -x "$BIN" ] || { echo "FALHA: binario ausente"; exit 1; }
 file "$BIN"
