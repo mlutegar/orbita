@@ -1,0 +1,84 @@
+name: release
+
+# Gera os instaladores e publica num GitHub Release ao empurrar uma tag vX.Y.Z.
+# Tag com sufixo -rc (ex.: v0.2.0-rc1): gera SO o Windows (economiza minutos Mac).
+# Tag sem sufixo (v0.2.0): Windows + dois .dmg Mac (arm64 e Intel, sem universal2).
+# Manual (workflow_dispatch): gera Windows + Mac como artefatos, sem publicar Release.
+# Versao do app/instalador/bandeja = a tag (build/version.py le ORBITA_VERSION).
+# Repo privado: o Release usa o GITHUB_TOKEN do proprio workflow (sem PAT).
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # vazio fora de tag -> build/version.py cai para git describe / arquivo VERSION
+  ORBITA_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22", cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - name: Inno Setup
+        run: choco install innosetup -y --no-progress
+      - run: npm --prefix frontend ci
+      - name: Build (venv limpo + PyInstaller + varredura + Inno)
+        shell: pwsh
+        run: build\build_win.ps1
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orbita-windows
+          path: build/Output/Orbita-Setup-*.exe
+          if-no-files-found: error
+
+  mac:
+    if: github.event_name == 'workflow_dispatch' || !contains(github.ref_name, '-rc')
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64,  runner: macos-14 }
+          - { arch: x86_64, runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - uses: actions/setup-node@v4
+        with: { node-version: "22", cache: npm, cache-dependency-path: frontend/package-lock.json }
+      - run: brew install create-dmg
+      - name: Build
+        run: bash build/build_mac.sh
+      - name: Confere a arquitetura do binario
+        run: file dist/Orbita.app/Contents/MacOS/Orbita
+      - uses: actions/upload-artifact@v4
+        with:
+          name: orbita-mac-${{ matrix.arch }}
+          path: dist/Orbita-*.dmg
+          if-no-files-found: error
+
+  release:
+    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.windows.result == 'success' && (needs.mac.result == 'success' || needs.mac.result == 'skipped') }}
+    needs: [windows, mac]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: artifacts, merge-multiple: true }
+      - name: Cria o Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release create "${{ github.ref_name }}" artifacts/* \
+            --repo "${{ github.repository }}" \
+            --title "Orbita ${{ github.ref_name }}" --generate-notes \
+            $( [[ "${{ github.ref_name }}" == *-* ]] && echo --prerelease )
