@@ -1,6 +1,6 @@
 # Roteiro de teste manual - instalador Windows do Orbita
 
-Instalador: `build\Output\Orbita-Setup-0.2.0-rc1.exe` (~24 MB, por usuario, sem UAC).
+Instalador: `build\Output\Orbita-Setup-0.2.0-rc2.exe` (ver tamanho no fim da geracao; por usuario, sem UAC).
 Gerar de novo: `powershell -ExecutionPolicy Bypass -File build\build_win.ps1`.
 
 Dica: para nao misturar com seus dados reais, rode antes de abrir o app:
@@ -19,8 +19,10 @@ vao para `%APPDATA%\Orbita`).
 1. Marque "Executar Orbita" no fim do instalador (ou abra pelo Menu Iniciar).
 2. **Nenhuma janela de console deve aparecer.** Um icone do Orbita surge na bandeja
    (pode estar escondido na seta "^" perto do relogio).
-3. Menu do icone (botao direito): **Abrir Orbita**, **Copiar endereco**, **Sair**.
-   - Duplo clique / "Abrir Orbita" abre o navegador em `http://127.0.0.1:<porta>/`.
+3. Menu do icone (botao direito): **Abrir Orbita**, **Abrir no navegador**,
+   **Copiar endereco**, **Sair**.
+   - Duplo clique / "Abrir Orbita" mostra a janela do app (secao 8); "Abrir no navegador"
+     abre a aba normal em `http://127.0.0.1:<porta>/`.
    - "Copiar endereco" -> cole num bloco de notas e confira a URL.
 
 ## 3. Criar administrador (so neste PC)
@@ -52,6 +54,27 @@ dispositivo** (celular no Wi-Fi de casa ou via Tailscale), abra
 1. Configuracoes -> Aplicativos -> Orbita -> Desinstalar (sem UAC).
 2. `%LOCALAPPDATA%\Programs\Orbita` some por inteiro.
 3. `%APPDATA%\Orbita` **permanece** (seus dados) - apague manualmente se quiser zerar.
+
+## 8. Janela propria (rc2)
+1. Ao abrir o app: uma janela "Orbita" (sem barra de endereco) com o icone do Orbita na
+   barra de tarefas, ja logada (ou na tela de criar administrador na primeira vez).
+2. Redimensione/mova a janela, **Sair** pela bandeja, abra de novo: tamanho e posicao voltam.
+3. Feche a janela no X: na **primeira vez** aparece um aviso curto ("continua na bandeja").
+   O icone da bandeja continua; `http://<ip-do-pc>:<porta>` no celular continua abrindo.
+4. Bandeja -> **Abrir Orbita**: a janela volta (nas proximas vezes sem aviso).
+5. Com a janela aberta, abra o Orbita de novo (Menu Iniciar/atalho): **nao** abre segunda
+   janela nem segundo servidor; a existente vem para frente.
+6. Link externo (https://...) clicado no chat abre no **navegador padrao**, nao no app.
+7. Baixar um arquivo / exportar sessao: aparece "Salvar como".
+8. Anexar arquivo e colar imagem (Ctrl+V) no campo de mensagem funcionam.
+9. Microfone (botao de voz): o Windows/WebView2 pergunta a permissao. Se negar ou nao houver
+   microfone, o app avisa e oferece "Abrir o Orbita no navegador".
+10. Atalhos: Ctrl+C/V, Ctrl+Shift+T (reabrir aba fechada). F12/DevTools **so** com
+    `ORBITA_DEBUG=1` no ambiente. Clique direito nao abre menu do navegador (so em debug).
+11. Reserva: com `ORBITA_WINDOW=0` no ambiente o app sobe sem janela (so bandeja + navegador
+    padrao). O modo usado em cada abertura fica em `claude_web.log` (`janela: modo
+    window|app-browser|browser`); sem WebView2 ele cai sozinho para Edge/Chrome em modo app.
+12. **Sair** pela bandeja encerra tudo (janela, bandeja e servidor: a porta fecha).
 
 ## Ja verificado automaticamente (nesta maquina)
 - Instalacao silenciosa em modo usuario (`Administrative install mode: No`, chave em HKCU).
