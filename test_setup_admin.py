@@ -61,7 +61,7 @@ REMOTE_HOSTS = ["100.101.102.103", "192.168.0.15", "10.0.0.7", "203.0.113.9",
 def test_local_pode_criar_admin(make_client, host):
     def run(c):
         st = c.get("/api/setup/status").json()
-        assert st == {"needs_admin": True, "local": True}
+        assert st == {"needs_admin": True, "local": True, "paired": False, "can_create": True}
         r = c.post("/api/setup/admin", json=ADMIN)
         assert r.status_code == 200, r.text
         assert r.json()["user"]["is_admin"] is True
@@ -77,7 +77,7 @@ def test_local_pode_criar_admin(make_client, host):
 def test_remoto_e_recusado(make_client, host):
     def run(c):
         st = c.get("/api/setup/status").json()
-        assert st == {"needs_admin": True, "local": False}
+        assert st == {"needs_admin": True, "local": False, "paired": False, "can_create": False}
         r = c.post("/api/setup/admin", json=ADMIN)
         assert r.status_code == 403
         assert "auth_sid" not in r.cookies

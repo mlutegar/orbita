@@ -290,7 +290,7 @@ from starlette.applications import Starlette
 from starlette.routing import Mount, Route
 from starlette.middleware import Middleware
 from starlette.middleware.base import BaseHTTPMiddleware
-from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response
+from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response, RedirectResponse
 from starlette.staticfiles import StaticFiles
 from starlette.datastructures import UploadFile
 from sse_starlette.sse import EventSourceResponse
@@ -989,6 +989,7 @@ URL_RE = re.compile(
 
 
 from cw import folders as _folders
+from cw import pairing as _pairing
 from cw.netutils import lan_ip, tailscale_ip, build_mobile_links, is_server_instance
 
 LAN_IP = lan_ip()
@@ -3602,8 +3603,27 @@ async def get_request_user(request) -> dict | None:
     # Sessão DB
     auth_sid = request.cookies.get("auth_sid", "")
     if auth_sid and _db.db_enabled():
-        return await _db.get_session_user(auth_sid)
+        user = await _db.get_session_user(auth_sid)
+        if user:
+            _touch_seen(auth_sid)
+        return user
     return None
+
+
+_SEEN: dict = {}   # session_id -> ultimo touch (monotonic); limita as escritas no banco
+
+
+def _touch_seen(sid: str):
+    now = time.monotonic()
+    if now - _SEEN.get(sid, -1e9) < 60:
+        return
+    if len(_SEEN) > 2000:
+        _SEEN.clear()
+    _SEEN[sid] = now
+    try:
+        asyncio.get_running_loop().create_task(_db.touch_session(sid))
+    except Exception:
+        pass
 
 
 # ── Middleware de autenticação ───────────────────────────────────────────────
@@ -3619,6 +3639,8 @@ _PUBLIC_PATHS = {
     "/api/setup/admin",
     "/api/ping",
     "/api/app/show",   # instancia unica do app instalado; so aceita loopback
+    "/pair",           # QR do celular: o proprio codigo e' a credencial (uso unico)
+    "/api/pair/code",  # gerar codigo: so loopback do PC ou usuario logado (checado no endpoint)
 }
 
 
@@ -3720,6 +3742,11 @@ def _login_reset(key: str):
     _LOGIN_LOCK.pop(key, None)
 
 
+def _cookie_secure(request) -> bool:
+    return bool(COOKIE_SECURE or request.url.scheme == "https"
+                or request.headers.get("x-forwarded-proto", "") == "https")
+
+
 def _set_auth_cookie(resp, request, session_id: str):
     """
     Seta o cookie de sessão, com proteção CSRF mas compatível com acesso remoto.
@@ -3753,20 +3780,38 @@ def _is_local_request(request) -> bool:
     return bool(client) and client.host in _LOOPBACK_HOSTS
 
 
+async def _pair_cookie_valid(request):
+    """Cookie `pair_code` (posto por /pair quando ainda nao ha admin) com codigo ainda valido?"""
+    code = request.cookies.get(_pairing.PAIR_COOKIE, "")
+    if not (_db.db_enabled() and _pairing.plausible_code(code)):
+        return None
+    return await _db.peek_pair_code(_pairing.hash_code(code))
+
+
 async def api_setup_status(request):
-    """GET /api/setup/status - a tela de 'criar administrador' deve aparecer?"""
+    """GET /api/setup/status - a tela de 'criar administrador' deve aparecer?
+
+    `local`: a conexao e' do proprio PC. `paired`: o celular abriu um QR valido
+    (codigo ainda nao usado), o que tambem libera a criacao do administrador."""
     needs = _db.db_enabled() and await _db.count_users() == 0
+    paired = bool(needs and await _pair_cookie_valid(request))
     return JSONResponse({
         "needs_admin": bool(needs),
         "local": _is_local_request(request),
+        "paired": paired,
+        "can_create": bool(needs and (_is_local_request(request) or paired)),
     })
 
 
 async def api_setup_admin(request):
-    """POST /api/setup/admin - cria o primeiro administrador (so em loopback)."""
-    if not _is_local_request(request):
+    """POST /api/setup/admin - cria o primeiro administrador: so em loopback OU com um
+    codigo de pareamento valido (cookie `pair_code`, posto pelo /pair). O codigo so e'
+    consumido quando a conta foi criada com sucesso."""
+    local = _is_local_request(request)
+    paired = None if local else await _pair_cookie_valid(request)
+    if not (local or paired):
         return JSONResponse(
-            {"error": "o administrador so pode ser criado neste computador"},
+            {"error": "o administrador so pode ser criado neste computador, ou pelo QR Code do Órbita"},
             status_code=403)
     if not _db.db_enabled():
         return JSONResponse({"error": "banco de dados não disponível"}, status_code=503)
@@ -3787,15 +3832,161 @@ async def api_setup_admin(request):
     user = await _db.create_user(email, name, password, is_admin=True)
     if not user:
         return JSONResponse({"error": "erro ao criar usuário"}, status_code=500)
+    if paired:
+        # uso unico: se alguem consumiu o codigo no meio tempo, desfaz e recusa
+        if not await _db.consume_pair_code(_pairing.hash_code(request.cookies.get(_pairing.PAIR_COOKIE, ""))):
+            await _db.delete_user(user["id"])
+            return JSONResponse({"error": "este QR expirou — gere um novo no computador"}, status_code=403)
     session_id = await _db.create_user_session(
-        user["id"], request.headers.get("user-agent", ""), request.client.host)
+        user["id"], request.headers.get("user-agent", ""), request.client.host,
+        kind="device" if paired else "web")
     await _db.touch_last_login(user["id"])
     resp = JSONResponse({"ok": True, "user": {
         "id": user["id"], "email": user["email"], "name": user["name"],
         "is_admin": True}})
     if session_id:
         _set_auth_cookie(resp, request, session_id)
+    if paired:
+        resp.delete_cookie(_pairing.PAIR_COOKIE)
     return resp
+
+
+# ── Pareamento do celular por QR Code ────────────────────────────────────────
+_PAIR_LIMITER = _pairing.AttemptLimiter()                 # /pair: 10 tentativas / 10 min / IP
+_PAIR_GEN_LIMITER = _pairing.AttemptLimiter(30, 600)      # geracao de codigo: 30 / 10 min / IP
+
+_PAIR_PAGE = """<!doctype html><html lang="pt-BR"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Órbita</title>
+<style>body{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;display:flex;
+min-height:100vh;align-items:center;justify-content:center;margin:0;padding:24px;text-align:center}
+.b{max-width:340px}h1{font-size:20px;margin:0 0 10px}p{color:#94a3b8;line-height:1.5;margin:0}</style></head>
+<body><div class="b"><h1>%s</h1><p>%s</p></div></body></html>"""
+
+
+def _pair_html(title: str, text: str, status: int):
+    return HTMLResponse(_PAIR_PAGE % (title, text), status_code=status, headers={
+        "Cache-Control": "no-store", "Referrer-Policy": "no-referrer"})
+
+
+def _pair_expired():
+    # Mesma tela para codigo invalido, usado, expirado ou forjado: nao revela o motivo.
+    return _pair_html("Este QR expirou", "Gere um novo no computador (Órbita &gt; Abrir no celular).", 400)
+
+
+async def api_pair_code(request):
+    """POST /api/pair/code - gera um codigo de pareamento (uso unico, 10 min).
+
+    So aceita: (a) conexao do proprio PC (loopback, e Host de loopback — fecha DNS rebinding),
+    fora de servidor/docker; ou (b) usuario ja logado. Pela rede sem login: 403."""
+    if not _db.db_enabled():
+        return JSONResponse({"error": "o pareamento por QR Code precisa do login do Órbita (banco de dados)"},
+                            status_code=503)
+    user = getattr(request.state, "user", None)
+    local_ok = (_is_local_request(request) and not is_server_instance()
+                and _pairing.host_is_local(request.headers.get("host", "")))
+    if not (user or local_ok):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    ip = request.client.host if request.client else "?"
+    if not _PAIR_GEN_LIMITER.hit(ip):
+        return JSONResponse({"error": "muitos códigos gerados — aguarde alguns minutos"}, status_code=429)
+    uid = (user or {}).get("id") or None        # token legado (id 0) / sem login -> o admin, no resgate
+    code = _pairing.new_code()
+    expires_at = await _db.create_pair_code(_pairing.hash_code(code), _pairing.CODE_TTL_SECONDS, uid, ip)
+    loop = asyncio.get_running_loop()
+    ts, lan = await loop.run_in_executor(None, lambda: (tailscale_ip(), lan_ip()))
+    links = _pairing.build_pair_links(port=_RUN_PORT, code=code, ts_ip=ts, lan=lan,
+                                      public_url=PUBLIC_URL, server_mode=is_server_instance())
+    if local_ok:
+        links["local"] = _pairing.pair_url(f"http://127.0.0.1:{_RUN_PORT}", code)
+    return JSONResponse({
+        "expires_in": _pairing.CODE_TTL_SECONDS,
+        "expires_at": expires_at.isoformat(),
+        "needs_admin": await _db.count_users() == 0,
+        "links": links,
+    }, headers={"Cache-Control": "no-store"})
+
+
+async def pair_page(request):
+    """GET /pair?code=... - o celular abre o link do QR.
+
+    Com admin: consome o codigo, cria a sessao de dispositivo (cookie 30 dias) e redireciona
+    para / (o code sai da URL). Sem admin: NAO consome; guarda o codigo num cookie HttpOnly
+    e redireciona para /, onde a tela 'Criar administrador' fica liberada."""
+    ip = request.client.host if request.client else "?"
+    if not _PAIR_LIMITER.hit(ip):
+        return _pair_html("Muitas tentativas", "Aguarde alguns minutos e tente de novo.", 429)
+    code = request.query_params.get("code", "")
+    if not (_db.db_enabled() and _pairing.plausible_code(code)):
+        return _pair_expired()
+    h = _pairing.hash_code(code)
+    peek = await _db.peek_pair_code(h)
+    if not peek:
+        return _pair_expired()
+    nohist = {"Cache-Control": "no-store", "Referrer-Policy": "no-referrer"}
+    if await _db.count_users() == 0:
+        resp = RedirectResponse("/", status_code=303, headers=nohist)
+        resp.set_cookie(_pairing.PAIR_COOKIE, code, httponly=True, samesite="lax",
+                        secure=_cookie_secure(request), max_age=_pairing.CODE_TTL_SECONDS, path="/")
+        return resp
+    got = await _db.consume_pair_code(h)            # atomico: so um celular ganha
+    if not got:
+        return _pair_expired()
+    user = await _db.get_user_by_id(got["user_id"]) if got.get("user_id") else None
+    user = user or await _db.get_pair_default_user()
+    if not user:
+        return _pair_expired()
+    sid = await _db.create_user_session(user["id"], request.headers.get("user-agent", ""), ip, kind="device")
+    if not sid:
+        return _pair_expired()
+    await _db.touch_last_login(user["id"])
+    resp = RedirectResponse("/", status_code=303, headers=nohist)
+    _set_auth_cookie(resp, request, sid)
+    return resp
+
+
+# ── Dispositivos pareados (Configuracoes > Dispositivos) ─────────────────────
+def _iso_or_none(v):
+    try:
+        return v.isoformat() if v else None
+    except Exception:
+        return None
+
+
+async def api_devices(request):
+    user = getattr(request.state, "user", None)
+    if not user or not user.get("id"):
+        return JSONResponse({"devices": []})
+    cur = request.cookies.get("auth_sid", "")
+    rows = await _db.list_device_sessions(user["id"])
+    return JSONResponse({"devices": [{
+        "id": r["id"], "name": _pairing.device_name(r.get("user_agent") or ""),
+        "paired_at": _iso_or_none(r.get("created_at")),
+        "last_seen_at": _iso_or_none(r.get("last_seen_at")),
+        "current": r["id"] == cur,
+    } for r in rows]})
+
+
+async def api_devices_revoke(request):
+    user = getattr(request.state, "user", None)
+    if not user or not user.get("id"):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    sid = str(body.get("id") or "")
+    ok = bool(sid) and await _db.delete_device_session(user["id"], sid)
+    _SEEN.pop(sid, None)
+    return JSONResponse({"ok": ok}, status_code=200 if ok else 404)
+
+
+async def api_devices_revoke_all(request):
+    user = getattr(request.state, "user", None)
+    if not user or not user.get("id"):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    n = await _db.delete_device_sessions(user["id"])
+    _SEEN.clear()
+    return JSONResponse({"ok": True, "removed": n})
 
 
 async def api_auth_me(request):
@@ -9765,10 +9956,15 @@ routes = [
     # Swagger / OpenAPI (deve ficar ANTES do catch-all /{name:str})
     Route("/openapi.json", api_openapi_spec, methods=["GET"]),
     Route("/docs", api_swagger_ui, methods=["GET"]),
+    Route("/pair", pair_page),   # antes do catch-all /{name}
     Route("/{name:str}", pwa_file),
     # Autenticação (login, logout, registro, perfil)
     Route("/api/setup/status",  api_setup_status,  methods=["GET"]),
     Route("/api/setup/admin",   api_setup_admin,   methods=["POST"]),
+    Route("/api/pair/code",     api_pair_code,     methods=["POST"]),
+    Route("/api/devices",       api_devices),
+    Route("/api/devices/revoke", api_devices_revoke, methods=["POST"]),
+    Route("/api/devices/revoke-all", api_devices_revoke_all, methods=["POST"]),
     Route("/api/auth/me",       api_auth_me,       methods=["GET"]),
     Route("/api/auth/login",    api_auth_login,    methods=["POST"]),
     Route("/api/auth/logout",   api_auth_logout,   methods=["POST"]),

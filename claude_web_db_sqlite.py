@@ -109,7 +109,21 @@ def _create_tables() -> None:
             );
             CREATE INDEX IF NOT EXISTS messages_session_key_idx
                 ON messages (session_key);
+            CREATE TABLE IF NOT EXISTS pair_codes (
+                code_hash   TEXT PRIMARY KEY,
+                user_id     INTEGER REFERENCES users(id) ON DELETE CASCADE,
+                created_at  TEXT NOT NULL,
+                expires_at  TEXT NOT NULL,
+                used_at     TEXT,
+                created_ip  TEXT
+            );
         """)
+        # migracao: sessoes de dispositivo (pareamento)
+        cols = {r["name"] for r in _conn.execute("PRAGMA table_info(user_sessions)")}
+        if "kind" not in cols:
+            _conn.execute("ALTER TABLE user_sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'web'")
+        if "last_seen_at" not in cols:
+            _conn.execute("ALTER TABLE user_sessions ADD COLUMN last_seen_at TEXT")
 
 
 def _q(sql: str, params=(), *, one=False, all_=False, rowcount=False):
@@ -248,13 +262,13 @@ def logout_all_by_email(email):
 
 # ── sessoes ──────────────────────────────────────────────────────────────────
 
-def create_session(user_id, ttl_days, user_agent, ip):
+def create_session(user_id, ttl_days, user_agent, ip, kind="web"):
     sid = str(uuid.uuid4())
     now = _now()
-    _q("INSERT INTO user_sessions (id,user_id,created_at,expires_at,user_agent,ip)"
-       " VALUES (?,?,?,?,?,?)",
+    _q("INSERT INTO user_sessions (id,user_id,created_at,expires_at,user_agent,ip,kind)"
+       " VALUES (?,?,?,?,?,?,?)",
        (sid, user_id, _iso(now), _iso(now + timedelta(days=ttl_days)),
-        user_agent[:512], ip[:64]))
+        user_agent[:512], ip[:64], kind))
     return sid
 
 
@@ -280,6 +294,69 @@ def delete_all_sessions(user_id, keep_session_id="") -> int:
 
 def cleanup_expired_sessions():
     _q("DELETE FROM user_sessions WHERE expires_at < ?", (_iso(_now()),))
+
+
+# ── pareamento por QR Code / dispositivos ────────────────────────────────────
+
+def create_pair_code(code_hash, ttl_seconds, user_id=None, ip=""):
+    now = _now()
+    expires = now + timedelta(seconds=ttl_seconds)
+    with _lock:
+        _conn.execute("BEGIN")
+        try:
+            _conn.execute("DELETE FROM pair_codes WHERE used_at IS NULL OR expires_at < ?",
+                          (_iso(now - timedelta(days=1)),))
+            _conn.execute("INSERT INTO pair_codes (code_hash,user_id,created_at,expires_at,created_ip)"
+                          " VALUES (?,?,?,?,?)", (code_hash, user_id, _iso(now), _iso(expires), ip[:64]))
+            _conn.execute("COMMIT")
+        except Exception:
+            _conn.execute("ROLLBACK")
+            raise
+    return expires
+
+
+def peek_pair_code(code_hash):
+    r = _q("SELECT user_id FROM pair_codes WHERE code_hash=? AND used_at IS NULL AND expires_at > ?",
+           (code_hash, _iso(_now())), one=True)
+    return {"user_id": r["user_id"]} if r else None
+
+
+def consume_pair_code(code_hash):
+    """Uso unico atomico: so quem muda used_at de NULL para agora ganha."""
+    with _lock:
+        r = _conn.execute("SELECT user_id FROM pair_codes WHERE code_hash=? AND used_at IS NULL "
+                          "AND expires_at > ?", (code_hash, _iso(_now()))).fetchone()
+        if not r:
+            return None
+        cur = _conn.execute("UPDATE pair_codes SET used_at=? WHERE code_hash=? AND used_at IS NULL",
+                            (_iso(_now()), code_hash))
+        return {"user_id": r["user_id"]} if cur.rowcount == 1 else None
+
+
+def get_pair_default_user():
+    r = _q("SELECT id,email,name,is_admin FROM users ORDER BY is_admin DESC, id LIMIT 1", one=True)
+    return _user(r, "id", "email", "name", "is_admin") if r else None
+
+
+def list_device_sessions(user_id):
+    rows = _q("SELECT id,user_agent,created_at,last_seen_at FROM user_sessions "
+              "WHERE user_id=? AND kind='device' AND expires_at > ? ORDER BY created_at DESC",
+              (user_id, _iso(_now())), all_=True)
+    return [{"id": r["id"], "user_agent": r["user_agent"], "created_at": _dt(r["created_at"]),
+             "last_seen_at": _dt(r["last_seen_at"])} for r in rows]
+
+
+def delete_device_session(user_id, session_id) -> bool:
+    return _q("DELETE FROM user_sessions WHERE id=? AND user_id=? AND kind='device'",
+              (session_id, user_id), rowcount=True) == 1
+
+
+def delete_device_sessions(user_id) -> int:
+    return _q("DELETE FROM user_sessions WHERE user_id=? AND kind='device'", (user_id,), rowcount=True)
+
+
+def touch_session(session_id):
+    _q("UPDATE user_sessions SET last_seen_at=? WHERE id=?", (_iso(_now()), session_id))
 
 
 # ── mensagens / busca semantica ──────────────────────────────────────────────
