@@ -200,6 +200,7 @@ def _env_flag(name: str, default: bool) -> bool:
 ALLOW_REGISTER = _env_flag("ALLOW_REGISTER", True)              # false: só cria conta se não houver nenhum usuário
 ALLOW_RESET_PASSWORD = _env_flag("ALLOW_RESET_PASSWORD", True)  # false: /api/auth/reset-password desativado
 COOKIE_SECURE = _env_flag("COOKIE_SECURE", False)               # true: auth_sid sempre com Secure
+PUBLIC_URL = os.environ.get("PUBLIC_URL", "").strip()          # instancia de servidor: URL publica (sem Tailscale)
 HIDE_TOKEN = _env_flag("CLAUDE_WEB_HIDE_TOKEN", False)          # true: não imprime/grava o token no log/banner
 
 # Token de acesso (senha na URL). Vem SOMENTE de CLAUDE_WEB_TOKEN (ambiente/.env).
@@ -980,7 +981,7 @@ URL_RE = re.compile(
     re.I)
 
 
-from cw.netutils import lan_ip, tailscale_ip
+from cw.netutils import lan_ip, tailscale_ip, build_mobile_links
 
 LAN_IP = lan_ip()
 TS_IP = tailscale_ip()
@@ -4076,6 +4077,26 @@ async def pwa_file(request):
         headers["Service-Worker-Allowed"] = "/"
         headers["Cache-Control"] = "no-cache"
     return FileResponse(path, media_type=media, headers=headers)
+
+
+_RUN_PORT = PORT   # porta efetiva (--port); atualizada no main
+
+
+async def api_mobile_link(request):
+    """Links para abrir o Orbita no celular (Tailscale / casa / local).
+
+    Reusa a deteccao de IP do banner/bandeja. Re-detecta a cada chamada (botao
+    "Atualizar" do modal). Exige autenticacao (middleware + authed()).
+    """
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    loop = asyncio.get_running_loop()
+    # tailscale_ip() chama o CLI (ate 4s) — fora do event loop.
+    ts, lan = await loop.run_in_executor(None, lambda: (tailscale_ip(), lan_ip()))
+    return JSONResponse(build_mobile_links(
+        port=_RUN_PORT,
+        token=TOKEN, db_mode=_db.db_enabled(), hide_token=HIDE_TOKEN,
+        ts_ip=ts, lan=lan, public_url=PUBLIC_URL))
 
 
 async def api_projects(request):
@@ -9419,6 +9440,7 @@ routes = [
     Route("/api/users",         api_users_create,  methods=["POST"]),
     Route("/api/users/delete",  api_users_delete,  methods=["POST"]),
     Route("/api/projects", api_projects),
+    Route("/api/mobile-link", api_mobile_link),
     Route("/api/open", api_open, methods=["POST"]),
     Route("/api/provider", api_provider, methods=["POST"]),
     Route("/api/open_folder", api_open_folder, methods=["POST"]),
@@ -9900,6 +9922,8 @@ def main():
         except (ValueError, IndexError):
             pass
 
+    global _RUN_PORT
+    _RUN_PORT = _port
     _free_port(_port)
     _maybe_build_frontend()
     # CLAUDE_WEB_HIDE_TOKEN=true: o token nunca vai para stdout/log nem para o

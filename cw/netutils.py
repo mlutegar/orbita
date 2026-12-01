@@ -68,3 +68,34 @@ def tailscale_ip():
     except Exception:
         pass
     return None
+
+
+def build_mobile_links(*, port, token, db_mode, hide_token, ts_ip, lan,
+                       public_url=""):
+    """Monta os links para abrir o Orbita no celular.
+
+    Mesma regra do banner/bandeja, mas separada do estado global (testavel):
+      - modo login (banco ativo): link SEM token — a pessoa faz login no celular;
+      - modo token: link com ?t=TOKEN (a rota so atende usuario autenticado);
+      - hide_token (CLAUDE_WEB_HIDE_TOKEN): nunca devolve o token.
+    Com `public_url` (instancia de servidor) devolve so ela.
+    """
+    with_token = bool(token) and not db_mode and not hide_token
+    suffix = f"/?t={token}" if with_token else "/"
+
+    def mk(host):
+        return f"http://{host}:{port}{suffix}"
+
+    out = {
+        "mode": "login" if db_mode else "token",
+        "token_included": with_token,
+        "needs_token": (not db_mode) and not with_token,
+        "tailscale": None, "lan": None, "local": None, "public": None,
+    }
+    if public_url:
+        out["public"] = public_url.rstrip("/") + suffix
+        return out
+    out["tailscale"] = mk(ts_ip) if ts_ip else None
+    out["lan"] = mk(lan) if lan and lan != "127.0.0.1" else None
+    out["local"] = mk("127.0.0.1")
+    return out
