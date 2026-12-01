@@ -14,6 +14,12 @@ Código, Releases e atualizações ficam no repositório público `mlutegar/orbi
 3. Windows: `Orbita-Setup-X.exe` roda com `/VERYSILENT` (por usuário, sem UAC) depois que o
    Órbita fecha, e o Órbita é reaberto. Mac: o `.dmg` da arquitetura (arm64/intel) é montado e
    o `Orbita.app` é trocado onde estiver instalado. `%APPDATA%\Orbita` nunca é tocado.
+4. Etapas (cada uma com timeout): Baixando, Verificando, Preparando instalação (o auxiliar tem de
+   gravar `updates\helper.ready` — sem isso o app NÃO fecha) e Fechando o Órbita. Tudo vai para
+   `%APPDATA%\Orbita\updater.log` (app e auxiliar). Se o instalador falhar, o auxiliar reabre a
+   versão anterior e grava `orbita_update_result.json`; o app mostra o motivo na abertura seguinte.
+5. Um app com o atualizador antigo (até a rc4) não se atualiza pelo botão: a primeira instalação
+   de uma versão com o auxiliar corrigido (rc5 em diante) tem de ser manual.
 
 ## Segredo de assinatura (uma vez só)
 
