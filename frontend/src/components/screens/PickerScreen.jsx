@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useUiActions } from '../../context/UiActionsContext'
 import { api, apiFetch } from '../../api'
+import { isHiddenFolder } from '../../utils/hiddenFolders'
 
 /* ── ícones ───────────────────────────────────────────────────────────────── */
 const IcoChevLeft = () => (
@@ -629,6 +630,17 @@ export default function PickerScreen({ active }) {
   const [sortBy, setSortBy] = useState(() => {
     try { return localStorage.getItem('picker-sort') || 'recent' } catch { return 'recent' }
   })
+  // Mostrar pastas ocultas (.xxx, AppData, node_modules, Library) — padrão: não
+  const [showHidden, setShowHidden] = useState(() => {
+    try { return localStorage.getItem('picker-show-hidden') === '1' } catch { return false }
+  })
+  function toggleShowHidden() {
+    setShowHidden(v => {
+      const next = !v
+      try { localStorage.setItem('picker-show-hidden', next ? '1' : '0') } catch {}
+      return next
+    })
+  }
   // 4 — menu de contexto
   const [ctxMenu, setCtxMenu] = useState(null)  // { folder, x, y }
 
@@ -884,9 +896,12 @@ export default function PickerScreen({ active }) {
   // ── filtro + ordenação ────────────────────────────────────────────────────
   const q = search.trim().toLowerCase()
   // 7 — filtra por nome E path
+  // (caminho digitado no campo "~/caminho" não passa por aqui: abre qualquer pasta permitida)
+  const hiddenCount = folders.filter(isHiddenFolder).length
   const filtered = folders.filter(f =>
-    f.name.toLowerCase().includes(q) ||
-    f.path.toLowerCase().includes(q)
+    (showHidden || !isHiddenFolder(f)) && (
+      f.name.toLowerCase().includes(q) ||
+      f.path.toLowerCase().includes(q))
   )
 
   // 6 — ordena
@@ -975,6 +990,14 @@ export default function PickerScreen({ active }) {
           aria-pressed={askName}
         >
           🏷
+        </button>
+        <button
+          className={'pk-sort-btn' + (showHidden ? ' pk-sort-active' : '')}
+          onClick={toggleShowHidden}
+          title={showHidden ? 'Mostrando pastas ocultas — clique para esconder' : `Ocultas escondidas${hiddenCount ? ` (${hiddenCount})` : ''} — clique para mostrar`}
+          aria-pressed={showHidden}
+        >
+          {showHidden ? 'Mostrar ocultas ✓' : 'Mostrar ocultas'}
         </button>
       </div>
 
