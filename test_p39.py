@@ -97,9 +97,9 @@ def test_notice_helper_stopped():
 def test_versao_rc9():
     import re
     root = __import__("os").path.dirname(__file__)
-    assert open(root + "/VERSION", encoding="utf-8").read().strip() == "0.2.0-rc9"
+    # (a versao atual avancou para rc10 no P42; a secao rc9 continua unica e completa)
     cl = open(root + "/CHANGELOG.md", encoding="utf-8").read()
     assert len(re.findall(r"^## 0\.2\.0-rc9\s*$", cl, re.M)) == 1
-    sec = cl.split("## 0.2.0-rc9")[1]
+    sec = cl.split("## 0.2.0-rc9")[1].split("## 0.2.0-rc10")[0]
     for k in ("engrenagem", "ponto verde", "Fechar a aba original", "/api/bg_tasks/all"):
         assert k in sec, k

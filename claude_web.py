@@ -296,6 +296,7 @@ import subprocess
 import threading
 import webbrowser
 import urllib.request
+import urllib.error
 from collections import deque
 
 from starlette.applications import Starlette
@@ -10845,6 +10846,235 @@ async def api_image_generate(request):
         return JSONResponse({"error": err_str}, status_code=500)
 
 
+# ── P42: agente do Telegram ───────────────────────────────────────────────────────────────
+from cw import telegram_bot as _tg
+
+
+def _self_http(method, path, body=None, files=None, timeout=30):
+    """Chama o PRÓPRIO backend por loopback com o token do servidor (a mesma API que a interface usa)."""
+    url = f"http://127.0.0.1:{_RUN_PORT}{path}"
+    headers = {"Cookie": f"sid={TOKEN}"}
+    data = None
+    if files:
+        boundary = secrets.token_hex(12)
+        buf = bytearray()
+        for k, (fname, content, ctype) in files.items():
+            buf += (f'--{boundary}\r\nContent-Disposition: form-data; name="{k}"; filename="{fname}"\r\n'
+                    f'Content-Type: {ctype}\r\n\r\n').encode() + content + b"\r\n"
+        buf += f"--{boundary}--\r\n".encode()
+        data, headers["Content-Type"] = bytes(buf), f"multipart/form-data; boundary={boundary}"
+    elif body is not None:
+        data, headers["Content-Type"] = json.dumps(body).encode(), "application/json"
+    req = urllib.request.Request(url, data=data, headers=headers, method=method)
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return r.status, json.loads(r.read().decode("utf-8") or "{}")
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read().decode("utf-8"))
+        except Exception:
+            return e.code, {}
+
+
+class OrbitaTgBackend:
+    """Ponte entre o agente do Telegram e o Órbita: leituras direto do estado, ações pela API local."""
+
+    def __init__(self):
+        self._proj_cache = (0.0, [])
+
+    async def _http(self, *a, **kw):
+        return await asyncio.to_thread(_self_http, *a, **kw)
+
+    def _state_of(self, key):
+        if any(i.get("key") == key for i in S.pending_info.values()):
+            return "waiting"
+        if S.busy.get(key):
+            return "working"
+        for it in reversed(S.transcripts.get(key, [])):
+            if it.get("type") in ("sys", "tool"):
+                continue
+            return "error" if it.get("type") == "error" else "done"
+        return "done"
+
+    async def tabs(self):
+        out = []
+        for key, cwd in list(S.paths.items()):
+            items = S.transcripts.get(key, [])
+            out.append({
+                "key": key, "name": proj_name_for_key(key), "project": project_display_name(cwd) or cwd,
+                "project_path": cwd, "state": self._state_of(key),
+                "bg_running": len(BG.active(key)),
+                "last_ts": next((i.get("ts") for i in reversed(items) if i.get("ts")), 0),
+            })
+        return out
+
+    async def projects(self):
+        ts, cached = self._proj_cache
+        if time.time() - ts < 60 and cached:
+            return cached
+        loop = asyncio.get_running_loop()
+        scanned = await loop.run_in_executor(None, scan_projects)
+        paths = list(recent_projects()) + [it["path"] for it in scanned]
+        seen, out = set(), []
+        for p in paths:
+            k = norm(p)
+            if k in seen:
+                continue
+            seen.add(k)
+            out.append({"name": project_display_name(p) or os.path.basename(p), "path": p})
+        self._proj_cache = (time.time(), out)
+        return out
+
+    async def last_assistant(self, key):
+        for it in reversed(S.transcripts.get(key, [])):
+            if it.get("type") == "assistant" and (it.get("text") or "").strip():
+                return it["text"]
+        return ""
+
+    async def create_tab(self, path, name):
+        st, r = await self._http("POST", "/api/open", {"path": path, "label": name or ""}, timeout=30)
+        if st != 200 or not r.get("key"):
+            raise RuntimeError(r.get("error") or f"não foi possível abrir a aba (HTTP {st})")
+        key = r["key"]
+        for _ in range(100):
+            if key in S.paths:
+                return key
+            await asyncio.sleep(0.3)
+        raise RuntimeError("a aba demorou demais para abrir")
+
+    async def send_prompt(self, key, text):
+        if key not in S.paths:
+            raise RuntimeError("a aba não está mais aberta")
+        if text.lstrip().startswith("!"):
+            raise RuntimeError("comandos de terminal não são enviados pelo Telegram")
+        st, r = await self._http("POST", "/api/send", {"key": key, "text": text})
+        if st != 200:
+            raise RuntimeError(r.get("error") or f"HTTP {st}")
+
+    async def stop_tab(self, key):
+        st, r = await self._http("POST", "/api/interrupt", {"key": key})
+        if st != 200:
+            raise RuntimeError(r.get("error") or f"HTTP {st}")
+
+    async def bg_tasks(self, key):
+        return [{"id": t["id"], "status": t["status"], "status_label": _bg.STATUS_LABEL.get(t["status"], t["status"]),
+                 "label": _bg.command_label(t.get("description") or t.get("command") or "", 60)}
+                for t in BG.public_list(key)]
+
+    async def stop_bg(self, key, tid):
+        st, r = await self._http("POST", "/api/bg_tasks/stop", {"key": key, "id": tid})
+        if st != 200:
+            raise RuntimeError(r.get("error") or f"HTTP {st}")
+
+    async def pair_link(self):
+        st, r = await self._http("POST", "/api/pair/code", {})
+        links = (r or {}).get("links") or {}
+        if st not in (200, 503):
+            return {"error": (r or {}).get("error", f"HTTP {st}")}
+        single_use = st == 200
+        if st == 503:      # sem login (banco): usa o link normal do celular
+            st2, r2 = await self._http("GET", "/api/mobile-link")
+            links = r2 if st2 == 200 else {}
+        urls = [links.get(k) for k in ("tailscale", "public", "lan")]
+        urls = [u for u in urls if u]
+        if not urls:
+            return {"error": "nenhum endereço de rede disponível (Tailscale/rede de casa)"}
+        return {"url": urls[0], "others": urls[1:], "single_use": single_use}
+
+    async def permission_decide(self, rid, allow):
+        if rid not in S.pending:
+            return False
+        st, _ = await self._http("POST", "/api/permission", {"id": rid, "allow": bool(allow)})
+        return st == 200
+
+    async def transcribe(self, data, filename):
+        ctype = "audio/ogg" if filename.endswith((".ogg", ".oga")) else "application/octet-stream"
+        st, r = await self._http("POST", "/api/transcribe", files={"audio": (filename, data, ctype)}, timeout=180)
+        if st != 200:
+            raise RuntimeError((r or {}).get("error") or f"transcrição indisponível (HTTP {st})")
+        return r.get("text", "")
+
+    def subscribe(self):
+        q = asyncio.Queue(maxsize=1000)
+        S.subscribers.add(q)
+        return q
+
+    def unsubscribe(self, q):
+        S.subscribers.discard(q)
+
+
+def _tg_cli_path():
+    found = claude_cli_effective()
+    return found["path"] if found else None
+
+
+TG = _tg.TelegramService(DATA_DIR, OrbitaTgBackend(), _tg.ClaudeInterpreter(_tg_cli_path))
+
+
+def _tg_admin(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    u = getattr(request.state, "user", None)
+    if u and not u.get("is_admin", True):
+        return JSONResponse({"error": "apenas administradores"}, status_code=403)
+    return None
+
+
+async def api_telegram_status(request):
+    denied = _tg_admin(request)
+    if denied:
+        return denied
+    return JSONResponse(TG.status(), headers={"Cache-Control": "no-store"})
+
+
+async def _tg_action(request, fn):
+    denied = _tg_admin(request)
+    if denied:
+        return denied
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    try:
+        res = fn(body)
+        if asyncio.iscoroutine(res):
+            res = await res
+        return JSONResponse({"ok": True, **(res or {}), "status": TG.status()})
+    except _tg.TgError as e:
+        return JSONResponse({"error": str(e), "status": TG.status()}, status_code=400)
+    except Exception:
+        log.exception("erro na API do Telegram")
+        return JSONResponse({"error": "erro interno"}, status_code=500)
+
+
+async def api_telegram_connect(request):
+    return await _tg_action(request, lambda b: TG.connect(b.get("token", "")))
+
+
+async def api_telegram_disconnect(request):
+    return await _tg_action(request, lambda b: TG.disconnect())
+
+
+async def api_telegram_enable(request):
+    return await _tg_action(request, lambda b: TG.set_enabled(bool(b.get("enabled"))))
+
+
+async def api_telegram_pair(request):
+    return await _tg_action(request, lambda b: TG.pair())
+
+
+async def api_telegram_unlink(request):
+    return await _tg_action(request, lambda b: TG.unlink())
+
+
+async def api_telegram_settings(request):
+    return await _tg_action(request, lambda b: TG.update_settings(b))
+
+
+async def api_telegram_test(request):
+    return await _tg_action(request, lambda b: TG.send_test())
+
+
 routes = [
     Route("/", home),
     # Swagger / OpenAPI (deve ficar ANTES do catch-all /{name:str})
@@ -10856,6 +11086,14 @@ routes = [
     Route("/api/setup/status",  api_setup_status,  methods=["GET"]),
     Route("/api/setup/admin",   api_setup_admin,   methods=["POST"]),
     Route("/api/pair/code",     api_pair_code,     methods=["POST"]),
+    Route("/api/telegram/status", api_telegram_status, methods=["GET"]),
+    Route("/api/telegram/connect", api_telegram_connect, methods=["POST"]),
+    Route("/api/telegram/disconnect", api_telegram_disconnect, methods=["POST"]),
+    Route("/api/telegram/enable", api_telegram_enable, methods=["POST"]),
+    Route("/api/telegram/pair", api_telegram_pair, methods=["POST"]),
+    Route("/api/telegram/unlink", api_telegram_unlink, methods=["POST"]),
+    Route("/api/telegram/settings", api_telegram_settings, methods=["POST"]),
+    Route("/api/telegram/test", api_telegram_test, methods=["POST"]),
     Route("/api/devices",       api_devices),
     Route("/api/devices/revoke", api_devices_revoke, methods=["POST"]),
     Route("/api/devices/revoke-all", api_devices_revoke_all, methods=["POST"]),
@@ -11252,8 +11490,16 @@ async def lifespan(app):
     watch_task = asyncio.create_task(_frontend_watch_loop())
     cleanup_task = asyncio.create_task(_session_cleanup_loop())
     try:
+        await TG.start()
+    except Exception:
+        log.exception("Telegram: falha ao iniciar")
+    try:
         yield
     finally:
+        try:
+            await TG.stop()
+        except Exception:
+            pass
         task.cancel()
         flush_task.cancel()
         watch_task.cancel()

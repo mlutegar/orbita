@@ -9,6 +9,7 @@ import ProjectRootsPanel from '../ProjectRootsPanel'
 import AccountPanel from '../AccountPanel'
 import UpdatePanel from '../UpdatePanel'
 import DevicesPanel from '../DevicesPanel'
+import TelegramPanel from '../TelegramPanel'
 import DiagnosticsPanel from '../DiagnosticsPanel'
 import useIsMobile from '../../hooks/useIsMobile'
 import { useUiActions } from '../../context/UiActionsContext'
@@ -97,6 +98,7 @@ const SECTIONS = [
   { id: 'projetos', icon: '📁', label: 'Projetos' },
   { id: 'atualizacoes', icon: '🔄', label: 'Atualizações' },
   { id: 'notificacoes', icon: '🔔', label: 'Notificações' },
+  { id: 'telegram', icon: '✈️', label: 'Telegram' },
   { id: 'memoria', icon: '💾', label: 'Memória e processos' },
   { id: 'diagnostico', icon: '🩺', label: 'Diagnóstico' },
   { id: 'conta', icon: '👤', label: 'Conta', needsAuth: true },
@@ -319,6 +321,7 @@ export default function SettingsScreen({ active }) {
           </Row>
         </Card>
       )
+      case 'telegram': return <TelegramPanel />
       case 'diagnostico': return <DiagnosticsPanel />
       case 'conta': return <AccountPanel />
       case 'dispositivos': return <DevicesPanel />
