@@ -87,17 +87,22 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { path: artifacts, merge-multiple: true }
-      - name: Cria o Release (ou anexa, se ja existir - sobrescreve o mesmo nome)
+      - name: Monta as notas (template + CHANGELOG) e cria o Release (ou anexa, se ja existir)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          MAC_RESULT: ${{ needs.mac.result }}
         run: |
           TAG="${{ inputs.release_tag || github.ref_name }}"
           REPO="${{ github.repository }}"
+          COM_MAC=false; [[ "$MAC_RESULT" == "success" ]] && COM_MAC=true
+          TITLE="$(python3 .github/scripts/build_release_notes.py "$TAG" "$REPO" "$COM_MAC" notes.md)"
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
             gh release upload "$TAG" artifacts/* --repo "$REPO" --clobber
+            gh release edit "$TAG" --repo "$REPO" --title "$TITLE" --notes-file notes.md
           else
             FLAG=""; [[ "$TAG" == *-* ]] && FLAG="--prerelease"
-            gh release create "$TAG" artifacts/* --repo "$REPO"               --title "Orbita $TAG" --generate-notes $FLAG
+            gh release create "$TAG" artifacts/* --repo "$REPO" --title "$TITLE" --notes-file notes.md $FLAG
           fi
