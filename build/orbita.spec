@@ -23,11 +23,12 @@ hiddenimports = []
 hiddenimports += collect_submodules("uvicorn")
 hiddenimports += collect_submodules("claude_agent_sdk")
 for mod in ("asyncpg", "bcrypt", "dotenv", "sse_starlette", "multipart",
-            "pystray", "PIL.Image", "claude_web_db_sqlite"):
+            "pystray", "PIL.Image", "claude_web_db_sqlite",
+            "cryptography.hazmat.primitives.asymmetric.ed25519"):
     hiddenimports.append(mod)
 # Módulos locais do próprio projeto.
 for mod in ("claude_web_db", "claude_web_db_sqlite", "cw", "cw.procutils",
-            "cw.netutils", "cw.tray", "cw.appwindow", "cw.version", "cw._version"):
+            "cw.netutils", "cw.tray", "cw.appwindow", "cw.version", "cw._version", "cw.updater"):
     hiddenimports.append(mod)
 # Backend da bandeja por plataforma (pystray escolhe em runtime).
 # Janela propria (pywebview): o hook do pyinstaller-hooks-contrib leva as DLLs do

@@ -36,3 +36,6 @@ pywebview>=5.3; sys_platform != "linux"
 # python-docx         # extrair texto de arquivos .docx (Word)
 # openpyxl            # extrair texto de arquivos .xlsx (Excel)
 # python-pptx         # extrair texto de apresentações .pptx (PowerPoint)
+
+# --- Atualizacao automatica do app instalado: verifica a assinatura ed25519 do manifesto ---
+cryptography>=42
