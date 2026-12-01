@@ -3,6 +3,7 @@ import { useUiActions } from '../context/UiActionsContext'
 import { apiFetch } from '../api'
 import { copyToClipboard } from '../utils/clipboard'
 import { qrPath } from '../utils/qr'
+import PairQr from './PairQr'
 
 /** Consulta /api/mobile-link. `available:false` = instância de servidor sem PUBLIC_URL. */
 export async function fetchMobileLinks() {
@@ -113,7 +114,11 @@ export default function MobileLinkModal() {
         {err && <div className="confirm-msg" style={{ color: 'var(--red, #f87171)' }}>{err}</div>}
         {!data && !err && <div className="confirm-msg">Detectando…</div>}
 
-        {data && main && (
+        {data && data.mode === 'login' && data.available !== false && (
+          <PairQr />
+        )}
+
+        {data && main && data.mode !== 'login' && (
           <div style={{ textAlign: 'center' }}>
             <div style={{ display: 'inline-block' }}><Qr text={main} size={220} /></div>
             <div style={{ fontSize: 12, color: 'var(--muted)', margin: '8px 0 4px' }}>
@@ -131,14 +136,14 @@ export default function MobileLinkModal() {
           </div>
         )}
 
-        {noTs && (
+        {noTs && data.mode !== 'login' && (
           <div className="confirm-msg" style={{ borderLeft: '3px solid #f59e0b', paddingLeft: 10 }}>
             <b>Tailscale não detectado neste computador.</b>
             {'\n'}Instale e ligue o Tailscale no PC e no celular (mesma conta) e toque em “Atualizar”.
           </div>
         )}
 
-        {data && !data.public && (
+        {data && !data.public && data.mode !== 'login' && (
           <>
             <SmallLink title="Rede de casa (mesmo Wi-Fi)" url={data.lan} />
             <SmallLink title="Neste computador" url={data.local} />

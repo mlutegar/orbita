@@ -23,6 +23,7 @@ import useViewportHeight from './hooks/useViewportHeight'
 import useKeyboardShortcuts from './hooks/useKeyboardShortcuts'
 import useAppLifecycle from './hooks/useAppLifecycle'
 import useTabBarHidden from './hooks/useTabBarHidden'
+import { useUiActions } from './context/UiActionsContext'
 
 // Telas menos usadas carregadas sob demanda (reduz bundle inicial)
 const PortsScreen            = lazy(() => import('./components/screens/PortsScreen'))
@@ -42,6 +43,7 @@ function SSEListener() {
 
 function AppInner() {
   const { state, dispatch } = useApp()
+  const { invoke } = useUiActions()
 
   useViewportHeight()
   useKeyboardShortcuts()
@@ -79,6 +81,18 @@ function AppInner() {
       dispatch({ type: 'TABBAR_HINT_SEEN' })
     }
   }, [tabBarHidden, state.tabBarHintSeen])
+
+  // Bandeja > "Parear celular" abre a janela com #pair: mostra o QR de pareamento.
+  useEffect(() => {
+    const openPair = () => {
+      if (location.hash !== '#pair') return
+      history.replaceState(null, '', location.pathname + location.search)
+      invoke('openMobileLink')
+    }
+    openPair()
+    window.addEventListener('hashchange', openPair)
+    return () => window.removeEventListener('hashchange', openPair)
+  }, [invoke])
 
   // Aplica tamanho de fonte salvo nas Settings ao carregar
   useEffect(() => {

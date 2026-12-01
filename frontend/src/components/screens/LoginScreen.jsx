@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react'
+import PairQr from '../PairQr'
 
 const labelStyle = {
   display: 'block',
@@ -58,13 +59,27 @@ export default function LoginScreen({ onAuth }) {
       .then(d => {
         if (d && d.needs_admin) {
           setSetup(d)
-          if (d.local) setMode('register')
+          if (d.can_create) setMode('register')
         }
       })
       .catch(() => {})
   }, [])
 
   const needsAdmin = !!(setup && setup.needs_admin)
+  const canCreate = !!(setup && setup.can_create)
+  // No PC, sem administrador: o QR deixa criar a conta pelo celular (abre sozinho com #pair).
+  const [showQr, setShowQr] = useState(() => typeof location !== 'undefined' && location.hash === '#pair')
+
+  // Enquanto o QR está na tela, percebe quando o admin foi criado (no celular) e segue.
+  useEffect(() => {
+    if (!(needsAdmin && setup.local && showQr)) return undefined
+    const id = setInterval(() => {
+      fetch('/api/setup/status').then(r => (r.ok ? r.json() : null)).then(d => {
+        if (d && !d.needs_admin) { clearInterval(id); location.reload() }
+      }).catch(() => {})
+    }, 3000)
+    return () => clearInterval(id)
+  }, [needsAdmin, setup, showQr])
 
   async function submit(e) {
     e.preventDefault()
@@ -182,7 +197,7 @@ export default function LoginScreen({ onAuth }) {
           </div>
         )}
 
-        {needsAdmin && !setup.local && (
+        {needsAdmin && !canCreate && (
           <div data-testid="setup-remote-notice" style={{
             background: '#3a2a1e',
             border: '1px solid #f59e0b',
@@ -193,11 +208,12 @@ export default function LoginScreen({ onAuth }) {
             lineHeight: '1.5',
           }}>
             O Órbita ainda não tem administrador. Por segurança, ele só pode ser criado
-            abrindo o Órbita <strong>no próprio computador onde está instalado</strong>.
+            abrindo o Órbita <strong>no próprio computador onde está instalado</strong> ou
+            escaneando o <strong>QR Code</strong> mostrado nele (Órbita &gt; Parear celular).
           </div>
         )}
 
-        {!(needsAdmin && !setup.local) && (
+        {!(needsAdmin && !canCreate) && (
         <form onSubmit={submit}>
           {/* Nome (apenas no registro) */}
           {mode === 'register' && (
@@ -348,6 +364,19 @@ export default function LoginScreen({ onAuth }) {
               : mode === 'login' ? 'Entrar' : mode === 'register' ? 'Criar conta' : 'Redefinir Senha'}
           </button>
         </form>
+        )}
+
+        {/* Sem administrador, no próprio PC: criar a conta pelo celular (QR Code) */}
+        {needsAdmin && setup.local && (
+          <div style={{ marginTop: '16px', textAlign: 'center' }}>
+            {!showQr ? (
+              <button type="button" className="confirm-btn" onClick={() => setShowQr(true)}>
+                📱 Criar pelo celular (QR Code)
+              </button>
+            ) : (
+              <PairQr qrSize={200} />
+            )}
+          </div>
         )}
 
         {/* Link "Esqueci minha senha" (apenas no modo login) */}
