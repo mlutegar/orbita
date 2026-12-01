@@ -57,6 +57,11 @@ export default function useSSE() {
           return
         }
 
+        if (m.type === 'open_failed') {
+          dispatch({ type: 'SET_OPEN_FAILED', value: m })
+          return
+        }
+
         if (m.type === 'groups') {
           dispatch({ type: 'SYNC_GROUPS', groups: m.groups })
           return

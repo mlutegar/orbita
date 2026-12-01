@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useUiActions } from '../../context/UiActionsContext'
 import { api, apiFetch } from '../../api'
+import { openProject } from '../../utils/openProject'
 import { isHiddenFolder } from '../../utils/hiddenFolders'
 import FolderBrowserModal from '../FolderBrowserModal'
 import RootsWizard from '../RootsWizard'
@@ -801,7 +802,7 @@ export default function PickerScreen({ active }) {
     if (remember) body.remember = true   // #5 lembrar nome p/ este projeto
     // "Nova aba neste grupo": o backend grava o vínculo aba→grupo na criação
     if (state.pendingNewGroupId) body.group_id = state.pendingNewGroupId
-    api('/api/open', body).catch(() => {})
+    openProject(dispatch, body)
     // limpa o estado de abertura após 4s (fallback caso SSE não chegue)
     setTimeout(() => setOpeningPath(v => v === p ? null : v), 4000)
   }

@@ -8,6 +8,7 @@ import ProjectRootsPanel from '../ProjectRootsPanel'
 import AccountPanel from '../AccountPanel'
 import UpdatePanel from '../UpdatePanel'
 import DevicesPanel from '../DevicesPanel'
+import DiagnosticsPanel from '../DiagnosticsPanel'
 
 // ── Tamanho de fonte das mensagens ────────────────────────────────────────
 const FONT_KEY   = 'chatFontSize'
@@ -120,6 +121,7 @@ export default function SettingsScreen({ active }) {
         <AccountPanel />
         <DevicesPanel />
         <UpdatePanel />
+        <DiagnosticsPanel />
         <ClaudeLoginPanel />
         <CodexLoginPanel />
         <ModelsPanel />

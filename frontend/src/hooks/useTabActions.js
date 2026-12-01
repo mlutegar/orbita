@@ -1,5 +1,6 @@
 import { useApp } from '../context/AppContext'
 import { api, T } from '../api'
+import { openProject } from '../utils/openProject'
 
 /**
  * Ações de aba parametrizadas por `key` (qualquer aba, não só a ativa).
@@ -81,7 +82,7 @@ export default function useTabActions() {
     const tb = tabs[key]
     if (!tb?.path) return
     dispatch({ type: 'SET_OPENING_NEW', value: true })
-    api('/api/open', { path: tb.path }).catch(() => {})
+    openProject(dispatch, { path: tb.path })
   }
 
   function exportUrl(key) {

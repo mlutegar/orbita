@@ -18,6 +18,7 @@ import GlobalMenu from './components/GlobalMenu'
 import ConfirmDialog from './components/ConfirmDialog'
 import MobileLinkModal from './components/MobileLinkModal'
 import UpdateBanner from './components/UpdateBanner'
+import OpenFailedModal from './components/OpenFailedModal'
 import Sidebar from './components/Sidebar'
 import useViewportHeight from './hooks/useViewportHeight'
 import useKeyboardShortcuts from './hooks/useKeyboardShortcuts'
@@ -193,6 +194,7 @@ function AppInner() {
       <ConfirmDialog />
       <MobileLinkModal />
       <UpdateBanner />
+      <OpenFailedModal />
       <UsagePanel />
       <Flash />
     </>
