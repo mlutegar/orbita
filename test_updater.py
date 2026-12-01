@@ -283,27 +283,156 @@ def test_check_manifesto_de_versao_diferente_do_release(tmp_path):
 def _wait_install(u, timeout=10):
     import time
     t0 = time.time()
-    while u.state in ("downloading", "installing") and time.time() - t0 < timeout:
+    while u.state in up.BUSY_STATES and time.time() - t0 < timeout:
         time.sleep(0.02)
 
 
-def test_instalacao_ok_chama_script_e_encerra(tmp_path, monkeypatch):
+class FakeProc:
+    def __init__(self, rc=None):
+        self.rc, self.killed = rc, False
+
+    def poll(self):
+        return self.rc
+
+    def kill(self):
+        self.killed = True
+
+
+def _fake_popen(monkeypatch, launched, ready=True, rc=None):
+    """Popen falso; `ready` simula o auxiliar gravando o arquivo de confirmacao."""
+    def fake(argv, **kw):
+        launched.append((argv, kw))
+        if ready:
+            with open(argv[argv.index("-Ready") + 1], "w") as f:
+                f.write("ok")
+        return FakeProc(rc)
+    monkeypatch.setattr(up.subprocess, "Popen", fake)
+
+
+def _fast(u, **kw):
+    u.timeouts.update({"downloading": 5, "verifying": 5, "preparing": 0.6, "closing": 0.4, **kw})
+
+
+def _ready_to_install(tmp_path, **kw):
     k, pub = _keypair()
-    u, http = _updater(tmp_path, k, pub)
+    u, http = _updater(tmp_path, k, pub, **kw)
     u.set_settings(channel="rc")
     u.check()
+    return u, http
+
+
+def test_instalacao_ok_chama_script_e_encerra(tmp_path, monkeypatch):
+    u, http = _ready_to_install(tmp_path)
+    _fast(u, closing=0.2)
     launched, quit_calls = [], []
-    monkeypatch.setattr(up.subprocess, "Popen", lambda argv, **kw: launched.append((argv, kw)))
+    _fake_popen(monkeypatch, launched)
     done = __import__("threading").Event()
-    u.install(lambda: (quit_calls.append(1), done.set()))
+    states = []
+    u.install(lambda: (states.append(u.state), quit_calls.append(1), done.set()))
     assert done.wait(10)
     assert http.downloads == 1 and len(launched) == 1
+    assert states == ["closing"]                       # "Fechando o Orbita" visivel antes de sair
     argv, kw = launched[0]
     assert argv[0] == "powershell" and "-File" in argv and str(os.getpid()) in argv
     assert kw["env"]["PYINSTALLER_RESET_ENVIRONMENT"] == "1"
     assert not any(k2.startswith("_PYI") for k2 in kw["env"])
     assert os.path.exists(argv[argv.index("-File") + 1])
     assert os.path.exists(argv[argv.index("-Installer") + 1])        # conferido e no lugar
+    assert argv[argv.index("-Log") + 1] == str(tmp_path / "updater.log")
+    assert not kw["creationflags"] & 0x8                             # nunca DETACHED_PROCESS (bug do 97%)
+
+
+def test_flags_do_auxiliar_nao_usam_detached_process():
+    fl = up.helper_creationflags()
+    assert not fl & 0x00000008                  # DETACHED_PROCESS: o powershell sai sem rodar o script
+    assert fl & 0x08000000 and fl & 0x00000200  # sem janela, grupo proprio
+
+
+def test_etapas_aparecem_em_ordem_e_gravam_updater_log(tmp_path, monkeypatch):
+    u, _ = _ready_to_install(tmp_path)
+    _fast(u, closing=0.2)
+    seen = []
+    orig = u._set_state
+    monkeypatch.setattr(u, "_set_state", lambda st, pr=None: (seen.append(st), orig(st, pr)))
+    _fake_popen(monkeypatch, [])
+    u.install(lambda: None)
+    _wait_install(u)
+    assert seen == ["verifying", "preparing", "closing"]
+    for h in up.log.handlers:
+        h.flush()
+    txt = (tmp_path / "updater.log").read_text(encoding="utf-8")
+    for trecho in ("instalacao pedida", "etapa Baixando ok", "etapa Verificando ok",
+                   "auxiliar confirmou", "etapa -> Fechando o Órbita"):
+        assert trecho in txt
+
+
+def test_auxiliar_que_nao_inicia_nao_fecha_o_app(tmp_path, monkeypatch):
+    u, _ = _ready_to_install(tmp_path)
+    _fast(u)
+    launched, quit_calls = [], []
+    _fake_popen(monkeypatch, launched, ready=False)           # nunca grava o "ready"
+    u.install(lambda: quit_calls.append(1))
+    _wait_install(u)
+    st = u.status()
+    assert st["state"] == "error" and "Preparando instalação" in st["error"] and "não iniciou" in st["error"]
+    assert "releases/tag/v0.2.0-rc3" in st["manual_url"] and not quit_calls
+
+
+def test_auxiliar_que_sai_na_hora_e_detectado(tmp_path, monkeypatch):
+    u, _ = _ready_to_install(tmp_path)
+    _fast(u)
+    quit_calls = []
+    _fake_popen(monkeypatch, [], ready=False, rc=0)           # o que o DETACHED_PROCESS causava
+    u.install(lambda: quit_calls.append(1))
+    _wait_install(u)
+    assert u.state == "error" and "encerrou na hora" in u.error and not quit_calls
+
+
+def test_timeout_do_download(tmp_path, monkeypatch):
+    import time
+    u, http = _ready_to_install(tmp_path)
+    _fast(u, downloading=0.3)
+    http.download = lambda url, dest, size, progress=None: time.sleep(3)
+    quit_calls = []
+    monkeypatch.setattr(up.subprocess, "Popen", lambda *a, **k: quit_calls.append("popen"))
+    u.install(lambda: quit_calls.append(1))
+    _wait_install(u)
+    assert u.state == "error" and "Baixando" in u.error and "demorou mais de" in u.error
+    assert u.status()["manual_url"] and not quit_calls
+
+
+def test_timeout_da_verificacao(tmp_path, monkeypatch):
+    import time
+    u, _ = _ready_to_install(tmp_path)
+    _fast(u, verifying=0.3)
+    monkeypatch.setattr(up, "verify_download", lambda *a: time.sleep(3))
+    u.install(lambda: None)
+    _wait_install(u)
+    assert u.state == "error" and "Verificando" in u.error and "demorou" in u.error
+
+
+def test_falha_de_rede_no_download_mostra_motivo(tmp_path, monkeypatch):
+    import urllib.error
+    u, http = _ready_to_install(tmp_path)
+    _fast(u)
+
+    def boom(*a, **k):
+        raise urllib.error.URLError("sem rede")
+    http.download = boom
+    u.install(lambda: None)
+    _wait_install(u)
+    assert u.state == "error" and "Baixando" in u.error and "conexão" in u.error
+
+
+def test_app_que_nao_fecha_cancela_a_instalacao(tmp_path, monkeypatch):
+    u, _ = _ready_to_install(tmp_path)
+    _fast(u, closing=0.3)
+    _fake_popen(monkeypatch, [])
+    u.install(lambda: None)                                  # quit_cb nao encerra nada
+    _wait_install(u)
+    assert u.state == "error" and "Fechando o Órbita" in u.error
+    assert (tmp_path / "updates" / up.ABORT_NAME).exists()   # o auxiliar le isto e nao instala
+    assert u.status()["manual_url"]
 
 
 def test_instalacao_sha256_errado_recusada(tmp_path, monkeypatch):
@@ -380,8 +509,8 @@ def test_resultado_da_atualizacao_anterior(tmp_path):
     (tmp_path / "orbita_update_result.json").write_text(json.dumps({"version": "0.2.0-rc3", "ok": False, "exit_code": 5}))
     u = up.Updater(str(tmp_path), supported=True)
     st = u.status()
-    assert st["last_result"] == {"version": "0.2.0-rc3", "ok": False}
-    assert "continua funcionando" in st["error"] and "releases" in st["manual_url"]
+    assert st["last_result"] == {"version": "0.2.0-rc3", "ok": False, "error": ""}
+    assert "não foi concluída" in st["error"] and "releases" in st["manual_url"]
     assert not (tmp_path / "orbita_update_result.json").exists()     # consumido uma vez
 
 
@@ -401,6 +530,9 @@ def test_helper_windows_silencioso_por_usuario():
     assert "Start-Process -FilePath $Exe" in text                    # reabre
     assert "runas" not in text.lower() and "RunAs" not in text      # sem UAC
     assert argv[argv.index("-OldPid") + 1] == "42"
+    for k in ("-Log", "-Ready", "-Abort", "-InstLog"):
+        assert k in argv
+    assert "DETACHED" not in text
 
 
 def test_helper_mac_troca_o_app_onde_estiver():
@@ -509,3 +641,118 @@ def test_endpoints_status_busy_e_local(tmp_path, monkeypatch):
     assert remoto.post("/api/update/install", json={"force": True}).status_code == 403
     assert remoto.post("/api/update/check", json={}).status_code == 403
     monkeypatch.delitem(cw.S.busy, "aba-1")
+
+
+# ── "Buscar atualizacoes" sempre responde ────────────────────────────────────
+def test_busca_sempre_devolve_resultado(tmp_path):
+    k, pub = _keypair()
+    u, http = _updater(tmp_path, k, pub, current="0.2.0-rc3")
+    u.set_settings(channel="rc")
+    cr = u.check(manual=True)["check_result"]
+    assert cr["kind"] == "latest" and "mais recente (0.2.0-rc3)" in cr["message"]
+    u2, _ = _updater(tmp_path / "b", k, pub)
+    u2.set_settings(channel="rc")
+    cr = u2.check(manual=True)["check_result"]
+    assert cr["kind"] == "available" and cr["message"] == "Nova versão 0.2.0-rc3 disponível."
+
+
+def test_busca_com_erro_devolve_motivo_e_notifica(tmp_path):
+    import urllib.error
+    k, pub = _keypair()
+    u, http = _updater(tmp_path, k, pub)
+    u.set_settings(channel="rc")
+
+    def sem_internet(*a, **kw):
+        raise urllib.error.URLError("sem rede")
+    http.get = sem_internet
+    avisos = []
+    u.notifier = lambda t, m: avisos.append((t, m))
+    st = u.check(manual=True)
+    assert st["check_result"]["kind"] == "error" and "sem conexão" in st["check_result"]["message"]
+    assert avisos and "sem conexão" in avisos[0][1]
+    http.get = lambda *a, **kw: b"nao e json"
+    st = u.check(manual=True)
+    assert st["check_result"]["kind"] == "error" and avisos[-1][0] == "Órbita"
+
+
+def test_busca_manual_notifica_mesmo_versao_dispensada(tmp_path):
+    u, _ = _ready_to_install(tmp_path)
+    avisos = []
+    u.notifier = lambda t, m: avisos.append((t, m))
+    u.dismiss()
+    u.check(manual=True)
+    assert avisos and "0.2.0-rc3" in avisos[-1][0]
+    n = len(avisos)
+    u.check()                                          # automatica + dispensada: silencio
+    assert len(avisos) == n
+
+
+# ── auxiliar do Windows de verdade (PowerShell real + "instalador" falso) ────
+win_only = pytest.mark.skipif(sys.platform != "win32" or not shutil.which("powershell"),
+                              reason="so Windows com PowerShell")
+
+
+def _run_helper(tmp_path, installer_exit, abort=False, old_pid=None):
+    import time
+    work = tmp_path / "updates"
+    work.mkdir(exist_ok=True)
+    marker = tmp_path / "reaberto.txt"
+    inst = work / "Orbita-Setup-9.9.9.cmd"
+    inst.write_text(f"@echo off\r\necho instalou> \"{tmp_path}\\instalou.txt\"\r\nexit /b {installer_exit}\r\n")
+    exe = tmp_path / "Orbita.cmd"
+    exe.write_text(f"@echo off\r\necho aberto> \"{marker}\"\r\n")
+    result = tmp_path / "orbita_update_result.json"
+    if abort:
+        (work / up.ABORT_NAME).write_text("x")
+    argv, script, text = up.build_helper_command(
+        "windows", str(work), str(inst), str(exe), old_pid or 99999999, str(result), "9.9.9",
+        str(tmp_path / "updater.log"))
+    with open(script, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+    subprocess.run(argv, creationflags=up.helper_creationflags(), timeout=120, capture_output=True)
+    t0 = time.time()
+    while not marker.exists() and time.time() - t0 < 15:     # Start-Process do app e' assincrono
+        time.sleep(0.1)
+    return work, result, marker
+
+
+@win_only
+def test_auxiliar_real_instala_e_reabre(tmp_path):
+    work, result, marker = _run_helper(tmp_path, 0)
+    r = json.loads(result.read_text(encoding="utf-8"))
+    assert r["ok"] is True and r["version"] == "9.9.9" and r["exit_code"] == 0
+    assert (tmp_path / "instalou.txt").exists() and marker.exists()
+    assert (work / up.READY_NAME).exists()                    # confirmou que estava vivo
+    assert not (work / "Orbita-Setup-9.9.9.cmd").exists()     # instalador apagado
+    log = (tmp_path / "updater.log").read_text(encoding="utf-8")
+    assert "auxiliar iniciado" in log and "terminou com codigo 0" in log
+
+
+@win_only
+def test_auxiliar_real_falha_do_instalador_reabre_a_versao_antiga(tmp_path):
+    work, result, marker = _run_helper(tmp_path, 5)
+    r = json.loads(result.read_text(encoding="utf-8"))
+    assert r["ok"] is False and r["exit_code"] == 5 and "codigo 5" in r["error"]
+    assert marker.exists()                                    # reabriu o app antigo mesmo assim
+    assert "FALHA" in (tmp_path / "updater.log").read_text(encoding="utf-8")
+    # na proxima abertura o app mostra o motivo
+    u = up.Updater(str(tmp_path), supported=True)
+    assert u.last_result["ok"] is False and "codigo 5" in u.error and u.manual_url
+
+
+@win_only
+def test_auxiliar_real_abort_nao_instala(tmp_path):
+    work, result, marker = _run_helper(tmp_path, 0, abort=True)
+    r = json.loads(result.read_text(encoding="utf-8"))
+    assert r["ok"] is False and "nao fechou" in r["error"]
+    assert not (tmp_path / "instalou.txt").exists() and marker.exists()
+
+
+@win_only
+def test_auxiliar_real_espera_o_app_sair(tmp_path):
+    import time
+    sleeper = subprocess.Popen(["powershell", "-NoProfile", "-Command", "Start-Sleep 4"])
+    t0 = time.time()
+    _run_helper(tmp_path, 0, old_pid=sleeper.pid)
+    assert time.time() - t0 >= 3                              # so instalou depois do PID sair
+    assert (tmp_path / "instalou.txt").exists()

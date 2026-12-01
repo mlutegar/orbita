@@ -8375,7 +8375,9 @@ async def api_update_check(request):
         return JSONResponse({"error": "so neste computador"}, status_code=403)
     u = _upd()
     await asyncio.get_running_loop().run_in_executor(None, lambda: u.check(manual=True))
-    return JSONResponse(_update_status_payload(u))
+    st = _update_status_payload(u)
+    st["local"] = True
+    return JSONResponse(st)
 
 
 async def api_update_settings(request):
@@ -8391,7 +8393,11 @@ async def api_update_settings(request):
     u.set_settings(auto=body.get("auto"), channel=body.get("channel"))
     if body.get("dismiss"):
         u.dismiss()
-    return JSONResponse(_update_status_payload(u))
+    if body.get("ack"):
+        u.ack_result()
+    st = _update_status_payload(u)
+    st["local"] = True
+    return JSONResponse(st)
 
 
 async def api_update_install(request):
@@ -8414,7 +8420,9 @@ async def api_update_install(request):
         u.install(_quit_for_update)
     except updater.UpdateError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
-    return JSONResponse(_update_status_payload(u))
+    st = _update_status_payload(u)
+    st["local"] = True
+    return JSONResponse(st)
 
 
 
@@ -8511,15 +8519,10 @@ def _diagnostics_sync() -> dict:
         v = loc.run_version(eff["path"], timeout=15)
         claude["version"] = v.get("version", "") if v.get("ok") else ""
         claude["version_error"] = "" if v.get("ok") else v.get("error", "")
-        try:
-            kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
-            r = subprocess.run([eff["path"], "auth", "status", "--json"], capture_output=True, text=True,
-                               timeout=10, encoding="utf-8", errors="replace", **kw)
-            data = json.loads(r.stdout)
-            claude["logged_in"] = bool(data.get("loggedIn"))
-            claude["auth_method"] = str(data.get("authMethod") or "")   # so o metodo: nada de e-mail/org
-        except Exception:
-            claude["logged_in"] = None
+        au = loc.auth_status(eff["path"])        # mesma checagem do painel "Autenticacao Anthropic"
+        claude["logged_in"] = au["logged_in"]
+        claude["auth_method"] = au["method"]     # so o metodo: nada de e-mail/org
+        claude["auth_error"] = au["error"]
     elif sys.platform == "win32" and loc.shim_only():
         claude["version_error"] = "só há o atalho claude.cmd do npm, sem claude.exe"
     ts = ""
@@ -8547,7 +8550,8 @@ def _diagnostics_report(d: dict) -> str:
         f"Acesso: {d['login_mode']}",
         f"Claude Code: {c['path'] or 'NÃO ENCONTRADO'}" + (f" (origem: {c['source']})" if c["source"] else ""),
         f"  versão: {c['version'] or '—'}" + (f" · erro: {c['version_error']}" if c["version_error"] else ""),
-        f"  logado: {login}" + (f" ({c['auth_method']})" if c["auth_method"] else ""),
+        f"  logado: {login}" + (f" ({c['auth_method']})" if c["auth_method"] else "")
+        + (f" · {c['auth_error']}" if c.get("auth_error") and c["logged_in"] is None else ""),
         f"  caminho configurado: {c['configured'] or '(automático)'} · executável embutido no SDK: "
         f"{'sim' if c['sdk_bundled'] else 'não'}",
         "Pastas permitidas:",
@@ -9587,7 +9591,10 @@ async def _run_login_subprocess():
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
                 text=True,
+                encoding="utf-8",
+                errors="replace",
                 bufsize=1,
+                **({"creationflags": 0x08000000} if sys.platform == "win32" else {}),
             )
         )
 
@@ -9621,28 +9628,19 @@ async def api_claude_login_check(request):
     """Verifica status de autenticação via `claude auth status`."""
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
-    try:
-        loop = asyncio.get_event_loop()
-        result = await loop.run_in_executor(
-            None,
-            lambda: subprocess.run(
-                [get_claude_cmd(), "auth", "status", "--json"],
-                capture_output=True, text=True, timeout=8
-            )
-        )
-        try:
-            data = json.loads(result.stdout)
-            logged_in = bool(data.get("loggedIn"))
-            method = data.get("authMethod", "")
-            detail = f"Método: {method}" if method else ""
-        except Exception:
-            logged_in = result.returncode == 0
-            detail = result.stdout.strip()
-        return JSONResponse({"logged_in": logged_in, "detail": detail})
-    except FileNotFoundError:
-        return JSONResponse({"logged_in": False, "detail": "claude CLI não encontrado"})
-    except Exception as e:
-        return JSONResponse({"logged_in": False, "detail": str(e)})
+    from cw import claude_locator as loc
+    eff = await asyncio.get_running_loop().run_in_executor(None, claude_cli_effective)
+    if not eff:
+        return JSONResponse({"logged_in": None, "found": False, "path": "", "method": "",
+                             "detail": "Claude Code não encontrado neste computador.",
+                             "next_step": "Instale com: " + loc.install_hint()
+                             + " — ou informe o caminho em Configurações > Diagnóstico."})
+    au = await asyncio.get_running_loop().run_in_executor(None, loc.auth_status, eff["path"])
+    detail = (f"Método: {au['method']}" if au["method"] else "") if au["logged_in"] else au["error"]
+    log.info("claude-login/check: logged_in=%s metodo=%s erro=%s caminho=%s",
+             au["logged_in"], au["method"], au["error"], eff["path"])
+    return JSONResponse({"logged_in": au["logged_in"], "found": True, "path": eff["path"],
+                         "method": au["method"], "detail": detail})
 
 
 async def api_claude_login_start(request):
@@ -9698,19 +9696,13 @@ async def api_claude_login_submit_code(request):
 async def _poll_auth_until_done():
     """Verifica claude auth status a cada segundo até autenticar ou timeout (60s)."""
     global _login_done, _login_error
+    from cw import claude_locator as loc
     loop = asyncio.get_event_loop()
-    for _ in range(60):
-        await asyncio.sleep(1)
+    for _ in range(30):
+        await asyncio.sleep(2)
         try:
-            r = await loop.run_in_executor(
-                None,
-                lambda: subprocess.run(
-                    [get_claude_cmd(), "auth", "status", "--json"],
-                    capture_output=True, text=True, timeout=5
-                )
-            )
-            d = json.loads(r.stdout) if r.stdout.strip().startswith("{") else {}
-            if d.get("loggedIn"):
+            au = await loop.run_in_executor(None, lambda: loc.auth_status(get_claude_cmd(), 10, 0))
+            if au["logged_in"]:
                 _login_done = True
                 return
         except Exception:

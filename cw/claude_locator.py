@@ -17,6 +17,7 @@ No Windows um atalho (`claude.cmd`, `claude.ps1`, `claude`) e' resolvido para o
 
 Funcoes puras (sistema de arquivos/env injetaveis) para teste sem depender da maquina.
 """
+import json
 import ntpath
 import os
 import posixpath
@@ -164,6 +165,49 @@ def run_version(path: str, timeout: float = 20.0) -> dict:
         return {"ok": False, "error": (out or "saiu com erro %d" % r.returncode)[:200]}
     m = re.search(r"\d+\.\d+\.\d+\S*", out)
     return {"ok": True, "version": m.group(0) if m else out[:60], "raw": out[:120]}
+
+
+def auth_status(path: str, timeout: float = 25.0, retries: int = 1, run=None) -> dict:
+    """UNICA checagem de login do Claude Code (Diagnostico e painel "Autenticacao Anthropic").
+
+    Roda `<path> auth status --json`. Devolve:
+      {'logged_in': True|False|None, 'method': str, 'error': str}
+    `None` = nao deu para saber (timeout, falha ao executar, saida ilegivel): NUNCA vira
+    "nao autenticado", porque isso mandava quem ja estava logado refazer o login. So
+    `False` quando o proprio CLI diz `loggedIn: false`. Tenta de novo (`retries`) antes
+    de desistir; sem e-mail/org/token no retorno (so o metodo)."""
+    run = run or subprocess.run
+    if not path:
+        return {"logged_in": None, "method": "", "error": "Claude Code não encontrado"}
+    kw = {"stdin": subprocess.DEVNULL}
+    if sys.platform == "win32":
+        kw["creationflags"] = 0x08000000   # CREATE_NO_WINDOW
+    last = "sem resposta"
+    for _ in range(max(0, int(retries)) + 1):
+        try:
+            r = run([path, "auth", "status", "--json"], capture_output=True, text=True,
+                    timeout=timeout, encoding="utf-8", errors="replace", **kw)
+        except subprocess.TimeoutExpired:
+            last = "o claude auth status não respondeu em %ds" % int(timeout)
+            continue
+        except FileNotFoundError:
+            return {"logged_in": None, "method": "", "error": "arquivo do Claude Code não encontrado"}
+        except OSError as e:
+            return {"logged_in": None, "method": "",
+                    "error": "não foi possível executar o Claude Code (%s)" % (e.strerror or e)}
+        out = (r.stdout or "").strip()
+        data = None
+        i = out.find("{")
+        if i >= 0:
+            try:
+                data = json.loads(out[i:out.rfind("}") + 1])
+            except ValueError:
+                data = None
+        if isinstance(data, dict) and "loggedIn" in data:
+            return {"logged_in": bool(data["loggedIn"]), "method": str(data.get("authMethod") or ""),
+                    "error": ""}
+        last = ((r.stderr or out or "saída ilegível").strip().splitlines() or ["saída ilegível"])[0][:160]
+    return {"logged_in": None, "method": "", "error": last}
 
 
 # ── mensagens de erro ao abrir aba (portugues claro + proximo passo) ─────────

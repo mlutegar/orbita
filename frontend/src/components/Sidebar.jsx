@@ -11,6 +11,7 @@ import { haptic } from '../utils/haptics'
 import ClosedTabsSection from './ClosedTabsSection'
 import { useMobileLinkAvailable } from './MobileLinkModal'
 import { useUiActions } from '../context/UiActionsContext'
+import useUpdate from '../hooks/useUpdate'
 
 /**
  * Sidebar vertical — desktop (≥900px) sempre visível (colapsável),
@@ -26,6 +27,18 @@ export default function Sidebar() {
   const { screen, badge, goChat, goOverview, newTab, openMenu } = useNav()
   const { closeTab, duplicateTab } = useTabActions()
   const { invoke } = useUiActions()
+  // Versao nova disponivel: bolinha discreta no icone de Configuracoes (a secao Atualizacoes fica la)
+  const { st: updSt } = useUpdate({ poll: true })
+  const updNew = !!(updSt && updSt.supported && updSt.local !== false && updSt.available)
+  const settingsTip = updNew ? `Configurações — nova versão ${updSt.available.version} em Atualizações` : 'Configurações'
+  const settingsIcon = (size) => (
+    <span style={{ position: 'relative', display: 'inline-flex' }}>
+      <Settings size={size} />
+      {updNew && <span aria-label="Nova versão disponível" style={{
+        position: 'absolute', top: -2, right: -3, width: 8, height: 8, borderRadius: '50%',
+        background: '#3b82f6', boxShadow: '0 0 0 2px var(--bg, #0f0f10)' }} />}
+    </span>
+  )
   const mobileLinkOk = useMobileLinkAvailable()
   const openMobileLink = () => invoke('openMobileLink')
   const activePipelineCount = Object.values(tabs || {}).filter(t => t?.pipeline?.active).length
@@ -1547,7 +1560,7 @@ export default function Sidebar() {
       {/* ── Rodapé: menu + tema ─────────────────────────────────────── */}
       <div style={{ borderTop: '1px solid rgb(39 39 42)', padding: '8px 6px', display: 'flex', flexDirection: 'column', gap: 2, flexShrink: 0 }}>
         {[
-          { icon: <Settings size={16} />, label: 'Settings', action: () => { dispatch({ type: 'SET_SCREEN', screen: 'settings' }); closeMobile() }, tip: 'Configurações' },
+          { icon: settingsIcon(16), label: 'Settings', action: () => { dispatch({ type: 'SET_SCREEN', screen: 'settings' }); closeMobile() }, tip: settingsTip },
           ...(mobileLinkOk ? [{ icon: <Smartphone size={16} />, label: 'Abrir no celular', action: () => { openMobileLink(); closeMobile() }, tip: 'Abrir no celular (QR Code)' }] : []),
           { icon: <Menu size={16} />, label: 'Menu', action: () => { openMenu(); closeMobile() }, tip: 'Menu global' },
           { icon: theme === 'light' ? <Moon size={16} /> : <Sun size={16} />, label: theme === 'light' ? 'Tema escuro' : 'Tema claro', action: toggleTheme, tip: 'Alternar tema' },
@@ -1683,7 +1696,7 @@ export default function Sidebar() {
       {/* Rodapé fixo */}
       <div className="rail-section rail-footer">
         {[
-          { k: 'settings', icon: <Settings size={20} />, tip: 'Configurações', onClick: () => dispatch({ type: 'SET_SCREEN', screen: 'settings' }), active: screen === 'settings' },
+          { k: 'settings', icon: settingsIcon(20), tip: settingsTip, onClick: () => dispatch({ type: 'SET_SCREEN', screen: 'settings' }), active: screen === 'settings' },
           ...(mobileLinkOk ? [{ k: 'celular', icon: <Smartphone size={20} />, tip: 'Abrir no celular', onClick: openMobileLink }] : []),
           { k: 'menu', icon: <Menu size={20} />, tip: 'Menu global', onClick: openMenu },
           { k: 'tema', icon: theme === 'light' ? <Moon size={20} /> : <Sun size={20} />, tip: theme === 'light' ? 'Tema escuro' : 'Tema claro', onClick: toggleTheme },

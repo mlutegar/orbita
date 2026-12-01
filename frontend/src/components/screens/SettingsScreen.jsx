@@ -9,6 +9,28 @@ import AccountPanel from '../AccountPanel'
 import UpdatePanel from '../UpdatePanel'
 import DevicesPanel from '../DevicesPanel'
 import DiagnosticsPanel from '../DiagnosticsPanel'
+import useUpdate from '../../hooks/useUpdate'
+
+/** Atalhos no topo: Atualizações (com ponto quando há versão nova) e Claude Code. */
+function SettingsJumpBar() {
+  const { st } = useUpdate({ poll: true })
+  const novo = !!(st && st.supported && st.local !== false && st.available)
+  const go = (id) => () => {
+    const el = document.getElementById(id)
+    if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+  }
+  const chip = { padding: '8px 14px', borderRadius: 999, border: '1px solid var(--border, #333)',
+    background: 'var(--card)', color: 'inherit', fontSize: 13, cursor: 'pointer', fontWeight: 600 }
+  return (
+    <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+      <button style={chip} onClick={go('settings-updates')}>
+        🔄 Atualizações{novo ? ` — ${st.available.version} disponível` : ''}
+        {novo && <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: '#3b82f6', marginLeft: 6 }} />}
+      </button>
+      <button style={chip} onClick={go('settings-claude-auth')}>🔑 Claude Code / login</button>
+    </div>
+  )
+}
 
 // ── Tamanho de fonte das mensagens ────────────────────────────────────────
 const FONT_KEY   = 'chatFontSize'
@@ -118,6 +140,7 @@ export default function SettingsScreen({ active }) {
       </div>
       <div className="pad" style={{ flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
 
+        <SettingsJumpBar />
         <AccountPanel />
         <DevicesPanel />
         <UpdatePanel />

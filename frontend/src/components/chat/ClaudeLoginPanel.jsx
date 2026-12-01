@@ -10,6 +10,7 @@ import { api, apiFetch } from '../../api'
 export default function ClaudeLoginPanel() {
   const [loggedIn, setLoggedIn]       = useState(null)   // null=desconhecido
   const [authDetail, setAuthDetail]   = useState('')
+  const [authInfo, setAuthInfo]       = useState({ checked: false, found: true, path: '', next: '' })
   const [mode, setMode]               = useState(null)    // null | 'apikey' | 'oauth'
   const [status, setStatus]           = useState('idle')  // idle|checking|waiting|awaiting_code|success|error
   const [loginUrl, setLoginUrl]       = useState(null)
@@ -29,11 +30,18 @@ export default function ClaudeLoginPanel() {
     apiFetch('/api/claude-login/check')
       .then(r => r.json())
       .then(d => {
-        setLoggedIn(d.logged_in)
+        // true = logado · false = o Claude Code disse que NÃO está · null = não deu para saber
+        setLoggedIn(d.logged_in === undefined ? null : d.logged_in)
         setAuthDetail(d.detail || '')
+        setAuthInfo({ checked: true, found: d.found !== false, path: d.path || '', next: d.next_step || '' })
         setStatus('idle')
       })
-      .catch(() => setStatus('idle'))
+      .catch(() => {
+        setLoggedIn(null)
+        setAuthDetail('Sem resposta do Órbita ao verificar.')
+        setAuthInfo({ checked: true, found: true, path: '', next: '' })
+        setStatus('idle')
+      })
   }, [])
 
   useEffect(() => { checkAuth() }, [checkAuth])
@@ -140,9 +148,9 @@ export default function ClaudeLoginPanel() {
 
   // ── render ─────────────────────────────────────────────────────────────
   return (
-    <div style={{
+    <div id="settings-claude-auth" style={{
       background: 'var(--surface2)', borderRadius: 12,
-      padding: 16, marginBottom: 20,
+      padding: 16, marginBottom: 20, scrollMarginTop: 8,
     }}>
       {/* cabeçalho */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
@@ -163,10 +171,28 @@ export default function ClaudeLoginPanel() {
         {loggedIn === null && status === 'checking' && (
           <span style={{ marginLeft: 'auto', color: 'var(--muted)', fontSize: 12 }}>verificando…</span>
         )}
+        {loggedIn === null && status !== 'checking' && authInfo.checked && (
+          <span style={{ marginLeft: 'auto', background: '#78350f', color: '#fde68a',
+            borderRadius: 6, padding: '2px 10px', fontSize: 12, fontWeight: 600 }}>
+            {authInfo.found ? '❓ Não foi possível verificar' : '⚠️ Claude Code não encontrado'}
+          </span>
+        )}
       </div>
 
       {authDetail && loggedIn && (
         <div style={{ color: 'var(--muted)', fontSize: 12, marginBottom: 12 }}>{authDetail}</div>
+      )}
+      {loggedIn === null && authInfo.checked && status !== 'checking' && (
+        <div style={{ color: '#fde68a', fontSize: 13, marginBottom: 12 }}>
+          {authDetail}{authInfo.next ? ` ${authInfo.next}` : ''}
+          {authInfo.found && ' Isso não quer dizer que você está deslogado — toque em “Verificar status” para tentar de novo.'}
+        </div>
+      )}
+      {loggedIn === false && (
+        <div style={{ color: '#fca5a5', fontSize: 13, marginBottom: 12 }}>
+          O Claude Code{authInfo.path ? <> (<code>{authInfo.path}</code>)</> : ''} informou que você não está logado.
+          Use “Fazer login” abaixo.
+        </div>
       )}
 
       {/* sucesso */}
@@ -196,7 +222,7 @@ export default function ClaudeLoginPanel() {
           </button>
           <button onClick={() => { setMode('oauth'); handleOAuthStart() }}
             style={btnStyle('#4f46e5')}>
-            🌐 Login com conta Anthropic (OAuth)
+            🌐 Fazer login com a conta Anthropic
           </button>
         </div>
       )}

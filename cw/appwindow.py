@@ -396,6 +396,25 @@ class AppController:
         except Exception:
             log.exception("janela: falha ao abrir o pareamento no navegador")
 
+    def open_updates(self) -> None:
+        """Bandeja > nova versao: traz o Orbita ja na secao Atualizacoes (#updates)."""
+        if self.mode == MODE_WINDOW and self._window is not None:
+            win = self._window
+
+            def _do():
+                try:
+                    win.show()
+                    win.restore()
+                    win.evaluate_js("location.hash = '#updates'")
+                except Exception:
+                    log.exception("janela: falha ao abrir Atualizacoes")
+            threading.Thread(target=_do, name="orbita-updates", daemon=True).start()
+            return
+        try:
+            webbrowser.open(self.url.split("#")[0] + "#updates")
+        except Exception:
+            log.exception("janela: falha ao abrir Atualizacoes no navegador")
+
     def show(self) -> None:
         """"Abrir Orbita" (bandeja, ou segunda instancia): traz a janela de
         volta; se nao existe (fechada/fallback), abre uma."""
@@ -590,6 +609,11 @@ def run_app(url: str, here: str, data_dir: str, port: int, on_quit,
                        find_app_browser() if want_window else None)
     ctl.mode = mode
     log.info("janela: modo %s", mode)
+    try:
+        from cw import tray as _tray
+        _tray.set_updates_opener(ctl.open_updates)
+    except Exception:
+        log.exception("janela: nao ligou o atalho Atualizacoes da bandeja")
 
     if mode == MODE_WINDOW:
         try:

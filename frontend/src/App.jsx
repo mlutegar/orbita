@@ -95,6 +95,22 @@ function AppInner() {
     return () => window.removeEventListener('hashchange', openPair)
   }, [invoke])
 
+  // Bandeja > nova versao: a janela abre com #updates -> Configuracoes, ja na secao Atualizacoes.
+  useEffect(() => {
+    const openUpdates = () => {
+      if (location.hash !== '#updates') return
+      history.replaceState(null, '', location.pathname + location.search)
+      dispatch({ type: 'SET_SCREEN', screen: 'settings' })
+      setTimeout(() => {
+        const el = document.getElementById('settings-updates')
+        if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
+      }, 250)
+    }
+    openUpdates()
+    window.addEventListener('hashchange', openUpdates)
+    return () => window.removeEventListener('hashchange', openUpdates)
+  }, [dispatch])
+
   // Aplica tamanho de fonte salvo nas Settings ao carregar
   useEffect(() => {
     try {

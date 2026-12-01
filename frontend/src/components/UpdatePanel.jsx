@@ -1,23 +1,30 @@
 import React from 'react'
-import useUpdate from '../hooks/useUpdate'
+import useUpdate, { stageText } from '../hooks/useUpdate'
 
 function when(ts) {
   if (!ts) return 'nunca'
   try { return new Date(ts * 1000).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) } catch { return '—' }
 }
 
-/** Settings → "Atualizações": versão atual, buscar, automático e canal. */
+const KIND_STYLE = {
+  latest: { color: '#4ade80', icon: '✅' },
+  available: { color: '#60a5fa', icon: '🆕' },
+  error: { color: '#f87171', icon: '⚠️' },
+}
+
+/** Configurações → "Atualizações": versão atual, buscar (sempre responde), instalar, automático e canal. */
 export default function UpdatePanel() {
-  const { st, busy, check, install, setSettings } = useUpdate()
+  const { st, busy, offline, check, install, ack, setSettings } = useUpdate()
   if (!st) return null
 
-  const card = { background: 'var(--card)', padding: '16px', borderRadius: '12px' }
-  const working = st.state === 'downloading' || st.state === 'installing'
+  const card = { background: 'var(--card)', padding: '16px', borderRadius: '12px', scrollMarginTop: 8 }
+  const working = ['downloading', 'verifying', 'preparing', 'closing'].includes(st.state)
   const av = st.available
+  const cr = st.check_result
 
   if (!st.supported || st.local === false) {
     return (
-      <div style={card}>
+      <div id="settings-updates" style={card}>
         <h3 style={{ margin: '0 0 6px 0' }}>Atualizações</h3>
         <div style={{ fontSize: 13 }}>Versão <b>{st.version}</b></div>
         <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>{st.hint || 'A atualização é feita no computador onde o Órbita está instalado.'}</div>
@@ -25,8 +32,9 @@ export default function UpdatePanel() {
     )
   }
 
+  const ks = cr && KIND_STYLE[cr.kind]
   return (
-    <div style={card}>
+    <div id="settings-updates" style={card}>
       <h3 style={{ margin: '0 0 6px 0' }}>Atualizações</h3>
       <div style={{ fontSize: 13 }}>Versão atual: <b>{st.version}</b></div>
       <div style={{ fontSize: 12, color: 'var(--muted)', margin: '2px 0 10px' }}>
@@ -35,22 +43,31 @@ export default function UpdatePanel() {
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
         <button className="confirm-btn" disabled={busy || working || st.state === 'checking'} onClick={check}>
-          {st.state === 'checking' ? 'Buscando…' : 'Buscar atualizações'}
+          {st.state === 'checking' || (busy && !working) ? 'Buscando…' : 'Buscar atualizações'}
         </button>
         {av && !working && (
-          <button className="confirm-btn" disabled={busy} onClick={install}>Atualizar para {av.version}</button>
+          <button className="confirm-btn" disabled={busy} onClick={install}>
+            {st.error ? 'Tentar de novo — ' : 'Atualizar para '}{av.version}
+          </button>
         )}
       </div>
 
-      {working && (
-        <div style={{ marginTop: 10, fontSize: 13 }}>
-          {st.state === 'downloading'
-            ? `Baixando… ${Math.round((st.progress || 0) * 100)}%`
-            : 'Instalando — o Órbita vai fechar e reabrir sozinho.'}
+      {/* resultado da busca: sempre aparece (versão atual, nova versão ou o erro) */}
+      {ks && !working && st.state !== 'checking' && (
+        <div role="status" style={{ marginTop: 10, fontSize: 13, fontWeight: 600, color: ks.color }}>
+          {ks.icon} {cr.message}
         </div>
       )}
-      {!working && !av && !st.error && st.last_check > 0 && (
-        <div style={{ marginTop: 10, fontSize: 13, color: 'var(--muted)' }}>Você está na versão mais recente.</div>
+
+      {working && (
+        <div style={{ marginTop: 10, fontSize: 13 }}>
+          <b>{stageText(st, offline)}</b>
+          {st.state === 'downloading' && (
+            <div style={{ height: 6, borderRadius: 3, background: 'var(--border, #333)', marginTop: 6, overflow: 'hidden' }}>
+              <div style={{ width: `${Math.round((st.progress || 0) * 100)}%`, height: '100%', background: '#3b82f6' }} />
+            </div>
+          )}
+        </div>
       )}
       {av && (
         <div style={{ marginTop: 10, fontSize: 13 }}>
@@ -58,15 +75,20 @@ export default function UpdatePanel() {
           {av.notes && <div style={{ whiteSpace: 'pre-wrap', fontSize: 12, color: 'var(--muted)', marginTop: 4, maxHeight: 160, overflow: 'auto' }}>{av.notes}</div>}
         </div>
       )}
-      {st.error && (
+      {st.error && !working && !(cr && cr.kind === 'error') && (
         <div style={{ marginTop: 10, fontSize: 13, color: '#f87171' }}>
           {st.error}
           {st.manual_url && <> <a href={st.manual_url} target="_blank" rel="noreferrer" style={{ color: 'inherit', textDecoration: 'underline' }}>Baixar manualmente</a></>}
         </div>
       )}
       {st.last_result && st.last_result.ok && (
-        <div style={{ marginTop: 10, fontSize: 13, color: '#4ade80' }}>Atualizado para {st.last_result.version}.</div>
+        <div style={{ marginTop: 10, fontSize: 13, color: '#4ade80' }}>
+          Atualizado para {st.last_result.version}. <button className="confirm-btn" disabled={busy} onClick={ack} style={{ marginLeft: 6 }}>OK</button>
+        </div>
       )}
+      <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 10 }}>
+        Registro detalhado: <code>%APPDATA%\Orbita\updater.log</code>
+      </div>
 
       <div style={{ marginTop: 14, display: 'flex', flexDirection: 'column', gap: 10 }}>
         <label style={{ fontSize: 14 }}>

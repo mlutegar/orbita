@@ -48,6 +48,9 @@ MANIFEST_MAX_BYTES = 256 * 1024
 CHECK_INTERVAL = 24 * 3600          # "no maximo 1 vez por dia"
 SETTINGS_FILE = "orbita_update.json"
 UPDATES_DIR = "updates"
+READY_NAME = "helper.ready"
+ABORT_NAME = "helper.abort"
+LOG_NAME = "updater.log"
 GIT_HINT = "Atualize pelo git (git pull) e reinicie o Órbita."
 
 _URL_RE = re.compile(
@@ -246,24 +249,78 @@ def pick_release(releases: list, channel: str):
 
 # ── scripts auxiliares (fecham o app, instalam, reabrem) ─────────────────────
 
-WIN_SCRIPT = r"""param([int]$OldPid, [string]$Installer, [string]$Exe, [string]$Result, [string]$Version)
+WIN_SCRIPT = r"""param([int]$OldPid, [string]$Installer, [string]$Exe, [string]$Result, [string]$Version,
+      [string]$Log, [string]$Ready, [string]$Abort, [string]$InstLog)
 $ErrorActionPreference = 'Continue'
-try { Wait-Process -Id $OldPid -Timeout 60 -ErrorAction SilentlyContinue } catch {}
-$code = -1
+$utf8 = New-Object System.Text.UTF8Encoding($false)
+function Write-Log([string]$m) {
+  try {
+    $line = (Get-Date -Format 'yyyy-MM-dd HH:mm:ss,fff') + ' INFO helper: ' + $m + "`r`n"
+    $fs = New-Object System.IO.FileStream($Log, [System.IO.FileMode]::Append, [System.IO.FileAccess]::Write, [System.IO.FileShare]::ReadWrite)
+    $b = $utf8.GetBytes($line); $fs.Write($b, 0, $b.Length); $fs.Close()
+  } catch {}
+}
+function Write-Result([bool]$ok, [int]$code, [string]$err) {
+  $ts = [int][double]::Parse((Get-Date -UFormat %s))
+  $o = @{ version = $Version; ok = $ok; exit_code = $code; error = $err; ts = $ts }
+  try { [System.IO.File]::WriteAllText($Result, ($o | ConvertTo-Json -Compress), $utf8) } catch { Write-Log ('nao gravou o resultado: ' + $_) }
+}
+function Open-App {
+  try { Start-Process -FilePath $Exe -WorkingDirectory (Split-Path -Parent $Exe); Write-Log 'Orbita reaberto' }
+  catch { Write-Log ('nao conseguiu reabrir: ' + $_) }
+}
+Write-Log ('auxiliar iniciado; esperando o PID ' + $OldPid + ' sair')
+try { [System.IO.File]::WriteAllText($Ready, 'ok', $utf8) } catch {}
 try {
-  $p = Start-Process -FilePath $Installer -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NORESTARTAPPLICATIONS' -PassThru -Wait
-  $code = $p.ExitCode
-} catch { $code = -2 }
-$ts = [int][double]::Parse((Get-Date -UFormat %s))
-$json = '{"version":"' + $Version + '","ok":' + ($(if ($code -eq 0) {'true'} else {'false'})) + ',"exit_code":' + $code + ',"ts":' + $ts + '}'
-[System.IO.File]::WriteAllText($Result, $json, (New-Object System.Text.UTF8Encoding($false)))
-Remove-Item -LiteralPath $Installer -ErrorAction SilentlyContinue
-Start-Process -FilePath $Exe
+  if (Get-Process -Id $OldPid -ErrorAction SilentlyContinue) { Wait-Process -Id $OldPid -Timeout 40 -ErrorAction SilentlyContinue }
+  if (Get-Process -Id $OldPid -ErrorAction SilentlyContinue) {
+    Write-Log 'o Orbita nao fechou em 40s; encerrando o processo'
+    Stop-Process -Id $OldPid -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Seconds 2
+  }
+  $dir = Split-Path -Parent $Exe
+  Get-Process -ErrorAction SilentlyContinue | Where-Object { $_.Path -and $_.Path.StartsWith($dir, [System.StringComparison]::OrdinalIgnoreCase) } | ForEach-Object {
+    Write-Log ('encerrando resto do app: ' + $_.Id + ' ' + $_.ProcessName); Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue }
+} catch { Write-Log ('erro ao esperar o app fechar: ' + $_) }
+if (Test-Path -LiteralPath $Abort) {
+  Write-Log 'cancelado pelo app (abort); nada foi instalado'
+  Write-Result $false -4 'atualizacao cancelada: o Orbita nao fechou a tempo'
+  Open-App
+  exit 0
+}
+$code = -1; $err = ''
+try {
+  Write-Log ('rodando o instalador ' + $Installer)
+  $p = Start-Process -FilePath $Installer -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/NORESTART','/NORESTARTAPPLICATIONS',('/LOG="' + $InstLog + '"') -PassThru
+  $null = $p.Handle
+  if ($p.WaitForExit(240000)) { $code = $p.ExitCode } else {
+    $code = -3; $err = 'o instalador passou de 240s e foi encerrado'
+    try { Stop-Process -Id $p.Id -Force } catch {}
+  }
+} catch { $code = -2; $err = 'nao foi possivel iniciar o instalador: ' + $_ }
+Write-Log ('instalador terminou com codigo ' + $code)
+if ($code -eq 0) {
+  Write-Result $true 0 ''
+  Remove-Item -LiteralPath $Installer -ErrorAction SilentlyContinue
+} else {
+  if (-not $err) { $err = 'o instalador terminou com o codigo ' + $code }
+  Write-Result $false $code $err
+  Write-Log ('FALHA: ' + $err + '; reabrindo a versao anterior')
+}
+Open-App
 """
 
 MAC_SCRIPT = r"""#!/bin/bash
-OLD_PID="$1"; DMG="$2"; APP="$3"; RESULT="$4"; VERSION="$5"
+OLD_PID="$1"; DMG="$2"; APP="$3"; RESULT="$4"; VERSION="$5"; LOG="$6"; READY="$7"; ABORT="$8"
+log() { printf '%s INFO helper: %s\n' "$(date '+%Y-%m-%d %H:%M:%S,000')" "$1" >> "$LOG"; }
+log "auxiliar iniciado; esperando o PID $OLD_PID sair"
+echo ok > "$READY"
 for i in $(seq 1 60); do kill -0 "$OLD_PID" 2>/dev/null || break; sleep 1; done
+if [ -e "$ABORT" ]; then
+  log "cancelado pelo app (abort); nada foi instalado"
+  printf '{"version":"%s","ok":false,"error":"atualizacao cancelada: o Orbita nao fechou a tempo","ts":%s}\n' "$VERSION" "$(date +%s)" > "$RESULT"
+  open "$APP"; exit 0
+fi
 MNT="$(mktemp -d /tmp/orbita-upd.XXXXXX)"
 ok=false
 if hdiutil attach "$DMG" -nobrowse -readonly -noverify -mountpoint "$MNT" >/dev/null 2>&1; then
@@ -278,7 +335,9 @@ if hdiutil attach "$DMG" -nobrowse -readonly -noverify -mountpoint "$MNT" >/dev/
   hdiutil detach "$MNT" -quiet || hdiutil detach "$MNT" -force -quiet
 fi
 rmdir "$MNT" 2>/dev/null
-printf '{"version":"%s","ok":%s,"ts":%s}\n' "$VERSION" "$ok" "$(date +%s)" > "$RESULT"
+log "troca do app: ok=$ok"
+if [ "$ok" = true ]; then ERR=""; else ERR="nao foi possivel trocar o Orbita.app"; fi
+printf '{"version":"%s","ok":%s,"error":"%s","ts":%s}\n' "$VERSION" "$ok" "$ERR" "$(date +%s)" > "$RESULT"
 rm -f "$DMG"
 open "$APP"
 """
@@ -309,22 +368,38 @@ def mac_app_bundle(executable: str):
 
 
 def build_helper_command(plat: str, workdir: str, installer: str, executable: str,
-                         pid: int, result_path: str, version: str) -> tuple:
+                         pid: int, result_path: str, version: str, log_path: str = "",
+                         ready_path: str = "", abort_path: str = "", installer_log: str = "") -> tuple:
     """(argv, caminho_do_script, texto_do_script) do auxiliar da plataforma."""
+    log_path = log_path or os.path.join(os.path.dirname(workdir), LOG_NAME)
+    ready_path = ready_path or os.path.join(workdir, READY_NAME)
+    abort_path = abort_path or os.path.join(workdir, ABORT_NAME)
+    installer_log = installer_log or os.path.join(workdir, "installer.log")
     if plat == "windows":
         script = os.path.join(workdir, "apply_update.ps1")
         argv = ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden",
                 "-File", script, "-OldPid", str(pid), "-Installer", installer,
-                "-Exe", executable, "-Result", result_path, "-Version", version]
+                "-Exe", executable, "-Result", result_path, "-Version", version,
+                "-Log", log_path, "-Ready", ready_path, "-Abort", abort_path, "-InstLog", installer_log]
         return argv, script, WIN_SCRIPT
     if plat == "macos":
         app = mac_app_bundle(executable)
         if not app:
             raise UpdateError("não foi possível localizar o Orbita.app instalado")
         script = os.path.join(workdir, "apply_update.sh")
-        argv = ["/bin/bash", script, str(pid), installer, app, result_path, version]
+        argv = ["/bin/bash", script, str(pid), installer, app, result_path, version,
+                log_path, ready_path, abort_path]
         return argv, script, MAC_SCRIPT
     raise UpdateError("atualização automática indisponível nesta plataforma")
+
+
+def helper_creationflags() -> int:
+    """Flags do Popen do auxiliar no Windows.
+
+    NAO usar DETACHED_PROCESS: com ele o powershell.exe sai com codigo 0 sem executar o
+    -File (causa do "travado em 97%" da rc2: o app fechava e nada instalava). NEW_PROCESS_GROUP
+    + NO_WINDOW basta para sobreviver ao fim do app e nao abrir janela."""
+    return 0x00000200 | 0x08000000      # CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
 
 
 # ── gerenciador ──────────────────────────────────────────────────────────────
@@ -333,10 +408,64 @@ def updater_supported(frozen: bool, plat: str, server: bool) -> bool:
     return bool(frozen) and not server and plat in ("windows", "macos")
 
 
+# Etapas visiveis da instalacao: estado -> texto para a interface. Cada uma tem timeout.
+STAGE_LABELS = {
+    "downloading": "Baixando",
+    "verifying": "Verificando",
+    "preparing": "Preparando instalação",
+    "closing": "Fechando o Órbita",
+}
+STAGE_TIMEOUTS = {"downloading": 900.0, "verifying": 120.0, "preparing": 20.0, "closing": 25.0}
+BUSY_STATES = ("checking",) + tuple(STAGE_LABELS)
+LOG_MAX_BYTES = 1024 * 1024
+
+
+def attach_file_log(data_dir: str) -> None:
+    """Liga o %APPDATA%\\Orbita\\updater.log ao logger do atualizador (idempotente).
+    O auxiliar (PowerShell/bash) acrescenta linhas no mesmo arquivo."""
+    path = os.path.join(data_dir, LOG_NAME)
+    for h in log.handlers:
+        if getattr(h, "_orbita_updater_log", None) == path:
+            return
+    try:
+        os.makedirs(data_dir, exist_ok=True)
+        if os.path.getsize(path) > LOG_MAX_BYTES:
+            os.replace(path, path + ".1")
+    except OSError:
+        pass
+    try:
+        h = logging.FileHandler(path, encoding="utf-8", delay=True)
+        h._orbita_updater_log = path
+        h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
+        log.addHandler(h)
+        log.setLevel(logging.INFO)
+    except OSError:
+        pass
+
+
+def friendly_error(e: Exception, stage_label: str = "") -> str:
+    """Motivo legivel para o usuario (a excecao completa vai para o updater.log)."""
+    if isinstance(e, UpdateError):
+        return str(e)
+    if isinstance(e, urllib.error.HTTPError):
+        return f"o GitHub respondeu {e.code} ao baixar"
+    if isinstance(e, (urllib.error.URLError, TimeoutError)) or "timed out" in str(e):
+        return "a conexão caiu durante o download"
+    if isinstance(e, PermissionError):
+        return "sem permissão para gravar o arquivo temporário (antivírus ou pasta protegida?)"
+    if isinstance(e, OSError):
+        return f"não foi possível gravar/ler o arquivo temporário ({e.strerror or type(e).__name__})"
+    return f"falha inesperada na etapa “{stage_label or 'atualização'}” ({type(e).__name__})"
+
+
 class Updater:
     def __init__(self, data_dir: str, current: str = __version__, supported: bool = False,
                  plat: str = None, arch: str = None, http=None,
                  public_key_hex: str = UPDATE_PUBLIC_KEY_HEX, executable: str = None):
+        attach_file_log(data_dir)
+        self.timeouts = dict(STAGE_TIMEOUTS)    # por etapa; os testes encurtam
+        self._cancel = threading.Event()
+        self.check_result = None         # {kind: latest|available|error, message, version, ts}
         self.data_dir = data_dir
         self.current = current
         self.supported = supported
@@ -397,12 +526,25 @@ class Updater:
         except (OSError, ValueError):
             return
         if isinstance(r, dict):
-            self.last_result = {"version": str(r.get("version") or ""), "ok": bool(r.get("ok"))}
+            detail = str(r.get("error") or "").strip()[:300]
+            self.last_result = {"version": str(r.get("version") or ""), "ok": bool(r.get("ok")),
+                                "error": detail}
+            log.info("updater: resultado da atualizacao anterior: %s", r)
             if r.get("ok"):
                 self._settings["dismissed"] = ""
             else:
                 self.manual_url = f"https://github.com/{REPO}/releases"
-                self.error = "A atualização anterior não foi concluída; o Órbita atual continua funcionando."
+                self.error = ("A atualização para " + (self.last_result["version"] or "a nova versão")
+                              + " não foi concluída; o Órbita anterior foi reaberto."
+                              + (f" Motivo: {detail}." if detail else ""))
+
+    def ack_result(self) -> None:
+        """Usuario viu o aviso de falha/sucesso da atualizacao anterior."""
+        with self._lock:
+            self.last_result = None
+            if self.state == "idle":
+                self.error = ""
+                self.manual_url = ""
 
     def settings(self) -> dict:
         return {"auto": self._settings["auto"], "channel": self._settings["channel"]}
@@ -439,6 +581,8 @@ class Updater:
                 "manual_url": self.manual_url,
                 "last_check": self._settings["last_check"],
                 "last_result": self.last_result,
+                "check_result": self.check_result,
+                "stage": STAGE_LABELS.get(self.state, ""),
                 "available": ({k: av[k] for k in ("version", "channel", "date", "notes")}
                               if av else None),
                 "dismissed": bool(av and self._settings["dismissed"] == av["version"]),
@@ -477,7 +621,7 @@ class Updater:
     def check(self, manual: bool = False) -> dict:
         """Consulta o GitHub. Nunca levanta: o resultado fica em status()."""
         with self._lock:
-            if not self.supported or self.state in ("checking", "downloading", "installing"):
+            if not self.supported or self.state in BUSY_STATES:
                 return self.status()
             self.state = "checking"
             self.error = ""
@@ -504,21 +648,27 @@ class Updater:
             self._settings["last_check"] = time.time()
             if err:
                 self.error = err
+                self.check_result = {"kind": "error", "version": "", "ts": time.time(),
+                                     "message": f"Não foi possível buscar atualizações: {err}."}
             else:
                 self.available = found
                 if found:
                     self.manual_url = f"https://github.com/{REPO}/releases/tag/{found['tag']}"
+                    self.check_result = {"kind": "available", "version": found["version"], "ts": time.time(),
+                                         "message": f"Nova versão {found['version']} disponível."}
+                else:
+                    self.check_result = {"kind": "latest", "version": self.current, "ts": time.time(),
+                                         "message": f"Você está na versão mais recente ({self.current})."}
             self._save()
             st = self.status()
-        if found and not err and self._settings["dismissed"] != found["version"]:
+            cr = dict(self.check_result)
+        log.info("updater: busca (%s) -> %s: %s", "manual" if manual else "auto", cr["kind"], cr["message"])
+        if found and not err and (manual or self._settings["dismissed"] != found["version"]):
+            first = (found["notes"].strip().splitlines() or [""])[0][:160]
             self._notify(f"Órbita {found['version']} disponível",
-                         (found["notes"].strip().splitlines() or ["Nova versão disponível."])[0][:200]
-                         + "\nAbra o Órbita para atualizar.")
-        elif manual and not err:
-            self._notify("Órbita", "Você já está na versão mais recente." if not found
-                         else f"Versão {found['version']} disponível.")
-        elif manual and err:
-            self._notify("Órbita", f"Não foi possível buscar atualizações: {err}")
+                         (first + "\n" if first else "") + "Abra o Órbita para atualizar.")
+        elif manual:
+            self._notify("Órbita", cr["message"])
         return st
 
     def due(self, now: float = None) -> bool:
@@ -538,67 +688,168 @@ class Updater:
         threading.Thread(target=_run, name="orbita-update-check", daemon=True).start()
 
     # -- instalacao --
+    def _set_state(self, state: str, progress: float = None) -> None:
+        with self._lock:
+            self.state = state
+            if progress is not None:
+                self.progress = progress
+        log.info("updater: etapa -> %s", STAGE_LABELS.get(state, state))
+
     def install(self, quit_cb) -> None:
         """Baixa, confere e entrega ao script auxiliar (em thread). Erro -> state=error
         com motivo e link manual; o app atual segue funcionando."""
         with self._lock:
             if not self.supported:
                 raise UpdateError(GIT_HINT)
-            if self.state in ("checking", "downloading", "installing"):
+            if self.state in BUSY_STATES:
                 raise UpdateError("já há uma atualização em andamento")
             if not self.available:
                 raise UpdateError("nenhuma atualização disponível")
             self.state, self.progress, self.error = "downloading", 0.0, ""
+            self.last_result = None
+            self._cancel.clear()
             target = dict(self.available)
+        log.info("updater: instalacao pedida: %s -> %s (%s/%s, exe=%s)", self.current,
+                 target["version"], self.plat, self.arch, self.executable)
         threading.Thread(target=self._run_install, args=(target, quit_cb),
                          name="orbita-update-install", daemon=True).start()
 
+    def _run_stage(self, state: str, fn, grace: float = 0.0):
+        """Roda `fn` numa thread com o timeout da etapa; estouro -> UpdateError com o motivo.
+        `grace`: folga extra para `fn` ter a chance de falhar sozinha com a mensagem mais precisa."""
+        label = STAGE_LABELS[state]
+        limit = float(self.timeouts.get(state, 60.0))
+        t0 = time.time()
+        box = {}
+
+        def _w():
+            try:
+                box["v"] = fn()
+            except BaseException as e:           # noqa: BLE001 - repassado ao chamador
+                box["e"] = e
+        th = threading.Thread(target=_w, name=f"orbita-update-{state}", daemon=True)
+        th.start()
+        th.join(limit + grace)
+        if th.is_alive():
+            self._cancel.set()
+            log.error("updater: etapa %s estourou o tempo (%.0fs)", label, limit)
+            raise UpdateError(f"A etapa “{label}” demorou mais de {int(limit)}s e foi interrompida")
+        if "e" in box:
+            log.error("updater: etapa %s falhou apos %.1fs: %r", label, time.time() - t0, box["e"],
+                      exc_info=box["e"] if not isinstance(box["e"], UpdateError) else None)
+            raise box["e"]
+        log.info("updater: etapa %s ok (%.1fs)", label, time.time() - t0)
+        return box.get("v")
+
+    def _wait_helper_ready(self, ready: str, proc) -> None:
+        """O auxiliar prova que esta vivo gravando o arquivo `ready`; sem isso NAO fechamos o
+        app (era o 97% da rc2: o auxiliar nunca rodava e o app fechava mesmo assim)."""
+        limit = float(self.timeouts["preparing"])
+        t0 = time.time()
+        while time.time() - t0 < limit:
+            if os.path.exists(ready):
+                return
+            rc = proc.poll() if hasattr(proc, "poll") else None
+            if rc is not None:
+                raise UpdateError(f"o auxiliar de instalação encerrou na hora (código {rc}); nada foi instalado")
+            time.sleep(0.1)
+        raise UpdateError(f"o auxiliar de instalação não iniciou em {int(limit)}s; nada foi instalado")
+
     def _run_install(self, target: dict, quit_cb) -> None:
         f = target["file"]
+        stage = "downloading"
+        part = proc = None
+        workdir = os.path.join(self.data_dir, UPDATES_DIR)
+        ready = os.path.join(workdir, READY_NAME)
+        abort = os.path.join(workdir, ABORT_NAME)
         try:
-            workdir = os.path.join(self.data_dir, UPDATES_DIR)
             os.makedirs(workdir, exist_ok=True)
             dest = os.path.join(workdir, f["name"])
             part = dest + ".part"
-            for p in (part, dest):
+            for p in (part, dest, ready, abort):
                 if os.path.exists(p):
                     os.remove(p)
 
+            # 1. baixar (progresso real contra o tamanho do manifesto)
             def _prog(got, total):
+                if self._cancel.is_set():
+                    raise UpdateError("download cancelado")
                 self.progress = got / total if total else 0.0
-            self.http.download(f["url"], part, f["size"], _prog)
-            verify_download(part, f["size"], f["sha256"])
+            log.info("updater: baixando %s (%d bytes) de %s", f["name"], f["size"], f["url"])
+            self._run_stage("downloading", lambda: self.http.download(f["url"], part, f["size"], _prog))
+
+            # 2. verificar tamanho + SHA256
+            stage = "verifying"
+            self._set_state("verifying", 1.0)
+            self._run_stage("verifying", lambda: verify_download(part, f["size"], f["sha256"]))
             os.replace(part, dest)
-            with self._lock:
-                self.state, self.progress = "installing", 1.0
+
+            # 3. preparar: grava o script, lanca o auxiliar e espera ele confirmar que vive
+            stage = "preparing"
+            self._set_state("preparing")
             result = self._path("orbita_update_result.json")
             argv, script, text = build_helper_command(
-                self.plat, workdir, dest, self.executable, os.getpid(), result, target["version"])
-            with open(script, "w", encoding="utf-8", newline="\n") as fh:
-                fh.write(text)
-            kw = {"env": clean_env(), "stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
-                  "stderr": subprocess.DEVNULL, "cwd": workdir}
-            if self.plat == "windows":
-                kw["creationflags"] = 0x00000008 | 0x00000200 | 0x08000000  # DETACHED|NEW_GROUP|NO_WINDOW
-            else:
-                kw["start_new_session"] = True
-            subprocess.Popen(argv, **kw)
-            log.info("updater: instalando %s (%s)", target["version"], f["name"])
+                self.plat, workdir, dest, self.executable, os.getpid(), result, target["version"],
+                os.path.join(self.data_dir, LOG_NAME), ready, abort, os.path.join(workdir, "installer.log"))
+
+            def _prepare():
+                with open(script, "w", encoding="utf-8", newline="\n") as fh:
+                    fh.write(text)
+                kw = {"env": clean_env(), "stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
+                      "stderr": subprocess.DEVNULL, "cwd": workdir}
+                if self.plat == "windows":
+                    kw["creationflags"] = helper_creationflags()
+                else:
+                    kw["start_new_session"] = True
+                log.info("updater: lancando o auxiliar: %s", " ".join(str(a) for a in argv))
+                proc = subprocess.Popen(argv, **kw)
+                self._helper = proc
+                self._wait_helper_ready(ready, proc)
+                return proc
+            proc = self._run_stage("preparing", _prepare, grace=3.0)
+            log.info("updater: auxiliar confirmou que esta rodando")
         except Exception as e:
-            msg = str(e) if isinstance(e, UpdateError) else "falha ao baixar ou preparar a atualização"
-            if not isinstance(e, UpdateError):
-                log.exception("updater: instalacao falhou")
-            with self._lock:
-                self.state, self.error = "error", msg
-                self.manual_url = f"https://github.com/{REPO}/releases/tag/{target['tag']}"
-            for p in (locals().get("part"),):
-                try:
-                    if p and os.path.exists(p):
-                        os.remove(p)
-                except OSError:
-                    pass
+            self._fail(target, stage, e, part, proc)
             return
-        quit_cb()
+
+        # 4. fechar o app (o auxiliar espera o PID sair e roda o instalador)
+        self._set_state("closing")
+        try:
+            quit_cb()
+        except Exception:
+            log.exception("updater: quit_cb falhou")
+        limit = float(self.timeouts["closing"])
+        time.sleep(limit)                       # normalmente o processo morre antes (os._exit)
+        log.error("updater: o Orbita nao fechou em %.0fs; cancelando a instalacao", limit)
+        try:
+            with open(abort, "w") as fh:
+                fh.write("abort")
+        except OSError:
+            pass
+        self._fail(target, "closing", UpdateError(
+            f"O Órbita não conseguiu fechar em {int(limit)}s; a instalação foi cancelada"), None, None)
+
+    def _fail(self, target: dict, stage: str, e: Exception, part, proc) -> None:
+        label = STAGE_LABELS.get(stage, stage)
+        msg = friendly_error(e, label)
+        if not isinstance(e, UpdateError):
+            log.error("updater: instalacao falhou na etapa %s", label, exc_info=e)
+        log.error("updater: ERRO na etapa %s: %s", label, msg)
+        proc = proc or getattr(self, '_helper', None)
+        if proc is not None:
+            try:
+                proc.kill()
+            except Exception:
+                pass
+        with self._lock:
+            self.state, self.error = "error", f"{label}: {msg}"
+            self.manual_url = f"https://github.com/{REPO}/releases/tag/{target['tag']}"
+        for p in (part,):
+            try:
+                if p and os.path.exists(p):
+                    os.remove(p)
+            except OSError:
+                pass
 
 
 _updater = None

@@ -87,14 +87,47 @@ def _updater():
         return None
 
 
+_updates_opener = None      # callable(): traz a janela ja na secao Atualizacoes (definido pelo appwindow)
+
+
+def set_updates_opener(fn) -> None:
+    global _updates_opener
+    _updates_opener = fn
+
+
+def _msgbox(title: str, text: str) -> None:
+    """Ultimo recurso quando a notificacao da bandeja falha: caixa de dialogo (Windows)."""
+    if sys.platform != "win32":
+        return
+    try:
+        import ctypes
+        ctypes.windll.user32.MessageBoxW(None, text, title, 0x40 | 0x40000)   # INFO | TOPMOST
+    except Exception:
+        log.exception("bandeja: MessageBox falhou")
+
+
 def _check_updates_async() -> None:
-    """Item "Buscar atualizacoes": consulta em thread; o resultado vira notificacao
-    (o proprio Updater avisa pelo notifier da bandeja)."""
+    """Item "Buscar atualizacoes": consulta em thread e SEMPRE responde (notificacao com o
+    resultado; se achou versao nova, abre a janela na secao Atualizacoes)."""
     import threading
     u = _updater()
-    if u is not None:
-        threading.Thread(target=lambda: u.check(manual=True), name="orbita-tray-check",
-                         daemon=True).start()
+    if u is None:
+        _msgbox("Órbita", "O atualizador não está disponível nesta execução.")
+        return
+
+    def _run():
+        try:
+            st = u.check(manual=True)
+        except Exception:
+            log.exception("bandeja: busca de atualizacoes falhou")
+            _msgbox("Órbita", "Não foi possível buscar atualizações. Veja o updater.log.")
+            return
+        if st.get("check_result", {}) and st["check_result"].get("kind") == "available" and _updates_opener:
+            try:
+                _updates_opener()
+            except Exception:
+                log.exception("bandeja: nao abriu a secao Atualizacoes")
+    threading.Thread(target=_run, name="orbita-tray-check", daemon=True).start()
 
 
 def _build_pystray_icon(url: str, here: str, on_quit, on_open=None,
@@ -130,7 +163,7 @@ def _build_pystray_icon(url: str, here: str, on_quit, on_open=None,
         pystray.MenuItem("Copiar link do celular",
                          lambda i, it: _copy_mobile_link(url, lambda t, m: icon.notify(m, t))),
         pystray.Menu.SEPARATOR,
-        pystray.MenuItem(_new_label, lambda i, it: on_open(),
+        pystray.MenuItem(_new_label, lambda i, it: (_updates_opener or on_open)(),
                          visible=lambda it: bool(_updater() and _updater().available)),
         pystray.MenuItem("Buscar atualizações", lambda i, it: _check_updates_async(),
                          visible=lambda it: _supported()),
@@ -142,7 +175,13 @@ def _build_pystray_icon(url: str, here: str, on_quit, on_open=None,
     icon = pystray.Icon("orbita", image, f"Órbita {__version__}", menu)
     u = _updater()
     if u is not None:
-        u.notifier = lambda title, text: icon.notify(text, title)
+        def _notify(title, text):
+            try:
+                icon.notify(text, title)
+            except Exception:
+                log.exception("bandeja: notificacao falhou; usando caixa de dialogo")
+                _msgbox(title, text)
+        u.notifier = _notify
     return icon
 
 

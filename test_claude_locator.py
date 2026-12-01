@@ -306,3 +306,67 @@ def test_diagnostico_quando_nao_acha_o_claude(srv, monkeypatch):
     monkeypatch.setattr(cw, "claude_cli_effective", lambda: None)
     d = client().get("/api/diagnostics").json()
     assert d["claude"]["path"] == "" and "NÃO ENCONTRADO" in d["report"]
+
+
+# ── P31: checagem unica de login (Diagnostico e painel "Autenticacao Anthropic") ─
+class _R:
+    def __init__(self, stdout="", stderr="", rc=0):
+        self.stdout, self.stderr, self.returncode = stdout, stderr, rc
+
+
+def test_auth_status_logado_e_nao_logado():
+    ok = L.auth_status("claude.exe", run=lambda *a, **k: _R('{"loggedIn": true, "authMethod": "claude.ai", "email": "x@y"}'))
+    assert ok == {"logged_in": True, "method": "claude.ai", "error": ""}          # sem e-mail no retorno
+    no = L.auth_status("claude.exe", run=lambda *a, **k: _R('{"loggedIn": false}', rc=1))
+    assert no["logged_in"] is False
+    # lixo antes do JSON (avisos do CLI) nao atrapalha
+    assert L.auth_status("c", run=lambda *a, **k: _R('aviso\n{"loggedIn": true}'))["logged_in"] is True
+
+
+def test_auth_status_timeout_ou_erro_nunca_vira_nao_autenticado():
+    import subprocess as sp
+    calls = []
+
+    def lento(*a, **k):
+        calls.append(1)
+        raise sp.TimeoutExpired("claude", 1)
+    r = L.auth_status("claude.exe", timeout=1, retries=1, run=lento)
+    assert r["logged_in"] is None and "não respondeu" in r["error"] and len(calls) == 2   # tentou de novo
+    assert L.auth_status("c", run=lambda *a, **k: _R("", "boom: algo", 2))["logged_in"] is None
+    assert L.auth_status("c", run=lambda *a, **k: (_ for _ in ()).throw(FileNotFoundError()))["logged_in"] is None
+    assert L.auth_status("")["logged_in"] is None
+
+
+def test_auth_status_segunda_tentativa_acerta():
+    import subprocess as sp
+    seq = [sp.TimeoutExpired("c", 1), _R('{"loggedIn": true, "authMethod": "claude.ai"}')]
+
+    def run(*a, **k):
+        v = seq.pop(0)
+        if isinstance(v, Exception):
+            raise v
+        return v
+    assert L.auth_status("c", retries=1, run=run)["logged_in"] is True
+
+
+def test_painel_de_login_usa_a_mesma_checagem_do_diagnostico(srv, monkeypatch):
+    client, _, _ = srv
+    monkeypatch.setattr(cw, "claude_cli_effective", lambda: {"path": r"C:\x\claude.exe", "source": "path"})
+    monkeypatch.setattr(L, "run_version", lambda p, timeout=0: {"ok": True, "version": "2.1.333"})
+    monkeypatch.setattr(cw, "tailscale_ip", lambda: "")
+    estados = [{"logged_in": True, "method": "claude.ai", "error": ""},
+               {"logged_in": None, "method": "", "error": "o claude auth status não respondeu em 25s"},
+               {"logged_in": False, "method": "", "error": ""}]
+    for est in estados:
+        monkeypatch.setattr(L, "auth_status", lambda path, *a, _e=est, **k: _e)
+        painel = client().get("/api/claude-login/check").json()
+        diag = client().get("/api/diagnostics").json()["claude"]
+        assert painel["logged_in"] == diag["logged_in"] == est["logged_in"]       # unificado
+    assert painel["found"] is True and painel["path"] == r"C:\x\claude.exe"
+
+
+def test_painel_de_login_sem_claude_code_instalado(srv, monkeypatch):
+    client, _, _ = srv
+    monkeypatch.setattr(cw, "claude_cli_effective", lambda: None)
+    d = client().get("/api/claude-login/check").json()
+    assert d["logged_in"] is None and d["found"] is False and "Instale" in d["next_step"]
