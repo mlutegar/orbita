@@ -25,6 +25,8 @@ import { api, apiFetch, T, formatCost } from '../../api'
 import { deriveModelHeader, modelNameFor as modelNameForUtil } from '../../utils/model'
 import MessageLog from '../chat/MessageLog'
 import PermissionPanel from '../chat/PermissionPanel'
+import BgTasksBar from '../chat/BgTasksBar'
+import ModelUnavailableCard from '../chat/ModelUnavailableCard'
 import QuickPromptsBar from '../chat/QuickPromptsBar'
 import StagedFileChip from '../chat/StagedFileChip'
 import InputBar from '../chat/InputBar'
@@ -468,6 +470,19 @@ export default function ChatScreen({ active }) {
       + `\n(toque para alternar provedor)`
     : ''
 
+  async function toggleAvoidBg() {
+    if (!activeKey) return
+    const next = !activeTab?.avoidBg
+    try {
+      const res = await api('/api/tab_avoid_bg', { key: activeKey, value: next }, { timeout: 30000, noRetry: true })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) throw new Error(data.error || 'Não foi possível alterar')
+      dispatch({ type: 'SET_FLASH', flash: { text: next ? '✓ O Claude vai rodar comandos em primeiro plano' : '✓ O Claude pode usar tarefas em segundo plano', kind: 'ok', duration: 3500 } })
+    } catch (e) {
+      dispatch({ type: 'SET_FLASH', flash: { text: `❌ ${e.message}`, kind: 'err', duration: 5000 } })
+    }
+  }
+
   function loadClaudeModels() {
     if (claudeModels || loadingModels) return
     setLoadingModels(true)
@@ -477,16 +492,17 @@ export default function ChatScreen({ active }) {
       .catch(() => setLoadingModels(false))
   }
 
-  async function pickClaudeModel(model) {
+  async function pickClaudeModel(model, opts = {}) {
     if (!activeKey || switchingTabModel) return
+    const resend = opts.resend ?? !!(activeTab?.modelUnavailable?.can_resend)
     const niceName = (claudeModelList.find(m => m.id === model)?.name) || model
     setSwitchingTabModel(true)
     try {
-      const res = await api('/api/tab_model', { model, key: activeKey }, { timeout: 30000, noRetry: true })
+      const res = await api('/api/tab_model', { model, key: activeKey, resend }, { timeout: 30000, noRetry: true })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || 'Não foi possível trocar o modelo')
       dispatch({ type: 'SET_TAB_MODEL', key: activeKey, model })
-      const extra = data.deferred ? ' — será usado a partir da próxima mensagem' : ''
+      const extra = data.deferred ? ' — será usado a partir da próxima mensagem' : (data.resent ? ' — última mensagem reenviada' : '')
       if (data.unknown) {
         dispatch({ type: 'SET_FLASH', flash: { text: `⚠ ${niceName} não está na lista da sua conta — se não houver acesso, a sessão usará outro modelo`, kind: 'warn', duration: 6000 } })
       } else {
@@ -993,11 +1009,12 @@ export default function ChatScreen({ active }) {
                     const inUse = m.id === currentModelId         // o que a sessão reporta
                     const isSelected = m.id === activeTab?.model   // escolha explícita do usuário
                     const isDefault = m.id === defaultModelId
+                    const unavailable = m.available === false
                     return (
                       <div key={m.id} style={{ display: 'flex', alignItems: 'stretch', gap: 4 }}>
                       <button
                         className={'menu-item' + (inUse ? ' menu-item--active' : '')}
-                        disabled={switchingTabModel}
+                        disabled={switchingTabModel || unavailable}
                         onClick={() => pickClaudeModel(m.id)}
                         style={{ alignItems: 'flex-start', flex: 1, minWidth: 0 }}
                         title={m.id}
@@ -1006,6 +1023,7 @@ export default function ChatScreen({ active }) {
                         <span style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
                           <span style={{ display: 'block', fontWeight: 600 }}>
                             {m.name}
+                            {unavailable && <span data-testid="unavailable-badge" style={{ fontSize: 10, color: '#f87171', marginLeft: 6, border: '1px solid #f87171', borderRadius: 6, padding: '0 5px' }}>Indisponível na sua conta</span>}
                             {isDefault && <span data-testid="default-badge" style={{ fontSize: 10, color: 'var(--blue)', marginLeft: 6, border: '1px solid var(--blue)', borderRadius: 6, padding: '0 5px' }}>padrão</span>}
                             {inUse && <span style={{ fontSize: 10, color: 'var(--blue)', marginLeft: 6 }}>em uso</span>}
                             {isSelected && !inUse && <span style={{ fontSize: 10, color: 'rgb(234 179 8)', marginLeft: 6 }}>selecionado</span>}
@@ -1018,7 +1036,7 @@ export default function ChatScreen({ active }) {
                         {inUse && <Check size={18} style={{ flexShrink: 0, color: 'var(--blue)' }} />}
                       </button>
 
-                      {!isDefault && (
+                      {!isDefault && !unavailable && (
                         <button
                           className="menu-item"
                           style={{ flex: '0 0 auto', fontSize: 11, color: 'var(--blue)', padding: '0 10px' }}
@@ -1078,6 +1096,17 @@ export default function ChatScreen({ active }) {
                       <Cpu {...IC} />
                       <span style={{ flex: 1, textAlign: 'left' }}>Modelo: {currentModelName || '—'}</span>
                       <ChevronRight size={18} style={{ color: 'var(--muted)' }} />
+                    </button>
+                  )}
+
+                  {tabProvider === 'claude' && (
+                    <button
+                      className="menu-item"
+                      data-testid="avoid-bg-toggle"
+                      onClick={() => toggleAvoidBg()}
+                    >
+                      <Check {...IC} style={{ opacity: activeTab?.avoidBg ? 1 : 0.2 }} />
+                      <span style={{ flex: 1, textAlign: 'left' }}>Evitar tarefas em segundo plano{activeTab?.avoidBg ? ': ligado' : ''}</span>
                     </button>
                   )}
 
@@ -1330,6 +1359,14 @@ export default function ChatScreen({ active }) {
         <MessageLog ref={logRef} />
       </div>
       <BrowserPanel />
+      <ModelUnavailableCard
+        ev={activeTab?.modelUnavailable}
+        busy={switchingTabModel}
+        onSwitchDefault={ev => pickClaudeModel(ev.default_model, { resend: !!ev.can_resend })}
+        onChoose={() => { setMoreOpen(true); setMoreView('model'); loadClaudeModels() }}
+        onDismiss={() => activeKey && dispatch({ type: 'DISMISS_MODEL_UNAVAILABLE', key: activeKey })}
+      />
+      <BgTasksBar />
       <PermissionPanel />
       <TestModePanel onSuccess={pipelineTestSuccess} onFailure={pipelineTestFailure} />
       {!focusMode && <SuggestionsPanel

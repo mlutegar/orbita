@@ -153,7 +153,7 @@ const initialState = {
   tabDrafts: {},   // key -> bool: aba tem rascunho não enviado
   tabServerDrafts: {},   // key -> string: rascunho sincronizado do servidor (entre dispositivos)
   backend: 'claude',
-  claudeModel: 'claude-sonnet-4-5',
+  claudeModel: 'claude-sonnet-5-5',
   codexModel: 'Codex',
   geminiModel: 'gemini-2.0-flash',
   pipelinePending: false,      // true quando usuário escolheu "Linha de Produção" antes de abrir projeto
@@ -710,7 +710,13 @@ function _reducer(state, action) {
     case 'SET_TAB_MODEL': {
       const tb = state.tabs[action.key]
       if (!tb) return state
-      return { ...state, tabs: { ...state.tabs, [action.key]: { ...tb, model: action.model } } }
+      return { ...state, tabs: { ...state.tabs, [action.key]: { ...tb, model: action.model, modelUnavailable: null } } }
+    }
+
+    case 'DISMISS_MODEL_UNAVAILABLE': {
+      const tb = state.tabs[action.key]
+      if (!tb) return state
+      return { ...state, tabs: { ...state.tabs, [action.key]: { ...tb, modelUnavailable: null } } }
     }
 
     case 'SET_PIPELINE_PENDING':
@@ -873,7 +879,31 @@ function _reducer(state, action) {
       if (m.type === 'tab_model_changed') {
         const tab = state.tabs[m.key]
         if (!tab) return state
-        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, model: m.model } } }
+        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, model: m.model, modelUnavailable: null } } }
+      }
+      if (m.type === 'model_unavailable') {
+        // P33: modelo aposentado/sem acesso — a aba mostra o aviso com os botões de troca
+        const tab = state.tabs[m.key]
+        if (!tab) return state
+        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, modelUnavailable: m } } }
+      }
+      if (m.type === 'bg_tasks') {
+        const tab = state.tabs[m.key]
+        if (!tab) return state
+        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, bgTasks: m.tasks || [], bgWaiting: m.waiting || null } } }
+      }
+      if (m.type === 'bg_task') {
+        const tab = state.tabs[m.key]
+        if (!tab || !m.task) return state
+        const list = tab.bgTasks || []
+        const has = list.some(t => t.id === m.task.id)
+        const bgTasks = has ? list.map(t => (t.id === m.task.id ? m.task : t)) : [...list, m.task]
+        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, bgTasks } } }
+      }
+      if (m.type === 'tab_avoid_bg') {
+        const tab = state.tabs[m.key]
+        if (!tab) return state
+        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, avoidBg: !!m.effective } } }
       }
       if (m.type === 'queue') {
         // Fila sincronizada entre dispositivos (BUG 2)
@@ -1053,7 +1083,7 @@ function _reducer(state, action) {
           const restoredAgents = Object.fromEntries(
             Object.entries(loadAgents).map(([id, a]) => [id, { label: a.label, status: a.status, items: [], tool_count: a.tool_count, file_count: a.file_count, error: a.error }])
           )
-          const updated = { ...existingTab, path: m.path || existingTab.path, name: m.name || existingTab.name, items: loadItems, busy: !!m.busy, weburl: m.weburl || null, ports: m.ports || existingTab.ports || [], planOn, backend: m.backend || existingTab.backend || state.backend || 'claude', model: m.model || existingTab.model, actualModel: m.claude_actual_model || existingTab.actualModel || null, actualModelConfirmed: m.claude_actual_confirmed !== undefined ? !!m.claude_actual_confirmed : (existingTab.actualModelConfirmed || false), sessionFiles: [], currentTool: null, projectQuickPrompts: m.project_quick_prompts || [], pipeline, firstMessage: m.first_message || existingTab.firstMessage || null, queue: Array.isArray(m.queue) ? m.queue : (existingTab.queue || []), firstUser: m.first_user || existingTab.firstUser || null, historyHasMore: m.history_has_more !== undefined ? !!m.history_has_more : (existingTab.historyHasMore || false), terms: { ...(existingTab.terms || {}), main: { lines: m.term || existingTab.terms?.main?.lines || [], running: m.term_running !== undefined ? !!m.term_running : !!(existingTab.terms?.main?.running) } }, termRunning: m.term_running !== undefined ? !!m.term_running : (existingTab.termRunning || false), agents: Object.keys(restoredAgents).length > 0 ? restoredAgents : (existingTab.agents || {}) }
+          const updated = { ...existingTab, path: m.path || existingTab.path, name: m.name || existingTab.name, items: loadItems, busy: !!m.busy, weburl: m.weburl || null, ports: m.ports || existingTab.ports || [], planOn, backend: m.backend || existingTab.backend || state.backend || 'claude', model: m.model || existingTab.model, actualModel: m.claude_actual_model || existingTab.actualModel || null, actualModelConfirmed: m.claude_actual_confirmed !== undefined ? !!m.claude_actual_confirmed : (existingTab.actualModelConfirmed || false), sessionFiles: [], currentTool: null, projectQuickPrompts: m.project_quick_prompts || [], pipeline, firstMessage: m.first_message || existingTab.firstMessage || null, queue: Array.isArray(m.queue) ? m.queue : (existingTab.queue || []), firstUser: m.first_user || existingTab.firstUser || null, avoidBg: m.avoid_bg !== undefined ? !!m.avoid_bg : !!existingTab.avoidBg, historyHasMore: m.history_has_more !== undefined ? !!m.history_has_more : (existingTab.historyHasMore || false), terms: { ...(existingTab.terms || {}), main: { lines: m.term || existingTab.terms?.main?.lines || [], running: m.term_running !== undefined ? !!m.term_running : !!(existingTab.terms?.main?.running) } }, termRunning: m.term_running !== undefined ? !!m.term_running : (existingTab.termRunning || false), agents: Object.keys(restoredAgents).length > 0 ? restoredAgents : (existingTab.agents || {}) }
           newTabs[key] = updated
           let activeKey = state.activeKey
           let screen = state.screen

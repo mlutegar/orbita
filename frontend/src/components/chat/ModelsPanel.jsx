@@ -53,7 +53,7 @@ export default function ModelsPanel() {
           style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid var(--card2)', background: 'var(--card2)', color: 'var(--fg)', fontSize: 14 }}
         >
           {claudeList.length === 0 && <option value={defaultModel}>{defaultModel}</option>}
-          {claudeList.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+          {claudeList.map(m => <option key={m.id} value={m.id} disabled={m.available === false && m.id !== defaultModel}>{m.name}{m.available === false ? ' — Indisponível na sua conta' : ''}</option>)}
         </select>
         <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 6 }}>
           Vale para toda aba nova (inclusive duplicada, a menos que você troque no modal). Abas já abertas mantêm o modelo que têm.
@@ -114,13 +114,16 @@ export default function ModelsPanel() {
                         {tab === 'claude' && m.id === defaultModel && (
                           <span style={{ fontSize: 10, color: 'var(--blue)', marginLeft: 6, border: '1px solid var(--blue)', borderRadius: 6, padding: '1px 5px' }}>padrão</span>
                         )}
+                        {tab === 'claude' && m.available === false && (
+                          <span data-testid="unavailable-badge" style={{ fontSize: 10, color: '#f87171', marginLeft: 6, border: '1px solid #f87171', borderRadius: 6, padding: '1px 5px' }}>Indisponível na sua conta</span>
+                        )}
                       </div>
                       <div style={{ fontSize: 11, color: '#6b7280', fontFamily: 'monospace', marginTop: 2 }}>{m.id}</div>
                       {m.description && (
                         <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>{m.description}</div>
                       )}
                     </div>
-                    {tab === 'claude' && m.id !== defaultModel && (
+                    {tab === 'claude' && m.id !== defaultModel && m.available !== false && (
                       <button
                         onClick={() => chooseDefault(m.id)}
                         title="Usar como modelo padrão das abas novas"

@@ -79,6 +79,22 @@ def _copy_mobile_link(url: str, notify=None) -> None:
     threading.Thread(target=_run, name="orbita-tray-copy", daemon=True).start()
 
 
+_TRAY_NOTIFIER = None   # callable(titulo, texto) definido pela bandeja ativa (P33)
+
+
+def notify(title: str, text: str) -> bool:
+    """Aviso na bandeja/barra de menu (ex.: tarefa em segundo plano terminou). False se não há bandeja."""
+    fn = _TRAY_NOTIFIER
+    if fn is None:
+        return False
+    try:
+        fn(title, text)
+        return True
+    except Exception:
+        log.exception("bandeja: notify falhou")
+        return False
+
+
 def _updater():
     try:
         from cw import updater
@@ -173,6 +189,8 @@ def _build_pystray_icon(url: str, here: str, on_quit, on_open=None,
         pystray.MenuItem("Sair", _quit),
     )
     icon = pystray.Icon("orbita", image, f"Órbita {__version__}", menu)
+    global _TRAY_NOTIFIER
+    _TRAY_NOTIFIER = lambda title, text: icon.notify(text, title)
     u = _updater()
     if u is not None:
         def _notify(title, text):
@@ -214,6 +232,8 @@ def _run_rumps(url: str, here: str, on_quit, on_open=None,
         def __init__(self):
             super().__init__("Órbita", icon=_icon_path(here) or None,
                              quit_button=None)
+            global _TRAY_NOTIFIER
+            _TRAY_NOTIFIER = lambda title, text: rumps.notification(title, None, text)
             u = _updater()
             items = ["Abrir Órbita", "Abrir no navegador", "Parear celular", "Copiar link do celular", None]
             if u is not None and u.supported:

@@ -72,6 +72,7 @@ const defaultCfg = {
   ntfy_server: '',
   notify_on_permission: false,
   notify_on_done: false,
+  avoid_bg_default: false,
   project_folders: '',
   scan_roots: '',
   quick_prompts: '',
@@ -272,6 +273,18 @@ export default function SettingsScreen({ active }) {
             />
             {' '}Notificar Resposta Concluída
           </label>
+          <label style={{ display: 'block', marginTop: 10, fontSize: 14 }}>
+            <input
+              type="checkbox"
+              data-testid="avoid-bg-default"
+              checked={!!cfg.avoid_bg_default}
+              onChange={e => set('avoid_bg_default', e.target.checked)}
+            />
+            {' '}Evitar tarefas em segundo plano
+          </label>
+          <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>
+            O Claude roda os comandos em primeiro plano e mostra a saída, a menos que você peça o contrário. Cada aba pode mudar isso no menu ⋯. Vale para abas abertas a partir de agora.
+          </div>
         </div>
 
         <div style={{ background: 'var(--card)', padding: '16px', borderRadius: '12px' }}>

@@ -15,7 +15,7 @@ Como usar:
 """
 
 BACKEND = "claude"
-CLAUDE_MODEL = "claude-sonnet-4-5"   # modelo padrão para o backend claude
+CLAUDE_MODEL = "claude-sonnet-5-5"   # fallback p/ abas antigas sem modelo gravado (o 4.5 foi aposentado em 30/11/2026)
 CODEX_MODEL = ""                     # vazio = modelo padrão da conta/Codex local
 GEMINI_API_KEY = ""
 GEMINI_MODEL = "gemini-2.0-flash"
@@ -223,6 +223,7 @@ NTFY_TOPIC = "mlute-claude-7q2x9k"
 NTFY_SERVER = "https://ntfy.sh"
 # O que notificar:
 NOTIFY_ON_PERMISSION = True   # quando o Claude pede pra rodar algo (APROVAR/NEGAR)
+AVOID_BG_DEFAULT = False      # P33: padrão de "Evitar tarefas em segundo plano" (Configurações)
 NOTIFY_ON_DONE = True         # quando o Claude termina de responder e te espera
 
 # ================ FIM DA CONFIG ================
@@ -288,6 +289,7 @@ import logging
 import secrets
 import tempfile
 import mimetypes
+import types
 import subprocess
 import threading
 import webbrowser
@@ -336,6 +338,8 @@ try:
 except Exception:
     HAS_ANTIGRAVITY = False
 
+import model_status as _mstatus
+import bg_tasks as _bg
 from claude_agent_sdk import (
     ClaudeSDKClient, ClaudeAgentOptions,
     AssistantMessage, TextBlock, ToolUseBlock, ToolResultBlock, ResultMessage,
@@ -864,7 +868,7 @@ TRANSCRIPT_ARCHIVE_DAYS = 30 # sessoes sem atividade ha N dias sao arquivadas (f
 
 def load_config():
     global BACKEND, AUTO_APROVAR, NTFY_TOPIC, NTFY_SERVER
-    global NOTIFY_ON_PERMISSION, NOTIFY_ON_DONE
+    global NOTIFY_ON_PERMISSION, NOTIFY_ON_DONE, AVOID_BG_DEFAULT
     global PROJECT_FOLDERS, SCAN_ROOTS, QUICK_PROMPTS, PROJECT_QUICK_PROMPTS
     global USER_SCAN_ROOTS, USER_PROJECT_FOLDERS, ROOTS_PROMPTED
     global GEMINI_API_KEY, GEMINI_MODEL, GEMINI_PRICES
@@ -882,6 +886,7 @@ def load_config():
         if "ntfy_server" in cfg: NTFY_SERVER = cfg["ntfy_server"]
         if "notify_on_permission" in cfg: NOTIFY_ON_PERMISSION = cfg["notify_on_permission"]
         if "notify_on_done" in cfg: NOTIFY_ON_DONE = cfg["notify_on_done"]
+        if "avoid_bg_default" in cfg: AVOID_BG_DEFAULT = bool(cfg["avoid_bg_default"])
         if "project_folders" in cfg:
             # Filtra paths que existem no sistema atual (evita paths Windows em Linux e vice-versa)
             valid = [p for p in (cfg["project_folders"] or []) if os.path.isdir(p)]
@@ -2511,6 +2516,48 @@ def claude_actual_model_for_key(key):
         or claude_model_for_key(key)
 
 
+# ── P33: disponibilidade de modelo, tarefas em segundo plano ─────────────────
+MODEL_STATUS = _mstatus.ModelStatus(os.path.join(DATA_DIR, "claude_web_model_status.json"))
+BG = _bg.BgTasks()
+_LAST_SENT = {}            # key -> última mensagem enviada (para reenviar após trocar de modelo)
+_IDLE_LISTENERS = {}       # key -> asyncio.Task que escuta eventos fora de um turno
+AVOID_BG_PROMPT = (
+    "Instrução do Órbita: rode todos os comandos em PRIMEIRO PLANO e mostre a saída aqui na conversa. "
+    "Não use run_in_background, '&', nohup, disown, start/Start-Process desacoplado, nem a ferramenta Monitor, "
+    "a menos que o usuário peça isso explicitamente. Se um comando pode não terminar (ex.: servidor), "
+    "avise o usuário em vez de deixá-lo em segundo plano.")
+
+
+def avoid_bg_for_key(key):
+    """Preferência efetiva: valor da aba (True/False) ou, se nunca definido, o padrão global."""
+    v = (S.session_meta.get(key, {}) or {}).get("avoid_bg")
+    return AVOID_BG_DEFAULT if v is None else bool(v)
+
+
+def _prompt_kwargs(key):
+    """system_prompt da sessão. Hoje o Órbita roda com prompt vazio (SDK: --system-prompt ""),
+    então só passamos a instrução quando a opção está ligada — sem mudar nada no caso normal."""
+    return {"system_prompt": AVOID_BG_PROMPT} if avoid_bg_for_key(key) else {}
+
+
+def _model_display_name(model_id):
+    nid = _norm_model_id(model_id)
+    for m in _CLAUDE_MODELS_FALLBACK:
+        if _norm_model_id(m["id"]) == nid:
+            return m["name"]
+    return model_id
+
+
+def _model_unavailable_event(key, model, on_open=False):
+    """Evento SSE 'model_unavailable' com nomes em português e o modelo padrão sugerido."""
+    fallback = DEFAULT_TAB_MODEL_ID
+    return {"type": "model_unavailable", "key": key, "model": model,
+            "model_name": _model_display_name(model),
+            "default_model": fallback, "default_name": _model_display_name(fallback),
+            "on_open": on_open, "can_resend": (not on_open) and key in _LAST_SENT,
+            "text": f"O modelo {_model_display_name(model)} não está disponível para a sua conta."}
+
+
 # Modelos cujo init/result já foi confirmado NESTA execução do servidor.
 # Antes de confirmar, o actualModel exibido é apenas o "último conhecido"
 # (persistido em disco) — relevante para sessões retomadas (--resume). (#9)
@@ -2542,22 +2589,7 @@ def claude_actual_confirmed(key):
     return key in _ACTUAL_CONFIRMED
 
 
-def _norm_model_id(mid):
-    """Normaliza id de modelo p/ comparação: remove sufixo de data e prefixo de região.
-
-    Ex.: 'us.anthropic.claude-sonnet-4-5-20250929-v1:0' e 'claude-sonnet-4-5'
-    passam a comparar como iguais. Evita falsa divergência (#4).
-    """
-    import re as _re
-    s = (mid or "").strip().lower()
-    if not s:
-        return ""
-    s = s.rsplit("/", 1)[-1]                 # bedrock/vertex path
-    s = _re.sub(r"^(us|eu|apac)\.", "", s)   # região (bedrock)
-    s = _re.sub(r"^anthropic\.", "", s)      # provider prefix
-    s = _re.sub(r"-v\d+:\d+$", "", s)        # sufixo de versão bedrock
-    s = _re.sub(r"[-@]\d{8}$", "", s)        # sufixo de data YYYYMMDD
-    return s
+_norm_model_id = _mstatus.norm_model_id   # P33: implementacao unica em model_status.py
 
 
 def _claude_price_for(model_id):
@@ -2818,6 +2850,8 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
         if session_id is None:
             session_id = secrets.token_hex(6)
         key = f"{norm(cwd)}::{session_id}"
+        await _cancel_idle_listener(key)
+        BG.clear(key)       # tarefas morrem junto com o processo da sessão anterior
         # Reset explicito: cancela qualquer reinjeccao de contexto pendente.
         if reset:
             S.pending_context.pop(key, None)
@@ -2829,7 +2863,7 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
                                   can_use_tool=make_can_use_tool(key),
                                   disallowed_tools=["AskUserQuestion"],
                                   resume=resume_id, fork_session=forking,
-                                  model=claude_model_for_key(key) or None,
+                                  model=claude_model_for_key(key) or None, **_prompt_kwargs(key),
                                   max_buffer_size=SDK_MAX_BUFFER)
         client = ClaudeSDKClient(options=opts)
         try:
@@ -2842,7 +2876,7 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
                 opts = ClaudeAgentOptions(cwd=cwd, **_cli_kwargs(), permission_mode=_sdk_mode_for_state(key),
                                           can_use_tool=make_can_use_tool(key),
                                           disallowed_tools=["AskUserQuestion"],
-                                          model=claude_model_for_key(key) or None,
+                                          model=claude_model_for_key(key) or None, **_prompt_kwargs(key),
                                           max_buffer_size=SDK_MAX_BUFFER)
                 client = ClaudeSDKClient(options=opts)
                 await client.connect()
@@ -2915,7 +2949,13 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
                    "plan": key in S.plan_tabs,
                    "project_quick_prompts": project_quick_prompts_for(cwd),
                    "first_message": S.session_meta.get(key, {}).get("first_message"),
+                   "avoid_bg": avoid_bg_for_key(key),
+                   "avoid_bg_set": S.session_meta.get(key, {}).get("avoid_bg"),
                    "agents": _agents_for_key(key)})
+        # Aba antiga com modelo que não funciona mais: avisa ao abrir e oferece a troca.
+        _m = claude_model_for_key(key)
+        if MODEL_STATUS.is_unavailable(_m):
+            broadcast(_model_unavailable_event(key, _m, on_open=True))
     except Exception as e:
         log.exception("erro open_session")
         broadcast(_open_failed_event(key if 'key' in dir() else norm(cwd), cwd, e))
@@ -2949,7 +2989,7 @@ async def _reconnect_client(key):
                                   can_use_tool=make_can_use_tool(key),
                                   disallowed_tools=["AskUserQuestion"],
                                   resume=resume_id,
-                                  model=claude_model_for_key(key) or None,
+                                  model=claude_model_for_key(key) or None, **_prompt_kwargs(key),
                                   max_buffer_size=SDK_MAX_BUFFER)
         client = ClaudeSDKClient(options=opts)
         try:
@@ -2960,7 +3000,7 @@ async def _reconnect_client(key):
                 opts = ClaudeAgentOptions(cwd=cwd, **_cli_kwargs(), permission_mode=_sdk_mode_for_state(key),
                                           can_use_tool=make_can_use_tool(key),
                                           disallowed_tools=["AskUserQuestion"],
-                                          model=claude_model_for_key(key) or None,
+                                          model=claude_model_for_key(key) or None, **_prompt_kwargs(key),
                                           max_buffer_size=SDK_MAX_BUFFER)
                 client = ClaudeSDKClient(options=opts)
                 await client.connect()
@@ -2976,11 +3016,213 @@ async def _reconnect_client(key):
         return None
 
 
-async def run_send(text, key, display_text=None, file_names=None, attachments=None):
+def _claude_handle_msg(key, msg, st):
+    """Trata UMA mensagem do stream do Claude (turno normal ou ouvinte ocioso).
+
+    `st` acumula last_text/cost/cost_estimated/model_error do turno em andamento.
+    """
+    if isinstance(msg, AssistantMessage):
+        _atxt = " ".join(getattr(b, "text", "") for b in msg.content)
+        if _mstatus.is_model_error(getattr(msg, "error", None), _atxt):
+            # Modelo aposentado/indisponível: não mostra o texto cru do CLI; a aba ganha
+            # um aviso em português com os botões de troca (evento model_unavailable).
+            st.model_error = _mstatus.model_from_error_text(_atxt) or claude_model_for_key(key)
+            return
+        for block in msg.content:
+            if isinstance(block, TextBlock):
+                if block.text.strip():
+                    st.last_text = block.text
+                    # Carimba o modelo real que gerou esta resposta (#1)
+                    emit(key, {"type": "assistant", "text": block.text,
+                               "model": claude_actual_model_for_key(key)})
+                    scan_url(block.text, key)
+            elif isinstance(block, ToolUseBlock):
+                _inp = dict(block.input or {})
+                S.current_tool[key] = block.name
+                BG.note_tool_use(key, block)
+                if block.name == "Agent":
+                    # Subagente: cria bloco visual e lança em background
+                    asyncio.create_task(_spawn_agent(key, _inp))
+                else:
+                    emit(key, {"type": "tool", "name": block.name,
+                               "summary": tool_summary(block.name, _inp),
+                               "file_path": get_tool_file_path(block.name, _inp),
+                               "diff": compute_edit_diff(block.name, _inp)})
+                    # Detecta Bash em background e notifica frontend
+                    if block.name == "Bash":
+                        import re as _re
+                        _cmd = _inp.get("command", "") or ""
+                        _is_bg = bool(_re.search(r'&\s*(?:#.*)?$', _cmd.strip())) or \
+                                 any(kw in _cmd for kw in ["nohup ", "disown", " &\n", "screen -dm", "tmux new-session -d"])
+                        if _is_bg:
+                            emit(key, {"type": "bg_process", "cmd": _cmd[:150]})
+                        # Captura arquivos escritos via shell (>, tee, -o...) para
+                        # aparecerem no painel de arquivos da sessão.
+                        _written = extract_bash_written_files(_cmd)
+                        if _written:
+                            emit(key, {"type": "files_written", "paths": _written})
+                scan_url(str(block.input), key)
+    elif UserMessage and isinstance(msg, UserMessage):
+        for block in (getattr(msg, "content", None) or []):
+            if isinstance(block, ToolResultBlock):
+                txt = _result_text(block.content)
+                for ev in BG.note_tool_result(key, block.tool_use_id, txt):
+                    broadcast(dict(ev, key=key))
+                if txt.strip():
+                    emit(key, {"type": "result_out", "text": txt,
+                               "truncated": len(txt) > 600})
+                    scan_url(txt, key)
+    elif isinstance(msg, ResultMessage):
+        if getattr(msg, "is_error", False) and _mstatus.is_model_error(text=str(getattr(msg, "result", "") or "")):
+            st.model_error = st.model_error or _mstatus.model_from_error_text(msg.result) or claude_model_for_key(key)
+            return
+        st.cost = getattr(msg, "total_cost_usd", None)
+        set_claude_session_id(key, getattr(msg, "session_id", None))
+        # Fallback defensivo: alguns SDKs expõem o modelo também no result.
+        _rm = getattr(msg, "model", None)
+        if _rm:
+            set_claude_actual_model_for_key(key, _rm)
+        # Custo estimado quando o SDK não retorna total_cost_usd (#2)
+        if not st.cost:
+            _est = _estimate_cost(claude_actual_model_for_key(key),
+                                  getattr(msg, "usage", None))
+            if _est:
+                st.cost = _est
+                st.cost_estimated = True
+    elif SystemMessage and isinstance(msg, SystemMessage):
+        _sub = getattr(msg, "subtype", None)
+        if _sub in ("task_started", "task_progress", "task_updated", "task_notification"):
+            _handle_bg_system(key, msg)
+            return
+        # init do CLI traz o session_id cedo (protege contra crash na 1a resposta)
+        if _sub == "init":
+            _data = getattr(msg, "data", None) or {}
+            set_claude_session_id(key, _data.get("session_id"))
+            # Fonte de verdade do modelo REAL em uso nesta aba.
+            if _data.get("model"):
+                set_claude_actual_model_for_key(key, _data.get("model"))
+                MODEL_STATUS.mark_ok(_data.get("model"))
+
+
+def _bg_state_event(key):
+    """Estado atual das tarefas da aba (lista + 'Aguardando: ...') para o SSE e o load."""
+    busy = bool(S.busy.get(key))
+    return {"type": "bg_tasks", "key": key, "tasks": BG.public_list(key),
+            "waiting": BG.waiting_label(key, busy, S.current_tool.get(key))}
+
+
+def _handle_bg_system(key, msg):
+    for ev in BG.handle_system(key, msg):
+        note = ev.pop("notify", None)
+        broadcast(dict(ev, key=key))
+        if ev["action"] == "start":
+            emit(key, {"type": "sys", "text": f"⏳ Tarefa em segundo plano iniciada: {ev['task']['description']}"})
+        elif ev["action"] == "end":
+            t = ev["task"]
+            icon = {"completed": "✅", "failed": "❌", "stopped": "⏹️"}.get(t["status"], "ℹ️")
+            code = f" (código {t['exit_code']})" if t.get("exit_code") is not None else ""
+            emit(key, {"type": "sys", "text": f"{icon} Tarefa em segundo plano {_bg.STATUS_LABEL.get(t['status'], t['status']).lower()}: {t['description']}{code}"})
+            if note:
+                # PC: bandeja/barra de menu (sempre; só avisa se a tarefa foi longa). Celular: ntfy + aviso na aba.
+                if (t.get("ended") or 0) - (t.get("started") or 0) >= BG_NOTIFY_MIN_SECONDS:
+                    try:
+                        from cw import tray as _tray
+                        _tray.notify(note["title"], f"[{proj_name_for_key(key)}] {note['text']}")
+                    except Exception:
+                        log.exception("aviso da bandeja falhou")
+                    if NOTIFY_ON_DONE:
+                        asyncio.create_task(notify(note["title"], f"[{proj_name_for_key(key)}] {note['text']}", tags="white_check_mark"))
+    broadcast(_bg_state_event(key))
+
+
+BG_NOTIFY_MIN_SECONDS = 10   # só notifica (bandeja/ntfy) tarefas que duraram ao menos isso
+IDLE_GRACE_SECONDS = 15   # espera pela reação do Claude depois que a última tarefa termina
+
+
+def _new_turn_state():
+    return types.SimpleNamespace(last_text="", cost=None, cost_estimated=False, model_error=None)
+
+
+async def _idle_listen(key):
+    """Escuta o stream do Claude FORA de um turno enquanto houver tarefa em segundo plano.
+
+    Depois do ResultMessage o SDK ainda entrega task_notification e, se o Claude reagir ao término,
+    um turno novo inteiro (testado com o SDK 0.2.91). Sem isto essas mensagens ficariam presas
+    até a próxima pergunta. Acaba sozinho quando não há mais tarefa rodando e nenhum turno aberto.
+    """
+    client = S.clients.get(key)
+    if not isinstance(client, ClaudeSDKClient):
+        return
+    st = _new_turn_state()
+    in_turn = False
+    it = client.receive_messages().__aiter__()
+    try:
+        while True:
+            # Sem tarefa rodando e fora de turno: só espera um pouco pela reação do Claude ao término.
+            grace = None if (in_turn or BG.active(key)) else IDLE_GRACE_SECONDS
+            try:
+                msg = await asyncio.wait_for(it.__anext__(), grace)
+            except (asyncio.TimeoutError, StopAsyncIteration):
+                broadcast(_bg_state_event(key))
+                return
+            is_sys = bool(SystemMessage) and isinstance(msg, SystemMessage)
+            if not is_sys and not in_turn:
+                in_turn = True       # o Claude começou a reagir sozinho (ex.: leu a saída)
+                st = _new_turn_state()
+                S.busy[key] = True
+                broadcast({"type": "busy", "busy": True, "key": key})
+            _claude_handle_msg(key, msg, st)
+            if isinstance(msg, ResultMessage):
+                if in_turn:
+                    in_turn = False
+                    S.busy[key] = False
+                    S.current_tool.pop(key, None)
+                    flush_transcripts(force=True)
+                    broadcast({"type": "busy", "busy": False, "cost": st.cost,
+                               "cost_estimated": st.cost_estimated, "key": key})
+                    _record_cost(key, st.cost, completed=True, last_text=st.last_text,
+                                 notify_label="Claude", estimated=st.cost_estimated)
+                broadcast(_bg_state_event(key))
+                if not BG.active(key):
+                    return
+    except asyncio.CancelledError:
+        raise
+    except Exception:
+        log.exception("ouvinte ocioso falhou (%s)", key)
+    finally:
+        if in_turn:                 # cancelado/erro no meio de um turno automático
+            S.busy[key] = False
+            broadcast({"type": "busy", "busy": False, "key": key})
+        if _IDLE_LISTENERS.get(key) is asyncio.current_task():
+            _IDLE_LISTENERS.pop(key, None)
+
+
+def _ensure_idle_listener(key):
+    broadcast(_bg_state_event(key))
+    if not BG.active(key):
+        return
+    cur = _IDLE_LISTENERS.get(key)
+    if cur is not None and not cur.done():
+        return
+    _IDLE_LISTENERS[key] = asyncio.create_task(_idle_listen(key))
+
+
+async def _cancel_idle_listener(key):
+    t = _IDLE_LISTENERS.pop(key, None)
+    if t is not None and not t.done():
+        t.cancel()
+        try:
+            await t
+        except (asyncio.CancelledError, Exception):
+            pass
+
+
+async def run_send(text, key, display_text=None, file_names=None, attachments=None, resend=False):
     lock = S.send_locks.setdefault(key, asyncio.Lock())
     async with lock:
+        await _cancel_idle_listener(key)
         await _run_send_locked(text, key, display_text=display_text,
-                               file_names=file_names, attachments=attachments)
+                               file_names=file_names, attachments=attachments, resend=resend)
 
 
 def _build_context_prefix(key: str) -> str:
@@ -3011,7 +3253,7 @@ def _build_context_prefix(key: str) -> str:
     return "\n".join(lines)
 
 
-async def _run_send_locked(text, key, display_text=None, file_names=None, attachments=None):
+async def _run_send_locked(text, key, display_text=None, file_names=None, attachments=None, resend=False):
     path = S.paths.get(key, "")
     client = S.clients.get(key)
     if not client:
@@ -3051,92 +3293,26 @@ async def _run_send_locked(text, key, display_text=None, file_names=None, attach
         user_emit["file_names"] = file_names
     if attachments:
         user_emit["attachments"] = attachments
-    emit(key, user_emit)
+    if not resend:      # reenvio após trocar de modelo: a mensagem já está no histórico
+        emit(key, user_emit)
     touch_session_meta(key)
     S.busy[key] = True
     broadcast({"type": "busy", "busy": True, "key": key})
-    cost = None
-    cost_estimated = False
-    last_text = ""
+    st = types.SimpleNamespace(last_text="", cost=None, cost_estimated=False, model_error=None)
     completed = False
+    _LAST_SENT[key] = {"text": original_text, "display_text": display_text,
+                       "file_names": file_names, "attachments": attachments}
+
     async def _drive(cli):
-        nonlocal last_text, cost
         await cli.query(text)
         async for msg in cli.receive_response():
-            _handle_msg(msg)
-
-    def _handle_msg(msg):
-        nonlocal last_text, cost, cost_estimated
-        if isinstance(msg, AssistantMessage):
-            for block in msg.content:
-                if isinstance(block, TextBlock):
-                    if block.text.strip():
-                        last_text = block.text
-                        # Carimba o modelo real que gerou esta resposta (#1)
-                        emit(key, {"type": "assistant", "text": block.text,
-                                   "model": claude_actual_model_for_key(key)})
-                        scan_url(block.text, key)
-                elif isinstance(block, ToolUseBlock):
-                    _inp = dict(block.input or {})
-                    S.current_tool[key] = block.name
-                    if block.name == "Agent":
-                        # Subagente: cria bloco visual e lança em background
-                        asyncio.create_task(_spawn_agent(key, _inp))
-                    else:
-                        emit(key, {"type": "tool", "name": block.name,
-                                   "summary": tool_summary(block.name, _inp),
-                                   "file_path": get_tool_file_path(block.name, _inp),
-                                   "diff": compute_edit_diff(block.name, _inp)})
-                        # Detecta Bash em background e notifica frontend
-                        if block.name == "Bash":
-                            import re as _re
-                            _cmd = _inp.get("command", "") or ""
-                            _is_bg = bool(_re.search(r'&\s*(?:#.*)?$', _cmd.strip())) or \
-                                     any(kw in _cmd for kw in ["nohup ", "disown", " &\n", "screen -dm", "tmux new-session -d"])
-                            if _is_bg:
-                                emit(key, {"type": "bg_process", "cmd": _cmd[:150]})
-                            # Captura arquivos escritos via shell (>, tee, -o...) para
-                            # aparecerem no painel de arquivos da sessão.
-                            _written = extract_bash_written_files(_cmd)
-                            if _written:
-                                emit(key, {"type": "files_written", "paths": _written})
-                    scan_url(str(block.input), key)
-        elif UserMessage and isinstance(msg, UserMessage):
-            for block in (getattr(msg, "content", None) or []):
-                if isinstance(block, ToolResultBlock):
-                    txt = _result_text(block.content)
-                    if txt.strip():
-                        emit(key, {"type": "result_out", "text": txt,
-                                   "truncated": len(txt) > 600})
-                        scan_url(txt, key)
-        elif isinstance(msg, ResultMessage):
-            cost = getattr(msg, "total_cost_usd", None)
-            set_claude_session_id(key, getattr(msg, "session_id", None))
-            # Fallback defensivo: alguns SDKs expõem o modelo também no result.
-            _rm = getattr(msg, "model", None)
-            if _rm:
-                set_claude_actual_model_for_key(key, _rm)
-            # Custo estimado quando o SDK não retorna total_cost_usd (#2)
-            if not cost:
-                _est = _estimate_cost(claude_actual_model_for_key(key),
-                                      getattr(msg, "usage", None))
-                if _est:
-                    cost = _est
-                    cost_estimated = True
-        elif SystemMessage and isinstance(msg, SystemMessage):
-            # init do CLI traz o session_id cedo (protege contra crash na 1a resposta)
-            if getattr(msg, "subtype", None) == "init":
-                _data = getattr(msg, "data", None) or {}
-                set_claude_session_id(key, _data.get("session_id"))
-                # Fonte de verdade do modelo REAL em uso nesta aba.
-                if _data.get("model"):
-                    set_claude_actual_model_for_key(key, _data.get("model"))
+            _claude_handle_msg(key, msg, st)
 
     try:
         try:
             await _drive(client)
         except Exception as e:
-            if _is_dead_process_error(e) and not last_text:
+            if _is_dead_process_error(e) and not st.last_text:
                 # Processo do CLI morreu antes de responder — reconecta e tenta 1x.
                 log.warning("sessao morreu (%r); reconectando...", e)
                 log_crash(key, e, "query")
@@ -3157,17 +3333,26 @@ async def _run_send_locked(text, key, display_text=None, file_names=None, attach
         completed = True
     except Exception as e:
         log.exception("erro run_send")
-        emit(key, {"type": "error", "text": f"Erro: {e!r}"})
+        # Alguns CLIs levantam o erro de modelo como exceção em vez de mensagem.
+        if _mstatus.is_model_error(text=str(e)):
+            st.model_error = _mstatus.model_from_error_text(str(e)) or claude_model_for_key(key)
+        else:
+            emit(key, {"type": "error", "text": f"Erro: {e!r}"})
     finally:
+        if st.model_error:
+            MODEL_STATUS.mark_unavailable(st.model_error)
+            broadcast(_model_unavailable_event(key, st.model_error))
+            completed = False
         S.busy[key] = False
         S.current_tool.pop(key, None)
         # Fim do turno — garante durabilidade do historico agora (nao espera o debounce)
         flush_transcripts(force=True)
-        broadcast({"type": "busy", "busy": False, "cost": cost,
-                   "cost_estimated": cost_estimated, "key": key})
+        broadcast({"type": "busy", "busy": False, "cost": st.cost,
+                   "cost_estimated": st.cost_estimated, "key": key})
         # Acumula custo no historico
-        _record_cost(key, cost, completed=completed, last_text=last_text,
-                     notify_label="Claude", estimated=cost_estimated)
+        _record_cost(key, st.cost, completed=completed, last_text=st.last_text,
+                     notify_label="Claude", estimated=st.cost_estimated)
+        _ensure_idle_listener(key)
 
 
 # ---------------------------------------------------------------------------
@@ -6698,6 +6883,7 @@ async def api_config_get(request):
         "ntfy_server": NTFY_SERVER,
         "notify_on_permission": NOTIFY_ON_PERMISSION,
         "notify_on_done": NOTIFY_ON_DONE,
+        "avoid_bg_default": AVOID_BG_DEFAULT,
         "project_folders": "\n".join(USER_PROJECT_FOLDERS),
         "quick_prompts": "\n".join(QUICK_PROMPTS),
         "gemini_api_key_set": bool(GEMINI_API_KEY),
@@ -7214,6 +7400,10 @@ async def resolve_default_model(user):
     saved = await _saved_default_model(user)
     if not saved:
         return DEFAULT_TAB_MODEL_ID, None
+    if MODEL_STATUS.is_unavailable(saved):
+        return DEFAULT_TAB_MODEL_ID, (
+            f"O modelo padrão salvo ({_model_display_name(saved)}) não está disponível para a sua conta. "
+            f"Usando {_model_display_name(DEFAULT_TAB_MODEL_ID)}; escolha outro em Configurações > Modelos.")
     if _model_is_known(saved):
         return saved, None
     return DEFAULT_TAB_MODEL_ID, (
@@ -7244,6 +7434,9 @@ async def api_default_model_set(request):
         return JSONResponse({"error": "model obrigatorio"}, status_code=400)
     if not _model_is_known(model):
         return JSONResponse({"error": "modelo desconhecido"}, status_code=400)
+    if MODEL_STATUS.is_unavailable(model):
+        return JSONResponse({"error": f"O modelo {_model_display_name(model)} não está disponível para a sua conta"},
+                            status_code=409)
     user = _request_user_sync(request)
     uid = (user or {}).get("id")
     saved = False
@@ -7280,6 +7473,9 @@ async def api_tab_model(request):
     unknown = bool(known) and model not in known \
         and not any(_norm_model_id(k) == _norm_model_id(model) for k in known)
 
+    if MODEL_STATUS.is_unavailable(model):
+        return JSONResponse({"error": f"O modelo {_model_display_name(model)} não está disponível para a sua conta"},
+                            status_code=409)
     set_claude_model_for_key(key, model)
     save_open_tabs()
 
@@ -7291,8 +7487,89 @@ async def api_tab_model(request):
         await open_provider_session(cwd, session_id, "claude")
 
     broadcast({"type": "tab_model_changed", "key": key, "model": model, "deferred": deferred})
+    resent = False
+    last = _LAST_SENT.get(key)
+    if body.get("resend") and last and not deferred:
+        resent = True
+        asyncio.create_task(run_send(last["text"], key, display_text=last.get("display_text"),
+                                     file_names=last.get("file_names"),
+                                     attachments=last.get("attachments"), resend=True))
     return JSONResponse({"ok": True, "model": model, "deferred": deferred,
-                         "unknown": unknown})
+                         "unknown": unknown, "resent": resent})
+
+
+# ── P33: tarefas em segundo plano (API) ─────────────────────────────────────
+async def api_bg_tasks(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    key = request.query_params.get("key", "")
+    return JSONResponse(_bg_state_event(key))
+
+
+async def api_bg_task_output(request):
+    """Saída (ao vivo) de uma tarefa. ?key&id[&offset=N] -> {text,size,reset,status}.
+    Só lê o arquivo que o próprio SDK informou para aquela tarefa."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    key = request.query_params.get("key", "")
+    t = BG.get(key, request.query_params.get("id", ""))
+    if not t:
+        return JSONResponse({"error": "tarefa nao encontrada"}, status_code=404)
+    path = t.get("output_file")
+    if not path:
+        return JSONResponse({"text": "", "size": 0, "reset": True, "status": t["status"], "has_output": False})
+    off = request.query_params.get("offset")
+    res = await asyncio.to_thread(_bg.tail_file, path, int(off) if (off or "").lstrip("-").isdigit() else None)
+    res.update(status=t["status"], has_output=True)
+    return JSONResponse(res)
+
+
+async def api_bg_task_stop(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    tid = (body.get("id") or "").strip()
+    t = BG.get(key, tid)
+    client = S.clients.get(key)
+    if not t or t["status"] != "running":
+        return JSONResponse({"error": "tarefa nao esta rodando"}, status_code=404)
+    if not isinstance(client, ClaudeSDKClient):
+        return JSONResponse({"error": "sessao indisponivel"}, status_code=409)
+    try:
+        await client.stop_task(tid)
+    except Exception as e:
+        log.exception("erro ao parar tarefa %s", tid)
+        return JSONResponse({"error": f"Não foi possível parar a tarefa: {e}"}, status_code=500)
+    # Se a aba está ociosa e sem ouvinte, garante que o 'stopped' seja recebido.
+    if not S.busy.get(key):
+        _ensure_idle_listener(key)
+    return JSONResponse({"ok": True})
+
+
+async def api_tab_avoid_bg(request):
+    """'Evitar tarefas em segundo plano' por aba. Vale na próxima abertura da sessão
+    (aplica já se a aba estiver ociosa; reabre preservando o contexto)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    if key not in S.paths or provider_for_key(key) != "claude":
+        return JSONResponse({"error": "aba nao encontrada"}, status_code=404)
+    val = body.get("value")           # True / False / None (= seguir o padrão)
+    meta = S.session_meta.get(key)
+    if meta is not None:
+        meta["avoid_bg"] = None if val is None else bool(val)
+        mark_session_meta_dirty()
+    deferred = bool(S.busy.get(key))
+    if not deferred:
+        cwd = S.paths[key]
+        session_id = key.rsplit("::", 1)[-1] if "::" in key else None
+        await _detach_provider_client(key)
+        await open_provider_session(cwd, session_id, "claude")
+    broadcast({"type": "tab_avoid_bg", "key": key, "value": val, "effective": avoid_bg_for_key(key),
+               "deferred": deferred})
+    return JSONResponse({"ok": True, "effective": avoid_bg_for_key(key), "deferred": deferred})
 
 
 async def api_config_post(request):
@@ -7306,6 +7583,7 @@ async def api_config_post(request):
         "ntfy_server": body.get("ntfy_server", NTFY_SERVER),
         "notify_on_permission": bool(body.get("notify_on_permission")),
         "notify_on_done": bool(body.get("notify_on_done")),
+        "avoid_bg_default": bool(body.get("avoid_bg_default", AVOID_BG_DEFAULT)),
         "project_folders": [p.strip() for p in body.get("project_folders", "").split("\n") if p.strip()],
         # raízes de projeto são geridas por /api/add_scan_root e /api/remove_scan_root
         "scan_roots": list(_read_cfg().get("scan_roots") or USER_SCAN_ROOTS),
@@ -10129,6 +10407,21 @@ _OPENAI_MODELS_FALLBACK = [
 ]
 
 
+def _with_availability(payload):
+    """Cópia da lista de modelos com `available`/`unavailable_reason` (a disponibilidade muda
+    sem invalidar o cache da lista; ver model_status.py)."""
+    out = dict(payload)
+    claude = dict(out.get("claude") or {})
+    models = []
+    for m in claude.get("models") or []:
+        why = MODEL_STATUS.reason(m.get("id"))
+        models.append(dict(m, available=why is None,
+                           unavailable_reason=("Indisponível na sua conta" if why else None)))
+    claude["models"] = models
+    out["claude"] = claude
+    return out
+
+
 async def api_models(request):
     """Retorna modelos disponíveis para Claude e OpenAI/Codex.
     Tenta buscar via API com as chaves salvas; fallback é lista hardcoded.
@@ -10140,7 +10433,7 @@ async def api_models(request):
     now = time.time()
     if (not force and _MODELS_CACHE["data"] is not None
             and (now - _MODELS_CACHE["ts"]) < _MODELS_CACHE_TTL):
-        return JSONResponse(_MODELS_CACHE["data"])
+        return JSONResponse(_with_availability(_MODELS_CACHE["data"]))
 
     import urllib.request as _urlreq
     import json as _json
@@ -10204,7 +10497,7 @@ async def api_models(request):
     }
     _MODELS_CACHE["data"] = payload
     _MODELS_CACHE["ts"] = now
-    return JSONResponse(payload)
+    return JSONResponse(_with_availability(payload))
 
 
 # ── Geração de imagens (OpenAI DALL-E / gpt-image-2) ─────────────────────────
@@ -10359,6 +10652,10 @@ routes = [
     Route("/api/config", api_config_post, methods=["POST"]),
     Route("/api/switch_model", api_switch_model, methods=["POST"]),
     Route("/api/tab_model", api_tab_model, methods=["POST"]),
+    Route("/api/bg_tasks", api_bg_tasks, methods=["GET"]),
+    Route("/api/bg_tasks/output", api_bg_task_output, methods=["GET"]),
+    Route("/api/bg_tasks/stop", api_bg_task_stop, methods=["POST"]),
+    Route("/api/tab_avoid_bg", api_tab_avoid_bg, methods=["POST"]),
     Route("/api/default_model", api_default_model_get, methods=["GET"]),
     Route("/api/default_model", api_default_model_set, methods=["POST"]),
     Route("/api/rename", api_rename, methods=["POST"]),
