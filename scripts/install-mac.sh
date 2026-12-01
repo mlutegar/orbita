@@ -83,7 +83,7 @@ main() {
   else
     BASE="https://github.com/$REPO/releases/latest/download"; ONDE="versão estável mais nova"
   fi
-  say "Baixando o manifesto de $ONDE…"
+  say "Baixando o manifesto de ${ONDE}…"
   fetch "$BASE/latest.json" "$TMP/latest.json" \
     || die "não consegui baixar o latest.json de $ONDE.
    Se ainda não existe versão estável, instale a pré-versão: acrescente  --channel rc  ao comando
@@ -118,7 +118,7 @@ main() {
   ok "Órbita $VERSAO · $DMG_NOME"
 
   # ── 5. baixa o .dmg e confere tamanho e SHA256 ─────────────────────────────
-  say "Baixando $DMG_NOME…"
+  say "Baixando ${DMG_NOME}…"
   fetch "$BASE/$DMG_NOME" "$TMP/$DMG_NOME" progress \
     || die "não consegui baixar $DMG_NOME. Nada foi instalado."
   TAM="$(wc -c < "$TMP/$DMG_NOME" | tr -d ' ')"
@@ -148,7 +148,7 @@ main() {
   if [ -w /Applications ]; then DEST_DIR="/Applications"
   else DEST_DIR="$HOME/Applications"; mkdir -p "$DEST_DIR"; warn "/Applications não aceita escrita sem senha; instalando em $DEST_DIR."; fi
   DEST="$DEST_DIR/Orbita.app"
-  say "Copiando para $DEST…"
+  say "Copiando para ${DEST}…"
   NOVO="$DEST.novo.$$"; VELHO="$DEST.velho.$$"
   rm -rf "$NOVO"
   ditto "$MNT/Orbita.app" "$NOVO" || { rm -rf "$NOVO"; die "falha ao copiar o app. A versão anterior (se havia) continua no lugar."; }
