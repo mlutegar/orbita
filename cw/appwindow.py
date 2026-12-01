@@ -376,6 +376,26 @@ class AppController:
         except Exception:
             log.exception("janela: falha ao abrir o navegador")
 
+    def open_pair(self) -> None:
+        """Bandeja > "Parear celular": traz o Orbita e abre o QR (o app reage a #pair)."""
+        if self.mode == MODE_WINDOW and self._window is not None:
+            win = self._window
+
+            def _do():
+                try:
+                    win.show()
+                    win.restore()
+                    win.evaluate_js("location.hash = '#pair'")
+                except Exception:
+                    log.exception("janela: falha ao abrir o pareamento")
+            threading.Thread(target=_do, name="orbita-pair", daemon=True).start()
+            return
+        try:
+            base = self.url.split("#")[0]
+            webbrowser.open(base + "#pair")
+        except Exception:
+            log.exception("janela: falha ao abrir o pareamento no navegador")
+
     def show(self) -> None:
         """"Abrir Orbita" (bandeja, ou segunda instancia): traz a janela de
         volta; se nao existe (fechada/fallback), abre uma."""
@@ -574,7 +594,8 @@ def run_app(url: str, here: str, data_dir: str, port: int, on_quit,
     if mode == MODE_WINDOW:
         try:
             def tray_factory(on_open, on_open_browser, on_quit_):
-                return start_tray_detached(url, here, on_quit_, on_open, on_open_browser)
+                return start_tray_detached(url, here, on_quit_, on_open, on_open_browser,
+                                           ctl.open_pair)
             ctl.run_window(tray_factory)
             on_quit()
             return True
@@ -592,4 +613,4 @@ def run_app(url: str, here: str, data_dir: str, port: int, on_quit,
     if ctl.mode in (MODE_APP_BROWSER, MODE_BROWSER):
         ctl.show()
     return run_tray(url, here, _quit, on_open=ctl.show,
-                    on_open_browser=ctl.open_browser)
+                    on_open_browser=ctl.open_browser, on_pair=ctl.open_pair)

@@ -30,3 +30,12 @@ O texto da seção vira o item "Novidades" das notas do Release.
 
 - Versão de teste da atualização automática: se você chegou aqui pelo botão "Buscar atualizações", o atualizador funcionou.
 - Todo Release agora traz Windows e Mac (arm64 e Intel), com o manifesto de atualização assinado.
+
+## 0.2.0-rc4
+
+- **Pareamento do celular por QR Code**: escaneie o QR de "Abrir no celular" e o celular entra direto, sem digitar e-mail e senha (sessão de 30 dias). O código do QR é aleatório, vale por 10 minutos, uma única vez, e só pode ser gerado no próprio computador ou por quem já está logado.
+- **Primeiro acesso pelo celular**: sem administrador ainda, o QR (também em "Criar pelo celular", na tela de criar administrador) libera a criação do administrador no próprio celular, que já entra logado. Pela rede, sem o QR, continua proibido.
+- QR vencido, usado ou inválido mostra "Este QR expirou. Gere um novo no computador"; o /pair tem limite de tentativas por endereço.
+- **Configurações > Dispositivos**: lista os celulares pareados (ex.: "iPhone · Safari"), com data do pareamento e último acesso, e permite desconectar um ou todos.
+- Bandeja: novos "Parear celular" (abre o QR na janela do app) e "Copiar link do celular" (copia o link de pareamento).
+- O modal avisa que o link do Tailscale é criptografado e que o link da rede de casa (HTTP) só deve ser usado em rede confiável.

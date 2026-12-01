@@ -43,6 +43,42 @@ def _copy_to_clipboard(text: str) -> bool:
         return False
 
 
+def fetch_pair_link(url: str, timeout: float = 8.0):
+    """Pede ao proprio servidor (loopback) um link de pareamento novo (uso unico, 10 min).
+    Devolve o melhor link (publico > Tailscale > rede de casa) ou None (sem login/banco)."""
+    import json
+    import urllib.request
+    from urllib.parse import urlparse
+    port = urlparse(url).port
+    if not port:
+        return None
+    try:
+        req = urllib.request.Request(f"http://127.0.0.1:{port}/api/pair/code", data=b"{}", method="POST",
+                                     headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            links = (json.loads(r.read().decode("utf-8")) or {}).get("links") or {}
+    except Exception:
+        return None
+    return links.get("public") or links.get("tailscale") or links.get("lan")
+
+
+def _copy_mobile_link(url: str, notify=None) -> None:
+    """"Copiar link do celular": copia o link de PAREAMENTO (entra direto, uso unico);
+    sem login/banco (modo token) cai para o endereco antigo."""
+    import threading
+
+    def _run():
+        link = fetch_pair_link(url)
+        ok = _copy_to_clipboard(link or url)
+        if notify:
+            try:
+                notify("Órbita", ("Link de pareamento copiado. Vale por 10 minutos e só uma vez."
+                                  if link else "Endereço copiado.") if ok else "Não foi possível copiar.")
+            except Exception:
+                pass
+    threading.Thread(target=_run, name="orbita-tray-copy", daemon=True).start()
+
+
 def _updater():
     try:
         from cw import updater
@@ -62,7 +98,7 @@ def _check_updates_async() -> None:
 
 
 def _build_pystray_icon(url: str, here: str, on_quit, on_open=None,
-                        on_open_browser=None):
+                        on_open_browser=None, on_pair=None):
     import pystray
     from PIL import Image
 
@@ -90,7 +126,9 @@ def _build_pystray_icon(url: str, here: str, on_quit, on_open=None,
     menu = pystray.Menu(
         pystray.MenuItem("Abrir Órbita", lambda i, it: on_open(), default=True),
         pystray.MenuItem("Abrir no navegador", lambda i, it: on_open_browser()),
-        pystray.MenuItem("Copiar endereço", lambda i, it: _copy_to_clipboard(url)),
+        pystray.MenuItem("Parear celular", lambda i, it: (on_pair or on_open)()),
+        pystray.MenuItem("Copiar link do celular",
+                         lambda i, it: _copy_mobile_link(url, lambda t, m: icon.notify(m, t))),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem(_new_label, lambda i, it: on_open(),
                          visible=lambda it: bool(_updater() and _updater().available)),
@@ -109,16 +147,16 @@ def _build_pystray_icon(url: str, here: str, on_quit, on_open=None,
 
 
 def _run_pystray(url: str, here: str, on_quit, on_open=None,
-                 on_open_browser=None) -> None:
-    _build_pystray_icon(url, here, on_quit, on_open, on_open_browser).run()
+                 on_open_browser=None, on_pair=None) -> None:
+    _build_pystray_icon(url, here, on_quit, on_open, on_open_browser, on_pair).run()
 
 
 def start_tray_detached(url: str, here: str, on_quit, on_open=None,
-                        on_open_browser=None):
+                        on_open_browser=None, on_pair=None):
     """Sobe a bandeja SEM ocupar a thread principal (que fica com a janela
     pywebview). Devolve o Icon do pystray, ou None se nao der."""
     try:
-        icon = _build_pystray_icon(url, here, on_quit, on_open, on_open_browser)
+        icon = _build_pystray_icon(url, here, on_quit, on_open, on_open_browser, on_pair)
         icon.run_detached()
         return icon
     except Exception:
@@ -127,7 +165,7 @@ def start_tray_detached(url: str, here: str, on_quit, on_open=None,
 
 
 def _run_rumps(url: str, here: str, on_quit, on_open=None,
-               on_open_browser=None) -> None:
+               on_open_browser=None, on_pair=None) -> None:
     import rumps
 
     on_open = on_open or (lambda: webbrowser.open(url))
@@ -138,7 +176,7 @@ def _run_rumps(url: str, here: str, on_quit, on_open=None,
             super().__init__("Órbita", icon=_icon_path(here) or None,
                              quit_button=None)
             u = _updater()
-            items = ["Abrir Órbita", "Abrir no navegador", "Copiar endereço", None]
+            items = ["Abrir Órbita", "Abrir no navegador", "Parear celular", "Copiar link do celular", None]
             if u is not None and u.supported:
                 items.append("Buscar atualizações")
             items += [rumps.MenuItem(f"Versão {__version__}")]
@@ -161,9 +199,13 @@ def _run_rumps(url: str, here: str, on_quit, on_open=None,
         def _check_updates(self, _):
             _check_updates_async()
 
-        @rumps.clicked("Copiar endereço")
+        @rumps.clicked("Parear celular")
+        def _pair(self, _):
+            (on_pair or on_open)()
+
+        @rumps.clicked("Copiar link do celular")
         def _copy(self, _):
-            _copy_to_clipboard(url)
+            _copy_mobile_link(url, lambda t, m: rumps.notification(t, None, m))
 
         @rumps.clicked("Sair")
         def _quit(self, _):
@@ -176,14 +218,14 @@ def _run_rumps(url: str, here: str, on_quit, on_open=None,
 
 
 def run_tray(url: str, here: str, on_quit, on_open=None,
-             on_open_browser=None) -> bool:
+             on_open_browser=None, on_pair=None) -> bool:
     """Bloqueia na thread principal ate o usuario sair. False = sem bandeja."""
     attempts = [_run_pystray]
     if sys.platform == "darwin":
         attempts.append(_run_rumps)
     for fn in attempts:
         try:
-            fn(url, here, on_quit, on_open, on_open_browser)
+            fn(url, here, on_quit, on_open, on_open_browser, on_pair)
             return True
         except ImportError as e:
             log.warning("bandeja: %s indisponivel (%s)", fn.__name__, e)
