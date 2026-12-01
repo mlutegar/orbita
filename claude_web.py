@@ -241,7 +241,15 @@ def get_claude_cmd():
 
     No Windows o CLI é instalado como script npm (.cmd) e shutil.which()
     sem extensão falha em create_subprocess_exec (WinError 193).
+    Antes disso usa o localizador (cw/claude_locator.py): caminho configurado,
+    CLAUDE_CLI_PATH, PATH e locais conhecidos, ja resolvendo o atalho npm para o .exe.
     """
+    try:
+        found = claude_cli_effective()
+        if found:
+            return found["path"]
+    except Exception:
+        pass
     if sys.platform == "win32":
         return shutil.which("claude.cmd") or shutil.which("claude") or "claude"
     return shutil.which("claude") or "claude"
@@ -2785,7 +2793,7 @@ async def open_session_antigravity(cwd, session_id=None, reset=False):
                    "agents": _agents_for_key(key)})
     except Exception as e:
         log.exception("erro open_session_antigravity")
-        broadcast({"type": "error", "key": key if 'key' in dir() else norm(cwd), "text": f"Nao consegui abrir: {e!r}"})
+        broadcast(_open_failed_event(key if 'key' in dir() else norm(cwd), cwd, e, provider="antigravity"))
 
 async def run_send_antigravity(text, key, display_text=None, file_names=None, attachments=None):
     """Enfileira a mensagem para a sessão persistente do Gemini."""
@@ -2817,7 +2825,7 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
         # Fork: nova aba que herda o contexto de outra sessao sem alterar a original.
         resume_id = fork_claude_id or S.session_meta.get(key, {}).get("claude_session_id")
         resumed = bool(resume_id)
-        opts = ClaudeAgentOptions(cwd=cwd, permission_mode=_sdk_mode_for_state(key),
+        opts = ClaudeAgentOptions(cwd=cwd, **_cli_kwargs(), permission_mode=_sdk_mode_for_state(key),
                                   can_use_tool=make_can_use_tool(key),
                                   disallowed_tools=["AskUserQuestion"],
                                   resume=resume_id, fork_session=forking,
@@ -2831,7 +2839,7 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
                 # jsonl da sessao pode ter sido apagado — tenta sem resume.
                 log.warning("resume falhou (%r); abrindo sessao nova", e)
                 resumed = False
-                opts = ClaudeAgentOptions(cwd=cwd, permission_mode=_sdk_mode_for_state(key),
+                opts = ClaudeAgentOptions(cwd=cwd, **_cli_kwargs(), permission_mode=_sdk_mode_for_state(key),
                                           can_use_tool=make_can_use_tool(key),
                                           disallowed_tools=["AskUserQuestion"],
                                           model=claude_model_for_key(key) or None,
@@ -2910,8 +2918,7 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
                    "agents": _agents_for_key(key)})
     except Exception as e:
         log.exception("erro open_session")
-        broadcast({"type": "error", "key": key if 'key' in dir() else norm(cwd),
-                   "text": f"Nao consegui abrir: {e!r}"})
+        broadcast(_open_failed_event(key if 'key' in dir() else norm(cwd), cwd, e))
 
 
 def _is_dead_process_error(e):
@@ -2938,7 +2945,7 @@ async def _reconnect_client(key):
             pass
     try:
         resume_id = S.session_meta.get(key, {}).get("claude_session_id")
-        opts = ClaudeAgentOptions(cwd=cwd, permission_mode=_sdk_mode_for_state(key),
+        opts = ClaudeAgentOptions(cwd=cwd, **_cli_kwargs(), permission_mode=_sdk_mode_for_state(key),
                                   can_use_tool=make_can_use_tool(key),
                                   disallowed_tools=["AskUserQuestion"],
                                   resume=resume_id,
@@ -2950,7 +2957,7 @@ async def _reconnect_client(key):
         except Exception as e:
             if resume_id:
                 log.warning("resume falhou no reconnect (%r); sessao nova", e)
-                opts = ClaudeAgentOptions(cwd=cwd, permission_mode=_sdk_mode_for_state(key),
+                opts = ClaudeAgentOptions(cwd=cwd, **_cli_kwargs(), permission_mode=_sdk_mode_for_state(key),
                                           can_use_tool=make_can_use_tool(key),
                                           disallowed_tools=["AskUserQuestion"],
                                           model=claude_model_for_key(key) or None,
@@ -3303,7 +3310,7 @@ async def open_session_codex(cwd, session_id=None, reset=False):
         return key
     except Exception as exc:
         log.exception("erro open_session_codex")
-        broadcast({"type": "error", "key": key, "text": f"Nao consegui abrir o Codex: {exc!r}"})
+        broadcast(_open_failed_event(key, cwd, exc, provider="codex"))
         return key
 
 
@@ -3478,7 +3485,7 @@ async def _run_agent(parent_key, agent_id, prompt):
     cwd = S.paths.get(parent_key, ".")
     client = None
     try:
-        opts = ClaudeAgentOptions(cwd=cwd, permission_mode=_sdk_mode_for_state(parent_key),
+        opts = ClaudeAgentOptions(cwd=cwd, **_cli_kwargs(), permission_mode=_sdk_mode_for_state(parent_key),
                                   can_use_tool=make_can_use_tool(parent_key),
                                   disallowed_tools=["AskUserQuestion"],
                                   max_buffer_size=SDK_MAX_BUFFER)
@@ -4438,13 +4445,19 @@ async def api_open(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     body = await request.json()
     path = (body.get("path") or "").strip()
+    from cw import claude_locator as _loc
+
+    def _fail(status, folder_error="", exc=None):
+        ev = _open_failed_event(None, path, exc, folder_error)
+        ev.pop("type", None); ev.pop("key", None)
+        return JSONResponse({"error": ev["message"], **ev}, status_code=status)
     if not path or not os.path.isdir(path):
-        return JSONResponse({"error": "pasta invalida"}, status_code=400)
+        return _fail(400, "invalid")
     # Seguranca: valida que o path esta dentro dos roots permitidos
     if _folders.is_never_listed(path, _protected_paths()):
         return JSONResponse({"error": "esta pasta pertence ao proprio Orbita"}, status_code=403)
     if not any(_folders.within(path, r) for r in _allowed_open_roots()):
-        return JSONResponse({"error": "acesso negado"}, status_code=403)
+        return _fail(403, "not_allowed")
     session_id = secrets.token_hex(6)
     key = f"{norm(path)}::{session_id}"
     provider = (body.get("provider") or BACKEND or "claude").strip().lower()
@@ -4470,6 +4483,10 @@ async def api_open(request):
     group_id = body.get("group_id")
     if isinstance(group_id, str) and group_id:
         assign_tab_to_group(key, group_id)
+    if provider == "claude" and not _claude_cli_available():
+        # Sem Claude Code nao ha aba: avisa AGORA, com o motivo e o proximo passo.
+        from claude_agent_sdk import CLINotFoundError
+        return _fail(409, exc=CLINotFoundError("Claude Code not found"))
     asyncio.create_task(open_provider_session(path, session_id, provider))
     return JSONResponse({"ok": True, "key": key})
 
@@ -8246,6 +8263,74 @@ async def api_app_show(request):
     return JSONResponse({"ok": True, "app": True, "mode": ctl.mode})
 
 
+# ── Localizacao do Claude Code (cw/claude_locator.py) + diagnostico ──────────
+_CLAUDE_CLI_FILE = "orbita_claude.json"   # {configured, detected}; arquivo proprio (nao mexe no config)
+
+
+def _claude_cli_cfg() -> dict:
+    try:
+        with open(os.path.join(DATA_DIR, _CLAUDE_CLI_FILE), encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def _claude_cli_cfg_save(d: dict) -> None:
+    try:
+        _atomic_write_json(os.path.join(DATA_DIR, _CLAUDE_CLI_FILE), d)
+    except Exception:
+        log.exception("nao salvou %s", _CLAUDE_CLI_FILE)
+
+
+def claude_cli_effective():
+    """{'path','source'} do Claude Code em uso (e guarda o que achou), ou None."""
+    from cw import claude_locator as loc
+    cfg = _claude_cli_cfg()
+    found = loc.find_claude(cfg.get("configured") or "")
+    if found and cfg.get("detected") != found["path"] and found["source"] != "configurado":
+        cfg["detected"] = found["path"]
+        _claude_cli_cfg_save(cfg)
+    return found
+
+
+def _sdk_bundled_cli() -> bool:
+    """O pip do SDK traz um claude.exe/claude embutido (modo codigo/.bat); o app instalado nao."""
+    try:
+        import claude_agent_sdk
+        name = "claude.exe" if sys.platform == "win32" else "claude"
+        return os.path.isfile(os.path.join(os.path.dirname(claude_agent_sdk.__file__), "_bundled", name))
+    except Exception:
+        return False
+
+
+def _cli_kwargs() -> dict:
+    """Argumentos extras do ClaudeAgentOptions: cli_path quando precisamos indicar o executavel.
+    Com o SDK trazendo o dele e nada configurado, deixa o SDK como sempre foi."""
+    cfg = _claude_cli_cfg()
+    if not cfg.get("configured") and not os.environ.get("CLAUDE_CLI_PATH", "").strip() and _sdk_bundled_cli():
+        return {}
+    found = claude_cli_effective()
+    return {"cli_path": found["path"]} if found else {}
+
+
+def _claude_cli_available() -> bool:
+    return _sdk_bundled_cli() or claude_cli_effective() is not None
+
+
+def _open_failed_event(key, cwd, exc=None, folder_error="", provider="claude"):
+    """Evento SSE `open_failed`: motivo claro em portugues + proximo passo (aparece no PC e no celular)."""
+    from cw import claude_locator as loc
+    info = loc.classify_open_error(exc, folder_error=folder_error)
+    if provider != "claude" and not folder_error:
+        nome = {"codex": "Codex", "antigravity": "Antigravity (Gemini)"}.get(provider, provider)
+        short = " ".join(str(exc or "").split())[:160]
+        info = {"code": "sdk_error", "title": "Não foi possível abrir a aba",
+                "message": f"Erro ao iniciar o {nome}" + (f": {short}" if short else "") + ".",
+                "next_step": "Confira o login/configuração desse backend em Configurações e use Diagnóstico para investigar."}
+    return {"type": "open_failed", "key": key, "path": cwd, **info}
+
+
 # ── Atualizacao automatica (cw/updater.py) ───────────────────────────────────
 def _upd():
     from cw import updater
@@ -8330,6 +8415,152 @@ async def api_update_install(request):
     except updater.UpdateError as e:
         return JSONResponse({"error": str(e)}, status_code=400)
     return JSONResponse(_update_status_payload(u))
+
+
+
+async def api_claude_cli(request):
+    """GET /api/claude/cli - caminho em uso, o configurado e o detectado."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    cfg = _claude_cli_cfg()
+    eff = claude_cli_effective()
+    return JSONResponse({"configured": cfg.get("configured") or "", "detected": cfg.get("detected") or "",
+                         "effective": eff, "sdk_bundled": _sdk_bundled_cli(),
+                         "env_path": os.environ.get("CLAUDE_CLI_PATH", "").strip()})
+
+
+async def api_claude_cli_detect(request):
+    """POST /api/claude/cli/detect - procura de novo (ignora o configurado) e guarda o achado."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    if not _is_local_request(request):
+        return JSONResponse({"error": "so neste computador"}, status_code=403)
+    from cw import claude_locator as loc
+    found = await asyncio.get_running_loop().run_in_executor(None, loc.find_claude, "")
+    if found:
+        cfg = _claude_cli_cfg()
+        cfg["detected"] = found["path"]
+        _claude_cli_cfg_save(cfg)
+        return JSONResponse({"ok": True, **found})
+    return JSONResponse({"ok": False, "error": "Claude Code não encontrado.",
+                         "next_step": "Instale com: " + loc.install_hint() + " — ou digite o caminho do claude.exe."})
+
+
+async def api_claude_cli_test(request):
+    """POST /api/claude/cli/test {path?} - roda `claude --version` (no caminho dado ou no em uso)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    if not _is_local_request(request):
+        return JSONResponse({"error": "so neste computador"}, status_code=403)
+    from cw import claude_locator as loc
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    path = (body.get("path") or "").strip()
+    if path:
+        resolved = loc.find_claude(path)
+        path = resolved["path"] if resolved and resolved["source"] == "configurado" else path
+    else:
+        eff = claude_cli_effective()
+        path = eff["path"] if eff else ""
+    if not path:
+        return JSONResponse({"ok": False, "error": "Claude Code não encontrado.",
+                             "next_step": "Toque em “Detectar” ou digite o caminho."})
+    res = await asyncio.get_running_loop().run_in_executor(None, loc.run_version, path)
+    return JSONResponse({**res, "path": path})
+
+
+async def api_claude_cli_set(request):
+    """POST /api/claude/cli/set {path} - guarda o caminho escolhido ('' = voltar ao automatico)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    if not _is_local_request(request):
+        return JSONResponse({"error": "so neste computador"}, status_code=403)
+    from cw import claude_locator as loc
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    path = (body.get("path") or "").strip().strip('"')
+    cfg = _claude_cli_cfg()
+    if path:
+        found = loc.find_claude(path)
+        if not found or found["source"] != "configurado":
+            return JSONResponse({"ok": False, "error": "Esse arquivo não existe ou não é um Claude Code utilizável."
+                                 + (" No Windows use o claude.exe (não o claude.cmd do npm)." if sys.platform == "win32" else "")},
+                                status_code=400)
+        cfg["configured"] = path
+    else:
+        cfg.pop("configured", None)
+    _claude_cli_cfg_save(cfg)
+    eff = claude_cli_effective()
+    return JSONResponse({"ok": True, "configured": cfg.get("configured") or "", "effective": eff})
+
+
+def _diagnostics_sync() -> dict:
+    """Coleta o diagnostico (sem tokens, senhas, e-mails ou chaves)."""
+    from cw import claude_locator as loc
+    from cw.version import __version__
+    cfg = _claude_cli_cfg()
+    eff = claude_cli_effective()
+    claude = {"path": eff["path"] if eff else "", "source": eff["source"] if eff else "",
+              "configured": cfg.get("configured") or "", "sdk_bundled": _sdk_bundled_cli(),
+              "version": "", "version_error": "", "logged_in": None, "auth_method": ""}
+    if eff:
+        v = loc.run_version(eff["path"], timeout=15)
+        claude["version"] = v.get("version", "") if v.get("ok") else ""
+        claude["version_error"] = "" if v.get("ok") else v.get("error", "")
+        try:
+            kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
+            r = subprocess.run([eff["path"], "auth", "status", "--json"], capture_output=True, text=True,
+                               timeout=10, encoding="utf-8", errors="replace", **kw)
+            data = json.loads(r.stdout)
+            claude["logged_in"] = bool(data.get("loggedIn"))
+            claude["auth_method"] = str(data.get("authMethod") or "")   # so o metodo: nada de e-mail/org
+        except Exception:
+            claude["logged_in"] = None
+    elif sys.platform == "win32" and loc.shim_only():
+        claude["version_error"] = "só há o atalho claude.cmd do npm, sem claude.exe"
+    ts = ""
+    try:
+        ts = tailscale_ip() or ""
+    except Exception:
+        pass
+    return {
+        "app_version": __version__, "frozen": _FROZEN, "platform": sys.platform,
+        "server_mode": is_server_instance(), "port": _RUN_PORT, "tailscale_ip": ts,
+        "login_mode": "conta (e-mail e senha)" if _db.db_enabled() else "token",
+        "claude": claude,
+        "allowed_roots": list(dict.fromkeys(os.path.normpath(r) for r in _allowed_open_roots())),
+        "project_folders": list(USER_PROJECT_FOLDERS), "scan_roots": list(USER_SCAN_ROOTS),
+    }
+
+
+def _diagnostics_report(d: dict) -> str:
+    c = d["claude"]
+    login = {True: "sim", False: "NÃO", None: "não verificado"}[c["logged_in"]]
+    lines = [
+        f"Órbita {d['app_version']} ({'instalado' if d['frozen'] else 'modo código'}, {d['platform']})",
+        f"Porta: {d['port']} · Servidor/docker: {'sim' if d['server_mode'] else 'não'}",
+        f"Tailscale: {d['tailscale_ip'] or 'não detectado'}",
+        f"Acesso: {d['login_mode']}",
+        f"Claude Code: {c['path'] or 'NÃO ENCONTRADO'}" + (f" (origem: {c['source']})" if c["source"] else ""),
+        f"  versão: {c['version'] or '—'}" + (f" · erro: {c['version_error']}" if c["version_error"] else ""),
+        f"  logado: {login}" + (f" ({c['auth_method']})" if c["auth_method"] else ""),
+        f"  caminho configurado: {c['configured'] or '(automático)'} · executável embutido no SDK: "
+        f"{'sim' if c['sdk_bundled'] else 'não'}",
+        "Pastas permitidas:",
+    ] + [f"  - {r}" for r in d["allowed_roots"]]
+    return "\n".join(lines)
+
+
+async def api_diagnostics(request):
+    """GET /api/diagnostics - versao, Claude Code (caminho/versao/login), pastas, porta, Tailscale."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    d = await asyncio.get_running_loop().run_in_executor(None, _diagnostics_sync)
+    return JSONResponse({**d, "report": _diagnostics_report(d)})
 
 
 
@@ -9351,7 +9582,7 @@ async def _run_login_subprocess():
         _login_proc = await loop.run_in_executor(
             None,
             lambda: subprocess.Popen(
-                ["claude", "auth", "login", "--console"],
+                [get_claude_cmd(), "auth", "login", "--console"],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
@@ -9395,7 +9626,7 @@ async def api_claude_login_check(request):
         result = await loop.run_in_executor(
             None,
             lambda: subprocess.run(
-                ["claude", "auth", "status", "--json"],
+                [get_claude_cmd(), "auth", "status", "--json"],
                 capture_output=True, text=True, timeout=8
             )
         )
@@ -9474,7 +9705,7 @@ async def _poll_auth_until_done():
             r = await loop.run_in_executor(
                 None,
                 lambda: subprocess.run(
-                    ["claude", "auth", "status", "--json"],
+                    [get_claude_cmd(), "auth", "status", "--json"],
                     capture_output=True, text=True, timeout=5
                 )
             )
@@ -9513,7 +9744,7 @@ async def api_claude_login_set_key(request):
         result = await loop.run_in_executor(
             None,
             lambda: subprocess.run(
-                ["claude", "auth", "status", "--json"],
+                [get_claude_cmd(), "auth", "status", "--json"],
                 capture_output=True, text=True, timeout=8,
                 env={**os.environ, "ANTHROPIC_API_KEY": key}
             )
@@ -10072,6 +10303,11 @@ routes = [
     Route("/api/last_saved", api_last_saved, methods=["GET"]),
     Route("/api/ping", api_ping, methods=["GET"]),
     Route("/api/app/show", api_app_show, methods=["POST"]),
+    Route("/api/claude/cli", api_claude_cli),
+    Route("/api/claude/cli/detect", api_claude_cli_detect, methods=["POST"]),
+    Route("/api/claude/cli/test", api_claude_cli_test, methods=["POST"]),
+    Route("/api/claude/cli/set", api_claude_cli_set, methods=["POST"]),
+    Route("/api/diagnostics", api_diagnostics),
     Route("/api/update/status", api_update_status),
     Route("/api/update/check", api_update_check, methods=["POST"]),
     Route("/api/update/settings", api_update_settings, methods=["POST"]),
