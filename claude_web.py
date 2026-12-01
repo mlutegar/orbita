@@ -3618,6 +3618,7 @@ _PUBLIC_PATHS = {
     "/api/setup/status",
     "/api/setup/admin",
     "/api/ping",
+    "/api/app/show",   # instancia unica do app instalado; so aceita loopback
 }
 
 
@@ -8040,6 +8041,20 @@ async def api_ping(request):
     return JSONResponse({"ok": True, "ts": time.time()})
 
 
+async def api_app_show(request):
+    """POST /api/app/show - instancia unica do app instalado: quem abre o Orbita
+    uma segunda vez pede aqui para a instancia que ja roda mostrar a janela.
+    So loopback; 404 se este processo nao e' o app (modo fonte/servidor)."""
+    if not _is_local_request(request):
+        return JSONResponse({"error": "so neste computador"}, status_code=403)
+    from cw import appwindow
+    ctl = appwindow.get_controller()
+    if ctl is None:
+        return JSONResponse({"app": False}, status_code=404)
+    ctl.show()
+    return JSONResponse({"ok": True, "app": True, "mode": ctl.mode})
+
+
 # ── Swagger / OpenAPI ─────────────────────────────────────────────────────────
 async def api_openapi_spec(request):
     """Serve o spec OpenAPI 3.0 em JSON."""
@@ -9773,6 +9788,7 @@ routes = [
     Route("/api/save_state", api_save_state, methods=["POST"]),
     Route("/api/last_saved", api_last_saved, methods=["GET"]),
     Route("/api/ping", api_ping, methods=["GET"]),
+    Route("/api/app/show", api_app_show, methods=["POST"]),
     Route("/api/search_transcripts", api_search_transcripts, methods=["GET"]),
     Route("/api/sessions", api_sessions, methods=["GET"]),
     Route("/api/sessions/preview", api_sessions_preview, methods=["GET"]),
@@ -10168,6 +10184,14 @@ def main():
 
     global _RUN_PORT
     _RUN_PORT = _port
+    # App instalado: instancia unica. Se ja ha um Orbita (janela/bandeja) nesta
+    # porta, ele traz a janela para frente e este processo sai SEM derrubar o
+    # outro (o _free_port abaixo mataria a instancia em uso).
+    from cw import appwindow
+    want_tray, want_window = appwindow.wants_app(_FROZEN, os.environ, sys.argv)
+    if want_tray and appwindow.activate_existing(_port):
+        print("[claude_web] Orbita ja esta aberto - janela trazida para frente.")
+        return
     _free_port(_port)
     _maybe_build_frontend()
     # CLAUDE_WEB_HIDE_TOKEN=true: o token nunca vai para stdout/log nem para o
@@ -10207,10 +10231,13 @@ def main():
     else:
         print(" (enderecos tambem salvos em claude_web_url.txt)")
     print("=" * 60 + "\n")
-    try:
-        webbrowser.open(local)
-    except Exception:
-        pass
+    # Com janela propria, quem abre a interface e' o appwindow (nada de aba
+    # de navegador no app instalado).
+    if not want_window:
+        try:
+            webbrowser.open(local)
+        except Exception:
+            pass
     # Modo dev: `python claude_web.py --reload` (ou env CLAUDE_WEB_RELOAD=1)
     # recarrega o servidor sozinho ao salvar o .py — sem fechar/reabrir o .bat.
     reload = ("--reload" in sys.argv) or bool(os.environ.get("CLAUDE_WEB_RELOAD"))
@@ -10221,15 +10248,13 @@ def main():
         uvicorn.run("claude_web:app", host="0.0.0.0", port=_port,
                     log_level="warning", reload=True)
         return
-    # Bandeja: so no app instalado (congelado) ou com ORBITA_TRAY=1; desliga com
-    # --no-tray / ORBITA_TRAY=0. O servidor roda numa thread e a bandeja ocupa a
-    # thread principal (exigencia do pystray/rumps no macOS).
-    _tray_env = os.environ.get("ORBITA_TRAY", "").strip()
-    want_tray = ((_FROZEN and _tray_env != "0") or _tray_env == "1") \
-        and "--no-tray" not in sys.argv
+    # Bandeja (+ janela propria): so no app instalado (congelado) ou com
+    # ORBITA_TRAY=1 / ORBITA_WINDOW=1; desliga com --no-tray / ORBITA_TRAY=0
+    # (--no-window / ORBITA_WINDOW=0 desliga so a janela). O servidor roda numa
+    # thread e a bandeja/janela ocupam a thread principal (exigencia do
+    # pywebview e do pystray/rumps no macOS).
     if want_tray:
         import threading
-        from cw.tray import run_tray
         server = uvicorn.Server(uvicorn.Config(
             app, host="0.0.0.0", port=_port, log_level="warning"))
         th = threading.Thread(target=server.run, name="orbita-server", daemon=True)
@@ -10239,7 +10264,9 @@ def main():
             server.should_exit = True
             th.join(timeout=10)
 
-        if run_tray(local, _HERE, _stop):
+        debug = os.environ.get("ORBITA_DEBUG", "").strip() == "1"
+        if appwindow.run_app(local, _HERE, DATA_DIR, _port, _stop,
+                             want_window=want_window, debug=debug):
             _stop()
             return
         # sem lib de bandeja: segue com o servidor em primeiro plano

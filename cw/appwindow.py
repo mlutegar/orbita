@@ -1,0 +1,595 @@
+# -*- coding: utf-8 -*-
+"""Janela propria do Orbita (app instalado) - "o Orbita como app de verdade".
+
+O servidor continua o mesmo (uvicorn numa thread); a interface web nao muda.
+Por cima dele o app instalado abre uma janela nativa (pywebview: WebView2 no
+Windows, WKWebView no Mac) em vez de uma aba do navegador.
+
+Modos, nesta ordem de preferencia (`choose_mode`):
+  window       janela nativa pywebview (precisa de WebView2 no Windows)
+  app-browser  Edge/Chrome em --app=<url> (janela sem barra de endereco)
+  browser      navegador padrao
+  none         sem janela (modo fonte, servidor/docker, --no-tray, CI)
+
+A bandeja/barra de menu fica no ar nos tres primeiros: fechar a janela so
+esconde; "Sair" na bandeja encerra tudo. Instancia unica: abrir o app de novo
+chama POST /api/app/show da instancia que ja roda (`activate_existing`).
+
+Tudo que nao depende de GUI (escolha de modo, geometria, classificacao de URL,
+instancia unica) e funcao pura e tem teste; a parte que toca no pywebview fica
+em `AppController`.
+"""
+import json
+import logging
+import os
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import urllib.error
+import urllib.request
+import webbrowser
+from urllib.parse import parse_qs, urlparse
+
+log = logging.getLogger("orbita.window")
+
+TITLE = "Órbita"
+DEFAULT_SIZE = (1280, 820)
+MIN_SIZE = (900, 600)
+STATE_FILE = "orbita_window.json"
+
+MODE_WINDOW = "window"
+MODE_APP_BROWSER = "app-browser"
+MODE_BROWSER = "browser"
+MODE_NONE = "none"
+
+CLOSE_NOTICE = ("O Órbita continua rodando na bandeja (barra de menu no Mac) "
+                "e o celular continua acessando.\n\n"
+                "Para abrir a janela de novo, clique no ícone da bandeja. "
+                "Para encerrar de vez, use Sair no menu da bandeja.")
+
+MIC_HINT = ("Microfone indisponível nesta janela. "
+            "Abra o Órbita no navegador para gravar áudio.")
+
+
+# ── decisao de modo (funcoes puras) ──────────────────────────────────────────
+
+def wants_app(frozen: bool, env: dict, argv: list) -> tuple:
+    """(quer_bandeja, quer_janela) a partir do ambiente.
+
+    Janela = app instalado (congelado) ou ORBITA_WINDOW=1. Sempre implica
+    bandeja (e' ela que mantem o Orbita vivo com a janela fechada). Desligam
+    tudo: --no-tray, ORBITA_TRAY=0. Desliga so a janela: --no-window,
+    ORBITA_WINDOW=0.
+    """
+    tray_env = (env.get("ORBITA_TRAY") or "").strip()
+    win_env = (env.get("ORBITA_WINDOW") or "").strip()
+    no_tray = "--no-tray" in argv
+    tray_wanted = ((frozen and tray_env != "0") or tray_env == "1") and not no_tray
+    win_wanted = ((frozen and win_env != "0") or win_env == "1") \
+        and "--no-window" not in argv and not no_tray and tray_env != "0"
+    return (tray_wanted or win_wanted), win_wanted
+
+
+def find_app_browser(platform: str = None, env: dict = None,
+                     exists=os.path.exists, which=shutil.which):
+    """Caminho do Edge/Chrome para o modo --app, ou None."""
+    platform = platform or sys.platform
+    env = os.environ if env is None else env
+    cands = []
+    if platform == "win32":
+        pf = env.get("ProgramFiles", r"C:\Program Files")
+        pf86 = env.get("ProgramFiles(x86)", r"C:\Program Files (x86)")
+        local = env.get("LOCALAPPDATA", "")
+        for base in (pf86, pf):
+            cands.append(base + r"\Microsoft\Edge\Application\msedge.exe")
+        for base in (pf, pf86, local):
+            if base:
+                cands.append(base + r"\Google\Chrome\Application\chrome.exe")
+    elif platform == "darwin":
+        cands = ["/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
+                 "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"]
+    else:
+        for name in ("microsoft-edge", "google-chrome", "chromium", "chromium-browser"):
+            p = which(name)
+            if p:
+                return p
+    for c in cands:
+        if exists(c):
+            return c
+    return None
+
+
+def webview2_available(platform: str = None) -> bool:
+    """Windows: o runtime WebView2 (Edge Chromium) esta instalado?"""
+    if (platform or sys.platform) != "win32":
+        return True
+    try:
+        import winreg
+    except ImportError:
+        return False
+    base = r"\EdgeUpdate\Clients\{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+    keys = [
+        (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\WOW6432Node\Microsoft" + base),
+        (winreg.HKEY_LOCAL_MACHINE, r"SOFTWARE\Microsoft" + base),
+        (winreg.HKEY_CURRENT_USER, r"Software\Microsoft" + base),
+    ]
+    for root, sub in keys:
+        try:
+            with winreg.OpenKey(root, sub) as k:
+                pv, _ = winreg.QueryValueEx(k, "pv")
+                if pv and pv != "0.0.0.0":
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def webview_available(platform: str = None) -> bool:
+    """pywebview importavel e com backend utilizavel nesta maquina."""
+    try:
+        import webview  # noqa: F401
+    except Exception as e:
+        log.warning("janela: pywebview indisponivel (%s)", e)
+        return False
+    if not webview2_available(platform):
+        log.warning("janela: WebView2 nao encontrado")
+        return False
+    return True
+
+
+def choose_mode(want_window: bool, webview_ok: bool, app_browser) -> str:
+    if not want_window:
+        return MODE_NONE
+    if webview_ok:
+        return MODE_WINDOW
+    if app_browser:
+        return MODE_APP_BROWSER
+    return MODE_BROWSER
+
+
+# ── URLs ─────────────────────────────────────────────────────────────────────
+
+def is_external_url(url: str, app_url: str) -> bool:
+    """True se `url` deve abrir no navegador padrao: http(s) fora da origem
+    (scheme+host+porta) do proprio Orbita. localhost:3000 (servidor de
+    desenvolvimento do projeto) tambem e' externo: outra porta, outro app."""
+    try:
+        u, a = urlparse(url), urlparse(app_url)
+    except ValueError:
+        return False
+    if u.scheme not in ("http", "https"):
+        return False
+    return (u.scheme, u.hostname, u.port or (443 if u.scheme == "https" else 80)) != \
+           (a.scheme, a.hostname, a.port or (443 if a.scheme == "https" else 80))
+
+
+def with_token(url: str, app_url: str) -> str:
+    """Acrescenta o ?t= do app a um link da propria origem (o navegador padrao
+    nao tem o cookie da janela)."""
+    tok = (parse_qs(urlparse(app_url).query).get("t") or [""])[0]
+    if not tok or is_external_url(url, app_url):
+        return url
+    if "t=" in (urlparse(url).query or ""):
+        return url
+    return url + ("&" if "?" in url else "?") + "t=" + tok
+
+
+# ── geometria lembrada ───────────────────────────────────────────────────────
+
+def load_state(data_dir: str) -> dict:
+    try:
+        with open(os.path.join(data_dir, STATE_FILE), "r", encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def save_state(data_dir: str, state: dict) -> None:
+    path = os.path.join(data_dir, STATE_FILE)
+    tmp = path + ".tmp"
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(state, f)
+        os.replace(tmp, path)
+    except Exception:
+        log.exception("janela: nao salvou %s", STATE_FILE)
+
+
+def sanitize_geometry(state: dict, screens=None) -> dict:
+    """{width,height,x,y} seguro a partir do estado salvo.
+
+    - tamanho: nunca menor que MIN_SIZE nem maior que a maior tela;
+    - posicao: so vale se a barra de titulo ainda cai dentro de alguma tela
+      (monitor desconectado, -32000 de janela minimizada...); senao x/y = None
+      e o sistema centraliza.
+    `screens` = lista de (x, y, largura, altura).
+    """
+    def _int(v, default):
+        try:
+            return int(v)
+        except (TypeError, ValueError):
+            return default
+
+    w = _int(state.get("width"), DEFAULT_SIZE[0])
+    h = _int(state.get("height"), DEFAULT_SIZE[1])
+    w, h = max(w, MIN_SIZE[0]), max(h, MIN_SIZE[1])
+    if screens:
+        w = min(w, max(s[2] for s in screens))
+        h = min(h, max(s[3] for s in screens))
+    x, y = state.get("x"), state.get("y")
+    if not isinstance(x, int) or not isinstance(y, int) or isinstance(x, bool):
+        return {"width": w, "height": h, "x": None, "y": None}
+    if screens:
+        visible = False
+        for sx, sy, sw, sh in screens:
+            # faixa de 200x40 px da barra de titulo precisa estar na tela
+            if x + 200 <= sx + sw and x + w - 200 >= sx and sy <= y <= sy + sh - 40:
+                visible = True
+                break
+        if not visible:
+            return {"width": w, "height": h, "x": None, "y": None}
+    elif x < -10000 or y < -10000:
+        return {"width": w, "height": h, "x": None, "y": None}
+    return {"width": w, "height": h, "x": x, "y": y}
+
+
+# ── instancia unica ──────────────────────────────────────────────────────────
+
+def activate_existing(port: int, timeout: float = 2.5) -> bool:
+    """Ja ha um Orbita (com janela/bandeja) nesta porta? Pede para ele mostrar
+    a janela e devolve True; o chamador entao sai sem subir segundo servidor.
+    False = nada rodando, ou um servidor que nao e' o app (dev/.bat): segue o
+    fluxo normal (que libera a porta)."""
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}/api/app/show", data=b"{}", method="POST",
+        headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return bool(json.loads(r.read().decode("utf-8")).get("app"))
+    except (urllib.error.URLError, OSError, ValueError):
+        return False
+
+
+def wait_for_ping(port: int, timeout: float = 30.0) -> bool:
+    end = time.time() + timeout
+    while time.time() < end:
+        try:
+            with urllib.request.urlopen(
+                    f"http://127.0.0.1:{port}/api/ping", timeout=1.5) as r:
+                if r.status == 200:
+                    return True
+        except Exception:
+            pass
+        time.sleep(0.25)
+    return False
+
+
+# ── controlador (unica instancia por processo) ───────────────────────────────
+
+_controller = None
+
+
+def get_controller():
+    return _controller
+
+
+# Injetado a cada carga de pagina: links externos -> navegador padrao,
+# exportacoes -> download (dialogo "Salvar como" do WebView), _blank da propria
+# origem -> navegador com token (nao ha abas na janela do app).
+_INJECT_JS = r"""
+(function () {
+  if (window.__orbitaPatched) return;
+  window.__orbitaPatched = true;
+  var DL = /^\/api\/(download|export|sessions\/export)/;
+  function api() { return window.pywebview && window.pywebview.api; }
+  function abs(u) { try { return new URL(u, location.href); } catch (e) { return null; } }
+  function forceDownload(href) {
+    var a = document.createElement('a');
+    a.href = href; a.download = ''; a.style.display = 'none';
+    document.body.appendChild(a); a.click(); a.remove();
+  }
+  // retorna true se tratou (e a navegacao normal deve ser cancelada)
+  function route(href, wantsNewTab) {
+    var u = abs(href);
+    if (!u || (u.protocol !== 'http:' && u.protocol !== 'https:')) return false;
+    if (u.origin !== location.origin) {
+      if (api()) { api().open_external(u.href); return true; }
+      return false;
+    }
+    if (DL.test(u.pathname)) { forceDownload(u.href); return true; }
+    if (wantsNewTab && api()) { api().open_in_browser(u.href); return true; }
+    return false;
+  }
+  document.addEventListener('click', function (e) {
+    var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
+    if (!a || a.hasAttribute('download')) return;
+    if (route(a.href, a.target === '_blank')) e.preventDefault();
+  }, true);
+  var origOpen = window.open;
+  window.open = function (url) {
+    if (url && route(url, true)) return null;
+    return null;   // nada de popups soltos dentro do app
+  };
+  window.__orbitaApp = true;
+  window.__orbitaOpenInBrowser = function () {
+    if (api()) api().open_app_in_browser();
+  };
+})();
+"""
+
+
+class _JsApi:
+    """Metodos chamaveis do JS da pagina (window.pywebview.api.*). Sem estado
+    publico: pywebview expoe cada atributo que nao comeca com '_'."""
+
+    def __init__(self, ctl):
+        self._ctl = ctl
+
+    def open_external(self, url):
+        return self._ctl.open_external(str(url))
+
+    def open_in_browser(self, url):
+        return self._ctl.open_external(str(url), with_token_=True)
+
+    def open_app_in_browser(self):
+        self._ctl.open_browser()
+        return True
+
+
+class AppController:
+    def __init__(self, url: str, here: str, data_dir: str, port: int,
+                 debug: bool = False):
+        self.url = url
+        self.here = here
+        self.data_dir = data_dir
+        self.port = port
+        self.debug = debug
+        self.mode = MODE_NONE
+        self._window = None
+        self._tray = None
+        self._quitting = False
+        self._proc = None            # processo do Edge/Chrome (app-browser)
+        self._save_timer = None
+        self._state = load_state(data_dir)
+        self._lock = threading.Lock()
+
+    # ---- acoes comuns ------------------------------------------------------
+    def open_external(self, url: str, with_token_: bool = False) -> bool:
+        if urlparse(url).scheme not in ("http", "https"):
+            log.warning("janela: link ignorado (esquema nao permitido): %.80s", url)
+            return False
+        if with_token_:
+            url = with_token(url, self.url)
+        try:
+            return bool(webbrowser.open(url))
+        except Exception:
+            log.exception("janela: falha ao abrir no navegador")
+            return False
+
+    def open_browser(self) -> None:
+        """"Abrir no navegador": a aba normal, em qualquer modo."""
+        try:
+            webbrowser.open(self.url)
+        except Exception:
+            log.exception("janela: falha ao abrir o navegador")
+
+    def show(self) -> None:
+        """"Abrir Orbita" (bandeja, ou segunda instancia): traz a janela de
+        volta; se nao existe (fechada/fallback), abre uma."""
+        if self.mode == MODE_WINDOW:
+            self._show_window()
+        elif self.mode == MODE_APP_BROWSER:
+            self._open_app_browser()
+        else:
+            self.open_browser()
+
+    # ---- modo janela ------------------------------------------------------
+    def _show_window(self) -> None:
+        win = self._window
+        if win is None:
+            return
+        def _do():
+            try:
+                win.show()
+                win.restore()
+            except Exception:
+                log.exception("janela: falha ao mostrar")
+        threading.Thread(target=_do, name="orbita-show", daemon=True).start()
+
+    def _screens(self):
+        try:
+            import webview
+            return [(s.x, s.y, s.width, s.height) for s in webview.screens]
+        except Exception:
+            return None
+
+    def _snapshot(self) -> None:
+        """Guarda tamanho/posicao atuais (ignora janela minimizada/escondida)."""
+        win = self._window
+        if win is None or self._quitting:
+            return
+        try:
+            w, h, x, y = int(win.width), int(win.height), int(win.x), int(win.y)
+        except Exception:
+            return
+        if w < MIN_SIZE[0] or h < MIN_SIZE[1] or x <= -30000:
+            return
+        self._state.update(width=w, height=h, x=x, y=y)
+
+    def _flush_state(self) -> None:
+        self._snapshot()
+        save_state(self.data_dir, self._state)
+
+    def _schedule_save(self, *_a) -> None:
+        with self._lock:
+            if self._save_timer is not None:
+                self._save_timer.cancel()
+            self._save_timer = threading.Timer(1.0, self._flush_state)
+            self._save_timer.daemon = True
+            self._save_timer.start()
+
+    def _on_closing(self):
+        """Fechar a janela NAO encerra: esconde (False cancela o fechamento).
+        Sem bandeja nao ha como reabrir, entao ai o fechamento e' real."""
+        if self._quitting or self._tray is None:
+            self._flush_state()
+            return True
+        self._flush_state()
+        win = self._window
+        threading.Thread(target=lambda: win.hide(), name="orbita-hide",
+                         daemon=True).start()
+        if not self._state.get("close_notice_shown"):
+            self._state["close_notice_shown"] = True
+            save_state(self.data_dir, self._state)
+            threading.Thread(target=self._notify_first_close,
+                             name="orbita-notice", daemon=True).start()
+        return False
+
+    def _notify_first_close(self) -> None:
+        time.sleep(0.4)
+        try:
+            if sys.platform == "win32":
+                import ctypes
+                # MB_OK | MB_ICONINFORMATION | MB_TOPMOST
+                ctypes.windll.user32.MessageBoxW(
+                    None, CLOSE_NOTICE, TITLE, 0x00 | 0x40 | 0x40000)
+                return
+            if self._tray is not None and hasattr(self._tray, "notify"):
+                self._tray.notify(CLOSE_NOTICE, TITLE)
+                return
+            if sys.platform == "darwin":
+                subprocess.run(["osascript", "-e",
+                                'display notification "Continua na barra de menu. '
+                                'Sair encerra de vez." with title "Órbita"'],
+                               check=False)
+        except Exception:
+            log.exception("janela: aviso de primeiro fechamento falhou")
+
+    def quit(self) -> None:
+        """"Sair" da bandeja: encerra janela, bandeja e (no chamador) servidor."""
+        self._quitting = True
+        try:
+            save_state(self.data_dir, self._state)
+        except Exception:
+            pass
+        if self._tray is not None:
+            try:
+                self._tray.stop()
+            except Exception:
+                pass
+        if self._proc is not None:
+            try:
+                self._proc.terminate()
+            except Exception:
+                pass
+        if self._window is not None:
+            try:
+                self._window.destroy()
+            except Exception:
+                log.exception("janela: falha ao destruir")
+
+    def run_window(self, tray_factory) -> None:
+        """Bloqueia na thread principal (exigencia do pywebview/Cocoa) ate o
+        usuario sair. `tray_factory(on_open, on_open_browser, on_quit)` sobe a
+        bandeja destacada e devolve o objeto Icon (ou None)."""
+        import webview
+
+        g = sanitize_geometry(self._state, self._screens())
+        kwargs = dict(width=g["width"], height=g["height"], min_size=MIN_SIZE,
+                      js_api=_JsApi(self), text_select=True, confirm_close=False)
+        if g["x"] is not None:
+            kwargs.update(x=g["x"], y=g["y"])
+        win = webview.create_window(TITLE, self.url, **kwargs)
+        self._window = win
+        win.events.closing += self._on_closing
+        win.events.resized += self._schedule_save
+        win.events.moved += self._schedule_save
+        win.events.loaded += lambda: self._inject(win)
+
+        webview.settings["ALLOW_DOWNLOADS"] = True            # "Salvar como"
+        webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
+
+        self._tray = tray_factory(self.show, self.open_browser, self.quit)
+        storage = os.path.join(self.data_dir, "webview")
+        os.makedirs(storage, exist_ok=True)
+        start_kwargs = dict(debug=self.debug, private_mode=False, storage_path=storage)
+        if sys.platform == "win32":
+            start_kwargs["gui"] = "edgechromium"
+        log.info("janela: iniciando (%sx%s, debug=%s)", g["width"], g["height"],
+                 self.debug)
+        webview.start(**start_kwargs)
+        # voltou: janela destruida (Sair) ou loop encerrado
+        self._quitting = True
+        if self._tray is not None:
+            try:
+                self._tray.stop()
+            except Exception:
+                pass
+
+    def _inject(self, win) -> None:
+        try:
+            win.evaluate_js(_INJECT_JS)
+        except Exception:
+            log.exception("janela: falha ao injetar o script de links")
+
+    # ---- modo app-browser --------------------------------------------------
+    def _open_app_browser(self) -> None:
+        exe = find_app_browser()
+        if not exe:
+            self.open_browser()
+            return
+        if self._proc is not None and self._proc.poll() is None:
+            return   # a janela --app ainda esta aberta
+        prof = os.path.join(self.data_dir, "appbrowser")
+        os.makedirs(prof, exist_ok=True)
+        try:
+            self._proc = subprocess.Popen(
+                [exe, f"--app={self.url}", f"--user-data-dir={prof}",
+                 "--no-first-run", "--no-default-browser-check"],
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except Exception:
+            log.exception("janela: falha ao abrir %s --app; usando o navegador", exe)
+            self.mode = MODE_BROWSER
+            self.open_browser()
+
+
+def run_app(url: str, here: str, data_dir: str, port: int, on_quit,
+            want_window: bool = True, debug: bool = False) -> bool:
+    """Orquestra bandeja + janela. Bloqueia na thread principal. False = sem
+    bandeja disponivel (o chamador segue com o servidor em primeiro plano)."""
+    global _controller
+    from cw.tray import run_tray, start_tray_detached
+
+    ctl = AppController(url, here, data_dir, port, debug=debug)
+    _controller = ctl
+    wait_for_ping(port)
+    mode = choose_mode(want_window, webview_available() if want_window else False,
+                       find_app_browser() if want_window else None)
+    ctl.mode = mode
+    log.info("janela: modo %s", mode)
+
+    if mode == MODE_WINDOW:
+        try:
+            def tray_factory(on_open, on_open_browser, on_quit_):
+                return start_tray_detached(url, here, on_quit_, on_open, on_open_browser)
+            ctl.run_window(tray_factory)
+            on_quit()
+            return True
+        except Exception:
+            log.exception("janela: modo window falhou; tentando alternativa")
+            ctl._quitting = False
+            ctl._window = None
+            ctl.mode = MODE_APP_BROWSER if find_app_browser() else MODE_BROWSER
+            log.info("janela: modo %s (fallback)", ctl.mode)
+
+    def _quit():
+        ctl._quitting = True
+        on_quit()
+
+    if ctl.mode in (MODE_APP_BROWSER, MODE_BROWSER):
+        ctl.show()
+    return run_tray(url, here, _quit, on_open=ctl.show,
+                    on_open_browser=ctl.open_browser)

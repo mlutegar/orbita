@@ -43,13 +43,16 @@ def _copy_to_clipboard(text: str) -> bool:
         return False
 
 
-def _run_pystray(url: str, here: str, on_quit) -> None:
+def _build_pystray_icon(url: str, here: str, on_quit, on_open=None,
+                        on_open_browser=None):
     import pystray
     from PIL import Image
 
     path = _icon_path(here)
     image = Image.open(path).convert("RGBA") if path else Image.new(
         "RGBA", (64, 64), (59, 130, 246, 255))
+    on_open = on_open or (lambda: webbrowser.open(url))
+    on_open_browser = on_open_browser or (lambda: webbrowser.open(url))
 
     def _quit(icon, _item):
         try:
@@ -58,28 +61,55 @@ def _run_pystray(url: str, here: str, on_quit) -> None:
             icon.stop()
 
     menu = pystray.Menu(
-        pystray.MenuItem("Abrir Órbita", lambda i, it: webbrowser.open(url),
-                         default=True),
+        pystray.MenuItem("Abrir Órbita", lambda i, it: on_open(), default=True),
+        pystray.MenuItem("Abrir no navegador", lambda i, it: on_open_browser()),
         pystray.MenuItem("Copiar endereço", lambda i, it: _copy_to_clipboard(url)),
         pystray.Menu.SEPARATOR,
         pystray.MenuItem(f"Versão {__version__}", None, enabled=False),
         pystray.MenuItem("Sair", _quit),
     )
-    pystray.Icon("orbita", image, f"Órbita {__version__}", menu).run()
+    return pystray.Icon("orbita", image, f"Órbita {__version__}", menu)
 
 
-def _run_rumps(url: str, here: str, on_quit) -> None:
+def _run_pystray(url: str, here: str, on_quit, on_open=None,
+                 on_open_browser=None) -> None:
+    _build_pystray_icon(url, here, on_quit, on_open, on_open_browser).run()
+
+
+def start_tray_detached(url: str, here: str, on_quit, on_open=None,
+                        on_open_browser=None):
+    """Sobe a bandeja SEM ocupar a thread principal (que fica com a janela
+    pywebview). Devolve o Icon do pystray, ou None se nao der."""
+    try:
+        icon = _build_pystray_icon(url, here, on_quit, on_open, on_open_browser)
+        icon.run_detached()
+        return icon
+    except Exception:
+        log.exception("bandeja: nao subiu em modo destacado")
+        return None
+
+
+def _run_rumps(url: str, here: str, on_quit, on_open=None,
+               on_open_browser=None) -> None:
     import rumps
+
+    on_open = on_open or (lambda: webbrowser.open(url))
+    on_open_browser = on_open_browser or (lambda: webbrowser.open(url))
 
     class App(rumps.App):
         def __init__(self):
             super().__init__("Órbita", icon=_icon_path(here) or None,
                              quit_button=None)
-            self.menu = ["Abrir Órbita", "Copiar endereço", None, "Sair"]
+            self.menu = ["Abrir Órbita", "Abrir no navegador", "Copiar endereço",
+                         None, "Sair"]
 
         @rumps.clicked("Abrir Órbita")
         def _open(self, _):
-            webbrowser.open(url)
+            on_open()
+
+        @rumps.clicked("Abrir no navegador")
+        def _open_browser(self, _):
+            on_open_browser()
 
         @rumps.clicked("Copiar endereço")
         def _copy(self, _):
@@ -95,14 +125,15 @@ def _run_rumps(url: str, here: str, on_quit) -> None:
     App().run()
 
 
-def run_tray(url: str, here: str, on_quit) -> bool:
+def run_tray(url: str, here: str, on_quit, on_open=None,
+             on_open_browser=None) -> bool:
     """Bloqueia na thread principal ate o usuario sair. False = sem bandeja."""
     attempts = [_run_pystray]
     if sys.platform == "darwin":
         attempts.append(_run_rumps)
     for fn in attempts:
         try:
-            fn(url, here, on_quit)
+            fn(url, here, on_quit, on_open, on_open_browser)
             return True
         except ImportError as e:
             log.warning("bandeja: %s indisponivel (%s)", fn.__name__, e)
