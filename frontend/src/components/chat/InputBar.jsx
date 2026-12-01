@@ -245,6 +245,12 @@ export default function InputBar() {
       return
     }
 
+    if (!MEDIA_RECORDER_SUPPORTED && window.__orbitaApp) {
+      if (window.confirm('Esta janela do Órbita não suporta gravação de áudio.\n\nAbrir o Órbita no navegador?')) {
+        window.__orbitaOpenInBrowser?.()
+      }
+      return
+    }
     if (!MEDIA_RECORDER_SUPPORTED) {
       setVoiceError('Seu navegador não suporta gravação de áudio.')
       setTimeout(() => setVoiceError(null), 4000)
@@ -289,7 +295,13 @@ export default function InputBar() {
         }
       }, 120_000)
     } catch (err) {
-      if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
+      if (window.__orbitaApp) {
+        // Janela do app instalado (WebView): sem permissão/microfone, oferece o navegador.
+        setVoiceError(null)
+        if (window.confirm('Microfone indisponível nesta janela do Órbita (' + (err.name || 'erro') + ').\n\nAbrir o Órbita no navegador para gravar áudio?')) {
+          window.__orbitaOpenInBrowser?.()
+        }
+      } else if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
         setVoiceError('Permissão de microfone negada. Verifique as configurações do navegador.')
       } else {
         setVoiceError('Erro ao acessar microfone: ' + err.message)
