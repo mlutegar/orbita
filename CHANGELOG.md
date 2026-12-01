@@ -25,3 +25,8 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - Versão nova aparece como aviso discreto no app e notificação da bandeja, com "Atualizar agora" e "Depois" e as notas. Se houver aba com o Claude trabalhando, o Órbita pergunta antes.
 - No Windows baixa o instalador, confere, fecha o Órbita, instala em silêncio (sem pedir administrador) e reabre; no Mac troca o Órbita.app pelo do .dmg da sua arquitetura. Seus dados nunca são tocados e, se algo falhar, o Órbita atual continua funcionando com um link para baixar manualmente.
 - Só instala atualização com assinatura válida (ed25519), versão maior que a atual e SHA256 igual ao do manifesto. No modo código/servidor não há atualizador: use o git.
+
+## 0.2.0-rc3
+
+- Versão de teste da atualização automática: se você chegou aqui pelo botão "Buscar atualizações", o atualizador funcionou.
+- Todo Release agora traz Windows e Mac (arm64 e Intel), com o manifesto de atualização assinado.
