@@ -24,6 +24,7 @@ import logging
 import os
 import shutil
 import subprocess
+from cw.nowindow import NOWIN
 import sys
 import threading
 import time
@@ -503,7 +504,7 @@ class AppController:
                 subprocess.run(["osascript", "-e",
                                 'display notification "Continua na barra de menu. '
                                 'Sair encerra de vez." with title "Órbita"'],
-                               check=False)
+                               check=False, **NOWIN)
         except Exception:
             log.exception("janela: aviso de primeiro fechamento falhou")
 
@@ -588,7 +589,7 @@ class AppController:
             self._proc = subprocess.Popen(
                 [exe, f"--app={self.url}", f"--user-data-dir={prof}",
                  "--no-first-run", "--no-default-browser-check"],
-                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **NOWIN)
         except Exception:
             log.exception("janela: falha ao abrir %s --app; usando o navegador", exe)
             self.mode = MODE_BROWSER

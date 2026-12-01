@@ -1,6 +1,7 @@
 """Utilitários de rede puros (sem estado global do app)."""
 import socket
 import subprocess
+from cw.nowindow import NOWIN
 import shutil
 
 # Onde procurar o CLI do Tailscale. No macOS o app da App Store nao poe nada
@@ -42,7 +43,7 @@ def tailscale_ip():
             continue
         try:
             out = subprocess.run([exe, "ip", "-4"], capture_output=True,
-                                 text=True, timeout=4)
+                                 text=True, timeout=4, **NOWIN)
             for line in out.stdout.splitlines():
                 line = line.strip()
                 if _is_ts_ip(line):
@@ -60,7 +61,7 @@ def tailscale_ip():
     # Tailscale). Pega o caso do macOS sem o CLI acessivel.
     try:
         out = subprocess.run(["ifconfig"], capture_output=True, text=True,
-                             timeout=4)
+                             timeout=4, **NOWIN)
         for line in out.stdout.splitlines():
             parts = line.split()
             if len(parts) >= 2 and parts[0] == "inet" and _is_ts_ip(parts[1]):

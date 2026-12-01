@@ -4,6 +4,7 @@ import { api } from '../api'
 import { openProject } from '../utils/openProject'
 import useDefaultModel from '../hooks/useDefaultModel'
 import TabNameModal from './TabNameModal'
+import ProjectRenameModal from './ProjectRenameModal'
 import { baseName, buildOpenBody, duplicateName, pickInitialModel } from '../utils/tabName'
 
 /**
@@ -22,6 +23,8 @@ export default function TabNameHost() {
       .map(g => ({ id: g.id, name: g.name || g.id }))
   ), [state.tabGroupOrder, state.tabGroups])
 
+  const preq = state.projectRenameRequest
+  if (preq) return <ProjectRenameModal req={preq} onClose={() => dispatch({ type: 'SET_PROJECT_RENAME_REQUEST', value: null })} />
   if (!req || !tab) return null
   const close = () => dispatch({ type: 'SET_TAB_NAME_REQUEST', value: null })
 

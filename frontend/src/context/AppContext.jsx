@@ -121,6 +121,7 @@ const initialState = {
   tabOrder: initTabOrder(),
   activeKey: initActiveKey(),
   openingNew: false,
+  projectRenameRequest: null,  // { path, name, folderName, renamed } — modal global "Renomear projeto" (P34)
   tabNameRequest: null,   // { mode: 'duplicate' | 'rename', key } — modal global de nome de aba
   openFailed: null,   // { title, message, next_step, code } quando uma aba não pôde abrir
   autoOn: false,
@@ -250,6 +251,9 @@ function _reducer(state, action) {
       try { localStorage.setItem('tabBarHintSeen', '1') } catch {}
       return { ...state, tabBarHintSeen: true }
     }
+
+    case 'SET_PROJECT_RENAME_REQUEST':
+      return { ...state, projectRenameRequest: action.value || null }
 
     case 'SET_TAB_NAME_REQUEST':
       return { ...state, tabNameRequest: action.value || null }
@@ -900,6 +904,16 @@ function _reducer(state, action) {
         const bgTasks = has ? list.map(t => (t.id === m.task.id ? m.task : t)) : [...list, m.task]
         return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, bgTasks } } }
       }
+      if (m.type === 'tab_project_name') {
+        const tab = state.tabs[m.key]
+        if (!tab) return state
+        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, projectName: m.project_name || '', folderName: m.folder_name || tab.folderName, projectRenamed: !!m.project_renamed } } }
+      }
+      if (m.type === 'tab_suspended') {
+        const tab = state.tabs[m.key]
+        if (!tab) return state
+        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, suspended: !!m.suspended, starting: !!m.starting } } }
+      }
       if (m.type === 'tab_avoid_bg') {
         const tab = state.tabs[m.key]
         if (!tab) return state
@@ -1083,7 +1097,7 @@ function _reducer(state, action) {
           const restoredAgents = Object.fromEntries(
             Object.entries(loadAgents).map(([id, a]) => [id, { label: a.label, status: a.status, items: [], tool_count: a.tool_count, file_count: a.file_count, error: a.error }])
           )
-          const updated = { ...existingTab, path: m.path || existingTab.path, name: m.name || existingTab.name, items: loadItems, busy: !!m.busy, weburl: m.weburl || null, ports: m.ports || existingTab.ports || [], planOn, backend: m.backend || existingTab.backend || state.backend || 'claude', model: m.model || existingTab.model, actualModel: m.claude_actual_model || existingTab.actualModel || null, actualModelConfirmed: m.claude_actual_confirmed !== undefined ? !!m.claude_actual_confirmed : (existingTab.actualModelConfirmed || false), sessionFiles: [], currentTool: null, projectQuickPrompts: m.project_quick_prompts || [], pipeline, firstMessage: m.first_message || existingTab.firstMessage || null, queue: Array.isArray(m.queue) ? m.queue : (existingTab.queue || []), firstUser: m.first_user || existingTab.firstUser || null, avoidBg: m.avoid_bg !== undefined ? !!m.avoid_bg : !!existingTab.avoidBg, historyHasMore: m.history_has_more !== undefined ? !!m.history_has_more : (existingTab.historyHasMore || false), terms: { ...(existingTab.terms || {}), main: { lines: m.term || existingTab.terms?.main?.lines || [], running: m.term_running !== undefined ? !!m.term_running : !!(existingTab.terms?.main?.running) } }, termRunning: m.term_running !== undefined ? !!m.term_running : (existingTab.termRunning || false), agents: Object.keys(restoredAgents).length > 0 ? restoredAgents : (existingTab.agents || {}) }
+          const updated = { ...existingTab, path: m.path || existingTab.path, name: m.name || existingTab.name, items: loadItems, busy: !!m.busy, weburl: m.weburl || null, ports: m.ports || existingTab.ports || [], planOn, backend: m.backend || existingTab.backend || state.backend || 'claude', model: m.model || existingTab.model, actualModel: m.claude_actual_model || existingTab.actualModel || null, actualModelConfirmed: m.claude_actual_confirmed !== undefined ? !!m.claude_actual_confirmed : (existingTab.actualModelConfirmed || false), sessionFiles: [], currentTool: null, projectQuickPrompts: m.project_quick_prompts || [], pipeline, firstMessage: m.first_message || existingTab.firstMessage || null, queue: Array.isArray(m.queue) ? m.queue : (existingTab.queue || []), firstUser: m.first_user || existingTab.firstUser || null, avoidBg: m.avoid_bg !== undefined ? !!m.avoid_bg : !!existingTab.avoidBg, suspended: !!m.suspended, projectName: m.project_name || '', folderName: m.folder_name || existingTab.folderName || '', projectRenamed: !!m.project_renamed, historyHasMore: m.history_has_more !== undefined ? !!m.history_has_more : (existingTab.historyHasMore || false), terms: { ...(existingTab.terms || {}), main: { lines: m.term || existingTab.terms?.main?.lines || [], running: m.term_running !== undefined ? !!m.term_running : !!(existingTab.terms?.main?.running) } }, termRunning: m.term_running !== undefined ? !!m.term_running : (existingTab.termRunning || false), agents: Object.keys(restoredAgents).length > 0 ? restoredAgents : (existingTab.agents || {}) }
           newTabs[key] = updated
           let activeKey = state.activeKey
           let screen = state.screen
@@ -1336,6 +1350,13 @@ export function AppProvider({ children }) {
   useEffect(() => {
     try { localStorage.setItem('activeKey', state.activeKey || '') } catch {}
   }, [state.activeKey])
+
+  // P34: a aba ativa acorda o processo do Claude se ele estiver suspenso (ocioso/recém-reaberto)
+  const activeLoaded = !!(state.activeKey && state.tabs[state.activeKey])
+  useEffect(() => {
+    if (!state.activeKey || !activeLoaded) return
+    api('/api/tab/activate', { key: state.activeKey }, { noRetry: true, timeout: 60000 }).catch(() => {})
+  }, [state.activeKey, activeLoaded])  // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     try { localStorage.setItem('tabOrder', JSON.stringify(state.tabOrder)) } catch {}

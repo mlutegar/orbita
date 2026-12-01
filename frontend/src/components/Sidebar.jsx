@@ -12,6 +12,7 @@ import ClosedTabsSection from './ClosedTabsSection'
 import { useMobileLinkAvailable } from './MobileLinkModal'
 import { useUiActions } from '../context/UiActionsContext'
 import useUpdate from '../hooks/useUpdate'
+import OrbitaIcon from './OrbitaIcon'
 
 /**
  * Sidebar vertical — desktop (≥900px) sempre visível (colapsável),
@@ -25,7 +26,7 @@ export default function Sidebar() {
     tabGroups = {}, tabGroupAssign = {}, tabGroupOrder = [], collapsedGroups = [],
   } = state
   const { screen, badge, goChat, goOverview, newTab, openMenu } = useNav()
-  const { closeTab, duplicateTab, renameTab } = useTabActions()
+  const { closeTab, duplicateTab, renameTab, renameProject } = useTabActions()
   const { invoke } = useUiActions()
   // Versao nova disponivel: bolinha discreta no icone de Configuracoes (a secao Atualizacoes fica la)
   const { st: updSt } = useUpdate({ poll: true })
@@ -736,6 +737,7 @@ export default function Sidebar() {
   const actDuplicate = () => { duplicateTab(ctxTabKey); closeCtxMenu(); closeMobile() }
   // Menu/sheet: modal global de nome (bottom sheet no celular). O inline fica no duplo clique (PC).
   const actRename = () => { renameTab(ctxTabKey); closeCtxMenu(); closeMobile() }
+  const actRenameProject = () => { renameProject(ctxTabKey); closeCtxMenu(); closeMobile() }
   // Fecha aba: no mobile mostra confirmação dentro do sheet quando há histórico/ocupada
   const actCloseTab = () => {
     const needConfirm = !!ctxTab?.busy   // fechar não perde mais nada; só confirma se ocupada
@@ -746,6 +748,15 @@ export default function Sidebar() {
 
   // ── Ações de GRUPO ────────────────────────────────────────────────────
   const actGroupNewTab = () => { dispatch({ type: 'SET_PENDING_NEW_GROUP', groupId: ctxGroupId }); newTab(); closeCtxMenu(); closeMobile() }
+  // Grupo cujas abas são todas do mesmo projeto: "Renomear projeto" vale para ele
+  const groupProjectTabKey = (() => {
+    if (!ctxGroupId) return null
+    const keys = tabOrder.filter(k => tabGroupAssign[k] === ctxGroupId && tabs[k]?.path)
+    if (!keys.length) return null
+    const first = String(tabs[keys[0]].path).toLowerCase()
+    return keys.every(k => String(tabs[k].path).toLowerCase() === first) ? keys[0] : null
+  })()
+  const actGroupRenameProject = () => { if (groupProjectTabKey) renameProject(groupProjectTabKey); closeCtxMenu(); closeMobile() }
   const actGroupRename = () => { const g = ctxGroupData; closeCtxMenu(); if (g) startRename(ctxGroupId, g.name) }
   const actGroupDelete = () => {
     const g = ctxGroupData
@@ -803,6 +814,7 @@ export default function Sidebar() {
       <button role="menuitem" onClick={actCreateGroupPrompt} style={menuBtnStyle()} className="hover:bg-zinc-800"><Plus size={12} />Criar novo grupo</button>
       <button role="menuitem" onClick={actDuplicate} style={menuBtnStyle()} className="hover:bg-zinc-800"><Plus size={12} />Duplicar aba</button>
       <button role="menuitem" onClick={actRename} style={menuBtnStyle()} className="hover:bg-zinc-800"><Pencil size={12} />Renomear aba</button>
+      <button role="menuitem" onClick={actRenameProject} style={menuBtnStyle()} className="hover:bg-zinc-800" data-testid="ctx-rename-project"><Pencil size={12} />Renomear projeto</button>
       <div style={{ height: 1, background: 'rgb(39 39 42)', margin: '3px 0' }} />
       <button role="menuitem" onClick={actCloseTab} style={menuBtnStyle('rgb(248 113 113)')} className="hover:bg-zinc-800"><X size={12} />Fechar aba</button>
     </div>
@@ -816,6 +828,7 @@ export default function Sidebar() {
       </div>
       <button role="menuitem" onClick={actGroupNewTab} style={menuBtnStyle()} className="hover:bg-zinc-800"><Plus size={12} />Nova aba no grupo</button>
       <button role="menuitem" onClick={actGroupRename} style={menuBtnStyle()} className="hover:bg-zinc-800"><Pencil size={12} />Renomear grupo</button>
+      {groupProjectTabKey && <button role="menuitem" onClick={actGroupRenameProject} style={menuBtnStyle()} className="hover:bg-zinc-800"><Pencil size={12} />Renomear projeto</button>}
       <div style={{ height: 1, background: 'rgb(39 39 42)', margin: '3px 0' }} />
       <button role="menuitem" onClick={actGroupDelete} style={menuBtnStyle('rgb(248 113 113)')} className="hover:bg-zinc-800"><Trash2 size={12} />Excluir grupo</button>
     </div>
@@ -934,7 +947,8 @@ export default function Sidebar() {
         <div style={{ padding: '0 8px 10px', color: 'rgb(161 161 170)', fontSize: 14, fontWeight: 600, wordBreak: 'break-word', whiteSpace: 'normal', lineHeight: 1.35 }}>
           {ctxTab.name}
         </div>
-        {sheetAction(<Pencil size={18} />, 'Renomear', actRename)}
+        {sheetAction(<Pencil size={18} />, 'Renomear aba', actRename)}
+        {sheetAction(<Pencil size={18} />, 'Renomear projeto', actRenameProject)}
         {sheetAction(<Plus size={18} />, 'Duplicar aba', actDuplicate)}
         {sheetAction(<LayoutGrid size={18} />, 'Mover para grupo', () => setSheetView(hasGroups ? 'groups' : 'newgroup'))}
         <div style={{ height: 1, background: 'rgb(39 39 42)', margin: '8px 0 4px' }} />
@@ -953,6 +967,7 @@ export default function Sidebar() {
       </div>
       {sheetAction(<Plus size={18} />, 'Nova aba no grupo', actGroupNewTab)}
       {sheetAction(<Pencil size={18} />, 'Renomear grupo', actGroupRename)}
+      {groupProjectTabKey && sheetAction(<Pencil size={18} />, 'Renomear projeto', actGroupRenameProject)}
       <div style={{ height: 1, background: 'rgb(39 39 42)', margin: '8px 0 4px' }} />
       {sheetAction(<Trash2 size={18} />, 'Excluir grupo', actGroupDelete, true)}
     </>
@@ -983,12 +998,14 @@ export default function Sidebar() {
           display: 'flex',
           alignItems: 'center',
           gap: 8,
-          padding: '12px 10px',
+          boxSizing: 'border-box',
+          height: 'var(--hdr-h)',
+          padding: '0 10px',
           borderBottom: '1px solid rgb(39 39 42)',
           flexShrink: 0,
         }}
       >
-        <span style={{ fontSize: 18, flexShrink: 0 }}>🪐</span>
+        <OrbitaIcon size={20} style={{ flexShrink: 0, color: 'var(--purple)' }} />
         {!collapsed && (
           <span style={{ flex: 1, fontWeight: 700, fontSize: 14, color: 'rgb(228 228 231)', letterSpacing: '0.03em' }}>
             Órbita
@@ -1635,7 +1652,7 @@ export default function Sidebar() {
           aria-label="Expandir sidebar"
           className="rail-btn rail-logo"
         >
-          <span style={{ fontSize: 22, lineHeight: 1 }}>🪐</span>
+          <OrbitaIcon size={26} style={{ color: 'var(--purple)' }} />
           <span
             className="rail-status"
             style={{ background: sseDisconnected ? 'rgb(248 113 113)' : 'rgb(52 211 153)' }}

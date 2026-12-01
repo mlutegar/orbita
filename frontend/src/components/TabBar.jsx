@@ -122,7 +122,7 @@ export default function TabBar() {
   const [armedKey, setArmedKey] = useState(null)
 
   // Ações de aba unificadas (fecha/limpa/terminal/duplica/exporta) por key.
-  const { closeTab, clearChat: clearTab, openTerminal, duplicateTab, renameTab, exportUrl } = useTabActions()
+  const { closeTab, clearChat: clearTab, openTerminal, duplicateTab, renameTab, renameProject, exportUrl } = useTabActions()
 
   // Nome da pasta do projeto (basename do caminho), p/ subtítulo nos menus.
   function folderName(k) {
@@ -146,6 +146,7 @@ export default function TabBar() {
     return [
       { icon: '🖥', label: `Abrir terminal${tb?.termRunning ? ' ●' : ''}`, onClick: () => { openTerminal(k); close() } },
       { icon: '✏️', label: 'Renomear aba', onClick: () => { startRename(k); close() } },
+      { icon: '🏷️', label: 'Renomear projeto', onClick: () => { renameProject(k); close() } },
       { icon: '⧉', label: 'Duplicar aba', onClick: () => { duplicateTab(k); close() } },
       { icon: '📤', label: 'Exportar (.md)', href: exportUrl(k) },
       { icon: '📌', label: 'Gerenciar contextos', sepBefore: true, onClick: () => { close(); setContextModalKey(k) } },
@@ -937,6 +938,15 @@ export default function TabBar() {
               <button className="ctx-item" onClick={() => { startGroupRename(gid); setCtxMenu(null) }}>
                 ✏️ Renomear grupo
               </button>
+              {(() => {
+                const ks = tabOrder.filter(k => tabGroupAssign[k] === gid && tabs[k]?.path)
+                const same = ks.length > 0 && ks.every(k => String(tabs[k].path).toLowerCase() === String(tabs[ks[0]].path).toLowerCase())
+                return same ? (
+                  <button className="ctx-item" onClick={() => { renameProject(ks[0]); setCtxMenu(null) }}>
+                    🏷️ Renomear projeto
+                  </button>
+                ) : null
+              })()}
               <div className="ctx-sep" />
               <div className="ctx-section-label">Ocultar abas por status</div>
               {TAG_ORDER.map(t => {

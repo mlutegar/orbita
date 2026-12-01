@@ -4,6 +4,7 @@ import re
 import json
 import logging
 import subprocess
+from cw.nowindow import NOWIN
 
 log = logging.getLogger("claudeweb.ports")
 
@@ -24,7 +25,7 @@ def _windows_process_list():
         out = subprocess.check_output(
             ["powershell", "-NoProfile", "-Command", ps_cmd],
             text=True, errors="ignore", stderr=subprocess.DEVNULL, timeout=20,
-        )
+            **NOWIN)
         data = json.loads(out)
         if isinstance(data, dict):
             data = [data]
@@ -88,7 +89,7 @@ def list_open_ports(self_port=None):
         out = subprocess.check_output(
             ["netstat", "-ano", "-p", "TCP"],
             text=True, errors="ignore", stderr=subprocess.DEVNULL,
-        )
+            **NOWIN)
         for line in out.splitlines():
             line = line.strip()
             if not line.startswith("TCP"):
@@ -108,12 +109,12 @@ def list_open_ports(self_port=None):
         try:
             out = subprocess.check_output(
                 ["ss", "-tlnp"], text=True, errors="ignore", stderr=subprocess.DEVNULL,
-            )
+                **NOWIN)
             lines = out.splitlines()[1:]
         except Exception:
             out = subprocess.check_output(
                 ["netstat", "-tlnp"], text=True, errors="ignore", stderr=subprocess.DEVNULL,
-            )
+                **NOWIN)
             lines = [l for l in out.splitlines() if "LISTEN" in l]
         for line in lines:
             m = re.search(r":(\d+)\s+.*?(?:pid=|,pid=)(\d+)", line)
@@ -182,6 +183,6 @@ def list_orphan_dev_processes():
 def kill_pid(pid):
     if os.name == "nt":
         subprocess.run(["taskkill", "/PID", str(pid), "/F"], check=True,
-                        capture_output=True, text=True)
+                        capture_output=True, text=True, **NOWIN)
     else:
         os.kill(int(pid), 9)

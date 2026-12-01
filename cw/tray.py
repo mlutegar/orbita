@@ -12,6 +12,7 @@ sem bandeja (servidor na thread principal).
 import logging
 import os
 import subprocess
+from cw.nowindow import NOWIN
 import sys
 import webbrowser
 
@@ -20,8 +21,9 @@ from cw.version import __version__
 log = logging.getLogger(__name__)
 
 
-def _icon_path(here: str) -> str:
-    for name in ("icon-192.png", "icon-512.png"):
+def _icon_path(here: str, names=("icon-tray.png", "icon-192.png", "icon-512.png")) -> str:
+    """Icone da bandeja (glifo do Orbita sem azulejo, legivel em 16px); cai no icone do app."""
+    for name in names:
         p = os.path.join(here, "static", name)
         if os.path.exists(p):
             return p
@@ -34,10 +36,10 @@ def _copy_to_clipboard(text: str) -> bool:
             subprocess.run(["clip"], input=text.encode("utf-16-le"), check=True,
                            creationflags=0x08000000)  # CREATE_NO_WINDOW
         elif sys.platform == "darwin":
-            subprocess.run(["pbcopy"], input=text.encode("utf-8"), check=True)
+            subprocess.run(["pbcopy"], input=text.encode("utf-8"), check=True, **NOWIN)
         else:
             subprocess.run(["xclip", "-selection", "clipboard"],
-                           input=text.encode("utf-8"), check=True)
+                           input=text.encode("utf-8"), check=True, **NOWIN)
         return True
     except Exception:
         return False
@@ -230,8 +232,10 @@ def _run_rumps(url: str, here: str, on_quit, on_open=None,
 
     class App(rumps.App):
         def __init__(self):
-            super().__init__("Órbita", icon=_icon_path(here) or None,
-                             quit_button=None)
+            # Barra de menu do Mac: imagem TEMPLATE monocromatica (o macOS pinta conforme o tema)
+            _tpl = _icon_path(here, ("icon-tray-template@2x.png", "icon-tray-template.png"))
+            super().__init__("Órbita", icon=(_tpl or _icon_path(here) or None),
+                             template=bool(_tpl), quit_button=None)
             global _TRAY_NOTIFIER
             _TRAY_NOTIFIER = lambda title, text: rumps.notification(title, None, text)
             u = _updater()

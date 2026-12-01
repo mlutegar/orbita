@@ -224,6 +224,8 @@ NTFY_SERVER = "https://ntfy.sh"
 # O que notificar:
 NOTIFY_ON_PERMISSION = True   # quando o Claude pede pra rodar algo (APROVAR/NEGAR)
 AVOID_BG_DEFAULT = False      # P33: padrão de "Evitar tarefas em segundo plano" (Configurações)
+LAZY_START = True             # P34: ao reabrir, o processo do Claude só sobe quando a aba é usada
+IDLE_SUSPEND_MINUTES = 30     # P34: encerra o processo de abas ociosas após N min (0 = nunca)
 NOTIFY_ON_DONE = True         # quando o Claude termina de responder e te espera
 
 # ================ FIM DA CONFIG ================
@@ -339,6 +341,8 @@ except Exception:
     HAS_ANTIGRAVITY = False
 
 import model_status as _mstatus
+from cw.nowindow import NOWIN, install as _install_nowindow
+_install_nowindow()   # P34: nenhum subprocesso (nem os do SDK) abre janela de console no Windows
 import bg_tasks as _bg
 from claude_agent_sdk import (
     ClaudeSDKClient, ClaudeAgentOptions,
@@ -698,7 +702,7 @@ def _clamscan(path):
         return ""
     try:
         r = subprocess.run([_CLAMSCAN, "--no-summary", path],
-                           capture_output=True, text=True, timeout=60)
+                           capture_output=True, text=True, timeout=60, **NOWIN)
     except (OSError, subprocess.SubprocessError):
         return ""
     # clamscan: exit 0 = limpo, 1 = infectado, 2 = erro.
@@ -868,7 +872,7 @@ TRANSCRIPT_ARCHIVE_DAYS = 30 # sessoes sem atividade ha N dias sao arquivadas (f
 
 def load_config():
     global BACKEND, AUTO_APROVAR, NTFY_TOPIC, NTFY_SERVER
-    global NOTIFY_ON_PERMISSION, NOTIFY_ON_DONE, AVOID_BG_DEFAULT
+    global NOTIFY_ON_PERMISSION, NOTIFY_ON_DONE, AVOID_BG_DEFAULT, LAZY_START, IDLE_SUSPEND_MINUTES
     global PROJECT_FOLDERS, SCAN_ROOTS, QUICK_PROMPTS, PROJECT_QUICK_PROMPTS
     global USER_SCAN_ROOTS, USER_PROJECT_FOLDERS, ROOTS_PROMPTED
     global GEMINI_API_KEY, GEMINI_MODEL, GEMINI_PRICES
@@ -887,6 +891,10 @@ def load_config():
         if "notify_on_permission" in cfg: NOTIFY_ON_PERMISSION = cfg["notify_on_permission"]
         if "notify_on_done" in cfg: NOTIFY_ON_DONE = cfg["notify_on_done"]
         if "avoid_bg_default" in cfg: AVOID_BG_DEFAULT = bool(cfg["avoid_bg_default"])
+        if "lazy_start" in cfg: LAZY_START = bool(cfg["lazy_start"])
+        if "idle_suspend_minutes" in cfg:
+            try: IDLE_SUSPEND_MINUTES = max(0, min(1440, int(cfg["idle_suspend_minutes"])))
+            except (TypeError, ValueError): pass
         if "project_folders" in cfg:
             # Filtra paths que existem no sistema atual (evita paths Windows em Linux e vice-versa)
             valid = [p for p in (cfg["project_folders"] or []) if os.path.isdir(p)]
@@ -1982,6 +1990,46 @@ def save_labels(labels):
     except Exception:
         pass
 
+
+# P34 - nome de EXIBICAO do projeto, salvo por caminho (norm). A pasta no disco nunca muda.
+PROJECT_NAMES_FILE = os.path.join(DATA_DIR, "claude_web_project_names.json")
+PROJECT_NAME_MAX = 60
+
+
+def load_project_names():
+    try:
+        with open(PROJECT_NAMES_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f)
+        return {k: v for k, v in data.items() if isinstance(v, str) and v.strip()}
+    except Exception:
+        return {}
+
+
+def save_project_names(names):
+    try:
+        _atomic_write_json(PROJECT_NAMES_FILE, names)
+        return True
+    except Exception:
+        log.exception("erro ao salvar nomes de projeto")
+        return False
+
+
+def project_folder_name(cwd):
+    """Nome REAL da pasta (o que esta no disco)."""
+    return os.path.basename((cwd or "").rstrip("\\/")) or cwd
+
+
+def _proj_fields(cwd):
+    """Campos do projeto que viajam no evento `load` (nome de exibicao e nome real da pasta)."""
+    pk = norm(cwd)
+    return {"project_name": S.project_names.get(pk, ""), "folder_name": project_folder_name(cwd),
+            "project_renamed": pk in S.project_names}
+
+
+def project_display_name(cwd):
+    """Nome de exibicao do projeto: o renomeado pelo usuario ou, sem ele, o da pasta."""
+    return S.project_names.get(norm(cwd)) or project_folder_name(cwd)
+
 def load_usage():
     """Carrega uso acumulado historico do disco."""
     try:
@@ -2281,6 +2329,7 @@ class State:
         self.contexts = load_contexts()            # {global:[...], projects:{norm(path):[...]}}
         self.session_contexts = {}                 # key -> [{id,name,text,enabled,model_filter}] (in-memory)
         self.labels = load_labels()           # key(cwd) -> nome customizado do projeto
+        self.project_names = load_project_names()  # norm(path) -> nome de exibicao do projeto (P34)
         self.recents = load_recents()
         self.pipelines = load_pipeline()      # key -> estado do pipeline (compartilhado entre dispositivos)
         self._prune_tags()                    # remove status de projetos que nao existem mais
@@ -2445,6 +2494,7 @@ def register_session_meta(key, cwd, name):
 
 def touch_session_meta(key):
     """Atualiza last_active de uma sessao ao receber mensagem."""
+    _LAST_USED[key] = time.time()
     if key in S.session_meta:
         S.session_meta[key]["last_active"] = time.time()
         mark_session_meta_dirty()
@@ -2647,7 +2697,7 @@ def proj_name(cwd):
     key = norm(cwd)
     if key in S.labels:
         return S.labels[key]
-    return os.path.basename(cwd.rstrip("\\/")) or cwd
+    return project_display_name(cwd)
 
 
 def proj_name_for_key(key):
@@ -2655,7 +2705,7 @@ def proj_name_for_key(key):
     cwd = S.paths.get(key, key)
     return (S.labels.get(key)
             or S.labels.get(norm(cwd))
-            or os.path.basename(cwd.rstrip("\\/"))
+            or project_display_name(cwd)
             or cwd)
 
 
@@ -2813,7 +2863,7 @@ async def open_session_antigravity(cwd, session_id=None, reset=False):
         save_open_tabs()
         register_session_meta(key, cwd, name)
         _set_provider(key, "antigravity")
-        broadcast({"type": "load", "key": key, "name": name, "path": cwd,
+        broadcast({"type": "load", "key": key, "name": name, "path": cwd, **_proj_fields(cwd),
                    "backend": "antigravity", "model": GEMINI_MODEL,
                    "busy": S.busy.get(key, False),
                    "weburl": S.weburls.get(key),
@@ -2845,7 +2895,7 @@ async def run_send_antigravity(text, key, display_text=None, file_names=None, at
     queue = client_state.get("queue")
     if queue:
         await queue.put((text, display_text, file_names, attachments))
-async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
+async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None, lazy=False):
     try:
         if session_id is None:
             session_id = secrets.token_hex(6)
@@ -2865,9 +2915,15 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
                                   resume=resume_id, fork_session=forking,
                                   model=claude_model_for_key(key) or None, **_prompt_kwargs(key),
                                   max_buffer_size=SDK_MAX_BUFFER)
-        client = ClaudeSDKClient(options=opts)
+        lazy = bool(lazy) and not reset and not forking
+        if lazy:
+            # P34: aba restaurada fica SEM processo ate ser usada (ou virar a aba ativa).
+            client = SuspendedClaude("lazy")
+        else:
+            client = ClaudeSDKClient(options=opts)
         try:
-            await client.connect()
+            if not lazy:
+                await client.connect()
         except Exception as e:
             if resume_id:
                 # jsonl da sessao pode ter sido apagado — tenta sem resume.
@@ -2883,6 +2939,7 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
             else:
                 raise
         S.clients[key] = client
+        _LAST_USED[key] = time.time()
         S.paths[key] = cwd
         _set_provider(key, "claude")
         S.busy[key] = False
@@ -2890,6 +2947,8 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
             existing = S.transcripts.get(key)
             if not existing:
                 S.transcripts[key] = [{"type": "sys", "text": "Pronto. Pode mandar sua mensagem."}]
+            elif lazy and resumed:
+                pass    # a nota de "sessão retomada" nao se repete a cada reinicio do app
             elif resumed:
                 # Sessao do Claude retomada de verdade — contexto preservado.
                 S.transcripts[key].append({"type": "sys", "text": "── sessão retomada (contexto preservado) ──"})
@@ -2937,7 +2996,7 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
         # ────────────────────────────────────────────────────────────────
 
         # restaura o historico salvo deste projeto (abre/foca a aba no celular)
-        broadcast({"type": "load", "key": key, "name": name, "path": cwd,
+        broadcast({"type": "load", "key": key, "name": name, "path": cwd, **_proj_fields(cwd),
                    "backend": "claude", "model": claude_model_for_key(key),
                    "claude_model": claude_model_for_key(key),
                    "claude_actual_model": claude_actual_model_for_key(key),
@@ -2951,6 +3010,7 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None):
                    "first_message": S.session_meta.get(key, {}).get("first_message"),
                    "avoid_bg": avoid_bg_for_key(key),
                    "avoid_bg_set": S.session_meta.get(key, {}).get("avoid_bg"),
+                   "suspended": isinstance(client, SuspendedClaude),
                    "agents": _agents_for_key(key)})
         # Aba antiga com modelo que não funciona mais: avisa ao abrir e oferece a troca.
         _m = claude_model_for_key(key)
@@ -3217,6 +3277,108 @@ async def _cancel_idle_listener(key):
             pass
 
 
+# ---------------------------------------------------------------------------
+# P34 - processo do Claude Code sob demanda e suspensao de abas ociosas
+# ---------------------------------------------------------------------------
+_LAST_USED = {}             # key -> epoch do ultimo uso (mensagem, aba ativa, retomada)
+_WAKE_LOCKS = {}            # key -> asyncio.Lock (evita subir dois processos da mesma aba)
+
+
+class SuspendedClaude:
+    """Marcador em S.clients: a aba continua aberta (historico, nome, sessao), mas SEM processo.
+    O processo volta sozinho (resume pelo claude_session_id) na proxima mensagem ou ao abrir a aba."""
+    def __init__(self, reason="idle"):
+        self.reason = reason
+        self.since = time.time()
+
+    async def disconnect(self):
+        return None
+
+
+def _running_claude_processes() -> int:
+    """Quantas abas Claude tem processo vivo agora (diagnostico/testes)."""
+    return sum(1 for c in S.clients.values() if isinstance(c, ClaudeSDKClient))
+
+
+def _can_suspend(key, now, minutes, holding_lock=False) -> bool:
+    if minutes <= 0 or not isinstance(S.clients.get(key), ClaudeSDKClient):
+        return False
+    if S.busy.get(key) or BG.active(key) or key in _IDLE_LISTENERS:
+        return False
+    if any(i.get("key") == key for i in S.pending_info.values()):
+        return False
+    lock = S.send_locks.get(key)
+    if lock is not None and lock.locked() and not holding_lock:
+        return False
+    last = _LAST_USED.get(key) or S.session_meta.get(key, {}).get("last_active") or 0
+    return bool(last) and (now - last) >= minutes * 60
+
+
+async def _suspend_session(key) -> bool:
+    client = S.clients.get(key)
+    if not isinstance(client, ClaudeSDKClient):
+        return False
+    try:
+        await client.disconnect()
+    except Exception:
+        log.exception("erro ao suspender aba %s", key)
+    S.clients[key] = SuspendedClaude("idle")
+    broadcast({"type": "tab_suspended", "key": key, "suspended": True})
+    log.info("aba ociosa suspensa (processo encerrado): %s", key)
+    return True
+
+
+async def _suspend_idle_once(now=None, minutes=None) -> list:
+    now = time.time() if now is None else now
+    minutes = IDLE_SUSPEND_MINUTES if minutes is None else minutes
+    done = []
+    for key in list(S.clients):
+        if _can_suspend(key, now, minutes):
+            lock = S.send_locks.setdefault(key, asyncio.Lock())
+            async with lock:
+                if _can_suspend(key, now, minutes, holding_lock=True) and await _suspend_session(key):
+                    done.append(key)
+    return done
+
+
+async def _idle_suspend_loop():
+    while True:
+        await asyncio.sleep(60)
+        try:
+            await _suspend_idle_once()
+        except Exception:
+            log.exception("erro na suspensao de abas ociosas")
+
+
+async def _wake_session(key):
+    """Sobe o processo de uma aba suspensa (resume pela sessao). Devolve o client ou None."""
+    lock = _WAKE_LOCKS.setdefault(key, asyncio.Lock())
+    async with lock:
+        cur = S.clients.get(key)
+        if not isinstance(cur, SuspendedClaude):
+            return cur
+        broadcast({"type": "tab_suspended", "key": key, "suspended": False, "starting": True})
+        client = await _reconnect_client(key)
+        _LAST_USED[key] = time.time()
+        broadcast({"type": "tab_suspended", "key": key, "suspended": False})
+        return client
+
+
+async def api_tab_activate(request):
+    """Aba virou a ativa no app: acorda o processo se estiver suspenso e marca como em uso."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    if key not in S.clients:
+        return JSONResponse({"error": "aba nao encontrada"}, status_code=404)
+    woke = False
+    if isinstance(S.clients.get(key), SuspendedClaude):
+        woke = (await _wake_session(key)) is not None
+    _LAST_USED[key] = time.time()
+    return JSONResponse({"ok": True, "woke": woke, "suspended": isinstance(S.clients.get(key), SuspendedClaude)})
+
+
 async def run_send(text, key, display_text=None, file_names=None, attachments=None, resend=False):
     lock = S.send_locks.setdefault(key, asyncio.Lock())
     async with lock:
@@ -3256,6 +3418,12 @@ def _build_context_prefix(key: str) -> str:
 async def _run_send_locked(text, key, display_text=None, file_names=None, attachments=None, resend=False):
     path = S.paths.get(key, "")
     client = S.clients.get(key)
+    if isinstance(client, SuspendedClaude):
+        client = await _wake_session(key)      # P34: sobe o processo e retoma pela sessao (resume)
+        if client is None:
+            broadcast({"type": "error", "key": key,
+                       "text": "Não foi possível retomar a sessão. Tente de novo."})
+            return
     if not client:
         broadcast({"type": "error", "key": key,
                    "text": "Abra um projeto primeiro."})
@@ -3347,6 +3515,7 @@ async def _run_send_locked(text, key, display_text=None, file_names=None, attach
         S.current_tool.pop(key, None)
         # Fim do turno — garante durabilidade do historico agora (nao espera o debounce)
         flush_transcripts(force=True)
+        _LAST_USED[key] = time.time()
         broadcast({"type": "busy", "busy": False, "cost": st.cost,
                    "cost_estimated": st.cost_estimated, "key": key})
         # Acumula custo no historico
@@ -3484,7 +3653,7 @@ async def open_session_codex(cwd, session_id=None, reset=False):
         S.recents = [cwd] + [p for p in S.recents if norm(p) != norm_cwd]
         save_recents(S.recents)
         save_open_tabs()
-        broadcast({"type": "load", "key": key, "name": proj_name_for_key(key), "path": cwd,
+        broadcast({"type": "load", "key": key, "name": proj_name_for_key(key), "path": cwd, **_proj_fields(cwd),
                    "backend": "codex", "model": CODEX_MODEL or "Codex",
                    "busy": False, "weburl": S.weburls.get(key),
                    "ports": S.project_ports.get(norm(cwd), []),
@@ -4561,10 +4730,13 @@ def _roots_setup_info():
 async def api_projects(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
-    saved = lambda f: S.labels.get(norm(f)) or ""
+    saved = lambda f: S.project_names.get(norm(f)) or S.labels.get(norm(f)) or ""
+    # P34: "name" = nome de exibicao (renomeado ou da pasta); "folder_name" = nome real no disco
     recents = [{
         "path": f,
-        "name": os.path.basename(f.rstrip("\\/")) or f,
+        "name": project_display_name(f) or f,
+        "folder_name": project_folder_name(f) or f,
+        "renamed": norm(f) in S.project_names,
         "recent": True,
         "saved_name": saved(f),
     } for f in recent_projects()]
@@ -4572,7 +4744,8 @@ async def api_projects(request):
     loop = asyncio.get_running_loop()
     scanned = await loop.run_in_executor(None, scan_projects)
     scan = [{
-        "path": it["path"], "name": it["name"], "recent": False,
+        "path": it["path"], "name": S.project_names.get(norm(it["path"])) or it["name"], "recent": False,
+        "folder_name": it["name"], "renamed": norm(it["path"]) in S.project_names,
         "hidden": it["hidden"], "badges": it.get("badges", []),
         "root": it.get("root", ""),
         "saved_name": saved(it["path"]),
@@ -4589,13 +4762,13 @@ async def api_projects(request):
                          "default_parent": default_parent})
 
 
-async def open_provider_session(cwd, session_id=None, provider=None, reset=False):
+async def open_provider_session(cwd, session_id=None, provider=None, reset=False, lazy=False):
     provider = provider or BACKEND
     if provider == "codex":
         return await open_session_codex(cwd, session_id=session_id, reset=reset)
     if provider == "antigravity":
         return await open_session_antigravity(cwd, session_id=session_id, reset=reset)
-    return await open_session(cwd, session_id=session_id, reset=reset)
+    return await open_session(cwd, session_id=session_id, reset=reset, lazy=lazy)
 
 
 async def _detach_provider_client(key):
@@ -4793,8 +4966,37 @@ async def api_open_folder(request):
     path = (body.get("path") or "").strip()
     if not path or not os.path.isdir(path):
         return JSONResponse({"error": "pasta invalida"}, status_code=400)
-    subprocess.Popen(["explorer", path])
+    subprocess.Popen(["explorer", path], **NOWIN)
     return JSONResponse({"ok": True})
+
+
+async def api_project_rename(request):
+    """P34: define (ou, com name vazio, restaura) o nome de EXIBICAO de um projeto, por caminho.
+    So grava no banco do app; a pasta no disco NUNCA e renomeada."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    path = (body.get("path") or "").strip()
+    name = " ".join((body.get("name") or "").split())[:PROJECT_NAME_MAX]
+    if not path:
+        return JSONResponse({"error": "caminho obrigatorio"}, status_code=400)
+    pkey = norm(path)
+    real = project_folder_name(path)
+    if name and name != real:
+        S.project_names[pkey] = name
+    else:
+        S.project_names.pop(pkey, None)    # vazio ou igual a pasta = restaurar nome original
+    if not save_project_names(S.project_names):
+        return JSONResponse({"error": "nao foi possivel salvar"}, status_code=500)
+    display = project_display_name(path)
+    broadcast({"type": "project_renamed", "path": pkey, "name": display, "folder_name": real,
+               "renamed": pkey in S.project_names})
+    # abas deste projeto sem nome proprio passam a mostrar o nome de exibicao
+    for k, kp in list(S.paths.items()):
+        if norm(kp) == pkey and k not in S.labels:
+            broadcast({"type": "rename", "key": k, "name": proj_name_for_key(k)})
+    return JSONResponse({"ok": True, "name": display, "folder_name": real,
+                         "renamed": pkey in S.project_names})
 
 
 async def api_rename(request):
@@ -4844,7 +5046,7 @@ async def run_shell_cmd(cmd: str, path: str, key: str = None):
             cwd=path if os.path.isdir(path) else None,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
-        )
+            **NOWIN)
         buffer = ""
         async for raw in proc.stdout:
             # chat renderiza via markdown → remove códigos ANSI (fica texto limpo)
@@ -4966,7 +5168,7 @@ async def run_terminal_cmd(cmd: str, path: str, key: str, slot: str = "main"):
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.STDOUT,
             env=_term_env(),
-        )
+            **NOWIN)
     except Exception as e:
         term_push(key, slot, "exit", f"⚠️ Erro ao iniciar: {e}")
         broadcast({"type": "term_running", "key": _proj(key), "slot": slot or "main", "running": False})
@@ -5009,7 +5211,7 @@ def term_kill(key, slot="main"):
         if os.name == "nt":
             # dev servers criam filhos; taskkill /T mata a arvore toda
             subprocess.run(["taskkill", "/PID", str(proc.pid), "/F", "/T"],
-                           capture_output=True, check=False)
+                           capture_output=True, check=False, **NOWIN)
         else:
             proc.kill()
     except Exception:
@@ -6078,7 +6280,7 @@ async def api_improve_prompt(request):
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-        )
+            **NOWIN)
         stdout, _ = await asyncio.wait_for(
             proc.communicate(prompt.encode("utf-8")), timeout=30
         )
@@ -6276,7 +6478,7 @@ async def api_ask(request):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=cwd,
-            )
+                **NOWIN)
             stdout, stderr = await asyncio.wait_for(
                 proc.communicate(stdin_data), timeout=params["timeout"]
             )
@@ -6359,7 +6561,7 @@ async def api_ask_stream(request):
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                     cwd=cwd,
-                )
+                    **NOWIN)
                 # Claude: envia prompt via stdin; Codex: fecha stdin imediatamente
                 if params["provider"] != "codex":
                     proc.stdin.write(prompt.encode("utf-8"))
@@ -6531,7 +6733,7 @@ async def api_ask_image(request):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=UPLOAD_TMP_DIR,
-            )
+                **NOWIN)
             stdout, stderr = await asyncio.wait_for(
                 proc.communicate(prompt.encode("utf-8")), timeout=timeout
             )
@@ -6584,7 +6786,7 @@ async def api_usage_plan(request):
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
-        )
+            **NOWIN)
         stdout, _ = await asyncio.wait_for(proc.communicate(b"/usage\n"), timeout=15)
         text = stdout.decode("utf-8", errors="replace")
         # Parseia linhas do tipo:
@@ -6614,7 +6816,7 @@ async def api_restart(request):
 
     async def _restart():
         await asyncio.sleep(0.4)
-        subprocess.Popen([sys.executable] + sys.argv)
+        subprocess.Popen([sys.executable] + sys.argv, **NOWIN)
         os._exit(0)
 
     asyncio.create_task(_restart())
@@ -6884,6 +7086,8 @@ async def api_config_get(request):
         "notify_on_permission": NOTIFY_ON_PERMISSION,
         "notify_on_done": NOTIFY_ON_DONE,
         "avoid_bg_default": AVOID_BG_DEFAULT,
+        "lazy_start": LAZY_START,
+        "idle_suspend_minutes": IDLE_SUSPEND_MINUTES,
         "project_folders": "\n".join(USER_PROJECT_FOLDERS),
         "quick_prompts": "\n".join(QUICK_PROMPTS),
         "gemini_api_key_set": bool(GEMINI_API_KEY),
@@ -7584,6 +7788,8 @@ async def api_config_post(request):
         "notify_on_permission": bool(body.get("notify_on_permission")),
         "notify_on_done": bool(body.get("notify_on_done")),
         "avoid_bg_default": bool(body.get("avoid_bg_default", AVOID_BG_DEFAULT)),
+        "lazy_start": bool(body.get("lazy_start", LAZY_START)),
+        "idle_suspend_minutes": max(0, min(1440, int(body.get("idle_suspend_minutes", IDLE_SUSPEND_MINUTES) or 0))),
         "project_folders": [p.strip() for p in body.get("project_folders", "").split("\n") if p.strip()],
         # raízes de projeto são geridas por /api/add_scan_root e /api/remove_scan_root
         "scan_roots": list(_read_cfg().get("scan_roots") or USER_SCAN_ROOTS),
@@ -7695,7 +7901,7 @@ async def api_ports_all_projects(request):
     for path, data in by_path.items():
         ports = sorted(data["ports"])
         # Nome: label customizado do path, ou nome da pasta
-        name = S.labels.get(path) or os.path.basename(path.rstrip("\\/")) or path
+        name = S.labels.get(path) or project_display_name(path) or path
         projects.append({
             "key": path,
             "name": name,
@@ -7872,7 +8078,7 @@ async def api_ports_conflict_info(request):
     owner_project = None
     for path, ports in S.project_ports.items():
         if port_num in ports:
-            name = S.labels.get(path) or os.path.basename(path.rstrip("\\/")) or path
+            name = S.labels.get(path) or project_display_name(path) or path
             owner_project = {"key": path, "name": name}
             break
 
@@ -8301,12 +8507,12 @@ def _run_native_picker():
             r = subprocess.run(
                 ["powershell", "-NoProfile", "-NonInteractive", "-STA",
                  "-WindowStyle", "Hidden", "-Command", _NATIVE_PICK_PS],
-                capture_output=True, timeout=600, creationflags=0x08000000)
+                capture_output=True, timeout=600, **NOWIN)
             out = r.stdout.decode("utf-8", "replace").strip()
             return out if r.returncode == 0 else None
         script = 'POSIX path of (choose folder with prompt "Escolha a pasta do projeto")'
         r = subprocess.run(["osascript", "-e", script],
-                           capture_output=True, timeout=600)
+                           capture_output=True, timeout=600, **NOWIN)
         if r.returncode == 0:
             return r.stdout.decode("utf-8", "replace").strip().rstrip("/") or "/"
         # -128 = usuário cancelou
@@ -8519,11 +8725,11 @@ async def api_attachment_reveal(request):
         return JSONResponse({"error": "arquivo nao encontrado"}, status_code=404)
     try:
         if sys.platform == "win32":
-            subprocess.Popen(["explorer", "/select,", target])
+            subprocess.Popen(["explorer", "/select,", target], **NOWIN)
         elif sys.platform == "darwin":
-            subprocess.Popen(["open", "-R", target])
+            subprocess.Popen(["open", "-R", target], **NOWIN)
         else:
-            subprocess.Popen(["xdg-open", os.path.dirname(target)])
+            subprocess.Popen(["xdg-open", os.path.dirname(target)], **NOWIN)
     except OSError as e:
         return JSONResponse({"error": str(e)}, status_code=500)
     return JSONResponse({"ok": True})
@@ -8624,7 +8830,7 @@ async def api_open_vscode(request):
     if not _is_allowed_target(target, project_dir_raw or str(target)):
         return JSONResponse({"error": "caminho nao permitido"}, status_code=403)
     try:
-        subprocess.Popen(["code", str(target)])
+        subprocess.Popen(["code", str(target)], **NOWIN)
         return JSONResponse({"ok": True})
     except Exception as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
@@ -9980,8 +10186,7 @@ async def _run_login_subprocess():
                 encoding="utf-8",
                 errors="replace",
                 bufsize=1,
-                **({"creationflags": 0x08000000} if sys.platform == "win32" else {}),
-            )
+                **NOWIN)
         )
 
         def _read():
@@ -10124,8 +10329,8 @@ async def api_claude_login_set_key(request):
             lambda: subprocess.run(
                 [get_claude_cmd(), "auth", "status", "--json"],
                 capture_output=True, text=True, timeout=8,
-                env={**os.environ, "ANTHROPIC_API_KEY": key}
-            )
+                env={**os.environ, "ANTHROPIC_API_KEY": key},
+                **NOWIN)
         )
         data = json.loads(result.stdout) if result.stdout.strip().startswith("{") else {}
         logged_in = bool(data.get("loggedIn"))
@@ -10215,7 +10420,7 @@ async def _run_codex_login_subprocess():
                 stderr=subprocess.STDOUT,
                 text=True,
                 bufsize=1,
-            )
+                **NOWIN)
         )
 
         def _read():
@@ -10258,8 +10463,8 @@ async def api_codex_login_check(request):
             None,
             lambda: subprocess.run(
                 [_CODEX_BIN, "login", "status"],
-                capture_output=True, text=True, timeout=8
-            )
+                capture_output=True, text=True, timeout=8,
+                **NOWIN)
         )
         logged_in = result.returncode == 0
         detail = re.sub(r'\x1b\[[0-9;]*m', '', result.stdout.strip() or result.stderr.strip())
@@ -10359,8 +10564,8 @@ async def api_codex_login_set_key(request):
             None,
             lambda: subprocess.run(
                 [_CODEX_BIN, "login", "--with-api-key"],
-                input=key + "\n", capture_output=True, text=True, timeout=10
-            )
+                input=key + "\n", capture_output=True, text=True, timeout=10,
+                **NOWIN)
         )
         logged_in = result.returncode == 0
     except Exception:
@@ -10626,6 +10831,7 @@ routes = [
     Route("/api/permission", api_permission, methods=["POST"]),
     Route("/api/auto", api_auto, methods=["POST"]),
     Route("/api/plan", api_plan, methods=["POST"]),
+    Route("/api/tab/activate", api_tab_activate, methods=["POST"]),
     Route("/api/draft", api_draft, methods=["POST"]),
     Route("/api/history", api_history),
     Route("/api/history/migration", api_history_migration),
@@ -10659,6 +10865,7 @@ routes = [
     Route("/api/default_model", api_default_model_get, methods=["GET"]),
     Route("/api/default_model", api_default_model_set, methods=["POST"]),
     Route("/api/rename", api_rename, methods=["POST"]),
+    Route("/api/project/rename", api_project_rename, methods=["POST"]),
     Route("/api/weburl", api_weburl_set, methods=["POST"]),
     Route("/api/groups", api_groups_set, methods=["POST"]),
     Route("/api/tag", api_tag_set, methods=["POST"]),
@@ -10819,7 +11026,7 @@ async def restore_open_tabs():
             log.warning("restore_open_tabs: pasta não existe mais, ignorando: %s", path)
             return
         try:
-            await open_provider_session(path, session_id=session_id, provider=provider)
+            await open_provider_session(path, session_id=session_id, provider=provider, lazy=LAZY_START)
             log.info("aba restaurada: %s", path)
         except Exception:
             log.exception("erro ao restaurar aba: %s", path)
@@ -10933,7 +11140,7 @@ async def _frontend_watch_loop():
                 cwd=os.path.join(_HERE, "frontend"),
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
-            )
+                **NOWIN)
             _stdout, _stderr = await proc.communicate()
             if proc.returncode == 0:
                 last_built = latest_mtime(static_dir) if os.path.isdir(static_dir) else src_mtime
@@ -10973,6 +11180,7 @@ async def lifespan(app):
     # Banco de dados (opcional — só conecta se DATABASE_URL estiver definida)
     await _db.init_db()
     task = asyncio.create_task(_autosave_loop())
+    _idle_task = asyncio.create_task(_idle_suspend_loop())
     flush_task = asyncio.create_task(_flush_transcripts_loop())
     watch_task = asyncio.create_task(_frontend_watch_loop())
     cleanup_task = asyncio.create_task(_session_cleanup_loop())
@@ -11038,8 +11246,8 @@ def _maybe_build_frontend():
     result = subprocess.run(
         [npm, "run", "build"],
         cwd=os.path.join(_HERE, "frontend"),
-        capture_output=True, text=True, encoding="utf-8", errors="replace"
-    )
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+        **NOWIN)
     if result.returncode == 0:
         print("[OK] Build do frontend concluido.\n")
     else:
@@ -11066,7 +11274,7 @@ def _free_port(port):
         out = subprocess.run(
             ["netstat", "-ano", "-p", "TCP"],
             capture_output=True, text=True, encoding="utf-8", errors="replace",
-        ).stdout or ""
+            **NOWIN).stdout or ""
     except Exception:
         return
     pids = set()
@@ -11086,7 +11294,7 @@ def _free_port(port):
         print(f"[!] Porta {port} ocupada por instancia antiga (PID {pid}) - encerrando...")
         try:
             subprocess.run(["taskkill", "/PID", str(pid), "/F"],
-                           capture_output=True, check=False)
+                           capture_output=True, check=False, **NOWIN)
         except Exception:
             pass
     if pids:

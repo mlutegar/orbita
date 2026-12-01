@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react'
 import PairQr from '../PairQr'
+import OrbitaIcon from '../OrbitaIcon'
 
 const labelStyle = {
   display: 'block',
@@ -157,7 +158,7 @@ export default function LoginScreen({ onAuth }) {
       }}>
         {/* Logo / título */}
         <div style={{ textAlign: 'center', marginBottom: '28px' }}>
-          <div style={{ fontSize: '36px', marginBottom: '8px' }}>🪐</div>
+          <div style={{ marginBottom: '8px', display: 'flex', justifyContent: 'center', color: 'var(--purple, #7c3aed)' }}><OrbitaIcon size={48} title="Órbita" /></div>
           <h1 style={{
             margin: 0,
             fontSize: '22px',

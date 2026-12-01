@@ -8,6 +8,7 @@
 }
 
 :root {
+  --hdr-h: 52px;          /* P34: altura ÚNICA do header (sidebar e conteúdo) */
   color-scheme: dark;      /* controles nativos (scrollbars, inputs) seguem o tema */
   --msg-font-size: 15px;   /* configurável via slider nas Settings */
   --bg:    #09090b;   /* zinc-950 */
@@ -442,6 +443,14 @@ body.kb-open .bottom-nav { display: none; }
   background: rgb(9 9 11);
   border-right: 1px solid rgb(39 39 42);
 }
+.rail-top {
+  box-sizing: border-box;
+  height: var(--hdr-h);
+  padding: 0;
+  justify-content: center;
+  border-bottom: 1px solid rgb(39 39 42);
+  flex-shrink: 0;
+}
 .rail-section {
   display: flex;
   flex-direction: column;
@@ -634,11 +643,16 @@ body.kb-open .bottom-nav { display: none; }
     position: relative;
     width: 230px;
     flex-shrink: 0;
-    padding: 12px 10px;
-    background: var(--card);
-    border-right: 1px solid var(--border);
+    /* P34: sem moldura — o único divisor de 1px é o border-right do conteúdo interno
+       (antes o aside tinha padding + borda própria e empurrava o topo da sidebar). */
+    padding: 0;
+    background: rgb(9 9 11);
+    border-right: 0;
     transition: width .18s ease;
   }
+  /* Mesma altura de header na sidebar e no conteúdo (chat, telas e rail) */
+  .chat-context-bar { box-sizing: border-box; min-height: var(--hdr-h) !important; }
+  .top { box-sizing: border-box; min-height: var(--hdr-h); padding-top: 3px; padding-bottom: 3px; }
   .sidebar.collapsed { width: 62px; overflow: visible; }
   .sidebar.rail { width: 56px; overflow: visible; padding: 0; }
   .bottom-nav { display: none; }

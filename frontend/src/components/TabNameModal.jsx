@@ -29,6 +29,9 @@ export default function TabNameModal({
   onConfirm,            // ({ name, remember, model, groupId, tag })
   onCancel,
   onSkip,               // só mode 'new'
+  onRestore,            // opcional: botão "Restaurar nome original" (renomear projeto)
+  restoreLabel = 'Restaurar nome original',
+  inputLabel = 'Nome da aba',
   onDontAsk,            // só mode 'new'
 }) {
   const isMobile = useIsMobile()
@@ -118,7 +121,7 @@ export default function TabNameModal({
               if (e.key === 'Enter') { e.preventDefault(); confirm() }
               if (e.key === 'Escape') { e.preventDefault(); onCancel() }
             }}
-            aria-label="Nome da aba"
+            aria-label={inputLabel}
           />
           {name && (
             <button type="button" className="tnm-clear" onClick={() => { change(''); inputRef.current?.focus() }}
@@ -173,6 +176,9 @@ export default function TabNameModal({
                     title="Não perguntar o nome ao abrir (volte a ativar em Configurações > Abas)">
               Não perguntar
             </button>
+          )}
+          {onRestore && (
+            <button className="tnm-btn tnm-ghost" onClick={onRestore} data-testid="tnm-restore">{restoreLabel}</button>
           )}
           <span className="tnm-spacer" />
           {onSkip && <button className="tnm-btn" onClick={onSkip}>Pular</button>}

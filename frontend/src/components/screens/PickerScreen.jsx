@@ -8,6 +8,7 @@ import { buildOpenBody } from '../../utils/tabName'
 import useAskTabName from '../../hooks/useAskTabName'
 import useDefaultModel from '../../hooks/useDefaultModel'
 import TabNameModal from '../TabNameModal'
+import ProjectRenameModal from '../ProjectRenameModal'
 import { isHiddenFolder } from '../../utils/hiddenFolders'
 import FolderBrowserModal from '../FolderBrowserModal'
 import RootsWizard from '../RootsWizard'
@@ -442,6 +443,7 @@ const CSS = `
 .pk-empty-actions button.pk-cta { background: var(--pk-accent); color: #fff; border-color: transparent !important; }
 .pk-dock-open { flex-shrink: 0; height: 42px; padding: 0 12px; border-radius: 12px; cursor: pointer;
   border: 1px solid var(--pk-line) !important; background: var(--pk-surface); color: var(--pk-text); font: 600 13px/1 inherit; }
+.pk-real { display: block; font: 400 11px/1.3 inherit; color: var(--pk-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .pk-hint { font: 400 12px/1.4 inherit; color: var(--pk-muted); padding: 2px 4px 6px; }
 `
 
@@ -485,6 +487,7 @@ function ProjectRow({ f, isOpening, tabs, onOpen, onContextMenu, onRemove }) {
       }
       <span className="pk-body">
         <span className="pk-name">{f.name}</span>
+        {f.renamed && f.folder_name && <span className="pk-real" title="Nome real da pasta no disco">pasta: {f.folder_name}</span>}
         <span className="pk-meta">
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{path}</span>
           {timeAgo && <><span style={{ color: '#3A3F4E', flexShrink: 0 }}>·</span><span className="pk-meta-time">{timeAgo}</span></>}
@@ -555,6 +558,7 @@ export default function PickerScreen({ active }) {
   // 12 — modal de nome da aba na criação (opcional). Preferência "perguntar?" é
   // compartilhada com Configurações > Abas (useAskTabName).
   const [nameModal, setNameModal] = useState(null)  // { path, initialName } | null
+  const [renameReq, setRenameReq] = useState(null)   // { path, name, folderName, renamed } | null (P34)
   const [askName, setAskName] = useAskTabName()
   const { defaultModel, models: modelList } = useDefaultModel()
 
@@ -747,7 +751,7 @@ export default function PickerScreen({ active }) {
   // 4 — handler do menu de contexto
   const handleContextMenu = useCallback((folder, x, y) => {
     // posiciona o menu sem sair da tela
-    const menuW = 210, menuH = 110
+    const menuW = 210, menuH = 190
     const cx = Math.min(x, window.innerWidth  - menuW - 8)
     const cy = Math.min(y, window.innerHeight - menuH - 8)
     setCtxMenu({ folder, x: cx, y: cy })
@@ -759,6 +763,21 @@ export default function PickerScreen({ active }) {
     if (!ctxMenu) return
     openPath(ctxMenu.folder.path)
     closeCtx()
+  }
+
+  function ctxRenameProject() {
+    if (!ctxMenu) return
+    const f = ctxMenu.folder
+    primeKeyboard()
+    setRenameReq({ path: f.path, name: f.renamed ? f.name : '', folderName: f.folder_name || f.name, renamed: !!f.renamed })
+    closeCtx()
+  }
+
+  function ctxRestoreProjectName() {
+    if (!ctxMenu) return
+    const f = ctxMenu.folder
+    closeCtx()
+    api('/api/project/rename', { path: f.path, name: '' }).then(loadProjects).catch(() => {})
   }
 
   function ctxPipeline() {
@@ -776,6 +795,7 @@ export default function PickerScreen({ active }) {
   const filtered = folders.filter(f =>
     (showHidden || !isHiddenFolder(f)) && (
       f.name.toLowerCase().includes(q) ||
+      (f.folder_name || '').toLowerCase().includes(q) ||
       f.path.toLowerCase().includes(q))
   )
 
@@ -983,8 +1003,20 @@ export default function PickerScreen({ active }) {
             <button className="pk-ctx-item pk-ctx-accent" onClick={ctxPipeline}>
               🏭 Abrir em Linha de Produção
             </button>
+            <button className="pk-ctx-item" onClick={ctxRenameProject} data-testid="pk-rename-project">
+              ✏️ Renomear projeto
+            </button>
+            {ctxMenu.folder.renamed && (
+              <button className="pk-ctx-item" onClick={ctxRestoreProjectName}>
+                ↩ Restaurar nome original
+              </button>
+            )}
           </div>
         </>
+      )}
+
+      {renameReq && (
+        <ProjectRenameModal req={renameReq} onClose={() => setRenameReq(null)} onSaved={loadProjects} />
       )}
 
       {/* 12 — Modal de nome da aba (opcional): o mesmo componente de duplicar/renomear ── */}

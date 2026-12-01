@@ -73,6 +73,8 @@ const defaultCfg = {
   notify_on_permission: false,
   notify_on_done: false,
   avoid_bg_default: false,
+  lazy_start: true,
+  idle_suspend_minutes: 30,
   project_folders: '',
   scan_roots: '',
   quick_prompts: '',
@@ -284,6 +286,34 @@ export default function SettingsScreen({ active }) {
           </label>
           <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>
             O Claude roda os comandos em primeiro plano e mostra a saída, a menos que você peça o contrário. Cada aba pode mudar isso no menu ⋯. Vale para abas abertas a partir de agora.
+          </div>
+          <h4 style={{ margin: '14px 0 6px 0', fontSize: 14 }}>Memória e processos</h4>
+          <label style={{ display: 'block', fontSize: 14 }}>
+            <input
+              type="checkbox"
+              data-testid="lazy-start"
+              checked={cfg.lazy_start !== false}
+              onChange={e => set('lazy_start', e.target.checked)}
+            />
+            {' '}Iniciar o Claude só quando a aba for usada
+          </label>
+          <div style={{ fontSize: 11, color: 'var(--muted)', margin: '4px 0 10px' }}>
+            Ao reabrir o Órbita, as abas aparecem na hora, mas o processo do Claude Code só sobe quando você envia a primeira mensagem ou abre a aba. Economiza memória com muitas abas.
+          </div>
+          <label style={{ fontSize: 14 }}>
+            Suspender abas ociosas após{' '}
+            <input
+              className="txt"
+              data-testid="idle-suspend-minutes"
+              type="number" min="0" max="1440"
+              style={{ width: 80, padding: '6px 8px', fontSize: 14, display: 'inline-block' }}
+              value={cfg.idle_suspend_minutes ?? 30}
+              onChange={e => set('idle_suspend_minutes', Math.max(0, Math.min(1440, Number(e.target.value) || 0)))}
+            />
+            {' '}min
+          </label>
+          <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 4 }}>
+            O processo de uma aba parada é encerrado e volta sozinho (retomando a mesma conversa) quando você mandar uma mensagem. 0 = nunca suspender. Abas trabalhando, com tarefa em segundo plano ou esperando permissão nunca são suspensas.
           </div>
         </div>
 

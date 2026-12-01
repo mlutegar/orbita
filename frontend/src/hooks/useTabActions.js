@@ -92,9 +92,19 @@ export default function useTabActions() {
     dispatch({ type: 'SET_TAB_NAME_REQUEST', value: { mode: 'rename', key } })
   }
 
+  // Renomear PROJETO (nome de exibição por caminho; a pasta no disco não muda).
+  function renameProject(key) {
+    const tb = tabs[key]
+    if (!tb?.path) return
+    primeKeyboard()
+    dispatch({ type: 'SET_PROJECT_RENAME_REQUEST', value: {
+      path: tb.path, name: tb.projectName || '', folderName: tb.folderName || '', renamed: !!tb.projectRenamed,
+    } })
+  }
+
   function exportUrl(key) {
     return `/api/export?key=${encodeURIComponent(key)}&t=${encodeURIComponent(T)}`
   }
 
-  return { closeTab, clearChat, interrupt, openTerminal, duplicateTab, renameTab, exportUrl, tabUserMsgCount }
+  return { closeTab, clearChat, interrupt, openTerminal, duplicateTab, renameTab, renameProject, exportUrl, tabUserMsgCount }
 }
