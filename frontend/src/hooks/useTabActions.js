@@ -1,6 +1,6 @@
 import { useApp } from '../context/AppContext'
 import { api, T } from '../api'
-import { openProject } from '../utils/openProject'
+import { primeKeyboard } from '../utils/primeKeyboard'
 
 /**
  * Ações de aba parametrizadas por `key` (qualquer aba, não só a ativa).
@@ -78,16 +78,23 @@ export default function useTabActions() {
     dispatch({ type: 'SET_SCREEN', screen: 'terminal' })
   }
 
+  // Duplicar e renomear abrem o MESMO modal de nome da criação (TabNameHost, global).
+  // primeKeyboard() roda dentro do toque para o teclado do celular abrir já focado.
   function duplicateTab(key) {
-    const tb = tabs[key]
-    if (!tb?.path) return
-    dispatch({ type: 'SET_OPENING_NEW', value: true })
-    openProject(dispatch, { path: tb.path })
+    if (!tabs[key]?.path) return
+    primeKeyboard()
+    dispatch({ type: 'SET_TAB_NAME_REQUEST', value: { mode: 'duplicate', key } })
+  }
+
+  function renameTab(key) {
+    if (!tabs[key]) return
+    primeKeyboard()
+    dispatch({ type: 'SET_TAB_NAME_REQUEST', value: { mode: 'rename', key } })
   }
 
   function exportUrl(key) {
     return `/api/export?key=${encodeURIComponent(key)}&t=${encodeURIComponent(T)}`
   }
 
-  return { closeTab, clearChat, interrupt, openTerminal, duplicateTab, exportUrl, tabUserMsgCount }
+  return { closeTab, clearChat, interrupt, openTerminal, duplicateTab, renameTab, exportUrl, tabUserMsgCount }
 }

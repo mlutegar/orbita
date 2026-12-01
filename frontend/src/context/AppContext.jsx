@@ -121,6 +121,7 @@ const initialState = {
   tabOrder: initTabOrder(),
   activeKey: initActiveKey(),
   openingNew: false,
+  tabNameRequest: null,   // { mode: 'duplicate' | 'rename', key } — modal global de nome de aba
   openFailed: null,   // { title, message, next_step, code } quando uma aba não pôde abrir
   autoOn: false,
   autoLevel: 'tudo',   // perguntar | edicoes | tudo
@@ -249,6 +250,9 @@ function _reducer(state, action) {
       try { localStorage.setItem('tabBarHintSeen', '1') } catch {}
       return { ...state, tabBarHintSeen: true }
     }
+
+    case 'SET_TAB_NAME_REQUEST':
+      return { ...state, tabNameRequest: action.value || null }
 
     case 'SET_OPEN_FAILED':
       return { ...state, openFailed: action.value || null, openingNew: false }

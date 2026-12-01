@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { apiFetch } from '../../api'
+import useDefaultModel, { saveDefaultModel } from '../../hooks/useDefaultModel'
 
 /**
  * Exibe lista de modelos disponíveis para Claude e OpenAI/Codex.
@@ -11,6 +12,14 @@ export default function ModelsPanel() {
   const [open, setOpen]       = useState(false)
   const [tab, setTab]         = useState('claude') // 'claude' | 'openai'
   const [copied, setCopied]   = useState(null)
+  const { defaultModel, warning, models: claudeList } = useDefaultModel()
+  const [saveMsg, setSaveMsg] = useState(null)
+
+  async function chooseDefault(id) {
+    const r = await saveDefaultModel(id)
+    setSaveMsg(r.ok ? { ok: true, text: 'Modelo padrão salvo — vale no PC e no celular.' } : { ok: false, text: r.error })
+    setTimeout(() => setSaveMsg(null), 4000)
+  }
 
   const load = useCallback(() => {
     setLoading(true)
@@ -32,7 +41,26 @@ export default function ModelsPanel() {
   const models = data?.[tab === 'claude' ? 'claude' : 'openai']
 
   return (
-    <div style={{ background: 'var(--card)', borderRadius: 12, padding: 16 }}>
+    <div style={{ background: 'var(--card)', borderRadius: 12, padding: 16 }} id="settings-models">
+      <div style={{ marginBottom: 14, paddingBottom: 14, borderBottom: '1px solid var(--card2)' }}>
+        <label htmlFor="default-model-select" style={{ display: 'block', fontWeight: 700, fontSize: 15, marginBottom: 6 }}>
+          Modelo padrão para abas novas
+        </label>
+        <select
+          id="default-model-select"
+          value={defaultModel}
+          onChange={e => chooseDefault(e.target.value)}
+          style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid var(--card2)', background: 'var(--card2)', color: 'var(--fg)', fontSize: 14 }}
+        >
+          {claudeList.length === 0 && <option value={defaultModel}>{defaultModel}</option>}
+          {claudeList.map(m => <option key={m.id} value={m.id}>{m.name}</option>)}
+        </select>
+        <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 6 }}>
+          Vale para toda aba nova (inclusive duplicada, a menos que você troque no modal). Abas já abertas mantêm o modelo que têm.
+        </div>
+        {warning && <div role="alert" style={{ fontSize: 12, color: 'rgb(234 179 8)', marginTop: 6 }}>⚠ {warning}</div>}
+        {saveMsg && <div role="status" style={{ fontSize: 12, marginTop: 6, color: saveMsg.ok ? '#4ade80' : '#f87171' }}>{saveMsg.text}</div>}
+      </div>
       <button
         onClick={() => setOpen(v => !v)}
         style={{
@@ -81,12 +109,26 @@ export default function ModelsPanel() {
                     padding: '10px 12px', display: 'flex', alignItems: 'center', gap: 10,
                   }}>
                     <div style={{ flex: 1, minWidth: 0 }}>
-                      <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--fg)' }}>{m.name}</div>
+                      <div style={{ fontWeight: 600, fontSize: 13, color: 'var(--fg)' }}>
+                        {m.name}
+                        {tab === 'claude' && m.id === defaultModel && (
+                          <span style={{ fontSize: 10, color: 'var(--blue)', marginLeft: 6, border: '1px solid var(--blue)', borderRadius: 6, padding: '1px 5px' }}>padrão</span>
+                        )}
+                      </div>
                       <div style={{ fontSize: 11, color: '#6b7280', fontFamily: 'monospace', marginTop: 2 }}>{m.id}</div>
                       {m.description && (
                         <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>{m.description}</div>
                       )}
                     </div>
+                    {tab === 'claude' && m.id !== defaultModel && (
+                      <button
+                        onClick={() => chooseDefault(m.id)}
+                        title="Usar como modelo padrão das abas novas"
+                        style={{ background: 'none', color: 'var(--blue)', border: '1px solid var(--blue)', borderRadius: 6, padding: '6px 8px', fontSize: 11, cursor: 'pointer', whiteSpace: 'nowrap' }}
+                      >
+                        Definir como padrão
+                      </button>
+                    )}
                     <button
                       onClick={() => copy(m.id)}
                       title="Copiar ID"

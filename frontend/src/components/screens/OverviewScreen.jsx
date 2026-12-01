@@ -38,7 +38,7 @@ export default function OverviewScreen({ active }) {
   // Action sheet do long-press (fecha/limpa/terminal/duplica/exporta/envio)
   const [actionKey, setActionKey] = useState(null)
   const actionSwipe = useSwipeClose(() => setActionKey(null))
-  const { closeTab, clearChat, openTerminal, duplicateTab, exportUrl } = useTabActions()
+  const { closeTab, clearChat, openTerminal, duplicateTab, renameTab, exportUrl } = useTabActions()
 
   // Timer para long-press
   const lpTimer = useRef(null)
@@ -211,6 +211,9 @@ export default function OverviewScreen({ active }) {
               </button>
               <button className="menu-item" onClick={() => { openTerminal(k); close() }}>
                 🖥 Abrir terminal {tabs[k].termRunning ? '●' : ''}
+              </button>
+              <button className="menu-item" onClick={() => { renameTab(k); close() }}>
+                ✏️ Renomear aba
               </button>
               <button className="menu-item" onClick={() => { duplicateTab(k); close() }}>
                 ⧉ Duplicar aba

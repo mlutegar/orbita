@@ -3,6 +3,11 @@ import { useApp } from '../../context/AppContext'
 import { useUiActions } from '../../context/UiActionsContext'
 import { api, apiFetch } from '../../api'
 import { openProject } from '../../utils/openProject'
+import { primeKeyboard } from '../../utils/primeKeyboard'
+import { buildOpenBody } from '../../utils/tabName'
+import useAskTabName from '../../hooks/useAskTabName'
+import useDefaultModel from '../../hooks/useDefaultModel'
+import TabNameModal from '../TabNameModal'
 import { isHiddenFolder } from '../../utils/hiddenFolders'
 import FolderBrowserModal from '../FolderBrowserModal'
 import RootsWizard from '../RootsWizard'
@@ -55,8 +60,6 @@ const IcoSortTime = () => (
 )
 
 /* ── constantes do modal de nome ────────────────────────────────────────── */
-const NAME_EMOJIS = ['🐛', '✨', '🔧', '📝', '🚀', '🔍', '🧪', '🔥']
-const NAME_TEMPLATES = ['bug', 'feature', 'review', 'refactor', 'teste', 'hotfix']
 
 /* ── helpers ──────────────────────────────────────────────────────────────── */
 function relativeTime(iso) {
@@ -403,129 +406,6 @@ const CSS = `
   box-shadow: 0 12px 40px rgba(0,0,0,.6);
   min-width: 210px;
 }
-.pk-name-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 300;
-  background: rgba(0,0,0,.5);
-}
-.pk-name-modal {
-  position: fixed;
-  z-index: 301;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  width: min(360px, calc(100vw - 48px));
-  background: var(--pk-surface-2);
-  border: 1px solid var(--pk-line);
-  border-radius: 16px;
-  padding: 18px;
-  box-shadow: 0 12px 40px rgba(0,0,0,.6);
-}
-.pk-name-title {
-  font: 600 13px/1.2 system-ui, sans-serif;
-  color: var(--pk-fg, #fff);
-  margin-bottom: 6px;
-}
-.pk-name-proj {
-  font: 500 12px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
-  color: var(--pk-muted);
-  margin-bottom: 12px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.pk-name-chips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 8px;
-}
-.pk-name-chip {
-  padding: 5px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--pk-line);
-  background: var(--pk-surface, #1a1a1a);
-  color: var(--pk-muted);
-  font: 500 12px/1 system-ui, sans-serif;
-  cursor: pointer;
-}
-.pk-name-chip:active { transform: scale(.95); }
-.pk-name-emoji { font-size: 15px; padding: 4px 9px; }
-.pk-name-inrow {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-.pk-name-input {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 11px 36px 11px 13px;
-  border-radius: 11px;
-  border: 1px solid var(--pk-line);
-  background: var(--pk-surface, #1a1a1a);
-  color: var(--pk-fg, #fff);
-  font: 500 14px/1 system-ui, sans-serif;
-  outline: none;
-}
-.pk-name-input:focus { border-color: var(--pk-accent, #5b8cff); }
-.pk-name-clear {
-  position: absolute;
-  right: 8px;
-  width: 22px;
-  height: 22px;
-  border: none;
-  border-radius: 50%;
-  background: var(--pk-line);
-  color: var(--pk-fg, #fff);
-  font: 600 15px/1 system-ui, sans-serif;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.pk-name-count {
-  text-align: right;
-  font: 500 10px/1 system-ui, sans-serif;
-  color: var(--pk-muted);
-  margin: 4px 2px 0;
-}
-.pk-name-check {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
-  font: 500 12px/1.2 system-ui, sans-serif;
-  color: var(--pk-muted);
-  cursor: pointer;
-}
-.pk-name-check input { accent-color: var(--pk-accent, #5b8cff); }
-.pk-name-actions {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  margin-top: 14px;
-}
-.pk-name-spacer { flex: 1; }
-.pk-name-ghost {
-  color: var(--pk-muted);
-  font-size: 12px !important;
-  padding: 9px 10px !important;
-}
-.pk-name-btn {
-  padding: 9px 16px;
-  border-radius: 10px;
-  border: 1px solid var(--pk-line);
-  background: none;
-  color: var(--pk-fg, #fff);
-  font: 600 13px/1 system-ui, sans-serif;
-  cursor: pointer;
-}
-.pk-name-primary {
-  background: var(--pk-accent, #5b8cff);
-  border-color: var(--pk-accent, #5b8cff);
-  color: #fff;
-}
 .pk-ctx-title {
   padding: 12px 16px 8px;
   font: 600 12px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
@@ -672,23 +552,19 @@ export default function PickerScreen({ active }) {
   // 4 — menu de contexto
   const [ctxMenu, setCtxMenu] = useState(null)  // { folder, x, y }
 
-  // 12 — modal de nome da aba na criação (opcional)
-  const [nameModal, setNameModal] = useState(null)  // { path } | null
-  const [nameInput, setNameInput] = useState('')
-  const [nameRemember, setNameRemember] = useState(false)   // #5 lembrar p/ projeto
-  const nameInputRef = useRef(null)
-  // #12 — perguntar o nome ao abrir? (toggle persistido)
-  const [askName, setAskName] = useState(() => {
-    try { return localStorage.getItem('picker-ask-name') !== '0' } catch { return true }
-  })
-  const NAME_MAX = 60   // #11 limite de tamanho do nome
+  // 12 — modal de nome da aba na criação (opcional). Preferência "perguntar?" é
+  // compartilhada com Configurações > Abas (useAskTabName).
+  const [nameModal, setNameModal] = useState(null)  // { path, initialName } | null
+  const [askName, setAskName] = useAskTabName()
+  const { defaultModel, models: modelList } = useDefaultModel()
 
   function toggleAskName() {
-    setAskName(v => {
-      const next = !v
-      try { localStorage.setItem('picker-ask-name', next ? '1' : '0') } catch {}
-      return next
-    })
+    const next = !askName
+    setAskName(next)
+    dispatch({ type: 'SET_FLASH', flash: {
+      text: next ? 'Vou perguntar o nome ao abrir aba nova.'
+        : 'Não vou mais perguntar o nome. Para voltar a perguntar: Configurações > Abas.',
+      kind: 'info', duration: 5000 } })
   }
 
   // 10 — AbortController para loadProjects
@@ -780,77 +656,26 @@ export default function PickerScreen({ active }) {
   // 2 — abertura com feedback. Pergunta o nome da aba (opcional) antes de abrir.
   function openPath(p) {
     // #12 — se o usuário desligou a pergunta, abre direto
-    if (!askName) { doOpen(p, savedNameFor(p), false); return }
+    if (!askName) { doOpen(p, savedNameFor(p), false, defaultModel); return }
+    // teclado do celular só abre se o foco acontece dentro do toque (iOS)
+    primeKeyboard()
     let draft = ''
     try { draft = sessionStorage.getItem(draftKey(p)) || '' } catch {}
-    setNameModal({ path: p })
-    setNameInput(draft || savedNameFor(p) || baseName(p))
-    setNameRemember(false)
-    setTimeout(() => { nameInputRef.current?.select() }, 60)
+    setNameModal({ path: p, initialName: draft || savedNameFor(p) || baseName(p) })
   }
 
-  // Abre de fato a aba, com label opcional
-  function doOpen(p, label, remember) {
+  // Abre de fato a aba, com label e modelo opcionais
+  function doOpen(p, label, remember, model) {
     setNameModal(null)
     try { sessionStorage.removeItem(draftKey(p)) } catch {}   // #9 limpa rascunho
     setOpeningPath(p)
     dispatch({ type: 'SET_OPENING_NEW', value: true })
-    const body = { path: p }
-    const l = (label || '').trim().slice(0, NAME_MAX)
-    // só envia label se o usuário mudou o nome (diferente do nome da pasta)
-    if (l && l !== baseName(p)) body.label = l
-    if (remember) body.remember = true   // #5 lembrar nome p/ este projeto
+    const body = buildOpenBody({ path: p, name: label, folderName: baseName(p), model, defaultModel, remember })
     // "Nova aba neste grupo": o backend grava o vínculo aba→grupo na criação
     if (state.pendingNewGroupId) body.group_id = state.pendingNewGroupId
     openProject(dispatch, body)
     // limpa o estado de abertura após 4s (fallback caso SSE não chegue)
     setTimeout(() => setOpeningPath(v => v === p ? null : v), 4000)
-  }
-
-  // mantém rascunho enquanto digita (#9)
-  function onNameInputChange(v) {
-    const val = v.slice(0, NAME_MAX)
-    setNameInput(val)
-    if (nameModal) { try { sessionStorage.setItem(draftKey(nameModal.path), val) } catch {} }
-  }
-
-  // #6 — prefixar emoji sem duplicar
-  function prefixEmoji(emoji) {
-    setNameInput(prev => {
-      const rest = prev.replace(/^\p{Extended_Pictographic}+\s*/u, '').trimStart()
-      const val = `${emoji} ${rest}`.slice(0, NAME_MAX)
-      if (nameModal) { try { sessionStorage.setItem(draftKey(nameModal.path), val) } catch {} }
-      return val
-    })
-    nameInputRef.current?.focus()
-  }
-
-  // #7 — aplica template de nome
-  function applyTemplate(t) {
-    onNameInputChange(t)
-    nameInputRef.current?.focus()
-  }
-
-  // #2 — limpa o nome (volta ao nome da pasta)
-  function clearName() {
-    setNameInput('')
-    if (nameModal) { try { sessionStorage.removeItem(draftKey(nameModal.path)) } catch {} }
-    nameInputRef.current?.focus()
-  }
-
-  function confirmNameModal() {
-    if (!nameModal) return
-    doOpen(nameModal.path, nameInput, nameRemember)
-  }
-
-  function skipNameModal() {
-    if (!nameModal) return
-    doOpen(nameModal.path, '', nameRemember)
-  }
-
-  // fecha o modal sem abrir (mantém rascunho) — usado no overlay/Esc
-  function dismissNameModal() {
-    setNameModal(null)
   }
 
   async function removeRecent(f) {
@@ -1162,77 +987,24 @@ export default function PickerScreen({ active }) {
         </>
       )}
 
-      {/* 12 — Modal de nome da aba (opcional) ── */}
+      {/* 12 — Modal de nome da aba (opcional): o mesmo componente de duplicar/renomear ── */}
       {nameModal && (
-        <>
-          <div className="pk-name-overlay" onClick={dismissNameModal} />
-          <div className="pk-name-modal" role="dialog" aria-modal="true" aria-labelledby="pk-name-title">
-            <div className="pk-name-title" id="pk-name-title">Nome da aba (opcional)</div>
-            <div className="pk-name-proj" title={nameModal.path}>📁 {baseName(nameModal.path)}</div>
-
-            {/* #6 — emojis */}
-            <div className="pk-name-chips" aria-label="Emojis">
-              {NAME_EMOJIS.map(e => (
-                <button key={e} type="button" className="pk-name-chip pk-name-emoji"
-                        onClick={() => prefixEmoji(e)} aria-label={`Emoji ${e}`}>{e}</button>
-              ))}
-            </div>
-
-            {/* #7 — templates de nome */}
-            <div className="pk-name-chips" aria-label="Modelos de nome">
-              {NAME_TEMPLATES.map(t => (
-                <button key={t} type="button" className="pk-name-chip"
-                        onClick={() => applyTemplate(t)}>{t}</button>
-              ))}
-            </div>
-
-            <div className="pk-name-inrow">
-              <input
-                ref={nameInputRef}
-                className="pk-name-input"
-                type="text"
-                value={nameInput}
-                maxLength={NAME_MAX}
-                autoFocus
-                inputMode="text"
-                autoCapitalize="off"
-                autoCorrect="off"
-                spellCheck={false}
-                placeholder={baseName(nameModal.path)}
-                onChange={e => onNameInputChange(e.target.value)}
-                onKeyDown={e => {
-                  if (e.key === 'Enter') confirmNameModal()
-                  if (e.key === 'Escape') dismissNameModal()
-                }}
-                aria-label="Nome da aba"
-              />
-              {/* #2 — limpar nome */}
-              {nameInput && (
-                <button type="button" className="pk-name-clear" onClick={clearName}
-                        aria-label="Limpar nome (usar nome da pasta)">×</button>
-              )}
-            </div>
-            <div className="pk-name-count">{nameInput.length}/{NAME_MAX}</div>
-
-            {/* #5 — lembrar nome para este projeto */}
-            <label className="pk-name-check">
-              <input type="checkbox" checked={nameRemember}
-                     onChange={e => setNameRemember(e.target.checked)} />
-              Lembrar este nome para o projeto
-            </label>
-
-            <div className="pk-name-actions">
-              {/* #12 — não perguntar novamente */}
-              <button className="pk-name-btn pk-name-ghost" onClick={toggleAskName}
-                      title="Não perguntar o nome ao abrir (reative pelo ícone 🏷 no topo)">
-                Não perguntar
-              </button>
-              <span className="pk-name-spacer" />
-              <button className="pk-name-btn" onClick={skipNameModal}>Pular</button>
-              <button className="pk-name-btn pk-name-primary" onClick={confirmNameModal}>Abrir</button>
-            </div>
-          </div>
-        </>
+        <TabNameModal
+          key={nameModal.path}
+          mode="new"
+          title="Nome da aba (opcional)"
+          projectPath={nameModal.path}
+          initialName={nameModal.initialName}
+          models={modelList}
+          initialModel={defaultModel}
+          defaultModelId={defaultModel}
+          confirmLabel="Abrir"
+          onNameChange={v => { try { sessionStorage.setItem(draftKey(nameModal.path), v) } catch {} }}
+          onConfirm={({ name, remember, model }) => doOpen(nameModal.path, name, remember, model)}
+          onSkip={() => doOpen(nameModal.path, '', false, defaultModel)}
+          onCancel={() => setNameModal(null)}
+          onDontAsk={() => { setNameModal(null); toggleAskName() }}
+        />
       )}
     </div>
   )

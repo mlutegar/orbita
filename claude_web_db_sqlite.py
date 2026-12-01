@@ -124,6 +124,10 @@ def _create_tables() -> None:
             _conn.execute("ALTER TABLE user_sessions ADD COLUMN kind TEXT NOT NULL DEFAULT 'web'")
         if "last_seen_at" not in cols:
             _conn.execute("ALTER TABLE user_sessions ADD COLUMN last_seen_at TEXT")
+        # migracao: modelo padrao para abas novas (por usuario)
+        ucols = {r["name"] for r in _conn.execute("PRAGMA table_info(users)")}
+        if "default_model" not in ucols:
+            _conn.execute("ALTER TABLE users ADD COLUMN default_model TEXT")
 
 
 def _q(sql: str, params=(), *, one=False, all_=False, rowcount=False):
@@ -234,6 +238,16 @@ def set_password_by_email(email, password_hash) -> bool:
 
 def touch_last_login(user_id):
     _q("UPDATE users SET last_login_at=? WHERE id=?", (_iso(_now()), user_id))
+
+
+def get_user_default_model(user_id):
+    row = _q("SELECT default_model FROM users WHERE id=?", (user_id,), one=True)
+    return (row["default_model"] if row else None) or None
+
+
+def set_user_default_model(user_id, model):
+    return _q("UPDATE users SET default_model=? WHERE id=?", (model or None, user_id),
+              rowcount=True) > 0
 
 
 def list_users() -> list:

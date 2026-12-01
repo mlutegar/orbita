@@ -160,6 +160,10 @@ async def _create_tables():
         await conn.execute(
             "ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;"
         )
+        # Migração idempotente: modelo padrão para abas novas (por usuário).
+        await conn.execute(
+            "ALTER TABLE users ADD COLUMN IF NOT EXISTS default_model TEXT;"
+        )
 
         # Sessões de autenticação (login web)
         await conn.execute("""
@@ -321,6 +325,24 @@ async def touch_last_login(user_id: int):
             )
     except Exception:
         pass
+
+
+async def get_user_default_model(user_id: int) -> Optional[str]:
+    """Modelo padrão para abas novas do usuário (None = nunca definido)."""
+    if not db_enabled():
+        return None
+    async with _pool.acquire() as conn:
+        row = await conn.fetchrow("SELECT default_model FROM users WHERE id=$1", user_id)
+    return (row["default_model"] if row else None) or None
+
+
+async def set_user_default_model(user_id: int, model: str) -> bool:
+    if not db_enabled():
+        return False
+    async with _pool.acquire() as conn:
+        res = await conn.execute(
+            "UPDATE users SET default_model=$2 WHERE id=$1", user_id, model or None)
+    return res.endswith(" 1")
 
 
 async def list_users() -> list:
@@ -655,6 +677,14 @@ async def _sq_touch_last_login(user_id):
         pass
 
 
+async def _sq_get_user_default_model(user_id):
+    return await asyncio.to_thread(_sq.get_user_default_model, user_id)
+
+
+async def _sq_set_user_default_model(user_id, model):
+    return await asyncio.to_thread(_sq.set_user_default_model, user_id, model)
+
+
 async def _sq_list_users():
     return await asyncio.to_thread(_sq.list_users)
 
@@ -776,6 +806,7 @@ for _n in ("create_user", "get_user_by_id", "verify_password", "count_users",
            "cleanup_expired_sessions", "save_message",
            "search_messages_semantic", "create_pair_code", "peek_pair_code",
            "consume_pair_code", "get_pair_default_user", "list_device_sessions",
-           "delete_device_session", "delete_device_sessions", "touch_session"):
+           "delete_device_session", "delete_device_sessions", "touch_session",
+           "get_user_default_model", "set_user_default_model"):
     globals()[_n] = _dispatch(_n)
 del _n

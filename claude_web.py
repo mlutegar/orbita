@@ -4487,8 +4487,27 @@ async def api_open(request):
         # Sem Claude Code nao ha aba: avisa AGORA, com o motivo e o proximo passo.
         from claude_agent_sdk import CLINotFoundError
         return _fail(409, exc=CLINotFoundError("Claude Code not found"))
+    # Modelo da aba nova: o escolhido no modal (se válido) ou o padrão do usuário.
+    # Gravado JÁ na criação, para a aba nunca depender de um padrão que mude depois.
+    model_warning = None
+    chosen_model = None
+    if provider == "claude":
+        req_model = (body.get("model") or "").strip()
+        if req_model and _model_is_known(req_model):
+            chosen_model = req_model
+        else:
+            chosen_model, model_warning = await resolve_default_model(
+                _request_user_sync(request))
+        now = time.time()
+        S.session_meta.setdefault(key, {"created_at": now, "last_active": now, "path": path,
+                                        "name": "", "first_message": None})["claude_model"] = chosen_model
+        mark_session_meta_dirty()
+    tag = (body.get("tag") or "").strip()
+    if tag in TAG_VALUES:
+        S.tags[key] = tag
+        save_tags(S.tags)
     asyncio.create_task(open_provider_session(path, session_id, provider))
-    return JSONResponse({"ok": True, "key": key})
+    return JSONResponse({"ok": True, "key": key, "model": chosen_model, "model_warning": model_warning})
 
 
 async def api_provider(request):
@@ -7143,6 +7162,95 @@ async def api_switch_model(request):
         session_id = tab_key.split("::")[-1] if "::" in tab_key else None
         asyncio.create_task(open_session_antigravity(tab_path, session_id=session_id, reset=True))
 
+    return JSONResponse({"ok": True, "model": model})
+
+
+# ── Modelo padrão para abas novas (P32) ───────────────────────────────────────
+# Regra ÚNICA: cada aba nova nasce com um modelo EXPLÍCITO gravado na própria aba
+# (session_meta.claude_model). O padrão é salvo por usuário no banco (users.default_model).
+# O CLAUDE_MODEL global fica só como fallback de abas ANTIGAS sem modelo gravado,
+# para que mudar o padrão nunca altere abas existentes.
+DEFAULT_TAB_MODEL_ID = "claude-sonnet-5-5"
+_LEGACY_PREFS_FILE = os.path.join(DATA_DIR, "claude_web_prefs.json")   # usuário sem linha no banco (token local)
+
+
+def _legacy_pref_get(name):
+    try:
+        with open(_LEGACY_PREFS_FILE, "r", encoding="utf-8") as f:
+            return (json.load(f) or {}).get(name)
+    except Exception:
+        return None
+
+
+def _legacy_pref_set(name, value):
+    try:
+        with open(_LEGACY_PREFS_FILE, "r", encoding="utf-8") as f:
+            data = json.load(f) or {}
+    except Exception:
+        data = {}
+    data[name] = value
+    _atomic_write_json(_LEGACY_PREFS_FILE, data)
+
+
+async def _saved_default_model(user):
+    """Modelo padrão salvo do usuário (None se nunca definido)."""
+    uid = (user or {}).get("id")
+    if uid and _db.db_enabled():
+        try:
+            return await _db.get_user_default_model(uid)
+        except Exception:
+            log.exception("falha ao ler default_model do usuario %s", uid)
+    return _legacy_pref_get("default_model")
+
+
+def _model_is_known(model):
+    known = _known_claude_model_ids()
+    return model in known or any(_norm_model_id(k) == _norm_model_id(model) for k in known)
+
+
+async def resolve_default_model(user):
+    """(model_id_efetivo, aviso|None). Se o salvo deixou de existir, cai para
+    DEFAULT_TAB_MODEL_ID e devolve um aviso em português."""
+    saved = await _saved_default_model(user)
+    if not saved:
+        return DEFAULT_TAB_MODEL_ID, None
+    if _model_is_known(saved):
+        return saved, None
+    return DEFAULT_TAB_MODEL_ID, (
+        f"O modelo padrão salvo ({saved}) não está mais disponível. "
+        f"Usando {DEFAULT_TAB_MODEL_ID}; escolha outro em Configurações > Modelos.")
+
+
+def _request_user_sync(request):
+    return getattr(getattr(request, "state", None), "user", None)
+
+
+async def api_default_model_get(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    user = _request_user_sync(request)
+    model, warning = await resolve_default_model(user)
+    return JSONResponse({"model": model, "saved": await _saved_default_model(user),
+                         "fallback_id": DEFAULT_TAB_MODEL_ID, "warning": warning})
+
+
+async def api_default_model_set(request):
+    """Define o modelo padrão das abas novas (por usuário, vale em todos os dispositivos)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    model = (body.get("model") or "").strip()
+    if not model:
+        return JSONResponse({"error": "model obrigatorio"}, status_code=400)
+    if not _model_is_known(model):
+        return JSONResponse({"error": "modelo desconhecido"}, status_code=400)
+    user = _request_user_sync(request)
+    uid = (user or {}).get("id")
+    saved = False
+    if uid and _db.db_enabled():
+        saved = await _db.set_user_default_model(uid, model)
+    if not saved:
+        _legacy_pref_set("default_model", model)
     return JSONResponse({"ok": True, "model": model})
 
 
@@ -10251,6 +10359,8 @@ routes = [
     Route("/api/config", api_config_post, methods=["POST"]),
     Route("/api/switch_model", api_switch_model, methods=["POST"]),
     Route("/api/tab_model", api_tab_model, methods=["POST"]),
+    Route("/api/default_model", api_default_model_get, methods=["GET"]),
+    Route("/api/default_model", api_default_model_set, methods=["POST"]),
     Route("/api/rename", api_rename, methods=["POST"]),
     Route("/api/weburl", api_weburl_set, methods=["POST"]),
     Route("/api/groups", api_groups_set, methods=["POST"]),

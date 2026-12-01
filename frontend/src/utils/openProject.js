@@ -9,7 +9,14 @@ import { api } from '../api'
 export async function openProject(dispatch, body) {
   try {
     const r = await api('/api/open', body, { noRetry: true, timeout: 15000 })
-    if (r.ok) return true
+    if (r.ok) {
+      // Modelo padrão salvo deixou de existir: a aba abriu no fallback — avisa.
+      const ok = await r.json().catch(() => ({}))
+      if (ok.model_warning) {
+        dispatch({ type: 'SET_FLASH', flash: { text: ok.model_warning, kind: 'warn', duration: 8000 } })
+      }
+      return true
+    }
     const d = await r.json().catch(() => ({}))
     dispatch({ type: 'SET_OPEN_FAILED', value: {
       code: d.code || 'open_error',

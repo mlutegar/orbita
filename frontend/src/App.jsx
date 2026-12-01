@@ -10,6 +10,7 @@ import Flash from './components/Flash'
 import UsagePanel from './components/UsagePanel'
 import HomeScreen from './components/screens/HomeScreen'
 import PickerScreen from './components/screens/PickerScreen'
+import TabNameHost from './components/TabNameHost'
 import SettingsScreen from './components/screens/SettingsScreen'
 import ChatScreen from './components/screens/ChatScreen'
 import TerminalScreen from './components/screens/TerminalScreen'
@@ -210,6 +211,7 @@ function AppInner() {
       <ConfirmDialog />
       <MobileLinkModal />
       <UpdateBanner />
+      <TabNameHost />
       <OpenFailedModal />
       <UsagePanel />
       <Flash />

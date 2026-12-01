@@ -1,3 +1,4 @@
+import useDefaultModel, { saveDefaultModel } from '../../hooks/useDefaultModel'
 import React, { useEffect, useState, useRef } from 'react'
 import {
   Zap, Square, PanelLeft, Plus, ChevronDown,
@@ -448,6 +449,14 @@ export default function ChatScreen({ active }) {
 
   // ── Modelo do Claude por aba (lista vem de /api/models) ───────────────────
   const claudeModelList = claudeModels?.claude?.models || []
+  // Modelo padrão das abas novas (por usuário, no banco) — única regra, sem "último escolhido"
+  const { defaultModel: defaultModelId } = useDefaultModel()
+  async function setAsDefaultModel(id, name) {
+    const r = await saveDefaultModel(id)
+    dispatch({ type: 'SET_FLASH', flash: r.ok
+      ? { text: `✓ ${name || id} é o modelo padrão das abas novas`, kind: 'ok', duration: 3500 }
+      : { text: `❌ ${r.error}`, kind: 'err', duration: 5000 } })
+  }
   // Lógica pura centralizada em utils/model.js (testável sem React). (#4/#9)
   const modelNameFor = (id) => modelNameForUtil(id, claudeModelList)
   const { selectedModelId, actualModelId, isAutoModel, actualConfirmed, currentModelId, currentModelName, modelMismatch } =
@@ -983,19 +992,21 @@ export default function ChatScreen({ active }) {
                   {!loadingModels && claudeModelList.map(m => {
                     const inUse = m.id === currentModelId         // o que a sessão reporta
                     const isSelected = m.id === activeTab?.model   // escolha explícita do usuário
+                    const isDefault = m.id === defaultModelId
                     return (
+                      <div key={m.id} style={{ display: 'flex', alignItems: 'stretch', gap: 4 }}>
                       <button
-                        key={m.id}
                         className={'menu-item' + (inUse ? ' menu-item--active' : '')}
                         disabled={switchingTabModel}
                         onClick={() => pickClaudeModel(m.id)}
-                        style={{ alignItems: 'flex-start' }}
+                        style={{ alignItems: 'flex-start', flex: 1, minWidth: 0 }}
                         title={m.id}
                       >
                         <Cpu {...IC} style={{ marginTop: 2, flexShrink: 0 }} />
                         <span style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
                           <span style={{ display: 'block', fontWeight: 600 }}>
                             {m.name}
+                            {isDefault && <span data-testid="default-badge" style={{ fontSize: 10, color: 'var(--blue)', marginLeft: 6, border: '1px solid var(--blue)', borderRadius: 6, padding: '0 5px' }}>padrão</span>}
                             {inUse && <span style={{ fontSize: 10, color: 'var(--blue)', marginLeft: 6 }}>em uso</span>}
                             {isSelected && !inUse && <span style={{ fontSize: 10, color: 'rgb(234 179 8)', marginLeft: 6 }}>selecionado</span>}
                             {inUse && !isSelected && <span style={{ fontSize: 10, color: 'var(--muted)', marginLeft: 6 }}>{isAutoModel ? 'Auto' : 'sessão'}</span>}
@@ -1006,6 +1017,18 @@ export default function ChatScreen({ active }) {
                         </span>
                         {inUse && <Check size={18} style={{ flexShrink: 0, color: 'var(--blue)' }} />}
                       </button>
+
+                      {!isDefault && (
+                        <button
+                          className="menu-item"
+                          style={{ flex: '0 0 auto', fontSize: 11, color: 'var(--blue)', padding: '0 10px' }}
+                          onClick={() => setAsDefaultModel(m.id, m.name)}
+                          title="Usar como modelo padrão das abas novas"
+                        >
+                          Definir como padrão
+                        </button>
+                      )}
+                      </div>
                     )
                   })}
 

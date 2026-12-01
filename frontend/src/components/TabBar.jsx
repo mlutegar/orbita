@@ -122,7 +122,7 @@ export default function TabBar() {
   const [armedKey, setArmedKey] = useState(null)
 
   // Ações de aba unificadas (fecha/limpa/terminal/duplica/exporta) por key.
-  const { closeTab, clearChat: clearTab, openTerminal, duplicateTab, exportUrl } = useTabActions()
+  const { closeTab, clearChat: clearTab, openTerminal, duplicateTab, renameTab, exportUrl } = useTabActions()
 
   // Nome da pasta do projeto (basename do caminho), p/ subtítulo nos menus.
   function folderName(k) {
@@ -245,12 +245,6 @@ export default function TabBar() {
   const [editingValue, setEditingValue] = useState('')
   const renameInputRef = useRef(null)
   // Rename via modal (consistente com a criação) — #1
-  const [renameModal, setRenameModal] = useState(null)   // key | null
-  const [renameValue, setRenameValue] = useState('')
-  const [renameRemember, setRenameRemember] = useState(false)
-  const renameModalRef = useRef(null)
-  const RENAME_MAX = 60
-  const RENAME_EMOJIS = ['🐛', '✨', '🔧', '📝', '🚀', '🔍', '🧪', '🔥']
 
   // Group rename
   const [editingGroupId, setEditingGroupId] = useState(null)
@@ -376,39 +370,8 @@ export default function TabBar() {
   }
 
   // ── Tab rename (modal) ────────────────────────────────────────────────────
-  function projFolderOf(k) {
-    const p = tabs[k]?.path || ''
-    return p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() || ''
-  }
-
-  function startRename(k) {
-    if (!tabs[k]) return
-    setRenameModal(k)
-    setRenameValue(tabs[k]?.name || '')
-    setRenameRemember(false)
-    setTimeout(() => { renameModalRef.current?.select() }, 60)
-  }
-
-  function commitRename(k) {
-    const tb = tabs[k]
-    if (!tb) { setRenameModal(null); return }
-    const label = (renameValue || '').trim().slice(0, RENAME_MAX)
-    api('/api/rename', { key: k, label, remember: renameRemember }).catch(() => {})
-    setRenameModal(null)
-  }
-
-  function renamePrefixEmoji(emoji) {
-    setRenameValue(prev => {
-      const rest = prev.replace(/^\p{Extended_Pictographic}+\s*/u, '').trimStart()
-      return `${emoji} ${rest}`.slice(0, RENAME_MAX)
-    })
-    renameModalRef.current?.focus()
-  }
-
-  function renameClear() {
-    setRenameValue('')
-    renameModalRef.current?.focus()
-  }
+  // Renomear usa o modal global (TabNameHost) — o mesmo de aba nova/duplicada.
+  function startRename(k) { renameTab(k) }
 
   // ── Group rename ────────────────────────────────────────────────────────
   function startGroupRename(gid) {
@@ -1399,57 +1362,6 @@ export default function TabBar() {
         />
       )}
 
-      {/* Modal de renomear aba (#1/#2/#5/#6) */}
-      {renameModal && tabs[renameModal] && (
-        <>
-          <div className="trn-overlay" onClick={() => setRenameModal(null)} />
-          <div className="trn-modal" role="dialog" aria-modal="true" aria-labelledby="trn-title">
-            <div className="trn-title" id="trn-title">Renomear aba</div>
-            <div className="trn-proj" title={tabs[renameModal].path}>
-              📁 Projeto: {projFolderOf(renameModal)}
-            </div>
-            <div className="trn-chips" aria-label="Emojis">
-              {RENAME_EMOJIS.map(e => (
-                <button key={e} type="button" className="trn-chip"
-                        onClick={() => renamePrefixEmoji(e)} aria-label={`Emoji ${e}`}>{e}</button>
-              ))}
-            </div>
-            <div className="trn-inrow">
-              <input
-                ref={renameModalRef}
-                className="trn-input"
-                type="text"
-                value={renameValue}
-                maxLength={RENAME_MAX}
-                autoFocus
-                autoCapitalize="off"
-                autoCorrect="off"
-                spellCheck={false}
-                placeholder={projFolderOf(renameModal)}
-                onChange={e => setRenameValue(e.target.value.slice(0, RENAME_MAX))}
-                onKeyDown={e => {
-                  if (e.key === 'Enter') { e.preventDefault(); commitRename(renameModal) }
-                  if (e.key === 'Escape') setRenameModal(null)
-                }}
-                aria-label="Nome da aba"
-              />
-              {renameValue && (
-                <button type="button" className="trn-clear" onClick={renameClear}
-                        aria-label="Limpar nome (voltar ao nome da pasta)">×</button>
-              )}
-            </div>
-            <label className="trn-check">
-              <input type="checkbox" checked={renameRemember}
-                     onChange={e => setRenameRemember(e.target.checked)} />
-              Lembrar este nome para o projeto
-            </label>
-            <div className="trn-actions">
-              <button className="trn-btn" onClick={() => setRenameModal(null)}>Cancelar</button>
-              <button className="trn-btn trn-primary" onClick={() => commitRename(renameModal)}>Salvar</button>
-            </div>
-          </div>
-        </>
-      )}
     </div>
   )
 }

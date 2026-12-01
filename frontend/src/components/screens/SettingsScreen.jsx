@@ -4,6 +4,7 @@ import { api, apiFetch } from '../../api'
 import ClaudeLoginPanel from '../chat/ClaudeLoginPanel'
 import CodexLoginPanel from '../chat/CodexLoginPanel'
 import ModelsPanel from '../chat/ModelsPanel'
+import useAskTabName from '../../hooks/useAskTabName'
 import ProjectRootsPanel from '../ProjectRootsPanel'
 import AccountPanel from '../AccountPanel'
 import UpdatePanel from '../UpdatePanel'
@@ -28,6 +29,24 @@ function SettingsJumpBar() {
         {novo && <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: '50%', background: '#3b82f6', marginLeft: 6 }} />}
       </button>
       <button style={chip} onClick={go('settings-claude-auth')}>🔑 Claude Code / login</button>
+    </div>
+  )
+}
+
+// ── Abas: perguntar o nome ao abrir aba nova (por dispositivo) ───────────
+function TabNamePrefPanel() {
+  const [ask, setAsk] = useAskTabName()
+  return (
+    <div style={{ background: 'var(--card)', padding: 16, borderRadius: 12 }} id="settings-tabs">
+      <h3 style={{ margin: '0 0 10px 0' }}>Abas</h3>
+      <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 14, cursor: 'pointer' }}>
+        <input type="checkbox" checked={ask} onChange={e => setAsk(e.target.checked)} />
+        Perguntar o nome ao abrir uma aba nova
+      </label>
+      <small style={{ display: 'block', color: 'var(--muted)', marginTop: 6 }}>
+        Vale só neste aparelho. Se você tocou em &quot;Não perguntar&quot;, marque aqui para voltar a ver o modal de nome.
+        Duplicar e renomear sempre mostram o modal.
+      </small>
     </div>
   )
 }
@@ -148,6 +167,7 @@ export default function SettingsScreen({ active }) {
         <ClaudeLoginPanel />
         <CodexLoginPanel />
         <ModelsPanel />
+        <TabNamePrefPanel />
 
         <div style={{ background: 'var(--card)', padding: '16px', borderRadius: '12px' }}>
           <h3 style={{ margin: '0 0 10px 0' }}>Inteligência Artificial (Backend)</h3>

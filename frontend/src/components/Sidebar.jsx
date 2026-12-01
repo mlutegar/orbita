@@ -25,7 +25,7 @@ export default function Sidebar() {
     tabGroups = {}, tabGroupAssign = {}, tabGroupOrder = [], collapsedGroups = [],
   } = state
   const { screen, badge, goChat, goOverview, newTab, openMenu } = useNav()
-  const { closeTab, duplicateTab } = useTabActions()
+  const { closeTab, duplicateTab, renameTab } = useTabActions()
   const { invoke } = useUiActions()
   // Versao nova disponivel: bolinha discreta no icone de Configuracoes (a secao Atualizacoes fica la)
   const { st: updSt } = useUpdate({ poll: true })
@@ -734,7 +734,8 @@ export default function Sidebar() {
     hardCloseSheet()
   }
   const actDuplicate = () => { duplicateTab(ctxTabKey); closeCtxMenu(); closeMobile() }
-  const actRename = (e) => { startTabRename(ctxTabKey, e) } // startTabRename já fecha o menu
+  // Menu/sheet: modal global de nome (bottom sheet no celular). O inline fica no duplo clique (PC).
+  const actRename = () => { renameTab(ctxTabKey); closeCtxMenu(); closeMobile() }
   // Fecha aba: no mobile mostra confirmação dentro do sheet quando há histórico/ocupada
   const actCloseTab = () => {
     const needConfirm = !!ctxTab?.busy   // fechar não perde mais nada; só confirma se ocupada

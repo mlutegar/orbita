@@ -5512,3 +5512,65 @@ html, body, #root { max-width: 100%; overflow-x: hidden; }
 }
 .port-edit-save-btn:disabled { opacity: 0.45; cursor: not-allowed; }
 
+
+/* ── Modal de nome de aba (nova / duplicar / renomear) ─────────────────
+   PC: diálogo centralizado. <= 899px: bottom sheet (sobe com o teclado). */
+.tnm-overlay { position: fixed; inset: 0; z-index: 300; background: rgba(0,0,0,.5); }
+.tnm-modal {
+  position: fixed; z-index: 301; background: #18181b; border: 1px solid #27272a;
+  padding: 18px; box-shadow: 0 12px 40px rgba(0,0,0,.6); box-sizing: border-box;
+  color: #fafafa; overflow-y: auto;
+}
+.tnm-dialog {
+  left: 50%; top: 50%; transform: translate(-50%, -50%);
+  width: min(380px, calc(100vw - 48px)); border-radius: 16px; max-height: 90vh;
+}
+.tnm-sheet {
+  left: 0; right: 0; bottom: 0; width: 100%;
+  border-radius: 18px 18px 0 0; border-bottom: none;
+  padding-bottom: calc(18px + env(safe-area-inset-bottom, 0px));
+  max-height: 85vh; animation: tnm-up .18s ease-out;
+}
+@keyframes tnm-up { from { transform: translateY(24px); opacity: .6 } to { transform: none; opacity: 1 } }
+.tnm-handle { width: 40px; height: 4px; border-radius: 2px; background: #3f3f46; margin: -6px auto 12px; }
+.tnm-title { font: 600 14px/1.2 system-ui, sans-serif; margin-bottom: 6px; }
+.tnm-proj {
+  font: 500 12px/1 ui-monospace, Menlo, Consolas, monospace; color: #a1a1aa; margin-bottom: 12px;
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.tnm-chips { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.tnm-chip {
+  padding: 5px 10px; border-radius: 999px; border: 1px solid #27272a; background: #101014;
+  color: #a1a1aa; font: 500 12px/1 system-ui, sans-serif; cursor: pointer;
+}
+.tnm-emoji { font-size: 15px; padding: 4px 9px; }
+.tnm-chip:active { transform: scale(.95); }
+.tnm-inrow { position: relative; display: flex; align-items: center; }
+.tnm-input {
+  width: 100%; box-sizing: border-box; padding: 12px 36px 12px 13px; border-radius: 11px;
+  border: 1px solid #27272a; background: #101014; color: #fafafa; outline: none;
+  font: 500 16px/1 system-ui, sans-serif;  /* 16px evita o zoom automático do iOS */
+}
+.tnm-input:focus { border-color: #5b8cff; }
+.tnm-clear {
+  position: absolute; right: 8px; width: 24px; height: 24px; border: none; border-radius: 50%;
+  background: #27272a; color: #fafafa; font: 600 15px/1 system-ui, sans-serif; cursor: pointer;
+  display: flex; align-items: center; justify-content: center;
+}
+.tnm-count { text-align: right; font: 500 10px/1 system-ui, sans-serif; color: #71717a; margin: 4px 2px 0; }
+.tnm-fields { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.tnm-field { display: flex; align-items: center; justify-content: space-between; gap: 10px; font: 500 12px/1 system-ui, sans-serif; color: #a1a1aa; }
+.tnm-field select {
+  flex: 1; max-width: 70%; padding: 9px 10px; border-radius: 10px; border: 1px solid #27272a;
+  background: #101014; color: #fafafa; font: 500 14px/1 system-ui, sans-serif;
+}
+.tnm-check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font: 500 12px/1.2 system-ui, sans-serif; color: #a1a1aa; cursor: pointer; }
+.tnm-check input { accent-color: #5b8cff; }
+.tnm-actions { display: flex; align-items: center; gap: 10px; margin-top: 14px; }
+.tnm-spacer { flex: 1; }
+.tnm-btn {
+  padding: 11px 16px; border-radius: 10px; border: 1px solid #27272a; background: none;
+  color: #fafafa; font: 600 14px/1 system-ui, sans-serif; cursor: pointer; min-height: 44px;
+}
+.tnm-ghost { color: #a1a1aa; font-size: 12px; padding: 9px 10px; }
+.tnm-primary { background: #5b8cff; border-color: #5b8cff; color: #fff; }
