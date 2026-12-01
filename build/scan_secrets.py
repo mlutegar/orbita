@@ -24,7 +24,15 @@ PATTERNS = {
     "openai-key": rb"sk-(?:proj-)?[A-Za-z0-9_\-]{32,}",
     "github-token": rb"(?:ghp|gho|ghu|ghs|ghr)_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{40,}",
     "aws-key-id": rb"AKIA[0-9A-Z]{16}",
-    "private-key": rb"-----BEGIN (?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?PRIVATE KEY-----",
+    # Chave privada PEM de verdade: cabecalho, ao menos uma linha de corpo base64
+    # (40+ caracteres) e o END correspondente. Bibliotecas (cryptography) trazem a
+    # constante do cabecalho sozinha, que nao e' segredo. \\n literal cobre
+    # strings dentro de codigo compilado.
+    "private-key": (
+        rb"-----BEGIN (?P<k>(?:RSA |EC |OPENSSH |DSA |ENCRYPTED )?)PRIVATE KEY-----"
+        rb"[ \t]*(?:\r?\n|\\n)[A-Za-z0-9+/=]{40,}"
+        rb"(?:[ \t]*(?:\r?\n|\\n)[A-Za-z0-9+/=]*)*[ \t]*(?:\r?\n|\\n)?"
+        rb"-----END (?P=k)PRIVATE KEY-----"),
     "db-url-com-senha": rb"postgres(?:ql)?://[^:/\s@]+:[^@\s/]{3,}@[^\s/]+",
     "jwt": rb"eyJ[A-Za-z0-9_\-]{10,}\.eyJ[A-Za-z0-9_\-]{10,}\.[A-Za-z0-9_\-]{10,}",
     "tailscale-authkey": rb"tskey-[A-Za-z0-9\-]{20,}",
