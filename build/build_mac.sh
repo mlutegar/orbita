@@ -8,6 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ARCH="$(uname -m)"            # arm64 | x86_64
+case "$ARCH" in x86_64) LABEL=intel ;; *) LABEL="$ARCH" ;; esac   # nome do .dmg: arm64 | intel
 VERSION="$(python3 build/version.py)"   # ORBITA_VERSION (tag no CI) > VERSION
 
 echo "==> 1/5  venv limpo (build/.venv) - $ARCH"
@@ -28,8 +29,8 @@ rm -rf dist/Orbita dist/Orbita.app
 echo "==> 4/5  Varredura de segredos no conteudo do pacote"
 "$PY" build/scan_secrets.py dist/Orbita.app build/orbita/orbita/PYZ-00.pyz
 
-echo "==> 5/5  DMG (dist/Orbita-${VERSION}-${ARCH}.dmg)"
-DMG="dist/Orbita-${VERSION}-${ARCH}.dmg"
+echo "==> 5/5  DMG (dist/Orbita-${VERSION}-${LABEL}.dmg)"
+DMG="dist/Orbita-${VERSION}-${LABEL}.dmg"
 rm -f "$DMG"
 if command -v create-dmg >/dev/null 2>&1; then
   create-dmg --volname "Orbita" --app-drop-link 450 120 "$DMG" dist/Orbita.app
