@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { api, apiFetch } from '../../api'
-import { BG_STATUS as STATUS, formatElapsed, finishedSince } from '../../utils/bgTasks'
+import { BG_STATUS as STATUS, formatElapsed } from '../../utils/bgTasks'
 
 /** Saída ao vivo de UMA tarefa: consulta o servidor a cada 1,5 s enquanto aberta e rodando. */
 function OutputPanel({ tabKey, task }) {
@@ -59,7 +59,6 @@ export default function BgTasksBar() {
   const [open, setOpen] = useState({})        // id -> painel de saída aberto
   const [hidden, setHidden] = useState({})    // id -> dispensada
   const [now, setNow] = useState(Date.now())
-  const prev = useRef({})
   const hasRunning = tasks.some(t => t.status === 'running')
 
   // Ao abrir a aba (ou reconectar) busca o estado atual no servidor.
@@ -75,23 +74,6 @@ export default function BgTasksBar() {
     const id = setInterval(() => setNow(Date.now()), 1000)
     return () => clearInterval(id)
   }, [hasRunning])
-
-  // Aviso quando uma tarefa termina (na aba + notificação do navegador se a tela não está visível).
-  useEffect(() => {
-    for (const t of finishedSince(prev.current, tasks)) {
-      const code = t.exit_code != null ? ` (código ${t.exit_code})` : ''
-      const ok = t.status === 'completed' && (t.exit_code == null || t.exit_code === 0)
-      dispatch({ type: 'SET_FLASH', flash: {
-        text: `${ok ? '✅' : t.status === 'stopped' ? '⏹️' : '❌'} Tarefa ${STATUS[t.status].toLowerCase()}: ${t.description}${code}`,
-        kind: ok ? 'ok' : 'warn', duration: 6000 } })
-      try {
-        if (document.visibilityState !== 'visible' && 'Notification' in window && Notification.permission === 'granted') {
-          new Notification('Tarefa em segundo plano terminou', { body: t.description, tag: 'bg-' + t.id })
-        }
-      } catch { /* Safari pode bloquear */ }
-    }
-    for (const t of tasks) prev.current[t.id] = t.status
-  }, [tasks, dispatch])
 
   async function stopTask(t) {
     try {

@@ -3171,6 +3171,16 @@ def _bg_state_event(key):
             "waiting": BG.waiting_label(key, busy, S.current_tool.get(key))}
 
 
+def bg_finish_notice(tab_name, t):
+    """(título, texto) do aviso de fim de tarefa: nome da aba, comando resumido e resultado."""
+    ok = t.get("status") == "completed" and t.get("exit_code") in (None, 0)
+    icon = "✅" if ok else ("⏹️" if t.get("status") == "stopped" else "❌")
+    result = "concluída" if ok else _bg.STATUS_LABEL.get(t.get("status"), str(t.get("status"))).lower()
+    code = f" (código {t['exit_code']})" if t.get("exit_code") is not None else ""
+    cmd = _bg.summarize_command(t.get("command") or t.get("description") or "", 80)
+    return f"{icon} {tab_name}", f"{cmd} — {result}{code}"
+
+
 def _handle_bg_system(key, msg):
     for ev in BG.handle_system(key, msg):
         note = ev.pop("notify", None)
@@ -3185,13 +3195,14 @@ def _handle_bg_system(key, msg):
             if note:
                 # PC: bandeja/barra de menu (sempre; só avisa se a tarefa foi longa). Celular: ntfy + aviso na aba.
                 if (t.get("ended") or 0) - (t.get("started") or 0) >= BG_NOTIFY_MIN_SECONDS:
+                    title, text = bg_finish_notice(proj_name_for_key(key), t)
                     try:
                         from cw import tray as _tray
-                        _tray.notify(note["title"], f"[{proj_name_for_key(key)}] {note['text']}")
+                        _tray.notify(title, text)
                     except Exception:
                         log.exception("aviso da bandeja falhou")
                     if NOTIFY_ON_DONE:
-                        asyncio.create_task(notify(note["title"], f"[{proj_name_for_key(key)}] {note['text']}", tags="white_check_mark"))
+                        asyncio.create_task(notify(title, text, tags="white_check_mark"))
     broadcast(_bg_state_event(key))
 
 
@@ -7735,6 +7746,13 @@ async def api_bg_tasks(request):
     return JSONResponse(_bg_state_event(key))
 
 
+async def api_bg_tasks_all(request):
+    """Estado das tarefas de TODAS as abas abertas que têm alguma (para a sidebar e a Visão Geral)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    return JSONResponse({"tabs": [_bg_state_event(k) for k in list(BG.tasks) if k in S.paths and BG.tasks.get(k)]})
+
+
 async def api_bg_task_output(request):
     """Saída (ao vivo) de uma tarefa. ?key&id[&offset=N] -> {text,size,reset,status}.
     Só lê o arquivo que o próprio SDK informou para aquela tarefa."""
@@ -10884,6 +10902,7 @@ routes = [
     Route("/api/switch_model", api_switch_model, methods=["POST"]),
     Route("/api/tab_model", api_tab_model, methods=["POST"]),
     Route("/api/bg_tasks", api_bg_tasks, methods=["GET"]),
+    Route("/api/bg_tasks/all", api_bg_tasks_all, methods=["GET"]),
     Route("/api/bg_tasks/output", api_bg_task_output, methods=["GET"]),
     Route("/api/bg_tasks/stop", api_bg_task_stop, methods=["POST"]),
     Route("/api/tab_avoid_bg", api_tab_avoid_bg, methods=["POST"]),

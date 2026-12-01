@@ -5796,3 +5796,15 @@ html, body, #root { max-width: 100%; overflow-x: hidden; }
   white-space: normal; overflow-wrap: anywhere; vertical-align: top;
 }
 .names-wrap .mid-head, .names-wrap .mid-tail { display: inline; overflow: visible; text-overflow: clip; white-space: normal; }
+
+/* ── P39: indicador de tarefas em segundo plano (sidebar / rail / Visão Geral) ── */
+.bg-badge-wrap { position: relative; display: inline-flex; align-items: center; gap: 4px; flex-shrink: 0; margin-left: 4px; vertical-align: middle; }
+.bg-badge { display: inline-flex; align-items: center; gap: 2px; padding: 0 5px; min-height: 16px; border-radius: 8px; border: 1px solid rgb(99 102 241 / 0.5); background: rgb(99 102 241 / 0.14); color: rgb(165 180 252); font-size: 10px; font-weight: 700; line-height: 1; cursor: pointer; }
+.bg-badge-gear { animation: bg-gear-spin 3s linear infinite; }
+@keyframes bg-gear-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .bg-badge-gear { animation: none; } }
+.bg-done-dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+.bg-done-dot.ok { background: #34d399; }
+.bg-done-dot.fail { background: #f87171; }
+.bg-badge-pop { position: fixed; z-index: 400; box-sizing: border-box; padding: 6px 8px; border-radius: 8px; background: var(--z900, #18181b); border: 1px solid var(--z700, #3f3f46); box-shadow: 0 6px 20px rgb(0 0 0 / 0.35); display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--z300, #d4d4d8); white-space: normal; }
+.bg-badge-line { overflow-wrap: anywhere; }

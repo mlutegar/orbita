@@ -6,6 +6,9 @@ import useDefaultModel from '../hooks/useDefaultModel'
 import TabNameModal from './TabNameModal'
 import ProjectRenameModal from './ProjectRenameModal'
 import { baseName, buildOpenBody, duplicateName, pickInitialModel } from '../utils/tabName'
+import { closeOrigWarnings, loadCloseOrig, saveCloseOrig } from '../utils/bgTasks'
+import { useUiActions } from '../context/UiActionsContext'
+import useTabActions from '../hooks/useTabActions'
 
 /**
  * Host global do modal de nome para "Duplicar aba" e "Renomear aba".
@@ -17,6 +20,8 @@ export default function TabNameHost() {
   const req = state.tabNameRequest
   const tab = req ? state.tabs[req.key] : null
   const { defaultModel, models } = useDefaultModel()
+  const { invoke } = useUiActions()
+  const { closeTab } = useTabActions()
 
   const groups = useMemo(() => (
     (state.tabGroupOrder || []).map(id => state.tabGroups?.[id]).filter(Boolean)
@@ -63,14 +68,30 @@ export default function TabNameHost() {
       showTag
       initialTag={state.tabTags?.[req.key] || ''}
       showRemember={false}
+      showCloseOrig
+      initialCloseOrig={loadCloseOrig(localStorage)}
       confirmLabel="Duplicar"
       onCancel={close}
-      onConfirm={({ name, model, groupId, tag }) => {
+      onConfirm={async ({ name, model, groupId, tag, closeOrig }) => {
+        saveCloseOrig(localStorage, closeOrig)     // lembra a última escolha neste aparelho
+        if (closeOrig) {
+          // Original ocupada (Claude trabalhando / tarefa em segundo plano): avisa antes de fechar.
+          const why = closeOrigWarnings(state.tabs[req.key])
+          if (why.length) {
+            const ok = await invoke('confirm', {
+              title: 'Fechar a aba original?',
+              message: `A aba original está ocupada: ${why.join(' e ')}. Fechar interrompe isso (a aba vai para "Fechadas recentemente" e pode ser recuperada). Duplicar e fechar a original mesmo assim?`,
+              confirmLabel: 'Duplicar e fechar', danger: true,
+            })
+            if (!ok) return          // mantém o modal aberto
+          }
+        }
         close()
         dispatch({ type: 'SET_OPENING_NEW', value: true })
-        openProject(dispatch, buildOpenBody({
+        const opened = await openProject(dispatch, buildOpenBody({
           path: tab.path, name, folderName: baseName(tab.path), model, defaultModel, groupId, tag,
         }))
+        if (opened && closeOrig) closeTab(req.key, { skipConfirm: true })   // só fecha se a cópia abriu
       }}
     />
   )

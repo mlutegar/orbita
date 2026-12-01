@@ -11,6 +11,7 @@ import UsagePanel from './components/UsagePanel'
 import HomeScreen from './components/screens/HomeScreen'
 import PickerScreen from './components/screens/PickerScreen'
 import TabNameHost from './components/TabNameHost'
+import BgTasksHost from './components/BgTasksHost'
 import SettingsScreen from './components/screens/SettingsScreen'
 import ChatScreen from './components/screens/ChatScreen'
 import TerminalScreen from './components/screens/TerminalScreen'
@@ -216,6 +217,7 @@ function AppInner() {
       <MobileLinkModal />
       <UpdateBanner />
       <TabNameHost />
+      <BgTasksHost />
       <OpenFailedModal />
       <UsagePanel />
       <Flash />

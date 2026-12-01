@@ -1,6 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react'
 import { useApp } from '../../context/AppContext'
 import { api, formatCost } from '../../api'
+import BgBadge from '../BgBadge'
 import PermissionButtons from '../chat/PermissionButtons'
 import useTabActions from '../../hooks/useTabActions'
 import useSwipeClose from '../../hooks/useSwipeClose'
@@ -159,6 +160,7 @@ export default function OverviewScreen({ active }) {
                 </div>
                 <div className="ov-card-meta">
                   {tab.planOn && <span className="ov-badge-plan">📋 Plano</span>}
+                  <BgBadge tab={tab} size={12} />
                   {cost > 0 && (
                     <span className="ov-badge-cost">{formatCost(cost)}</span>
                   )}

@@ -47,3 +47,20 @@ self.addEventListener('fetch', event => {
     )
   }
 })
+
+// P39: toque numa notificação de tarefa em segundo plano -> abre/foca o app e vai para a aba.
+self.addEventListener('notificationclick', event => {
+  event.notification.close()
+  const key = event.notification.data && event.notification.data.key
+  event.waitUntil((async () => {
+    const wins = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+    for (const w of wins) {
+      try {
+        await w.focus()
+        if (key) w.postMessage({ type: 'orbita-open-tab', key })
+        return
+      } catch { /* tenta a próxima */ }
+    }
+    await self.clients.openWindow(key ? '/?tab=' + encodeURIComponent(key) : '/')
+  })())
+})

@@ -1,3 +1,4 @@
+import BgBadge from './BgBadge'
 import React, { useRef, useEffect, useLayoutEffect, useState } from 'react'
 import { useApp } from '../context/AppContext'
 import useNav from '../hooks/useNav'
@@ -667,6 +668,7 @@ export default function Sidebar() {
               })()}
             </span>
           )}
+          {renamingTabKey !== key && <BgBadge tab={tb} />}
           {/* Custo */}
           {cost > 0 && (
             <span style={{ fontSize: 10, color: 'var(--z600)', flexShrink: 0 }}>{formatCost(cost)}</span>
@@ -1755,6 +1757,7 @@ export default function Sidebar() {
               <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                 {tb.busy ? '⏳ ' : ''}<MiddleEllipsis text={tb.name} />
               </span>
+              <BgBadge tab={tb} size={10} />
               {cost > 0 && <span className="rail-popover-cost">{formatCost(cost)}</span>}
             </button>
           )

@@ -1,6 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { formatElapsed, mergeBgTask, finishedSince } from './bgTasks.js'
+import {
+  formatElapsed, mergeBgTask, finishedSince, runningTasks, doneKind, mergeDone, bgTooltip,
+  finishNotice, loadCloseOrig, saveCloseOrig, closeOrigWarnings,
+} from './bgTasks.js'
 
 test('formatElapsed', () => {
   assert.equal(formatElapsed(5.9), '5s')
@@ -22,4 +25,59 @@ test('finishedSince detecta término (e parada)', () => {
   const prev = { a: 'running', b: 'running', c: 'completed' }
   const now = [{ id: 'a', status: 'completed' }, { id: 'b', status: 'running' }, { id: 'c', status: 'completed' }, { id: 'd', status: 'stopped' }]
   assert.deepEqual(finishedSince(prev, now).map(t => t.id), ['a'])
+})
+
+// ── P39 ──────────────────────────────────────────────────────────────────────
+const mkStore = () => { const m = {}; return { getItem: k => (k in m ? m[k] : null), setItem: (k, v) => { m[k] = String(v) } } }
+
+test('indicador: só conta tarefas rodando e o tooltip lista há quanto tempo', () => {
+  const tasks = [
+    { id: 'a', status: 'running', command: 'pytest -q', started: 1000 },
+    { id: 'b', status: 'completed', command: 'ls', started: 900 },
+    { id: 'c', status: 'running', description: 'npm run dev', started: 940 },
+  ]
+  assert.equal(runningTasks(tasks).length, 2)
+  const tip = bgTooltip(tasks, 1065 * 1000)
+  assert.match(tip, /^2 tarefas em segundo plano/)
+  assert.match(tip, /• pytest -q · 1min 5s/)
+  assert.match(tip, /• npm run dev · 2min 5s/)
+  assert.equal(bgTooltip([{ id: 'x', status: 'completed' }], 0), '')
+})
+
+test('ponto de aviso: verde com código 0, vermelho se falhou; vermelho não é apagado por verde', () => {
+  assert.equal(doneKind({ status: 'completed', exit_code: 0 }), 'ok')
+  assert.equal(doneKind({ status: 'completed', exit_code: null }), 'ok')
+  assert.equal(doneKind({ status: 'completed', exit_code: 1 }), 'fail')
+  assert.equal(doneKind({ status: 'failed' }), 'fail')
+  assert.equal(mergeDone(null, 'ok'), 'ok')
+  assert.equal(mergeDone('ok', 'fail'), 'fail')
+  assert.equal(mergeDone('fail', 'ok'), 'fail')
+})
+
+test('notificação ao terminar: nome da aba, comando resumido e resultado', () => {
+  const ok = finishNotice('Meu app', { status: 'completed', exit_code: 0, command: 'pytest -q' })
+  assert.equal(ok.title, '✅ Meu app')
+  assert.equal(ok.body, 'pytest -q — concluída (código 0)')
+  const bad = finishNotice('Meu app', { status: 'failed', exit_code: 2, command: 'x'.repeat(200) })
+  assert.match(bad.title, /^❌/)
+  assert.ok(bad.body.length < 120 && bad.body.includes('…') && bad.body.includes('código 2'))
+})
+
+test('duplicar: escolha de fechar a original é por aparelho e começa desligada', () => {
+  const st = mkStore()
+  assert.equal(loadCloseOrig(st), false)
+  saveCloseOrig(st, true)
+  assert.equal(loadCloseOrig(st), true)
+  saveCloseOrig(st, false)
+  assert.equal(loadCloseOrig(st), false)
+  assert.equal(loadCloseOrig({ getItem() { throw new Error('x') } }), false)
+})
+
+test('duplicar: aba ocupada ou com tarefa em segundo plano pede confirmação', () => {
+  assert.deepEqual(closeOrigWarnings({ busy: false, bgTasks: [] }), [])
+  assert.deepEqual(closeOrigWarnings({ busy: false, bgTasks: [{ id: 'a', status: 'completed' }] }), [])
+  assert.equal(closeOrigWarnings({ busy: true }).length, 1)
+  const both = closeOrigWarnings({ busy: true, bgTasks: [{ id: 'a', status: 'running' }, { id: 'b', status: 'running' }] })
+  assert.equal(both.length, 2)
+  assert.match(both[1], /2 tarefas/)
 })

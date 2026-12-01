@@ -1,6 +1,7 @@
 import { api } from '../api'
 
 /**
+ * Devolve a chave da aba aberta (ou true) em caso de sucesso, false se falhou.
  * Abre uma aba (POST /api/open) e NUNCA falha calado: se o servidor recusar
  * (Claude Code não encontrado, pasta não permitida...) mostra o motivo e o próximo passo.
  * Falhas que acontecem depois (Claude sem login, erro do SDK) chegam pelo evento SSE
@@ -15,7 +16,7 @@ export async function openProject(dispatch, body) {
       if (ok.model_warning) {
         dispatch({ type: 'SET_FLASH', flash: { text: ok.model_warning, kind: 'warn', duration: 8000 } })
       }
-      return true
+      return ok.key || true
     }
     const d = await r.json().catch(() => ({}))
     dispatch({ type: 'SET_OPEN_FAILED', value: {

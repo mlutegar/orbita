@@ -254,10 +254,10 @@ def test_get_loginstate_windows(saida, code, esperado):
 # ── versao e frontend (conteudo) ─────────────────────────────────────────────
 
 def test_versao_rc8():
-    assert _read("VERSION").strip() == "0.2.0-rc8"
+    # a secao rc8 continua unica e completa (a versao atual avancou para rc9 no P39)
     cl = _read("CHANGELOG.md")
     assert len(re.findall(r"^## 0\.2\.0-rc8\s*$", cl, re.M)) == 1
-    sec = cl.split("## 0.2.0-rc8")[1]
+    sec = cl.split("## 0.2.0-rc8")[1].split("## 0.2.0-rc9")[0]
     for k in ("Cmd+Q", "orbita_instance.json", "Linha de Produção", "Nomes longos", "Modelo", "safe-area-inset-top", "Modo claro", "verificar se o Claude Code"):
         assert k in sec, k
 

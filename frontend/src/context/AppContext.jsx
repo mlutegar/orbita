@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useReducer, useEffect, useRef, useCallback } from 'react'
 import { api, T } from '../api'
+import { mergeDone, doneKind } from '../utils/bgTasks'
 
 // ── Enum de tipos de mensagem (use em vez de strings literais) ────────────────
 export const MSG_TYPE = {
@@ -458,7 +459,7 @@ function _reducer(state, action) {
       const key = action.key
       const tb = state.tabs[key]
       if (!tb) return state
-      const updatedTab = { ...tb, unread: false }
+      const updatedTab = { ...tb, unread: false, bgDone: null }
       const tabs = { ...state.tabs, [key]: updatedTab }
       const toastKey = state.toastKey === key ? null : state.toastKey
       // Auto-expandir grupo se aba ativa estava recolhida
@@ -902,7 +903,10 @@ function _reducer(state, action) {
         const list = tab.bgTasks || []
         const has = list.some(t => t.id === m.task.id)
         const bgTasks = has ? list.map(t => (t.id === m.task.id ? m.task : t)) : [...list, m.task]
-        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, bgTasks } } }
+        // P39: terminou numa aba que não está aberta -> ponto de aviso (verde/vermelho) até abri-la
+        const ended = m.action === 'end' && m.task.status !== 'running'
+        const bgDone = ended && m.key !== state.activeKey ? mergeDone(tab.bgDone, doneKind(m.task)) : tab.bgDone
+        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, bgTasks, bgDone } } }
       }
       if (m.type === 'tab_project_name') {
         const tab = state.tabs[m.key]
@@ -1143,7 +1147,7 @@ function _reducer(state, action) {
                 recentFirst.find(k => !tabGroupAssign2[k]) ||
                 recentFirst[0]
               const tb0 = tabs2[activeKey]
-              if (tb0) tabs2[activeKey] = { ...tb0, unread: false }
+              if (tb0) tabs2[activeKey] = { ...tb0, unread: false, bgDone: null }
               screen = 'chat'
             } else {
               screen = 'picker'

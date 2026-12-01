@@ -24,9 +24,11 @@ export default function TabNameModal({
   showTag = false,
   initialTag = '',
   showRemember = true,
+  showCloseOrig = false,   // só duplicar: "Fechar a aba original depois de duplicar"
+  initialCloseOrig = false,
   confirmLabel = 'Abrir',
   onNameChange,         // (valor) => void — usado p/ rascunho
-  onConfirm,            // ({ name, remember, model, groupId, tag })
+  onConfirm,            // ({ name, remember, model, groupId, tag, closeOrig })
   onCancel,
   onSkip,               // só mode 'new'
   onRestore,            // opcional: botão "Restaurar nome original" (renomear projeto)
@@ -40,6 +42,7 @@ export default function TabNameModal({
   const [model, setModel] = useState(initialModel)
   const [groupId, setGroupId] = useState(initialGroupId)
   const [tag, setTag] = useState(initialTag)
+  const [closeOrig, setCloseOrig] = useState(initialCloseOrig)
   const [kbOffset, setKbOffset] = useState(0)
   const inputRef = useRef(null)
 
@@ -71,7 +74,7 @@ export default function TabNameModal({
     change(`${emoji} ${rest}`)
     inputRef.current?.focus()
   }
-  function confirm() { onConfirm({ name, remember, model, groupId, tag }) }
+  function confirm() { onConfirm({ name, remember, model, groupId, tag, closeOrig }) }
 
   const folder = baseName(projectPath)
   const sheet = isMobile
@@ -167,6 +170,13 @@ export default function TabNameModal({
           <label className="tnm-check">
             <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} />
             Lembrar este nome para o projeto
+          </label>
+        )}
+
+        {showCloseOrig && (
+          <label className="tnm-check" data-testid="tnm-close-orig">
+            <input type="checkbox" checked={closeOrig} onChange={e => setCloseOrig(e.target.checked)} />
+            Fechar a aba original depois de duplicar
           </label>
         )}
 
