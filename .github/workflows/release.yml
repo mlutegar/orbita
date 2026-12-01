@@ -3,20 +3,26 @@ name: release
 # Gera os instaladores e publica num GitHub Release ao empurrar uma tag vX.Y.Z.
 # Tag com sufixo -rc (ex.: v0.2.0-rc1): gera SO o Windows (economiza minutos Mac).
 # Tag sem sufixo (v0.2.0): Windows + dois .dmg Mac (arm64 e Intel, sem universal2).
-# Manual (workflow_dispatch): gera Windows + Mac como artefatos, sem publicar Release.
+# Manual (workflow_dispatch): gera Windows + Mac como artefatos; se `release_tag` for
+# preenchido, a versao passa a ser essa tag e os instaladores sao anexados ao Release.
 # Versao do app/instalador/bandeja = a tag (build/version.py le ORBITA_VERSION).
 # Repo privado: o Release usa o GITHUB_TOKEN do proprio workflow (sem PAT).
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Opcional: anexa os instaladores a este Release existente (ex.: v0.2.0-rc1), com --clobber. Vazio = so artefatos."
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
 env:
   # vazio fora de tag -> build/version.py cai para o arquivo VERSION
-  ORBITA_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || '' }}
+  ORBITA_VERSION: ${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.release_tag || '' }}
 
 jobs:
   windows:
@@ -59,6 +65,8 @@ jobs:
         run: bash build/build_mac.sh
       - name: Confere a arquitetura do binario
         run: file dist/Orbita.app/Contents/MacOS/Orbita
+      - name: Selftest do .dmg (monta, roda o app, varre segredos, desmonta)
+        run: bash build/selftest_mac.sh dist/Orbita-*.dmg
       - uses: actions/upload-artifact@v4
         with:
           name: orbita-mac-${{ matrix.arch }}
@@ -66,7 +74,7 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: ${{ !cancelled() && startsWith(github.ref, 'refs/tags/v') && needs.windows.result == 'success' && (needs.mac.result == 'success' || needs.mac.result == 'skipped') }}
+    if: ${{ !cancelled() && (startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != '') && needs.windows.result == 'success' && (needs.mac.result == 'success' || needs.mac.result == 'skipped') }}
     needs: [windows, mac]
     runs-on: ubuntu-latest
     permissions:
@@ -78,7 +86,7 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          TAG="${{ github.ref_name }}"
+          TAG="${{ inputs.release_tag || github.ref_name }}"
           REPO="${{ github.repository }}"
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
             gh release upload "$TAG" artifacts/* --repo "$REPO" --clobber
