@@ -39,3 +39,6 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Configurações > Dispositivos**: lista os celulares pareados (ex.: "iPhone · Safari"), com data do pareamento e último acesso, e permite desconectar um ou todos.
 - Bandeja: novos "Parear celular" (abre o QR na janela do app) e "Copiar link do celular" (copia o link de pareamento).
 - O modal avisa que o link do Tailscale é criptografado e que o link da rede de casa (HTTP) só deve ser usado em rede confiável.
+- **Corrigido: abrir uma aba no app instalado não iniciava o Claude Code** (sem nenhum aviso). O app instalado não leva o `claude.exe` embutido e o SDK não aceita o atalho `claude.cmd` do npm; agora o Órbita acha o Claude Code sozinho (caminho configurado, variável CLAUDE_CLI_PATH, PATH e locais conhecidos no Windows e no Mac, resolvendo o atalho do npm para o `claude.exe` real).
+- Se a aba não puder abrir, aparece o motivo em português com o próximo passo (Claude Code não encontrado, sem login, pasta não permitida ou erro ao iniciar), no PC e no celular.
+- **Configurações > Diagnóstico**: caminho do Claude Code com "Detectar" e "Testar" (roda `claude --version`), versão, login, pastas permitidas, porta e Tailscale, com "Copiar diagnóstico" (sem tokens, senhas ou e-mails).
