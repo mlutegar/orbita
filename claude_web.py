@@ -392,7 +392,20 @@ def _default_data_dir():
 
 
 DATA_DIR = _default_data_dir()
+# Log e chaves de API: no app instalado ficam em DATA_DIR (a pasta do programa
+# e do instalador/desinstalador); em modo fonte/Docker continuam em _HERE.
+_STATE_DIR = DATA_DIR if _FROZEN else _HERE
 os.makedirs(DATA_DIR, exist_ok=True)
+
+# App congelado SEM console (instalador Windows / .app do Mac): sys.stdout/stderr
+# sao None e qualquer print() quebraria. Redireciona para um log em DATA_DIR.
+if _FROZEN and (sys.stdout is None or sys.stderr is None):
+    _lf = open(os.path.join(DATA_DIR, "orbita.log"), "a", encoding="utf-8",
+               buffering=1)
+    if sys.stdout is None:
+        sys.stdout = _lf
+    if sys.stderr is None:
+        sys.stderr = _lf
 
 # Carrega configurações locais antes de importar módulos que leem o ambiente.
 # No modo instalado o usuário edita o .env em DATA_DIR (ex.: %APPDATA%\Orbita);
@@ -421,6 +434,11 @@ import claude_web_db as _db
 # desliga o banco do próprio claudeweb, só corta a herança pelos filhos.
 _db.DATABASE_URL = _db.DATABASE_URL or os.environ.get("DATABASE_URL", "")
 os.environ.pop("DATABASE_URL", None)
+
+# App instalado (congelado) ou ORBITA_DB=sqlite, sem DATABASE_URL: usa SQLite local
+# em DATA_DIR (sem Postgres). Com DATABASE_URL definida, o Postgres tem prioridade.
+if not _db.DATABASE_URL and (_FROZEN or os.environ.get("ORBITA_DB", "").lower() == "sqlite"):
+    _db.SQLITE_PATH = os.path.join(DATA_DIR, "orbita.db")
 
 # Pasta para arquivos anexados (imagens, etc.) — mantidos em disco para o Claude ler
 UPLOAD_TMP_DIR = os.path.join(tempfile.gettempdir(), "claude_web_uploads")
@@ -907,7 +925,7 @@ load_config()
 
 from logging.handlers import RotatingFileHandler
 _log_handler = RotatingFileHandler(
-    os.path.join(_HERE, "claude_web.log"),
+    os.path.join(_STATE_DIR, "claude_web.log"),
     maxBytes=5 * 1024 * 1024, backupCount=3, encoding="utf-8")
 _log_handler.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
 logging.basicConfig(level=logging.INFO, handlers=[_log_handler])
@@ -3540,6 +3558,8 @@ _PUBLIC_PATHS = {
     "/api/auth/register",
     "/api/auth/reset-password",
     "/api/auth/me",
+    "/api/setup/status",
+    "/api/setup/admin",
     "/api/ping",
 }
 
@@ -3662,6 +3682,64 @@ def _set_auth_cookie(resp, request, session_id: str):
 
 # ── Endpoints de autenticação (login / logout / me / register) ───────────────
 
+# ── Primeiro acesso: criar administrador (somente neste computador) ─────────
+# "Local" = SOMENTE o IP de origem da conexao TCP (request.client.host) ser
+# loopback. X-Forwarded-For, Host e qualquer outro header sao IGNORADOS de
+# proposito: sao controlados por quem faz a requisicao. Acesso pelo IP da rede
+# de casa ou do Tailscale chega com client.host diferente de 127.0.0.1/::1.
+_LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1"})
+
+
+def _is_local_request(request) -> bool:
+    client = getattr(request, "client", None)
+    return bool(client) and client.host in _LOOPBACK_HOSTS
+
+
+async def api_setup_status(request):
+    """GET /api/setup/status - a tela de 'criar administrador' deve aparecer?"""
+    needs = _db.db_enabled() and await _db.count_users() == 0
+    return JSONResponse({
+        "needs_admin": bool(needs),
+        "local": _is_local_request(request),
+    })
+
+
+async def api_setup_admin(request):
+    """POST /api/setup/admin - cria o primeiro administrador (so em loopback)."""
+    if not _is_local_request(request):
+        return JSONResponse(
+            {"error": "o administrador so pode ser criado neste computador"},
+            status_code=403)
+    if not _db.db_enabled():
+        return JSONResponse({"error": "banco de dados não disponível"}, status_code=503)
+    if await _db.count_users() > 0:
+        return JSONResponse({"error": "já existe um administrador"}, status_code=409)
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"error": "JSON inválido"}, status_code=400)
+    email = (body.get("email") or "").strip()
+    name = (body.get("name") or "").strip() or email.split("@")[0]
+    password = body.get("password") or ""
+    if not email or "@" not in email:
+        return JSONResponse({"error": "e-mail inválido"}, status_code=400)
+    pw_err = _db.validate_password(password)
+    if pw_err:
+        return JSONResponse({"error": pw_err}, status_code=400)
+    user = await _db.create_user(email, name, password, is_admin=True)
+    if not user:
+        return JSONResponse({"error": "erro ao criar usuário"}, status_code=500)
+    session_id = await _db.create_user_session(
+        user["id"], request.headers.get("user-agent", ""), request.client.host)
+    await _db.touch_last_login(user["id"])
+    resp = JSONResponse({"ok": True, "user": {
+        "id": user["id"], "email": user["email"], "name": user["name"],
+        "is_admin": True}})
+    if session_id:
+        _set_auth_cookie(resp, request, session_id)
+    return resp
+
+
 async def api_auth_me(request):
     """GET /api/auth/me — retorna o usuário autenticado ou 401."""
     user = await get_request_user(request)
@@ -3762,6 +3840,14 @@ async def api_auth_register(request):
     pw_err = _db.validate_password(password)
     if pw_err:
         return JSONResponse({"error": pw_err}, status_code=400)
+
+    # App desktop (SQLite): o 1o usuario (admin) so pode ser criado neste PC.
+    # Sem isso, quem alcancasse a porta pela rede antes do dono viraria admin.
+    if (_db.BACKEND == "sqlite" and not _is_local_request(request)
+            and await _db.count_users() == 0):
+        return JSONResponse(
+            {"error": "o administrador so pode ser criado neste computador"},
+            status_code=403)
 
     # Verifica se já existe usuário com este email
     existing = await _db.get_user_by_email(email)
@@ -8863,7 +8949,7 @@ async def api_claude_login_set_key(request):
     # Aplica imediatamente no processo
     os.environ["ANTHROPIC_API_KEY"] = key
     # Persiste em arquivo para sobreviver a restarts do container
-    key_file = os.path.join(_HERE, ".anthropic_api_key")
+    key_file = os.path.join(_STATE_DIR, ".anthropic_api_key")
     try:
         with open(key_file, "w") as f:
             f.write(key)
@@ -9099,7 +9185,7 @@ async def api_codex_login_set_key(request):
         return JSONResponse({"error": "Chave inválida. Deve começar com sk-"}, status_code=400)
     os.environ["OPENAI_API_KEY"] = key
     # Persiste em arquivo
-    key_file = os.path.join(_HERE, ".openai_api_key")
+    key_file = os.path.join(_STATE_DIR, ".openai_api_key")
     try:
         with open(key_file, "w") as f:
             f.write(key)
@@ -9320,6 +9406,8 @@ routes = [
     Route("/docs", api_swagger_ui, methods=["GET"]),
     Route("/{name:str}", pwa_file),
     # Autenticação (login, logout, registro, perfil)
+    Route("/api/setup/status",  api_setup_status,  methods=["GET"]),
+    Route("/api/setup/admin",   api_setup_admin,   methods=["POST"]),
     Route("/api/auth/me",       api_auth_me,       methods=["GET"]),
     Route("/api/auth/login",    api_auth_login,    methods=["POST"]),
     Route("/api/auth/logout",   api_auth_logout,   methods=["POST"]),
@@ -9667,7 +9755,7 @@ async def lifespan(app):
         ("ANTHROPIC_API_KEY", ".anthropic_api_key"),
         ("OPENAI_API_KEY",    ".openai_api_key"),
     ]:
-        _key_file = os.path.join(_HERE, _fname)
+        _key_file = os.path.join(_STATE_DIR, _fname)
         if os.path.exists(_key_file) and not os.environ.get(_env_var):
             try:
                 with open(_key_file) as _f:
@@ -9864,8 +9952,32 @@ def main():
         print(" [modo dev: --reload ligado — o servidor reinicia ao salvar]\n")
         uvicorn.run("claude_web:app", host="0.0.0.0", port=_port,
                     log_level="warning", reload=True)
-    else:
-        uvicorn.run(app, host="0.0.0.0", port=_port, log_level="warning")
+        return
+    # Bandeja: so no app instalado (congelado) ou com ORBITA_TRAY=1; desliga com
+    # --no-tray / ORBITA_TRAY=0. O servidor roda numa thread e a bandeja ocupa a
+    # thread principal (exigencia do pystray/rumps no macOS).
+    _tray_env = os.environ.get("ORBITA_TRAY", "").strip()
+    want_tray = ((_FROZEN and _tray_env != "0") or _tray_env == "1") \
+        and "--no-tray" not in sys.argv
+    if want_tray:
+        import threading
+        from cw.tray import run_tray
+        server = uvicorn.Server(uvicorn.Config(
+            app, host="0.0.0.0", port=_port, log_level="warning"))
+        th = threading.Thread(target=server.run, name="orbita-server", daemon=True)
+        th.start()
+
+        def _stop():
+            server.should_exit = True
+            th.join(timeout=10)
+
+        if run_tray(local, _HERE, _stop):
+            _stop()
+            return
+        # sem lib de bandeja: segue com o servidor em primeiro plano
+        th.join()
+        return
+    uvicorn.run(app, host="0.0.0.0", port=_port, log_level="warning")
 
 
 def _main_guarded():

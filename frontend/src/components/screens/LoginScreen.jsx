@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useEffect, useState } from 'react'
 
 const labelStyle = {
   display: 'block',
@@ -49,6 +49,22 @@ export default function LoginScreen({ onAuth }) {
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [loading, setLoading] = useState(false)
+  // Primeiro acesso (nenhum usuario): so o proprio PC pode criar o administrador.
+  const [setup, setSetup] = useState(null)   // { needs_admin, local } | null
+
+  useEffect(() => {
+    fetch('/api/setup/status')
+      .then(r => (r.ok ? r.json() : null))
+      .then(d => {
+        if (d && d.needs_admin) {
+          setSetup(d)
+          if (d.local) setMode('register')
+        }
+      })
+      .catch(() => {})
+  }, [])
+
+  const needsAdmin = !!(setup && setup.needs_admin)
 
   async function submit(e) {
     e.preventDefault()
@@ -76,7 +92,9 @@ export default function LoginScreen({ onAuth }) {
       }
 
       // Login ou Registro
-      const endpoint = mode === 'login' ? '/api/auth/login' : '/api/auth/register'
+      const endpoint = mode === 'login'
+        ? '/api/auth/login'
+        : (needsAdmin ? '/api/setup/admin' : '/api/auth/register')
       const body = mode === 'login'
         ? { email, password }
         : { email, name, password }
@@ -136,7 +154,9 @@ export default function LoginScreen({ onAuth }) {
             fontSize: '13px',
             color: 'var(--muted, #888)',
           }}>
-            {mode === 'login' ? 'Entre na sua conta' : mode === 'register' ? 'Crie sua conta' : 'Redefinir sua senha'}
+            {needsAdmin ? 'Criar administrador'
+              : mode === 'login' ? 'Entre na sua conta'
+              : mode === 'register' ? 'Crie sua conta' : 'Redefinir sua senha'}
           </p>
         </div>
 
@@ -162,6 +182,22 @@ export default function LoginScreen({ onAuth }) {
           </div>
         )}
 
+        {needsAdmin && !setup.local && (
+          <div data-testid="setup-remote-notice" style={{
+            background: '#3a2a1e',
+            border: '1px solid #f59e0b',
+            borderRadius: '8px',
+            padding: '12px 14px',
+            fontSize: '13px',
+            color: '#fcd34d',
+            lineHeight: '1.5',
+          }}>
+            O Órbita ainda não tem administrador. Por segurança, ele só pode ser criado
+            abrindo o Órbita <strong>no próprio computador onde está instalado</strong>.
+          </div>
+        )}
+
+        {!(needsAdmin && !setup.local) && (
         <form onSubmit={submit}>
           {/* Nome (apenas no registro) */}
           {mode === 'register' && (
@@ -312,9 +348,10 @@ export default function LoginScreen({ onAuth }) {
               : mode === 'login' ? 'Entrar' : mode === 'register' ? 'Criar conta' : 'Redefinir Senha'}
           </button>
         </form>
+        )}
 
         {/* Link "Esqueci minha senha" (apenas no modo login) */}
-        {mode === 'login' && (
+        {mode === 'login' && !needsAdmin && (
           <div style={{
             marginTop: '12px',
             textAlign: 'center',
@@ -331,6 +368,7 @@ export default function LoginScreen({ onAuth }) {
 
         {/* Alternar modo */}
         <div style={{
+          display: needsAdmin ? 'none' : undefined,
           marginTop: '20px',
           textAlign: 'center',
           fontSize: '13px',

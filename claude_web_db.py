@@ -24,6 +24,8 @@ from typing import Optional
 
 log = logging.getLogger(__name__)
 
+import claude_web_db_sqlite as _sq
+
 # ── Dependências opcionais ───────────────────────────────────────────────────
 
 try:
@@ -78,41 +80,62 @@ SESSION_TTL_DAYS: int = 30
 
 # ── Inicialização ─────────────────────────────────────────────────────────────
 
+# Backend ativo: "postgres", "sqlite" ou None (desabilitado).
+# SQLite e usado quando nao ha DATABASE_URL e SQLITE_PATH foi definido pelo
+# claude_web.py (app instalado/congelado, ou ORBITA_DB=sqlite).
+BACKEND: Optional[str] = None
+SQLITE_PATH: str = ""
+
+
 async def init_db(database_url: str = "") -> bool:
     """
-    Conecta ao Postgres e cria as tabelas (se não existirem).
+    Conecta ao banco e cria as tabelas (se nao existirem).
+    Postgres se houver DATABASE_URL; senao SQLite se SQLITE_PATH estiver definido.
     Retorna True se bem-sucedido.
     """
-    global _pool, DATABASE_URL
-    if not HAS_ASYNCPG:
-        return False
+    global _pool, DATABASE_URL, BACKEND
     url = database_url or DATABASE_URL
     if not url:
-        log.info("DATABASE_URL não definida — banco de dados desabilitado.")
+        if SQLITE_PATH:
+            try:
+                await asyncio.to_thread(_sq.open_db, SQLITE_PATH)
+                BACKEND = "sqlite"
+                log.info("Banco de dados SQLite aberto: %s", SQLITE_PATH)
+                return True
+            except Exception as e:
+                log.error("Erro ao abrir o SQLite: %s", e)
+                return False
+        log.info("DATABASE_URL nao definida - banco de dados desabilitado.")
+        return False
+    if not HAS_ASYNCPG:
         return False
     try:
         _pool = await asyncpg.create_pool(url, min_size=2, max_size=10,
                                            command_timeout=30)
         await _create_tables()
-        log.info("✅ Banco de dados PostgreSQL conectado.")
+        BACKEND = "postgres"
+        log.info("Banco de dados PostgreSQL conectado.")
         return True
     except Exception as e:
-        log.error("❌ Erro ao conectar ao banco de dados: %s", e)
+        log.error("Erro ao conectar ao banco de dados: %s", e)
         _pool = None
         return False
 
 
 async def close_db():
-    """Fecha o pool de conexões."""
-    global _pool
+    """Fecha o pool/conexao."""
+    global _pool, BACKEND
     if _pool:
         await _pool.close()
         _pool = None
+    if _sq.is_open():
+        await asyncio.to_thread(_sq.close_db)
+    BACKEND = None
 
 
 def db_enabled() -> bool:
-    """Retorna True se o banco está conectado e disponível."""
-    return _pool is not None
+    """Retorna True se o banco esta conectado e disponivel."""
+    return _pool is not None or _sq.is_open()
 
 
 async def _create_tables():
@@ -495,3 +518,138 @@ async def search_messages_semantic(embedding: list, limit: int = 20,
                 LIMIT $2
             """, vec_str, limit)
         return [dict(r) for r in rows]
+
+
+# ── Despacho SQLite ──────────────────────────────────────────────────────────
+# Mantem a interface publica acima identica nos dois backends. Cada funcao
+# publica abaixo e embrulhada: com BACKEND == "sqlite" roda a versao SQLite
+# (em thread, via asyncio.to_thread); caso contrario, a versao Postgres.
+
+async def _sq_create_user(email, name, password, is_admin=False):
+    if not HAS_PASSLIB:
+        return None
+    return await asyncio.to_thread(
+        _sq.create_user, email, name, _pw_hash(password), is_admin)
+
+
+async def _sq_get_user_by_id(user_id):
+    return await asyncio.to_thread(_sq.get_user_by_id, user_id)
+
+
+async def _sq_verify_password(email, password):
+    if not HAS_PASSLIB:
+        return None
+    found = await asyncio.to_thread(_sq.get_user_with_hash, email)
+    if not found:
+        _pw_verify(password, _DUMMY_HASH)   # tempo constante
+        return None
+    user, pw_hash = found
+    return user if _pw_verify(password, pw_hash) else None
+
+
+async def _sq_count_users():
+    return await asyncio.to_thread(_sq.count_users)
+
+
+async def _sq_update_user_password(user_id, new_password):
+    if not HAS_PASSLIB:
+        return False
+    return await asyncio.to_thread(
+        _sq.set_password_by_id, user_id, _pw_hash(new_password))
+
+
+async def _sq_touch_last_login(user_id):
+    try:
+        await asyncio.to_thread(_sq.touch_last_login, user_id)
+    except Exception:
+        pass
+
+
+async def _sq_list_users():
+    return await asyncio.to_thread(_sq.list_users)
+
+
+async def _sq_delete_user(user_id):
+    return await asyncio.to_thread(_sq.delete_user, user_id)
+
+
+async def _sq_get_user_by_email(email):
+    return await asyncio.to_thread(_sq.get_user_by_email, email)
+
+
+async def _sq_reset_user_password(email, new_password):
+    if not HAS_PASSLIB:
+        return False
+    return await asyncio.to_thread(
+        _sq.set_password_by_email, email, _pw_hash(new_password))
+
+
+async def _sq_logout_all_user_sessions_by_email(email):
+    await asyncio.to_thread(_sq.logout_all_by_email, email)
+
+
+async def _sq_create_user_session(user_id, user_agent="", ip=""):
+    return await asyncio.to_thread(
+        _sq.create_session, user_id, SESSION_TTL_DAYS, user_agent, ip)
+
+
+async def _sq_get_session_user(session_id):
+    if not session_id:
+        return None
+    try:
+        return await asyncio.to_thread(_sq.get_session_user, session_id)
+    except Exception:
+        return None
+
+
+async def _sq_delete_user_session(session_id):
+    if session_id:
+        try:
+            await asyncio.to_thread(_sq.delete_session, session_id)
+        except Exception:
+            pass
+
+
+async def _sq_delete_all_user_sessions(user_id, keep_session_id=""):
+    return await asyncio.to_thread(
+        _sq.delete_all_sessions, user_id, keep_session_id)
+
+
+async def _sq_cleanup_expired_sessions():
+    await asyncio.to_thread(_sq.cleanup_expired_sessions)
+
+
+async def _sq_save_message(session_key, msg_type, text, ts, user_id=None,
+                           embedding=None):
+    await asyncio.to_thread(_sq.save_message, session_key, msg_type, text, ts,
+                            user_id, embedding)
+
+
+async def _sq_search_messages_semantic(embedding, limit=20, session_key=""):
+    return await asyncio.to_thread(
+        _sq.search_messages_semantic, embedding, limit, session_key)
+
+
+def _dispatch(name: str):
+    pg_impl = globals()[name]
+    sq_impl = globals()["_sq_" + name]
+
+    async def wrapper(*args, **kwargs):
+        if BACKEND == "sqlite":
+            return await sq_impl(*args, **kwargs)
+        return await pg_impl(*args, **kwargs)
+
+    wrapper.__name__ = name
+    wrapper.__doc__ = pg_impl.__doc__
+    return wrapper
+
+
+for _n in ("create_user", "get_user_by_id", "verify_password", "count_users",
+           "update_user_password", "touch_last_login", "list_users",
+           "delete_user", "get_user_by_email", "reset_user_password",
+           "logout_all_user_sessions_by_email", "create_user_session",
+           "get_session_user", "delete_user_session", "delete_all_user_sessions",
+           "cleanup_expired_sessions", "save_message",
+           "search_messages_semantic"):
+    globals()[_n] = _dispatch(_n)
+del _n
