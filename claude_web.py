@@ -4911,6 +4911,9 @@ async def api_provider(request):
     return JSONResponse({"ok": True, "provider": provider})
 
 
+_WIN_RESERVED_NAMES = {"CON", "PRN", "AUX", "NUL", *("COM%d" % i for i in range(1, 10)), *("LPT%d" % i for i in range(1, 10))}
+
+
 def _folder_creation_allowed(parent: str) -> bool:
     """Permite criar pasta apenas dentro (ou igual) de roots de projetos conhecidos:
     SCAN_ROOTS, PROJECT_FOLDERS e pastas recentes."""
@@ -4929,33 +4932,55 @@ def _folder_creation_allowed(parent: str) -> bool:
     return False
 
 
+def _folder_err(code, msg, status):
+    return JSONResponse({"ok": False, "code": code, "error": msg}, status_code=status)
+
+
 async def api_create_folder(request):
-    """Cria uma pasta nova dentro de um diretorio pai."""
+    """Cria uma pasta nova dentro de um diretorio pai.
+    Erros voltam sempre em JSON com `code` (estavel) e `error` (texto em portugues para mostrar)."""
     if not authed(request):
-        return JSONResponse({"error": "forbidden"}, status_code=403)
-    body = await request.json()
-    parent = (body.get("parent_path") or "").strip()
+        return _folder_err("forbidden", "Sessão expirada. Entre de novo no Órbita.", 403)
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError("corpo invalido")
+    except Exception:
+        return _folder_err("bad_request", "O pedido para criar a pasta veio incompleto. Tente de novo.", 400)
+    parent = str(body.get("parent_path") or "").strip()
     if not parent:
         parent = SCAN_ROOTS[0] if SCAN_ROOTS else (PROJECT_FOLDERS[0] if PROJECT_FOLDERS else "")
-    name = (body.get("name") or "").strip()
-    if not parent or not os.path.isdir(parent):
-        return JSONResponse({"error": "pasta pai invalida"}, status_code=400)
+    name = str(body.get("name") or "").strip()
     if not name:
-        return JSONResponse({"error": "informe o nome da pasta"}, status_code=400)
-    # Nome invalido: separadores, '..' ou caracteres proibidos no Windows.
+        return _folder_err("empty_name", "Informe o nome da pasta.", 400)
+    # Nome invalido: separadores, '..', caracteres proibidos no Windows, ponto/espaco no fim, nomes reservados.
     if (any(sep in name for sep in ("/", "\\")) or name in (".", "..") or ".." in name
-            or any(c in name for c in ':*?"<>|')):
-        return JSONResponse({"error": "nome de pasta invalido"}, status_code=400)
+            or any(c in name for c in ':*?"<>|') or any(ord(c) < 32 for c in name)
+            or name[-1] in ". " or name.split(".")[0].upper() in _WIN_RESERVED_NAMES):
+        return _folder_err("invalid_name",
+                           "Nome inválido: não use / \\ : * ? \" < > |, termine com ponto nem use nomes reservados do Windows.", 400)
+    if not parent:
+        return _folder_err("no_parent", "Não foi possível determinar a pasta onde criar. Escolha uma pasta de projetos.", 400)
+    if not os.path.isabs(parent):
+        return _folder_err("relative_path", "O caminho precisa ser completo (por exemplo C:\\Projetos), não relativo.", 400)
+    if not os.path.isdir(parent):
+        return _folder_err("parent_missing", "A pasta onde criar não existe mais: " + parent, 400)
     # Seguranca: so permite criar dentro dos diretorios de projetos conhecidos.
     if not _folder_creation_allowed(parent):
-        return JSONResponse({"error": "criacao nao permitida neste local"}, status_code=403)
+        return _folder_err("not_allowed", "Esse local não está nas suas pastas permitidas. "
+                           "Adicione-o em Configurações > Pastas de projetos e tente de novo.", 403)
     new_path = os.path.join(parent, name)
     if os.path.exists(new_path):
-        return JSONResponse({"error": "ja existe uma pasta com esse nome"}, status_code=400)
+        return _folder_err("exists", "Já existe uma pasta com esse nome.", 409)
     try:
         os.makedirs(new_path)
-    except Exception as e:
-        return JSONResponse({"error": str(e)}, status_code=500)
+    except PermissionError:
+        return _folder_err("permission", "Sem permissão para criar pasta nesse local.", 403)
+    except FileExistsError:
+        return _folder_err("exists", "Já existe uma pasta com esse nome.", 409)
+    except OSError as e:
+        log.warning("create_folder falhou em %s: %s", new_path, e)
+        return _folder_err("os_error", "O sistema não conseguiu criar a pasta (%s)." % (e.strerror or e), 500)
     return JSONResponse({"ok": True, "path": new_path})
 
 

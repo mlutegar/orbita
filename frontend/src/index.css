@@ -2538,6 +2538,16 @@ body.light .md-codeblock { background: #f3f4f6; }
 .ov-title {
   font-size: 17px;
   font-weight: 700;
+  flex: 1;
+  min-width: 0;
+}
+.ov-back {
+  min-width: 44px; min-height: 44px;
+  margin: -6px 4px -6px -8px;
+  font-size: 22px; line-height: 1;
+  background: transparent;
+  color: var(--fg);
+  border: 0;
 }
 .ov-count {
   font-size: 13px;

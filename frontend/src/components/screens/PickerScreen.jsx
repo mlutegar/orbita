@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
+import { PanelLeft } from 'lucide-react'
+import useIsMobile from '../../hooks/useIsMobile'
 import { useApp } from '../../context/AppContext'
 import { useUiActions } from '../../context/UiActionsContext'
 import { api, apiFetch } from '../../api'
@@ -552,6 +554,8 @@ export default function PickerScreen({ active }) {
   // Navegador de pastas ('open' | 'root' | null) e assistente de 1a execução
   const [browser, setBrowser] = useState(null)
   const [rootsSetup, setRootsSetup] = useState(null)   // { needed, suggestions }
+  const [rootsLater, setRootsLater] = useState(false)   // fechou o assistente sem responder (só nesta sessão)
+  const isMobile = useIsMobile()
   // 4 — menu de contexto
   const [ctxMenu, setCtxMenu] = useState(null)  // { folder, x, y }
 
@@ -721,20 +725,32 @@ export default function PickerScreen({ active }) {
       confirmLabel: 'Criar',
     })
     if (!name || !name.trim()) return
+    const fail = text => dispatch({ type: 'SET_FLASH', flash: { text, kind: 'err', duration: 6000 } })
+    let r
     try {
-      const r = await api('/api/create_folder', { parent_path: parent, name: name.trim() })
-      const d = await r.json()
-      if (d.ok) {
-        setCustomPath('')
-        dispatch({ type: 'SET_FLASH', flash: { text: '📁 Pasta criada', kind: 'ok' } })
-        await loadProjects()
-        openPath(d.path)
-      } else {
-        dispatch({ type: 'SET_FLASH', flash: { text: 'Erro: ' + (d.error || 'não foi possível criar a pasta'), kind: 'err', duration: 4000 } })
-      }
+      r = await api('/api/create_folder', { parent_path: parent, name: name.trim() }, { noRetry: true })
     } catch {
-      dispatch({ type: 'SET_FLASH', flash: { text: 'Erro ao criar a pasta.', kind: 'err', duration: 4000 } })
+      fail('Não consegui falar com o Órbita para criar a pasta. Confira se ele está aberto no computador.')
+      return
     }
+    // O motivo vem do servidor em português; se a resposta não for JSON (proxy, versão antiga), explica pelo status.
+    const d = await r.json().catch(() => null)
+    if (!r.ok || !d || !d.ok) {
+      const byStatus = r.status === 401 || r.status === 403 ? 'Sessão expirada ou sem permissão. Entre de novo no Órbita.'
+        : r.status === 404 ? 'O Órbita aberto no computador é uma versão antiga e não sabe criar pastas. Atualize o app.'
+        : 'O Órbita respondeu com erro (' + r.status + ') ao criar a pasta.'
+      fail((d && d.error) || byStatus)
+      return
+    }
+    setCustomPath('')
+    await loadProjects().catch(() => {})
+    const go = await invoke('confirm', {
+      title: '📁 Pasta criada',
+      message: d.path,
+      confirmLabel: 'Abrir aba nessa pasta',
+      cancelLabel: 'Agora não',
+    })
+    if (go) openPath(d.path)
   }
 
   function back() {
@@ -829,6 +845,12 @@ export default function PickerScreen({ active }) {
         {showBack && (
           <button className="pk-icon-btn" onClick={back} aria-label="Voltar">
             <IcoChevLeft />
+          </button>
+        )}
+        {isMobile && (
+          <button className="pk-icon-btn" data-testid="pk-drawer" onClick={() => dispatch({ type: 'SIDEBAR_TOGGLE' })}
+                  aria-label="Abrir barra lateral (abas)">
+            <PanelLeft size={17} />
           </button>
         )}
         <h1>Projetos</h1>
@@ -982,8 +1004,9 @@ export default function PickerScreen({ active }) {
         />
       )}
 
-      {rootsSetup && active && !browser && (
+      {rootsSetup && active && !browser && !rootsLater && (
         <RootsWizard
+          onLater={() => setRootsLater(true)}
           suggestions={rootsSetup.suggestions || []}
           onDone={() => { setRootsSetup(null); loadProjects() }}
         />

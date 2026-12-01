@@ -5,6 +5,7 @@ import PermissionButtons from '../chat/PermissionButtons'
 import useTabActions from '../../hooks/useTabActions'
 import useSwipeClose from '../../hooks/useSwipeClose'
 import { haptic } from '../../utils/haptics'
+import useIsMobile from '../../hooks/useIsMobile'
 
 // planOn agora é por aba — lido de tab.planOn em cada card.
 
@@ -30,6 +31,13 @@ function getPreviewText(item) {
 export default function OverviewScreen({ active }) {
   const { state, dispatch } = useApp()
   const { tabs, tabOrder, usageData, tabGroups = {}, tabGroupAssign = {}, tabGroupOrder = [] } = state
+
+  const isMobile = useIsMobile()
+  // Voltar: para o chat da aba ativa; sem aba ativa, para Projetos
+  function goBack() {
+    const k = state.activeKey
+    dispatch({ type: 'SET_SCREEN', screen: k && tabs[k] ? 'chat' : 'picker' })
+  }
 
   const [quickSendTarget, setQuickSendTarget] = useState(null)
   const [quickSendText, setQuickSendText] = useState('')
@@ -89,6 +97,11 @@ export default function OverviewScreen({ active }) {
   return (
     <div className={`scr${active ? ' on' : ''}`} id="overview-scr">
       <div className="ov-header">
+        <button className="ov-back" data-testid="ov-back" onClick={goBack} aria-label="Voltar" title="Voltar">‹</button>
+        {isMobile && (
+          <button className="ov-back" data-testid="ov-drawer" onClick={() => dispatch({ type: 'SIDEBAR_TOGGLE' })}
+                  aria-label="Abrir barra lateral (abas)" title="Abas">☰</button>
+        )}
         <span className="ov-title">Visão Geral</span>
         <span className="ov-count">
           {tabOrder.length} aba{tabOrder.length !== 1 ? 's' : ''}

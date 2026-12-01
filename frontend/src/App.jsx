@@ -25,6 +25,7 @@ import useViewportHeight from './hooks/useViewportHeight'
 import useKeyboardShortcuts from './hooks/useKeyboardShortcuts'
 import useAppLifecycle from './hooks/useAppLifecycle'
 import useTabBarHidden from './hooks/useTabBarHidden'
+import useBrowserBack from './hooks/useBrowserBack'
 import { useUiActions } from './context/UiActionsContext'
 
 // Telas menos usadas carregadas sob demanda (reduz bundle inicial)
@@ -50,6 +51,7 @@ function AppInner() {
   useViewportHeight()
   useKeyboardShortcuts()
   useAppLifecycle()
+  useBrowserBack()
   const tabBarHidden = useTabBarHidden()
 
   useEffect(() => {

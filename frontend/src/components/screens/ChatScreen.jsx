@@ -1,5 +1,6 @@
 import useDefaultModel, { saveDefaultModel } from '../../hooks/useDefaultModel'
 import React, { useEffect, useState, useRef } from 'react'
+import { headerLevel } from '../../utils/headerLevel'
 import {
   Zap, Square, PanelLeft, Plus, ChevronDown,
   ChevronRight, ChevronLeft, Check, Trash2, History, FileText,
@@ -81,6 +82,19 @@ export default function ChatScreen({ active }) {
   const [planPoints, setPlanPoints] = useState([])
   const modeSwipe = useSwipeClose(() => setModeOpen(false))
   const [moreOpen, setMoreOpen] = useState(false)
+  // Largura real da barra do header -> nível de compactação (nome sempre visível)
+  const hdrRef = useRef(null)
+  const [hdrLevel, setHdrLevel] = useState(0)
+  useEffect(() => {
+    const el = hdrRef.current
+    if (!el) return undefined
+    const apply = () => setHdrLevel(headerLevel(el.clientWidth))
+    apply()
+    if (typeof ResizeObserver === 'undefined') { window.addEventListener('resize', apply); return () => window.removeEventListener('resize', apply) }
+    const ro = new ResizeObserver(apply)
+    ro.observe(el)
+    return () => ro.disconnect()
+  }, [focusMode])
   const [moreView, setMoreView] = useState('main')   // 'main' | 'model'
   const moreSwipe = useSwipeClose(() => { setMoreOpen(false); setMoreView('main') })
   const [claudeModels, setClaudeModels] = useState(null)
@@ -562,6 +576,7 @@ export default function ChatScreen({ active }) {
       <PromptHistoryPanel />
       {/* ── Barra de contexto (nova) ───────────────────────────────────── */}
       {!focusMode && <div
+        ref={hdrRef}
         className="chat-context-bar flex shrink-0 items-center gap-2 py-2 text-sm"
         style={{
           borderBottom: '1px solid rgb(39 39 42)', background: 'rgb(9 9 11)', minHeight: 38,
@@ -640,8 +655,9 @@ export default function ChatScreen({ active }) {
             ) : (
               <span
                 className="font-medium text-zinc-100 truncate"
-                style={{ maxWidth: 160, cursor: 'pointer', userSelect: 'none' }}
-                title="Toque longo / duplo-clique para renomear"
+                data-testid="hdr-title"
+                style={{ flex: '1 1 auto', minWidth: 0, maxWidth: hdrLevel === 0 ? 220 : 'none', cursor: 'pointer', userSelect: 'none' }}
+                title={title + '\nToque longo / duplo-clique para renomear'}
                 onDoubleClick={startTitleRename}
                 onMouseDown={onTitlePressStart}
                 onMouseUp={onTitlePressEnd}
@@ -655,7 +671,7 @@ export default function ChatScreen({ active }) {
             {(() => {
               const c = (usageData.tab_usd || {})[activeKey]
               const est = !!activeTab?.costEstimated
-              return c > 0 ? (
+              return c > 0 && hdrLevel === 0 ? (
                 <span className="tab-cost-badge shrink-0" title={est ? 'Gasto desta aba (estimado por tokens × preço do modelo)' : 'Gasto desta aba'} style={{ fontSize: 11, color: '#a1a1aa' }}>
                   {(est ? '~' : '') + formatCost(c)}
                 </span>
@@ -713,7 +729,7 @@ export default function ChatScreen({ active }) {
             <span className="text-zinc-700 shrink-0">/</span>
 
             {/* Portas ativas — tap edita (PortEditSheet); toque longo abre URL */}
-            {activeTab?.ports && activeTab.ports.length > 0 && activeTab.ports.map(p => {
+            {hdrLevel < 2 && activeTab?.ports && activeTab.ports.length > 0 && activeTab.ports.map(p => {
               const pressStart = () => { portLongPressRef.current = { p, t: setTimeout(() => { portLongPressRef.current = { p, fired: true }; setOpenPort(p) }, 500) } }
               const pressEnd = () => {
                 const st = portLongPressRef.current
@@ -739,17 +755,17 @@ export default function ChatScreen({ active }) {
             })}
 
             {/* Botão + adicionar porta (vai para o menu ⋯ no mobile) */}
-            <button
+            {hdrLevel === 0 && <button
               onClick={() => setAddPortOpen(true)}
               title="Adicionar / gerenciar portas"
               className="hdr-desktop-only shrink-0 text-zinc-600 hover:text-zinc-400 transition-colors focus:outline-none"
               style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: 15, padding: '0 2px', lineHeight: 1, display: 'flex', alignItems: 'center' }}
             >
               +
-            </button>
+            </button>}
 
             {/* Port alert: portas recém detectadas na conversa */}
-            {state.portSuggestions && state.portSuggestions[activeKey]?.length > 0 && (() => {
+            {hdrLevel < 2 && state.portSuggestions && state.portSuggestions[activeKey]?.length > 0 && (() => {
               const ports = state.portSuggestions[activeKey]
               return ports.map(p => (
                 <button
@@ -788,7 +804,7 @@ export default function ChatScreen({ active }) {
             <div className="hdr-spacer" style={{ flex: 1, minWidth: 8 }} />
 
             {/* Seletor unificado modo+modelo (mobile): "◆ Claude · Auto ⌄" */}
-            <button
+            {hdrLevel < 2 && <button
               className="mode-chip shrink-0 hdr-mobile-only"
               onClick={() => setModeOpen(true)}
               title="Modelo e modo de permissão"
@@ -796,17 +812,17 @@ export default function ChatScreen({ active }) {
             >
               {tabProvider === 'antigravity' ? '✦' : tabProvider === 'codex' ? '◉' : '◆'}{' '}
               {planOn ? 'Plan' : autoLevel === 'tudo' ? 'Auto' : autoLevel === 'edicoes' ? 'Edições' : 'Seguro'} ⌄
-            </button>
+            </button>}
 
             {/* Badge do modo (Plan/Auto) — desktop */}
-            <button
+            {hdrLevel < 2 && <button
               className="mode-chip shrink-0 hdr-desktop-only"
               onClick={() => setModeOpen(true)}
               title={withShortcut('Modo de permissão / Plan', 'togglePlan')}
               style={{ fontSize: 11 }}
             >
               {planOn ? '📋 Plan' : autoLevel === 'tudo' ? '⚡ Auto' : autoLevel === 'edicoes' ? '✏️ Edições' : '🔒'}
-            </button>
+            </button>}
 
             {/* Indicadores de conexão SSE */}
             {sseDisconnected && (
@@ -831,7 +847,7 @@ export default function ChatScreen({ active }) {
             )}
 
             {/* Badge de modelo — desktop (no mobile vive no seletor unificado) */}
-            {tabProvider === 'antigravity' ? (
+            {hdrLevel > 0 ? null : tabProvider === 'antigravity' ? (
               <button
                 onClick={() => setModelPickerOpen(true)}
                 title={`Gemini — toque para trocar modelo\nAtual: ${geminiModel}`}
@@ -852,7 +868,7 @@ export default function ChatScreen({ active }) {
               </button>
             )}
             {/* Aviso discreto: selecionado ≠ em uso (modo manual) */}
-            {modelMismatch && (
+            {hdrLevel === 0 && modelMismatch && (
               <button
                 onClick={() => pickClaudeModel(activeTab.model)}
                 disabled={switchingTabModel || !!activeTab?.busy}
@@ -865,7 +881,7 @@ export default function ChatScreen({ active }) {
             )}
 
             {/* Browser por aba — desktop (no mobile vive no menu ⋯) */}
-            <button
+            {hdrLevel === 0 && <button
               className="mode-chip shrink-0 hdr-desktop-only"
               onClick={() => activeKey && dispatch({ type: 'BROWSER_TOGGLE', key: activeKey })}
               title={activeTab?.browserOpen ? 'Fechar browser' : 'Abrir browser'}
@@ -877,10 +893,10 @@ export default function ChatScreen({ active }) {
               }}
             >
               🌐
-            </button>
+            </button>}
 
             {/* Nova aba — só quando a barra de abas de cima está oculta (desktop) */}
-            {tabBarHidden && (
+            {tabBarHidden && hdrLevel === 0 && (
               <button
                 className="mode-chip shrink-0 hdr-desktop-only"
                 onClick={newTab}
@@ -1060,24 +1076,41 @@ export default function ChatScreen({ active }) {
                 /* ── Tela principal do menu ───────────────────────────── */
                 <div className="sheet-view" key="main">
                   {/* Ações movidas do header no mobile */}
-                  <button
-                    className="menu-item hdr-mobile-only"
-                    onClick={() => { closeSheet(); setAddPortOpen(true) }}
-                  >
-                    <Plus {...IC} /> Adicionar / gerenciar portas
-                  </button>
-                  <button
-                    className="menu-item hdr-mobile-only"
-                    onClick={() => { closeSheet(); activeKey && dispatch({ type: 'BROWSER_TOGGLE', key: activeKey }) }}
-                  >
-                    <Globe {...IC} /> {activeTab?.browserOpen ? 'Fechar browser' : 'Abrir browser'}
-                  </button>
-                  <button
-                    className="menu-item hdr-mobile-only"
-                    onClick={() => { closeSheet(); newTab() }}
-                  >
-                    <Plus {...IC} /> Nova aba
-                  </button>
+                  {hdrLevel >= 2 && (
+                    <button
+                      className="menu-item"
+                      data-testid="more-mode"
+                      onClick={() => { closeSheet(); setModeOpen(true) }}
+                    >
+                      <Zap {...IC} /> Modo: {planOn ? 'Plan' : autoLevel === 'tudo' ? 'Auto' : autoLevel === 'edicoes' ? 'Edições' : 'Seguro'}
+                    </button>
+                  )}
+                  {hdrLevel >= 1 && (
+                    <>
+                      <button
+                        className="menu-item"
+                        data-testid="more-ports"
+                        onClick={() => { closeSheet(); setAddPortOpen(true) }}
+                      >
+                        <Plus {...IC} />
+                        {(activeTab?.ports || []).length > 0
+                          ? 'Portas: ' + activeTab.ports.map(p => ':' + p).join(' ') + ' · gerenciar'
+                          : 'Adicionar / gerenciar portas'}
+                      </button>
+                      <button
+                        className="menu-item"
+                        onClick={() => { closeSheet(); activeKey && dispatch({ type: 'BROWSER_TOGGLE', key: activeKey }) }}
+                      >
+                        <Globe {...IC} /> {activeTab?.browserOpen ? 'Fechar browser' : 'Abrir browser'}
+                      </button>
+                      <button
+                        className="menu-item"
+                        onClick={() => { closeSheet(); newTab() }}
+                      >
+                        <Plus {...IC} /> Nova aba
+                      </button>
+                    </>
+                  )}
 
                   {/* Custo da aba (info) */}
                   {cost > 0 && (
