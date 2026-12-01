@@ -1,10 +1,14 @@
 name: release
 
 # Gera os instaladores e publica num GitHub Release ao empurrar uma tag vX.Y.Z.
-# Tag com sufixo -rc (ex.: v0.2.0-rc1): gera SO o Windows (economiza minutos Mac).
-# Tag sem sufixo (v0.2.0): Windows + dois .dmg Mac (arm64 e Intel, sem universal2).
-# Manual (workflow_dispatch): gera Windows + Mac como artefatos; se `release_tag` for
-# preenchido, a versao passa a ser essa tag e os instaladores sao anexados ao Release.
+# TODA tag v* (com ou sem -rc) gera Windows + dois .dmg Mac (arm64 e Intel, sem universal2).
+# Manual (workflow_dispatch): gera os instaladores como artefatos; se `release_tag` for
+# preenchido, constroi O CODIGO DESSA TAG e anexa ao Release existente. Instaladores que o
+# Release JA tem nao sao substituidos (o .exe publicado nao muda; o SHA256 do manifesto
+# continua valendo), a nao ser que `replace_installers` seja marcado. `build_windows`
+# desmarcado pula o build do Windows (so para completar um Release com os .dmg).
+# Se um build falhar, o Release sai com o que deu certo: o latest.json e' gerado DEPOIS
+# dos tres builds, a partir dos arquivos que de fato estao no Release.
 # O app instalado abre numa janela propria (pywebview: WebView2 no Windows, WKWebView
 # no Mac); os runners nao abrem janela (o selftest do Mac usa --no-tray).
 # Dependencias Python: build_win.ps1 e build_mac.sh instalam de requirements.lock (versoes
@@ -21,9 +25,17 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Opcional: anexa os instaladores a este Release existente (ex.: v0.2.0-rc1), com --clobber. Vazio = so artefatos."
+        description: "Opcional: constroi o codigo desta tag e anexa os instaladores ao Release existente (ex.: v0.2.0-rc2). Vazio = so artefatos."
         required: false
         default: ""
+      build_windows:
+        description: "Construir o Windows tambem (desmarque para so completar com os .dmg)"
+        type: boolean
+        default: true
+      replace_installers:
+        description: "Substituir instaladores que o Release ja tem (padrao: nao, o .exe publicado nao muda)"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -34,9 +46,11 @@ env:
 
 jobs:
   windows:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.build_windows }}
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.release_tag || github.ref }}" }
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - uses: actions/setup-node@v4
@@ -54,7 +68,6 @@ jobs:
           if-no-files-found: error
 
   mac:
-    if: github.event_name == 'workflow_dispatch' || !contains(github.ref_name, '-rc')
     strategy:
       fail-fast: false
       matrix:
@@ -64,6 +77,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.release_tag || github.ref }}" }
       - uses: actions/setup-node@v4
         with: { node-version: "22", cache: npm, cache-dependency-path: frontend/package-lock.json }
       # Python do Homebrew (nao o do setup-python): o _ssl dele usa o MESMO openssl@3 que o
@@ -89,42 +103,61 @@ jobs:
           if-no-files-found: error
 
   release:
-    if: ${{ !cancelled() && (startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != '') && needs.windows.result == 'success' && (needs.mac.result == 'success' || needs.mac.result == 'skipped') }}
+    # sai mesmo se um build Mac falhar; o Windows precisa ter dado certo (ou ter sido pulado de proposito)
+    if: ${{ !cancelled() && (startsWith(github.ref, 'refs/tags/v') || inputs.release_tag != '') && (needs.windows.result == 'success' || needs.windows.result == 'skipped') }}
     needs: [windows, mac]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.release_tag || github.ref }}" }
       - uses: actions/download-artifact@v4
+        continue-on-error: true   # todos os builds podem ter sido pulados/falhado
         with: { path: artifacts, merge-multiple: true }
-      - name: Manifesto de atualizacao (latest.json) assinado
-        env:
-          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-        run: |
-          TAG="${{ inputs.release_tag || github.ref_name }}"
-          if [ -z "$UPDATE_SIGNING_KEY" ]; then
-            echo "::error::secret UPDATE_SIGNING_KEY ausente - nao publico release sem manifesto assinado"; exit 1
-          fi
-          python3 .github/scripts/build_manifest.py "$TAG" "${{ github.repository }}" artifacts artifacts/latest.json
-          KEYFILE="$RUNNER_TEMP/update_key.pem"
-          (umask 077; printf '%s' "$UPDATE_SIGNING_KEY" > "$KEYFILE")
-          openssl pkeyutl -sign -inkey "$KEYFILE" -rawin -in artifacts/latest.json -out "$RUNNER_TEMP/latest.sig"
-          openssl base64 -A -in "$RUNNER_TEMP/latest.sig" > artifacts/latest.json.sig
-          shred -u "$KEYFILE" 2>/dev/null || rm -f "$KEYFILE"
-      - name: Monta as notas (template + CHANGELOG) e cria o Release (ou anexa, se ja existir)
+      - name: Monta o conjunto final, manifesto assinado e Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          MAC_RESULT: ${{ needs.mac.result }}
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          REPLACE: ${{ inputs.replace_installers }}
         run: |
           TAG="${{ inputs.release_tag || github.ref_name }}"
           REPO="${{ github.repository }}"
-          COM_MAC=false; [[ "$MAC_RESULT" == "success" ]] && COM_MAC=true
-          TITLE="$(python3 .github/scripts/build_release_notes.py "$TAG" "$REPO" "$COM_MAC" notes.md)"
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo "::error::secret UPDATE_SIGNING_KEY ausente - nao publico release sem manifesto assinado"; exit 1
+          fi
+          mkdir -p artifacts published new
+          EXISTE=false
           if gh release view "$TAG" --repo "$REPO" >/dev/null 2>&1; then
-            gh release upload "$TAG" artifacts/* --repo "$REPO" --clobber
+            EXISTE=true
+            gh release download "$TAG" --repo "$REPO" -p 'Orbita-*' -D published || true
+          fi
+          # instaladores novos entram; os que o Release ja tem ficam como estao (salvo REPLACE)
+          for f in artifacts/Orbita-*; do
+            [ -e "$f" ] || continue
+            n="$(basename "$f")"
+            if [ -e "published/$n" ] && [ "$REPLACE" != "true" ]; then
+              echo "mantido (ja no Release, nao substituido): $n"
+            else
+              cp "$f" "published/$n"; cp "$f" "new/$n"; echo "novo: $n"
+            fi
+          done
+          ls -l published
+          ls published/Orbita-Setup-*.exe >/dev/null 2>&1 || { echo "::error::sem instalador Windows"; exit 1; }
+          # manifesto = exatamente o que estara publicado (nunca um arquivo inexistente)
+          python3 .github/scripts/build_manifest.py "$TAG" "$REPO" published new/latest.json
+          KEYFILE="$RUNNER_TEMP/update_key.pem"
+          (umask 077; printf '%s' "$UPDATE_SIGNING_KEY" > "$KEYFILE")
+          openssl pkeyutl -sign -inkey "$KEYFILE" -rawin -in new/latest.json -out "$RUNNER_TEMP/latest.sig"
+          openssl base64 -A -in "$RUNNER_TEMP/latest.sig" > new/latest.json.sig
+          shred -u "$KEYFILE" 2>/dev/null || rm -f "$KEYFILE"
+          # notas: "Windows e Mac" quando houver .dmg no Release
+          COM_MAC=false; ls published/Orbita-*.dmg >/dev/null 2>&1 && COM_MAC=true
+          TITLE="$(python3 .github/scripts/build_release_notes.py "$TAG" "$REPO" "$COM_MAC" notes.md)"
+          if [ "$EXISTE" = "true" ]; then
+            gh release upload "$TAG" new/* --repo "$REPO" --clobber
             gh release edit "$TAG" --repo "$REPO" --title "$TITLE" --notes-file notes.md
           else
             FLAG=""; [[ "$TAG" == *-* ]] && FLAG="--prerelease"
-            gh release create "$TAG" artifacts/* --repo "$REPO" --title "$TITLE" --notes-file notes.md $FLAG
+            gh release create "$TAG" new/* --repo "$REPO" --title "$TITLE" --notes-file notes.md $FLAG
           fi
