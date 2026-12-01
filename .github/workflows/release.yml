@@ -61,7 +61,13 @@ jobs:
       # Python do Homebrew (nao o do setup-python): o _ssl dele usa o MESMO openssl@3 que o
       # cryptography exige. Com o Python do python.org o PyInstaller empacota um libssl mais
       # antigo e o app morre com "Symbol not found: _SSL_get0_group_name".
-      - run: brew install python@3.12 create-dmg
+      - name: Homebrew (python@3.12 + create-dmg)
+        run: |
+          brew install create-dmg
+          # no runner Intel o "brew link" do python conflita com symlinks pre-existentes;
+          # o keg e instalado do mesmo jeito e usamos o caminho dele direto.
+          brew install python@3.12 || true
+          test -x "$(brew --prefix python@3.12)/bin/python3.12"
       - name: Build
         run: PYTHON="$(brew --prefix python@3.12)/bin/python3.12" bash build/build_mac.sh
       - name: Confere a arquitetura do binario
