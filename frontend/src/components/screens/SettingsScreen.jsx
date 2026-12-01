@@ -6,6 +6,7 @@ import CodexLoginPanel from '../chat/CodexLoginPanel'
 import ModelsPanel from '../chat/ModelsPanel'
 import ProjectRootsPanel from '../ProjectRootsPanel'
 import AccountPanel from '../AccountPanel'
+import UpdatePanel from '../UpdatePanel'
 
 // ── Tamanho de fonte das mensagens ────────────────────────────────────────
 const FONT_KEY   = 'chatFontSize'
@@ -116,6 +117,7 @@ export default function SettingsScreen({ active }) {
       <div className="pad" style={{ flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: '16px' }}>
 
         <AccountPanel />
+        <UpdatePanel />
         <ClaudeLoginPanel />
         <CodexLoginPanel />
         <ModelsPanel />
