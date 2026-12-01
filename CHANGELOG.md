@@ -21,3 +21,7 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - Pastas do sistema ficam ocultas na tela Projetos, com a opção "Mostrar ocultas".
 - A tela Projetos mostra em "Recentes" só o que você abriu no Órbita; as pastas do sistema e do próprio app nunca aparecem.
 - Novas "Pastas de projetos" (Configurações), com pergunta na primeira execução, e botão "Abrir pasta" com navegador de pastas.
+- **Atualização dentro do app**: Configurações > Atualizações (versão atual, "Buscar atualizações", verificação automática no máximo 1 vez por dia e canal Estável ou Teste/rc). Na bandeja, "Buscar atualizações" fica acima de "Versão X".
+- Versão nova aparece como aviso discreto no app e notificação da bandeja, com "Atualizar agora" e "Depois" e as notas. Se houver aba com o Claude trabalhando, o Órbita pergunta antes.
+- No Windows baixa o instalador, confere, fecha o Órbita, instala em silêncio (sem pedir administrador) e reabre; no Mac troca o Órbita.app pelo do .dmg da sua arquitetura. Seus dados nunca são tocados e, se algo falhar, o Órbita atual continua funcionando com um link para baixar manualmente.
+- Só instala atualização com assinatura válida (ed25519), versão maior que a atual e SHA256 igual ao do manifesto. No modo código/servidor não há atualizador: use o git.

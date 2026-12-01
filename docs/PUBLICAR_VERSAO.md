@@ -1,0 +1,38 @@
+# Publicar uma versão do Órbita (e como a atualização automática funciona)
+
+Código, Releases e atualizações ficam no repositório público `mlutegar/orbita`.
+
+## Como o app se atualiza
+
+1. O Release carrega, além dos instaladores, `latest.json` (versão, canal `stable`/`rc`, data,
+   notas e, por arquivo: plataforma, arquitetura, URL, tamanho, SHA256) e `latest.json.sig`
+   (assinatura ed25519 em base64, gerada pelo CI).
+2. O app lê a lista pública de Releases (sem token), escolhe o mais novo do canal escolhido
+   (Estável ignora `-rc`), valida a assinatura com a chave pública embutida em
+   `cw/updater.py` e só então aceita: versão maior que a atual **e** SHA256/tamanho do
+   instalador iguais aos do manifesto. As URLs só valem se forem do próprio repositório.
+3. Windows: `Orbita-Setup-X.exe` roda com `/VERYSILENT` (por usuário, sem UAC) depois que o
+   Órbita fecha, e o Órbita é reaberto. Mac: o `.dmg` da arquitetura (arm64/intel) é montado e
+   o `Orbita.app` é trocado onde estiver instalado. `%APPDATA%\Orbita` nunca é tocado.
+
+## Segredo de assinatura (uma vez só)
+
+O secret `UPDATE_SIGNING_KEY` (Settings > Secrets and variables > Actions do repositório)
+guarda a chave PRIVADA em PEM (conteúdo inteiro do arquivo, com as linhas BEGIN/END).
+Guarde também uma cópia no gerenciador de senhas. **Se perder a chave**, nenhum app já
+instalado aceita atualizações novas: seria preciso gerar outro par, trocar a chave pública em
+`cw/updater.py` e pedir que todos reinstalem manualmente. Sem o secret o workflow falha de
+propósito (nunca publica Release sem manifesto assinado).
+
+## Publicar
+
+1. Escreva a seção `## X.Y.Z` (ou `## X.Y.Z-rcN`) no `CHANGELOG.md` — vira as notas do Release
+   e do aviso de atualização. O arquivo `VERSION` acompanha (informativo; o CI usa a tag).
+2. Commit e push na `master`.
+3. `git tag vX.Y.Z-rcN && git push origin vX.Y.Z-rcN`.
+   - Tag com `-rc`: só Windows; vira *pré-lançamento*; só o canal "Teste (rc)" recebe.
+   - Tag sem sufixo: Windows + Mac (arm64 e Intel); todo mundo recebe.
+4. O workflow `release` constrói, gera e assina o `latest.json` e cria o Release.
+5. Confira no Release: instaladores + `latest.json` + `latest.json.sig`.
+
+Correção de um Release já existente: Actions > release > Run workflow com `release_tag`.

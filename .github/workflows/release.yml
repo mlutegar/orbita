@@ -10,7 +10,11 @@ name: release
 # Dependencias Python: build_win.ps1 e build_mac.sh instalam de requirements.lock (versoes
 # e hashes travados, --require-hashes). Para atualizar, regenere o lock (ver requirements-lock.in).
 # Versao do app/instalador/bandeja = a tag (build/version.py le ORBITA_VERSION).
-# Repo privado: o Release usa o GITHUB_TOKEN do proprio workflow (sem PAT).
+# Repo publico: o Release usa o GITHUB_TOKEN do proprio workflow (sem PAT).
+# Atualizacao automatica: o job release gera latest.json (versao, canal, notas, e por
+# arquivo plataforma/arquitetura/URL/tamanho/SHA256) e o assina (ed25519) com o secret
+# UPDATE_SIGNING_KEY (PEM) -> latest.json.sig (base64). Sem o secret o job FALHA: nunca
+# publica release sem manifesto assinado. A chave publica fica embutida em cw/updater.py.
 on:
   push:
     tags: ["v*"]
@@ -94,6 +98,20 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with: { path: artifacts, merge-multiple: true }
+      - name: Manifesto de atualizacao (latest.json) assinado
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+        run: |
+          TAG="${{ inputs.release_tag || github.ref_name }}"
+          if [ -z "$UPDATE_SIGNING_KEY" ]; then
+            echo "::error::secret UPDATE_SIGNING_KEY ausente - nao publico release sem manifesto assinado"; exit 1
+          fi
+          python3 .github/scripts/build_manifest.py "$TAG" "${{ github.repository }}" artifacts artifacts/latest.json
+          KEYFILE="$RUNNER_TEMP/update_key.pem"
+          (umask 077; printf '%s' "$UPDATE_SIGNING_KEY" > "$KEYFILE")
+          openssl pkeyutl -sign -inkey "$KEYFILE" -rawin -in artifacts/latest.json -out "$RUNNER_TEMP/latest.sig"
+          openssl base64 -A -in "$RUNNER_TEMP/latest.sig" > artifacts/latest.json.sig
+          shred -u "$KEYFILE" 2>/dev/null || rm -f "$KEYFILE"
       - name: Monta as notas (template + CHANGELOG) e cria o Release (ou anexa, se ja existir)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
