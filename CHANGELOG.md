@@ -10,3 +10,5 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - Ícone na bandeja ou barra de menu, com opção de iniciar junto com o sistema.
 - Abas fechadas podem ser reabertas, inclusive conversas antigas do Claude Code.
 - A conta de administrador só pode ser criada no próprio computador, nunca pela rede.
+- A tela Projetos mostra em "Recentes" só o que você abriu no Órbita; as pastas do sistema e do próprio app nunca aparecem.
+- Novas "Pastas de projetos" (Configurações), com pergunta na primeira execução, e botão "Abrir pasta" com navegador de pastas.

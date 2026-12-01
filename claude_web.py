@@ -31,7 +31,10 @@ GEMINI_PRICES = {
 }
 
 PROJECT_FOLDERS = []   # populado por load_config() ao iniciar
-SCAN_ROOTS = []        # populado por load_config(); fallback = home do usuário
+SCAN_ROOTS = []        # populado por load_config(); fallback = home do usuário (pastas PERMITIDAS)
+USER_SCAN_ROOTS = []   # só as raízes de busca que o usuário configurou (sem fallback)
+USER_PROJECT_FOLDERS = []  # só as pastas de projeto configuradas (sem fallback)
+ROOTS_PROMPTED = False # já perguntou "Onde ficam seus projetos?"
 QUICK_PROMPTS = [
     # ── 📱 Rode pro celular ────────────────────────────────────────────────
     (
@@ -855,6 +858,7 @@ def load_config():
     global BACKEND, AUTO_APROVAR, NTFY_TOPIC, NTFY_SERVER
     global NOTIFY_ON_PERMISSION, NOTIFY_ON_DONE
     global PROJECT_FOLDERS, SCAN_ROOTS, QUICK_PROMPTS, PROJECT_QUICK_PROMPTS
+    global USER_SCAN_ROOTS, USER_PROJECT_FOLDERS, ROOTS_PROMPTED
     global GEMINI_API_KEY, GEMINI_MODEL, GEMINI_PRICES
     global TOKEN, CLAUDE_MODEL, CODEX_MODEL, CONTEXT_REPLAY_TURNS
     global ATTACHMENT_MAX_MB, ATTACHMENT_CLEANUP_DAYS, ATTACHMENT_MAX_PROJECT_MB
@@ -873,10 +877,13 @@ def load_config():
         if "project_folders" in cfg:
             # Filtra paths que existem no sistema atual (evita paths Windows em Linux e vice-versa)
             valid = [p for p in (cfg["project_folders"] or []) if os.path.isdir(p)]
+            USER_PROJECT_FOLDERS = list(valid)
             PROJECT_FOLDERS = valid if valid else [_HERE]
         if "scan_roots" in cfg:
             valid = [p for p in (cfg["scan_roots"] or []) if os.path.isdir(p)]
+            USER_SCAN_ROOTS = list(valid)
             SCAN_ROOTS = valid if valid else [os.path.expanduser("~")]
+        ROOTS_PROMPTED = bool(cfg.get("scan_roots_prompted"))
         if "quick_prompts" in cfg: QUICK_PROMPTS = cfg["quick_prompts"]
         if "project_quick_prompts" in cfg: PROJECT_QUICK_PROMPTS = cfg["project_quick_prompts"]
         if "gemini_api_key" in cfg: GEMINI_API_KEY = cfg["gemini_api_key"]
@@ -981,6 +988,7 @@ URL_RE = re.compile(
     re.I)
 
 
+from cw import folders as _folders
 from cw.netutils import lan_ip, tailscale_ip, build_mobile_links, is_server_instance
 
 LAN_IP = lan_ip()
@@ -2024,19 +2032,67 @@ def save_term_history():
         pass
 
 
+def _protected_paths():
+    """Pastas que o Órbita nunca lista: instalação do app (e _internal do
+    PyInstaller) e o data dir. Em modo fonte o repo é um projeto legítimo."""
+    out = []
+    if DATA_DIR != _HERE:
+        out.append(DATA_DIR)
+    if _FROZEN:
+        out.append(_APP_DIR)
+        mei = getattr(sys, "_MEIPASS", "")
+        if mei:
+            out.append(mei)
+    return out
+
+
+def recent_projects(limit=15):
+    """Recentes = SÓ projetos abertos no Órbita, do mais recente ao mais antigo."""
+    prot = _protected_paths()
+    out, seen = [], set()
+    for p in load_recents():
+        if _folders.is_never_listed(p, prot):
+            continue
+        k = os.path.normcase(os.path.abspath(p))
+        if k in seen:
+            continue
+        seen.add(k)
+        out.append(p)
+        if len(out) >= limit:
+            break
+    return out
+
+
+def scan_projects(show_hidden=True):
+    """Subpastas das raízes de projetos configuradas (e pastas fixas explícitas),
+    com selos git/node/python. As ocultas vêm marcadas (`hidden`)."""
+    prot = _protected_paths()
+    items, seen = [], set()
+    def _add(it):
+        k = os.path.normcase(os.path.abspath(it["path"]))
+        if k in seen:
+            return
+        seen.add(k)
+        items.append(it)
+    for root_dir in USER_SCAN_ROOTS:
+        if os.path.isdir(root_dir) and not _folders.is_never_listed(root_dir, prot):
+            for it in _folders.list_subfolders(root_dir, prot, with_badges=True):
+                it["root"] = root_dir
+                _add(it)
+    for pf in USER_PROJECT_FOLDERS:
+        if os.path.isdir(pf) and not _folders.is_never_listed(pf, prot):
+            _add({"name": os.path.basename(pf.rstrip("\\/")) or pf, "path": pf,
+                  "hidden": False, "badges": _folders.project_badges(pf), "root": ""})
+    return items
+
+
 def all_folders():
-    folders = load_recents() + list(PROJECT_FOLDERS)
-    for root_dir in SCAN_ROOTS:
-        if os.path.isdir(root_dir):
-            for name in sorted(os.listdir(root_dir)):
-                full = os.path.join(root_dir, name)
-                if os.path.isdir(full):
-                    folders.append(full)
-    seen, out = set(), []
-    for f in folders:
-        key = os.path.normcase(os.path.abspath(f))
-        if key not in seen:
-            seen.add(key)
+    """Compatibilidade: recentes + pastas das raízes (sem nunca-listar)."""
+    out, seen = [], set()
+    for f in recent_projects(MAX_RECENTS) + [it["path"] for it in scan_projects()]:
+        k = os.path.normcase(os.path.abspath(f))
+        if k not in seen:
+            seen.add(k)
             out.append(f)
     return out
 
@@ -4100,21 +4156,51 @@ async def api_mobile_link(request):
         server_mode=is_server_instance()))
 
 
+def _allowed_open_roots():
+    """Pastas em que o usuário pode abrir/navegar: pastas de projeto + raízes de
+    busca + (no app local) o home. Em servidor, o home NÃO entra."""
+    roots = list(PROJECT_FOLDERS) + list(SCAN_ROOTS)
+    if not is_server_instance():
+        roots.append(os.path.expanduser("~"))
+    return [r for r in roots if r and os.path.isdir(r)]
+
+
+def _roots_setup_info():
+    """Primeira execução: perguntar 'Onde ficam seus projetos?' (só app local,
+    sem raízes configuradas e ainda não respondido)."""
+    needed = (not USER_SCAN_ROOTS and not ROOTS_PROMPTED
+              and not is_server_instance())
+    return {"needed": bool(needed),
+            "suggestions": _folders.suggest_roots() if needed else []}
+
+
 async def api_projects(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
-    recent_keys = {os.path.normcase(os.path.abspath(p)) for p in S.recents}
-    out = []
-    for f in all_folders():
-        out.append({
-            "path": f,
-            "name": os.path.basename(f.rstrip("\\/")) or f,
-            "recent": os.path.normcase(os.path.abspath(f)) in recent_keys,
-            # nome lembrado para o projeto (label por pasta), se houver
-            "saved_name": S.labels.get(norm(f)) or "",
-        })
-    default_parent = SCAN_ROOTS[0] if SCAN_ROOTS else (PROJECT_FOLDERS[0] if PROJECT_FOLDERS else "")
-    return JSONResponse({"folders": out, "quick": QUICK_PROMPTS,
+    saved = lambda f: S.labels.get(norm(f)) or ""
+    recents = [{
+        "path": f,
+        "name": os.path.basename(f.rstrip("\\/")) or f,
+        "recent": True,
+        "saved_name": saved(f),
+    } for f in recent_projects()]
+    recent_keys = {os.path.normcase(os.path.abspath(r["path"])) for r in recents}
+    loop = asyncio.get_running_loop()
+    scanned = await loop.run_in_executor(None, scan_projects)
+    scan = [{
+        "path": it["path"], "name": it["name"], "recent": False,
+        "hidden": it["hidden"], "badges": it.get("badges", []),
+        "root": it.get("root", ""),
+        "saved_name": saved(it["path"]),
+    } for it in scanned
+        if os.path.normcase(os.path.abspath(it["path"])) not in recent_keys]
+    default_parent = USER_SCAN_ROOTS[0] if USER_SCAN_ROOTS else (
+        USER_PROJECT_FOLDERS[0] if USER_PROJECT_FOLDERS else os.path.expanduser("~"))
+    return JSONResponse({"folders": recents + scan,
+                         "recents": recents, "scan": scan,
+                         "scan_roots": list(USER_SCAN_ROOTS),
+                         "roots_setup": _roots_setup_info(),
+                         "quick": QUICK_PROMPTS,
                          "project_quick_prompts": PROJECT_QUICK_PROMPTS,
                          "default_parent": default_parent})
 
@@ -4163,11 +4249,9 @@ async def api_open(request):
     if not path or not os.path.isdir(path):
         return JSONResponse({"error": "pasta invalida"}, status_code=400)
     # Seguranca: valida que o path esta dentro dos roots permitidos
-    real_path = os.path.normcase(os.path.realpath(path))
-    allowed_roots = list(PROJECT_FOLDERS) + list(SCAN_ROOTS)
-    if not any(real_path.startswith(os.path.normcase(os.path.realpath(r)) + os.sep)
-               or real_path == os.path.normcase(os.path.realpath(r))
-               for r in allowed_roots):
+    if _folders.is_never_listed(path, _protected_paths()):
+        return JSONResponse({"error": "esta pasta pertence ao proprio Orbita"}, status_code=403)
+    if not any(_folders.within(path, r) for r in _allowed_open_roots()):
         return JSONResponse({"error": "acesso negado"}, status_code=403)
     session_id = secrets.token_hex(6)
     key = f"{norm(path)}::{session_id}"
@@ -6386,8 +6470,7 @@ async def api_config_get(request):
         "ntfy_server": NTFY_SERVER,
         "notify_on_permission": NOTIFY_ON_PERMISSION,
         "notify_on_done": NOTIFY_ON_DONE,
-        "project_folders": "\n".join(PROJECT_FOLDERS),
-        "scan_roots": "\n".join(SCAN_ROOTS),
+        "project_folders": "\n".join(USER_PROJECT_FOLDERS),
         "quick_prompts": "\n".join(QUICK_PROMPTS),
         "gemini_api_key_set": bool(GEMINI_API_KEY),
         "gemini_model": GEMINI_MODEL,
@@ -6907,7 +6990,9 @@ async def api_config_post(request):
         "notify_on_permission": bool(body.get("notify_on_permission")),
         "notify_on_done": bool(body.get("notify_on_done")),
         "project_folders": [p.strip() for p in body.get("project_folders", "").split("\n") if p.strip()],
-        "scan_roots": [p.strip() for p in body.get("scan_roots", "").split("\n") if p.strip()],
+        # raízes de projeto são geridas por /api/add_scan_root e /api/remove_scan_root
+        "scan_roots": list(_read_cfg().get("scan_roots") or USER_SCAN_ROOTS),
+        "scan_roots_prompted": bool(_read_cfg().get("scan_roots_prompted")),
         "quick_prompts": [p.strip() for p in body.get("quick_prompts", "").split("\n") if p.strip()],
         "gemini_api_key": body.get("gemini_api_key", GEMINI_API_KEY),
         "gemini_model": body.get("gemini_model", GEMINI_MODEL),
@@ -7493,9 +7578,20 @@ async def api_download_path(request):
     )
 
 
+def _read_cfg():
+    cfg_path = os.path.join(DATA_DIR, "claude_web_config.json")
+    try:
+        with open(cfg_path, "r", encoding="utf-8") as f:
+            cfg = json.load(f)
+        return cfg if isinstance(cfg, dict) else {}
+    except Exception:
+        return {}
+
+
 async def api_add_scan_root(request):
-    """Adiciona uma pasta aos SCAN_ROOTS permitidos (persistido no config).
-    Usado pelo botão 'adicionar pasta' quando um download dá 'acesso negado'."""
+    """Adiciona uma raiz de projetos (persistida no config).
+    Usado pelo Settings, pelo assistente de 1a execução, pelo navegador de pastas
+    e pelo botão 'adicionar pasta' quando um download dá 'acesso negado'."""
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     try:
@@ -7511,18 +7607,159 @@ async def api_add_scan_root(request):
     if not os.path.isdir(folder):
         return JSONResponse({"error": "pasta nao encontrada"}, status_code=404)
     folder = os.path.abspath(folder)
-    cfg_path = os.path.join(DATA_DIR, "claude_web_config.json")
-    try:
-        with open(cfg_path, "r", encoding="utf-8") as f:
-            cfg = json.load(f)
-    except Exception:
-        cfg = {}
-    roots = list(cfg.get("scan_roots") or SCAN_ROOTS)
-    if folder not in roots:
+    if _folders.is_never_listed(folder, _protected_paths()):
+        return JSONResponse({"error": "esta pasta pertence ao proprio Orbita"}, status_code=403)
+    cfg = _read_cfg()
+    roots = list(cfg.get("scan_roots") or USER_SCAN_ROOTS)
+    if not any(_folders.key(folder) == _folders.key(r) for r in roots):
         roots.append(folder)
     cfg["scan_roots"] = roots
+    cfg["scan_roots_prompted"] = True
     save_config(cfg)
-    return JSONResponse({"ok": True, "scan_roots": list(SCAN_ROOTS)})
+    return JSONResponse({"ok": True, "scan_roots": list(USER_SCAN_ROOTS)})
+
+
+async def api_remove_scan_root(request):
+    """Remove uma raiz de projetos configurada."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    folder = (body.get("path") or "").strip()
+    if not folder:
+        return JSONResponse({"error": "path ausente"}, status_code=400)
+    cfg = _read_cfg()
+    roots = [r for r in (cfg.get("scan_roots") or USER_SCAN_ROOTS)
+             if _folders.key(r) != _folders.key(folder)]
+    cfg["scan_roots"] = roots
+    cfg["scan_roots_prompted"] = True
+    save_config(cfg)
+    return JSONResponse({"ok": True, "scan_roots": list(USER_SCAN_ROOTS)})
+
+
+async def api_scan_roots(request):
+    """GET: raízes configuradas + sugestões detectadas."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    roots = [{"path": r, "exists": os.path.isdir(r)} for r in
+             (_read_cfg().get("scan_roots") or [])]
+    return JSONResponse({
+        "roots": roots,
+        "suggestions": _folders.suggest_roots(),
+        "home": os.path.expanduser("~"),
+    })
+
+
+async def api_scan_roots_dismiss(request):
+    """Marca o assistente 'Onde ficam seus projetos?' como respondido/pulado."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    cfg = _read_cfg()
+    cfg["scan_roots_prompted"] = True
+    save_config(cfg)
+    return JSONResponse({"ok": True})
+
+
+async def api_recents_remove(request):
+    """Tira um projeto da lista de Recentes (não apaga nada em disco)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    path = (body.get("path") or "").strip()
+    if not path:
+        return JSONResponse({"error": "path ausente"}, status_code=400)
+    k = norm(path)
+    S.recents = [p for p in S.recents if norm(p) != k]
+    save_recents(S.recents)
+    return JSONResponse({"ok": True})
+
+
+_NATIVE_PICK_PS = (
+    "Add-Type -AssemblyName System.Windows.Forms;"
+    "Add-Type -AssemblyName System.Drawing;"
+    "$o=New-Object System.Windows.Forms.Form;$o.TopMost=$true;"
+    "$o.ShowInTaskbar=$false;$o.StartPosition='CenterScreen';"
+    "$o.Size=New-Object System.Drawing.Size(0,0);$o.Show();"
+    "$d=New-Object System.Windows.Forms.FolderBrowserDialog;"
+    "$d.Description='Escolha a pasta do projeto';$d.ShowNewFolderButton=$true;"
+    "if($d.ShowDialog($o) -eq 'OK'){[Console]::OutputEncoding=[Text.Encoding]::UTF8;"
+    "Write-Output $d.SelectedPath};$o.Close()"
+)
+
+
+def _native_picker_supported(request):
+    """Seletor nativo só faz sentido no próprio PC (127.0.0.1) e fora de servidor."""
+    return (_is_local_request(request) and not is_server_instance()
+            and sys.platform in ("win32", "darwin"))
+
+
+def _run_native_picker():
+    """Abre o seletor de pastas do sistema num PROCESSO À PARTE (não disputa a
+    thread principal com a bandeja). Retorna caminho, '' (cancelou) ou None (falhou)."""
+    try:
+        if sys.platform == "win32":
+            r = subprocess.run(
+                ["powershell", "-NoProfile", "-NonInteractive", "-STA",
+                 "-WindowStyle", "Hidden", "-Command", _NATIVE_PICK_PS],
+                capture_output=True, timeout=600, creationflags=0x08000000)
+            out = r.stdout.decode("utf-8", "replace").strip()
+            return out if r.returncode == 0 else None
+        script = 'POSIX path of (choose folder with prompt "Escolha a pasta do projeto")'
+        r = subprocess.run(["osascript", "-e", script],
+                           capture_output=True, timeout=600)
+        if r.returncode == 0:
+            return r.stdout.decode("utf-8", "replace").strip().rstrip("/") or "/"
+        # -128 = usuário cancelou
+        return "" if b"-128" in r.stderr else None
+    except Exception:
+        log.exception("seletor nativo de pasta falhou")
+        return None
+
+
+async def api_browse(request):
+    """Navegador de pastas do próprio Órbita: só NOMES de pastas, confinado às
+    pastas permitidas (home + raízes + pastas de projeto)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    path = (request.query_params.get("path") or "").strip()
+    show_hidden = request.query_params.get("show_hidden") in ("1", "true", "yes")
+    roots = _allowed_open_roots()
+    if not path:
+        home = os.path.expanduser("~")
+        path = home if any(_folders.within(home, r) for r in roots) else (roots[0] if roots else "")
+    loop = asyncio.get_running_loop()
+    data, err = await loop.run_in_executor(
+        None, lambda: _folders.browse(path, roots, _protected_paths(), show_hidden))
+    if err == "nao_pasta":
+        return JSONResponse({"error": "pasta nao encontrada"}, status_code=404)
+    if err:
+        return JSONResponse({"error": "acesso negado"}, status_code=403)
+    data["native"] = _native_picker_supported(request)
+    data["is_root"] = data["parent"] is None
+    return JSONResponse(data)
+
+
+async def api_pick_folder(request):
+    """POST: seletor nativo do sistema (só a partir de 127.0.0.1)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    if not _native_picker_supported(request):
+        return JSONResponse({"error": "seletor nativo indisponivel neste acesso"}, status_code=400)
+    loop = asyncio.get_running_loop()
+    chosen = await loop.run_in_executor(None, _run_native_picker)
+    if chosen is None:
+        return JSONResponse({"error": "nao foi possivel abrir o seletor do sistema"}, status_code=500)
+    if not chosen:
+        return JSONResponse({"ok": True, "cancelled": True})
+    if not os.path.isdir(chosen) or _folders.is_never_listed(chosen, _protected_paths()):
+        return JSONResponse({"error": "pasta invalida"}, status_code=400)
+    allowed = any(_folders.within(chosen, r) for r in _allowed_open_roots())
+    return JSONResponse({"ok": True, "path": os.path.abspath(chosen), "allowed": allowed})
 
 
 def _safe_dir_file(root_dir, base):
@@ -9526,6 +9763,12 @@ routes = [
     Route("/api/attachments_clear", api_attachments_clear, methods=["POST"]),
     Route("/api/download_path_zip", api_download_path_zip),
     Route("/api/add_scan_root", api_add_scan_root, methods=["POST"]),
+    Route("/api/remove_scan_root", api_remove_scan_root, methods=["POST"]),
+    Route("/api/scan_roots", api_scan_roots, methods=["GET"]),
+    Route("/api/scan_roots/dismiss", api_scan_roots_dismiss, methods=["POST"]),
+    Route("/api/recents/remove", api_recents_remove, methods=["POST"]),
+    Route("/api/browse", api_browse, methods=["GET"]),
+    Route("/api/pick_folder", api_pick_folder, methods=["POST"]),
     Route("/api/open_vscode", api_open_vscode),
     Route("/api/save_state", api_save_state, methods=["POST"]),
     Route("/api/last_saved", api_last_saved, methods=["GET"]),
