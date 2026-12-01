@@ -4,6 +4,7 @@ import { api, apiFetch } from '../../api'
 import ClaudeLoginPanel from '../chat/ClaudeLoginPanel'
 import CodexLoginPanel from '../chat/CodexLoginPanel'
 import ModelsPanel from '../chat/ModelsPanel'
+import ProjectRootsPanel from '../ProjectRootsPanel'
 import AccountPanel from '../AccountPanel'
 
 // ── Tamanho de fonte das mensagens ────────────────────────────────────────
@@ -278,21 +279,16 @@ export default function SettingsScreen({ active }) {
           </p>
         </div>
 
+        <ProjectRootsPanel />
+
         <div style={{ background: 'var(--card)', padding: '16px', borderRadius: '12px' }}>
-          <h3 style={{ margin: '0 0 10px 0' }}>Projetos</h3>
+          <h3 style={{ margin: '0 0 10px 0' }}>Projetos fixos</h3>
           <label style={{ fontSize: '14px', color: 'var(--muted)' }}>Pastas específicas (uma por linha):</label>
           <textarea
             className="txt"
             style={{ height: '100px', padding: '10px', fontSize: '14px', fontFamily: 'monospace', marginBottom: '10px', resize: 'vertical' }}
             value={cfg.project_folders}
             onChange={e => set('project_folders', e.target.value)}
-          />
-          <label style={{ fontSize: '14px', color: 'var(--muted)' }}>Pastas para buscar (uma por linha):</label>
-          <textarea
-            className="txt"
-            style={{ height: '100px', padding: '10px', fontSize: '14px', fontFamily: 'monospace', resize: 'vertical' }}
-            value={cfg.scan_roots}
-            onChange={e => set('scan_roots', e.target.value)}
           />
         </div>
 

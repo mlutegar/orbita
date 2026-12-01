@@ -3,6 +3,9 @@ import { useApp } from '../../context/AppContext'
 import { useUiActions } from '../../context/UiActionsContext'
 import { api, apiFetch } from '../../api'
 import { isHiddenFolder } from '../../utils/hiddenFolders'
+import FolderBrowserModal from '../FolderBrowserModal'
+import RootsWizard from '../RootsWizard'
+import { BadgeList } from '../ProjectBadges'
 
 /* ── ícones ───────────────────────────────────────────────────────────────── */
 const IcoChevLeft = () => (
@@ -547,12 +550,24 @@ const CSS = `
 .pk-ctx-item + .pk-ctx-item { border-top: 1px solid var(--pk-line) !important; }
 .pk-ctx-item:hover { background: var(--pk-surface); }
 .pk-ctx-item.pk-ctx-accent { color: #A78BFF; }
+
+/* ---- remover recente / estado vazio / abrir pasta ---- */
+.pk-x { flex-shrink: 0; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center;
+  border-radius: 8px; color: var(--pk-muted); font-size: 16px; line-height: 1; }
+.pk-x:hover, .pk-x:focus-visible { background: rgba(248,113,113,.14); color: #f87171; outline: none; }
+.pk-empty-actions { display: flex; flex-direction: column; gap: 8px; max-width: 280px; margin: 16px auto 0; }
+.pk-empty-actions button { height: 42px; border-radius: 12px; border: 1px solid var(--pk-line) !important;
+  background: var(--pk-surface); color: var(--pk-text); font: 600 14px/1 inherit; cursor: pointer; }
+.pk-empty-actions button.pk-cta { background: var(--pk-accent); color: #fff; border-color: transparent !important; }
+.pk-dock-open { flex-shrink: 0; height: 42px; padding: 0 12px; border-radius: 12px; cursor: pointer;
+  border: 1px solid var(--pk-line) !important; background: var(--pk-surface); color: var(--pk-text); font: 600 13px/1 inherit; }
+.pk-hint { font: 400 12px/1.4 inherit; color: var(--pk-muted); padding: 2px 4px 6px; }
 `
 
 /* ══════════════════════════════════════════════════════════════════════════
    ProjectRow — componente externo (não recriado a cada render do pai)
    ══════════════════════════════════════════════════════════════════════════ */
-function ProjectRow({ f, isOpening, tabs, onOpen, onContextMenu }) {
+function ProjectRow({ f, isOpening, tabs, onOpen, onContextMenu, onRemove }) {
   const liveTabs = Object.values(tabs).filter(t => t && t.path === f.path)
   const isLive   = liveTabs.length > 0
   const tabLabel = liveTabs.length === 1 ? '1 aba' : `${liveTabs.length} abas`
@@ -594,11 +609,20 @@ function ProjectRow({ f, isOpening, tabs, onOpen, onContextMenu }) {
           {timeAgo && <><span style={{ color: '#3A3F4E', flexShrink: 0 }}>·</span><span className="pk-meta-time">{timeAgo}</span></>}
         </span>
       </span>
+      <BadgeList badges={f.badges} />
       {isLive && (
         <span className="pk-chip">
           <span className="pk-chip-dot" />
           {tabLabel}
         </span>
+      )}
+      {onRemove && !isOpening && (
+        <span
+          className="pk-x" role="button" tabIndex={0}
+          title="Remover dos recentes" aria-label={'Remover ' + f.name + ' dos recentes'}
+          onClick={e => { e.stopPropagation(); onRemove(f) }}
+          onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); e.stopPropagation(); onRemove(f) } }}
+        >×</span>
       )}
       {isOpening
         ? <span className="pk-spinner" />
@@ -641,6 +665,9 @@ export default function PickerScreen({ active }) {
       return next
     })
   }
+  // Navegador de pastas ('open' | 'root' | null) e assistente de 1a execução
+  const [browser, setBrowser] = useState(null)
+  const [rootsSetup, setRootsSetup] = useState(null)   // { needed, suggestions }
   // 4 — menu de contexto
   const [ctxMenu, setCtxMenu] = useState(null)  // { folder, x, y }
 
@@ -729,6 +756,7 @@ export default function PickerScreen({ active }) {
       dispatch({ type: 'SET_FOLDERS', folders: d.folders })
       dispatch({ type: 'SET_QUICK_PROMPTS', quickPrompts: d.quick || [] })
       if (d.default_parent) setDefaultParent(d.default_parent)
+      setRootsSetup(d.roots_setup && d.roots_setup.needed ? d.roots_setup : null)
     } catch (e) {
       if (e.name !== 'AbortError') console.warn('loadProjects error', e)
     } finally {
@@ -824,6 +852,27 @@ export default function PickerScreen({ active }) {
     setNameModal(null)
   }
 
+  async function removeRecent(f) {
+    dispatch({ type: 'SET_FOLDERS', folders: (folders || []).filter(x => x.path !== f.path) })
+    try { await api('/api/recents/remove', { path: f.path }) } catch {}
+    loadProjects()
+  }
+
+  // Do navegador de pastas: adicionar como pasta de projetos (e opcionalmente abrir)
+  async function addRootFromBrowser(path, opts) {
+    try {
+      const r = await api('/api/add_scan_root', { path })
+      if (!r.ok) {
+        const d = await r.json().catch(() => ({}))
+        dispatch({ type: 'SET_FLASH', flash: { text: d.error || 'Não foi possível adicionar a pasta.', kind: 'err', duration: 4000 } })
+        return
+      }
+      dispatch({ type: 'SET_FLASH', flash: { text: 'Pasta de projetos adicionada ✓', kind: 'ok' } })
+      await loadProjects()
+      if (opts && opts.thenOpen) openPath(path)
+    } catch {}
+  }
+
   function openCustom() {
     const p = customPath.trim()
     if (p) { setCustomPath(''); openPath(p) }
@@ -910,8 +959,10 @@ export default function PickerScreen({ active }) {
     return list  // 'recent' = ordem da API
   }
 
-  const pinned  = sortedList(filtered.filter(f => f.recent))
-  const recents = sortedList(filtered.filter(f => !f.recent))
+  const recents = sortedList(filtered.filter(f => f.recent))
+  const scanned = sortedList(filtered.filter(f => !f.recent))
+  const noHistory = !folders.some(f => f.recent)
+  const noFolders = folders.length === 0
 
   // custo do dia
   const todayKey  = new Date().toISOString().slice(0, 10)
@@ -1003,17 +1054,28 @@ export default function PickerScreen({ active }) {
 
       {/* ── Lista ── */}
       <div className="pk-list">
-        {filtered.length === 0 && (
+        {noFolders && (
           <div className="pk-empty">
-            <b>Nenhum projeto encontrado.</b>
-            Cole o caminho da pasta abaixo para abrir.
+            <b>Nenhum projeto aberto ainda</b>
+            Escolha a pasta onde ficam seus projetos ou abra uma pasta direto.
+            <div className="pk-empty-actions">
+              <button className="pk-cta" onClick={() => setBrowser('root')}>Escolher pasta de projetos</button>
+              <button onClick={() => setBrowser('open')}>Abrir pasta</button>
+            </div>
           </div>
         )}
 
-        {pinned.length > 0 && (
+        {!noFolders && filtered.length === 0 && (
+          <div className="pk-empty">
+            <b>Nenhum projeto encontrado.</b>
+            Cole o caminho da pasta abaixo ou use “Abrir pasta”.
+          </div>
+        )}
+
+        {recents.length > 0 && (
           <>
-            <div className="pk-section">Fixados</div>
-            {pinned.map(f => (
+            <div className="pk-section">Recentes</div>
+            {recents.map(f => (
               <ProjectRow
                 key={f.path}
                 f={f}
@@ -1021,15 +1083,20 @@ export default function PickerScreen({ active }) {
                 isOpening={openingPath === f.path}
                 onOpen={openPath}
                 onContextMenu={handleContextMenu}
+                onRemove={removeRecent}
               />
             ))}
           </>
         )}
 
-        {recents.length > 0 && (
+        {!noFolders && noHistory && !q && (
+          <div className="pk-hint">Nenhum projeto aberto ainda — os que você abrir aparecem em “Recentes”.</div>
+        )}
+
+        {scanned.length > 0 && (
           <>
-            <div className="pk-section">Recentes</div>
-            {recents.map(f => (
+            <div className="pk-section">Nas suas pastas de projetos</div>
+            {scanned.map(f => (
               <ProjectRow
                 key={f.path}
                 f={f}
@@ -1045,6 +1112,9 @@ export default function PickerScreen({ active }) {
 
       {/* ── Dock ── */}
       <div className="pk-dock">
+        <button className="pk-dock-open" onClick={() => setBrowser('open')} title="Navegar pelas pastas do computador">
+          📂 Abrir pasta
+        </button>
         <input
           className="pk-dock-input"
           type="text"
@@ -1056,6 +1126,22 @@ export default function PickerScreen({ active }) {
         />
         <button className="pk-dock-btn" onClick={openCustom}>Abrir</button>
       </div>
+
+      {browser && (
+        <FolderBrowserModal
+          mode={browser}
+          onClose={() => setBrowser(null)}
+          onOpen={p => openPath(p)}
+          onAddRoot={addRootFromBrowser}
+        />
+      )}
+
+      {rootsSetup && active && !browser && (
+        <RootsWizard
+          suggestions={rootsSetup.suggestions || []}
+          onDone={() => { setRootsSetup(null); loadProjects() }}
+        />
+      )}
 
       {/* Menu único (☰) agora vive em GlobalMenu.jsx — o botão "⋯" o abre via SET_MENU. */}
 

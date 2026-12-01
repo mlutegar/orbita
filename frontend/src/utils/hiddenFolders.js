@@ -7,7 +7,8 @@ const SYSTEM_NAMES = new Set([
 
 /** True se a pasta deve ficar oculta por padrão: começa com "." ou é de sistema. */
 export function isHiddenFolder(folder) {
-  if (!folder || folder.recent) return false   // fixadas/recentes: o usuário já abriu
+  if (!folder || folder.recent) return false   // recentes: o usuário já abriu
+  if (typeof folder.hidden === 'boolean') return folder.hidden   // decidido no servidor
   const raw = String(folder.name || folder.path || '').replace(/[\\/]+$/, '')
   const name = raw.split(/[\\/]/).pop() || ''
   return name.startsWith('.') || SYSTEM_NAMES.has(name.toLowerCase())
