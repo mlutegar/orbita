@@ -9,7 +9,7 @@ PORT=8799
 MNT="$(mktemp -d)"
 PID=""
 cleanup() {
-  [ -n "$PID" ] && kill "$PID" 2>/dev/null
+  if [ -n "$PID" ]; then kill "$PID" 2>/dev/null; wait "$PID" 2>/dev/null; fi
   hdiutil detach "$MNT" -quiet -force 2>/dev/null
 }
 trap cleanup EXIT
