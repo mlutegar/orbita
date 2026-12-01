@@ -51,18 +51,19 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { arch: arm64,  runner: macos-14 }
+          - { arch: arm64,  runner: macos-15 }
           - { arch: x86_64, runner: macos-15-intel }
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
       - uses: actions/setup-node@v4
         with: { node-version: "22", cache: npm, cache-dependency-path: frontend/package-lock.json }
-      - run: brew install create-dmg
+      # Python do Homebrew (nao o do setup-python): o _ssl dele usa o MESMO openssl@3 que o
+      # cryptography exige. Com o Python do python.org o PyInstaller empacota um libssl mais
+      # antigo e o app morre com "Symbol not found: _SSL_get0_group_name".
+      - run: brew install python@3.12 create-dmg
       - name: Build
-        run: bash build/build_mac.sh
+        run: PYTHON="$(brew --prefix python@3.12)/bin/python3.12" bash build/build_mac.sh
       - name: Confere a arquitetura do binario
         run: file dist/Orbita.app/Contents/MacOS/Orbita
       - name: Selftest do .dmg (monta, roda o app, varre segredos, desmonta)

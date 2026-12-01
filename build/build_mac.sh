@@ -9,11 +9,12 @@ cd "$(dirname "$0")/.."
 
 ARCH="$(uname -m)"            # arm64 | x86_64
 case "$ARCH" in x86_64) LABEL=intel ;; *) LABEL="$ARCH" ;; esac   # nome do .dmg: arm64 | intel
-VERSION="$(python3 build/version.py)"   # ORBITA_VERSION (tag no CI) > VERSION
+BASEPY="${PYTHON:-python3}"            # CI: Python do Homebrew (ver release.yml)
+VERSION="$("$BASEPY" build/version.py)"   # ORBITA_VERSION (tag no CI) > VERSION
 
 echo "==> 1/5  venv limpo (build/.venv) - $ARCH"
 rm -rf build/.venv
-python3 -m venv build/.venv
+"$BASEPY" -m venv build/.venv
 PY=build/.venv/bin/python
 "$PY" -m pip install --disable-pip-version-check -q --upgrade pip
 "$PY" -m pip install --disable-pip-version-check -q -r requirements.txt -r requirements-build.txt
