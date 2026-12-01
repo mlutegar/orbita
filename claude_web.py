@@ -8055,6 +8055,93 @@ async def api_app_show(request):
     return JSONResponse({"ok": True, "app": True, "mode": ctl.mode})
 
 
+# ── Atualizacao automatica (cw/updater.py) ───────────────────────────────────
+def _upd():
+    from cw import updater
+    u = updater.get_updater()
+    if u is None:
+        u = updater.init_updater(DATA_DIR, _FROZEN, is_server_instance())
+    return u
+
+
+def _update_status_payload(u):
+    st = u.status()
+    st["busy_tabs"] = sum(1 for v in S.busy.values() if v)
+    return st
+
+
+def _quit_for_update():
+    """Encerra o Orbita para o script auxiliar instalar. Sair normal da bandeja/janela;
+    o timer garante o fim mesmo se o loop da bandeja nao acordar."""
+    from cw import appwindow
+    ctl = appwindow.get_controller()
+    try:
+        if ctl is not None:
+            ctl.quit()
+    finally:
+        t = threading.Timer(4.0, lambda: os._exit(0))
+        t.daemon = True
+        t.start()
+
+
+async def api_update_status(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    st = _update_status_payload(_upd())
+    st["local"] = _is_local_request(request)   # instalar so neste PC (nao pelo celular)
+    return JSONResponse(st)
+
+
+async def api_update_check(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    if not _is_local_request(request):
+        return JSONResponse({"error": "so neste computador"}, status_code=403)
+    u = _upd()
+    await asyncio.get_running_loop().run_in_executor(None, lambda: u.check(manual=True))
+    return JSONResponse(_update_status_payload(u))
+
+
+async def api_update_settings(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    if not _is_local_request(request):
+        return JSONResponse({"error": "so neste computador"}, status_code=403)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    u = _upd()
+    u.set_settings(auto=body.get("auto"), channel=body.get("channel"))
+    if body.get("dismiss"):
+        u.dismiss()
+    return JSONResponse(_update_status_payload(u))
+
+
+async def api_update_install(request):
+    """POST /api/update/install {force}: baixa, confere e instala. Com abas do Claude
+    trabalhando responde 409 {busy: N} ate o usuario confirmar (force=true)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    if not _is_local_request(request):
+        return JSONResponse({"error": "so neste computador"}, status_code=403)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    from cw import updater
+    u = _upd()
+    busy = sum(1 for v in S.busy.values() if v)
+    if busy and not body.get("force"):
+        return JSONResponse({"error": "abas ocupadas", "busy": busy}, status_code=409)
+    try:
+        u.install(_quit_for_update)
+    except updater.UpdateError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return JSONResponse(_update_status_payload(u))
+
+
+
 # ── Swagger / OpenAPI ─────────────────────────────────────────────────────────
 async def api_openapi_spec(request):
     """Serve o spec OpenAPI 3.0 em JSON."""
@@ -9789,6 +9876,10 @@ routes = [
     Route("/api/last_saved", api_last_saved, methods=["GET"]),
     Route("/api/ping", api_ping, methods=["GET"]),
     Route("/api/app/show", api_app_show, methods=["POST"]),
+    Route("/api/update/status", api_update_status),
+    Route("/api/update/check", api_update_check, methods=["POST"]),
+    Route("/api/update/settings", api_update_settings, methods=["POST"]),
+    Route("/api/update/install", api_update_install, methods=["POST"]),
     Route("/api/search_transcripts", api_search_transcripts, methods=["GET"]),
     Route("/api/sessions", api_sessions, methods=["GET"]),
     Route("/api/sessions/preview", api_sessions_preview, methods=["GET"]),
@@ -10259,6 +10350,10 @@ def main():
             app, host="0.0.0.0", port=_port, log_level="warning"))
         th = threading.Thread(target=server.run, name="orbita-server", daemon=True)
         th.start()
+        try:
+            _upd().start_auto_check()
+        except Exception:
+            log.exception("updater: auto-check nao iniciou")
 
         def _stop():
             server.should_exit = True

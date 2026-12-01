@@ -43,6 +43,24 @@ def _copy_to_clipboard(text: str) -> bool:
         return False
 
 
+def _updater():
+    try:
+        from cw import updater
+        return updater.get_updater()
+    except Exception:
+        return None
+
+
+def _check_updates_async() -> None:
+    """Item "Buscar atualizacoes": consulta em thread; o resultado vira notificacao
+    (o proprio Updater avisa pelo notifier da bandeja)."""
+    import threading
+    u = _updater()
+    if u is not None:
+        threading.Thread(target=lambda: u.check(manual=True), name="orbita-tray-check",
+                         daemon=True).start()
+
+
 def _build_pystray_icon(url: str, here: str, on_quit, on_open=None,
                         on_open_browser=None):
     import pystray
@@ -60,15 +78,34 @@ def _build_pystray_icon(url: str, here: str, on_quit, on_open=None,
         finally:
             icon.stop()
 
+    def _supported():
+        u = _updater()
+        return bool(u and u.supported)
+
+    def _new_label(_item):
+        u = _updater()
+        av = u.available if u else None
+        return f"Nova versão {av['version']} — abrir para atualizar" if av else ""
+
     menu = pystray.Menu(
         pystray.MenuItem("Abrir Órbita", lambda i, it: on_open(), default=True),
         pystray.MenuItem("Abrir no navegador", lambda i, it: on_open_browser()),
         pystray.MenuItem("Copiar endereço", lambda i, it: _copy_to_clipboard(url)),
         pystray.Menu.SEPARATOR,
+        pystray.MenuItem(_new_label, lambda i, it: on_open(),
+                         visible=lambda it: bool(_updater() and _updater().available)),
+        pystray.MenuItem("Buscar atualizações", lambda i, it: _check_updates_async(),
+                         visible=lambda it: _supported()),
         pystray.MenuItem(f"Versão {__version__}", None, enabled=False),
+        pystray.MenuItem("Atualize pelo git", None, enabled=False,
+                         visible=lambda it: not _supported()),
         pystray.MenuItem("Sair", _quit),
     )
-    return pystray.Icon("orbita", image, f"Órbita {__version__}", menu)
+    icon = pystray.Icon("orbita", image, f"Órbita {__version__}", menu)
+    u = _updater()
+    if u is not None:
+        u.notifier = lambda title, text: icon.notify(text, title)
+    return icon
 
 
 def _run_pystray(url: str, here: str, on_quit, on_open=None,
@@ -100,8 +137,17 @@ def _run_rumps(url: str, here: str, on_quit, on_open=None,
         def __init__(self):
             super().__init__("Órbita", icon=_icon_path(here) or None,
                              quit_button=None)
-            self.menu = ["Abrir Órbita", "Abrir no navegador", "Copiar endereço",
-                         None, "Sair"]
+            u = _updater()
+            items = ["Abrir Órbita", "Abrir no navegador", "Copiar endereço", None]
+            if u is not None and u.supported:
+                items.append("Buscar atualizações")
+            items += [rumps.MenuItem(f"Versão {__version__}")]
+            if u is None or not u.supported:
+                items.append(rumps.MenuItem("Atualize pelo git"))
+            items.append("Sair")
+            self.menu = items
+            if u is not None:
+                u.notifier = lambda title, text: rumps.notification(title, None, text)
 
         @rumps.clicked("Abrir Órbita")
         def _open(self, _):
@@ -110,6 +156,10 @@ def _run_rumps(url: str, here: str, on_quit, on_open=None,
         @rumps.clicked("Abrir no navegador")
         def _open_browser(self, _):
             on_open_browser()
+
+        @rumps.clicked("Buscar atualizações")
+        def _check_updates(self, _):
+            _check_updates_async()
 
         @rumps.clicked("Copiar endereço")
         def _copy(self, _):
