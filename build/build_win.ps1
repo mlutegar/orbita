@@ -23,7 +23,8 @@ $py = "$venv\Scripts\python.exe"
 # setuptools/wheel primeiro + --no-build-isolation: algumas dependencias (proxy_tools,
 # do pywebview) so tem sdist e precisam compilar; assim nao dependem de um 2o download.
 & $py -m pip install --disable-pip-version-check -q setuptools wheel
-& $py -m pip install --disable-pip-version-check -q --no-build-isolation -r requirements.txt -r requirements-build.txt
+# Dependencias TRAVADAS (requirements.lock, com hashes): o pacote nao muda por deriva de versoes.
+& $py -m pip install --disable-pip-version-check -q --no-build-isolation --require-hashes -r requirements.lock
 if ($LASTEXITCODE -ne 0) { throw "falha ao instalar dependencias no venv" }
 & $py -c "import webview, pystray; print('pywebview', webview.__version__ if hasattr(webview,'__version__') else 'ok')"
 if ($LASTEXITCODE -ne 0) { throw "pywebview/pystray nao importam no venv" }

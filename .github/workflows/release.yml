@@ -7,6 +7,8 @@ name: release
 # preenchido, a versao passa a ser essa tag e os instaladores sao anexados ao Release.
 # O app instalado abre numa janela propria (pywebview: WebView2 no Windows, WKWebView
 # no Mac); os runners nao abrem janela (o selftest do Mac usa --no-tray).
+# Dependencias Python: build_win.ps1 e build_mac.sh instalam de requirements.lock (versoes
+# e hashes travados, --require-hashes). Para atualizar, regenere o lock (ver requirements-lock.in).
 # Versao do app/instalador/bandeja = a tag (build/version.py le ORBITA_VERSION).
 # Repo privado: o Release usa o GITHUB_TOKEN do proprio workflow (sem PAT).
 on:

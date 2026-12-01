@@ -1,0 +1,11 @@
+# Entrada do requirements.lock (dependencias TRAVADAS com hash dos instaladores).
+# Regenerar (e revisar o diff) ao mudar requirements*.txt ou para atualizar versoes:
+#   python -m pip install uv
+#   uv pip compile requirements-lock.in --universal --python-version 3.12 --generate-hashes -o requirements.lock
+# O build (build_win.ps1, build_mac.sh, release.yml) instala SO a partir do .lock,
+# com --require-hashes: o pacote do instalador nao muda por deriva de versoes.
+-r requirements.txt
+-r requirements-build.txt
+# setuptools/wheel: o pip precisa deles para compilar dependencias so-sdist (proxy_tools)
+setuptools
+wheel
