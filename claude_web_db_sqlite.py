@@ -265,6 +265,11 @@ def list_users() -> list:
     return out
 
 
+def set_user_admin(user_id, is_admin) -> bool:
+    return _q("UPDATE users SET is_admin=? WHERE id=?", (1 if is_admin else 0, user_id),
+              rowcount=True) == 1
+
+
 def delete_user(user_id) -> bool:
     return _q("DELETE FROM users WHERE id=?", (user_id,), rowcount=True) == 1
 

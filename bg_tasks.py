@@ -31,6 +31,14 @@ def summarize_command(cmd, limit=70):
     return s if len(s) <= limit else s[: limit - 1] + "…"
 
 
+def command_label(cmd, limit=70):
+    """Rótulo de uma linha para um comando: 1ª linha, cortada antes de um heredoc (`cat <<EOF`)."""
+    lines = [l.strip() for l in (cmd or "").splitlines() if l.strip()]
+    first = lines[0] if lines else ""
+    first = re.split(r"\s*<<-?\s*['\"]?\w", first, maxsplit=1)[0] or first
+    return summarize_command(first, limit)
+
+
 def parse_output_path(text):
     m = _OUT_RE.search(text or "")
     return m.group(1).strip() if m else None
@@ -112,7 +120,7 @@ class BgTasks:
             cmd = self._cmds.pop((key, tu), "") if tu else ""
             t = {
                 "id": tid, "tool_use_id": tu, "kind": data.get("task_type") or "task",
-                "description": data.get("description") or summarize_command(cmd) or tid,
+                "description": data.get("description") or command_label(cmd) or tid,
                 "command": summarize_command(cmd, 160), "status": "running",
                 "started": self._clock(), "ended": None, "exit_code": None,
                 "output_file": self._outs.get((key, tu)), "tokens": None,

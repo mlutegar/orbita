@@ -44,7 +44,7 @@ export function mergeDone(prev, next) {
 
 /** Texto curto "há quanto tempo roda" -> "pytest -q · 2min 5s". `nowMs` em milissegundos. */
 export function taskLine(t, nowMs) {
-  const label = t.command || t.description || t.id
+  const label = shortCommand(t, 60)
   return `${label} · ${formatElapsed((nowMs - (t.started || 0) * 1000) / 1000)}`
 }
 
@@ -58,14 +58,63 @@ export function bgTooltip(tasks, nowMs) {
 
 /** Conteúdo da notificação de fim de tarefa (nome da aba, comando resumido, resultado). */
 export function finishNotice(tabName, t) {
-  const cmd = t.command || t.description || ''
-  const short = cmd.length > 80 ? cmd.slice(0, 79) + '…' : cmd
+  const short = shortCommand(t, 80)
   const code = t.exit_code != null ? ` (código ${t.exit_code})` : ''
   const result = taskOk(t) ? 'concluída' : (BG_STATUS[t.status] || t.status).toLowerCase()
   return {
     title: `${taskOk(t) ? '✅' : t.status === 'stopped' ? '⏹️' : '❌'} ${tabName || 'Aba'}`,
     body: `${short} — ${result}${code}`,
   }
+}
+
+// ── P40: resumo de comando (nunca heredoc / várias linhas) e pilha de avisos ──
+
+const HEREDOC = /<<-?\s*['"]?\w/
+const isMultiline = s => /[\r\n]/.test(s || '') || HEREDOC.test(s || '')
+
+/** Primeira linha do texto, cortada antes de um heredoc (`cat <<EOF` -> `cat`). */
+export function firstLine(s) {
+  let out = String(s || '').split(/\r?\n/).map(x => x.trim()).find(Boolean) || ''
+  const m = HEREDOC.exec(out)
+  if (m) out = out.slice(0, m.index).trim()
+  return out.replace(/\s+/g, ' ')
+}
+
+export function truncate(s, max) {
+  return s.length > max ? s.slice(0, Math.max(1, max - 1)).trimEnd() + '…' : s
+}
+
+/** Comando resumido em até `max` caracteres: descrição da tarefa se o comando for heredoc/multilinha. */
+export function shortCommand(t, max = 40) {
+  const cmd = t?.command || ''
+  const desc = t?.description || ''
+  const useDesc = isMultiline(cmd) && desc && !isMultiline(desc)
+  const label = useDesc ? desc : (firstLine(cmd) || firstLine(desc) || t?.id || 'tarefa')
+  return truncate(label.replace(/\s+/g, ' ').trim(), max)
+}
+
+/** Texto de uma linha do aviso: "✓ Concluída · cmd · código 0". */
+export function toastText(t, max = 40) {
+  const mark = taskOk(t) ? '✓ Concluída' : t.status === 'stopped' ? '■ Parada' : '✗ Falhou'
+  const code = t.exit_code != null ? ` · código ${t.exit_code}` : ''
+  return `${mark} · ${shortCommand(t, max)}${code}`
+}
+
+export const MAX_TOASTS = 3
+
+/** Pilha: até 3 avisos visíveis (os mais antigos); o resto vira "+N". */
+export function splitToasts(list, max = MAX_TOASTS) {
+  return { visible: list.slice(0, max), extra: Math.max(0, list.length - max) }
+}
+
+/** Contador do cabeçalho do painel: "2 rodando · 3 concluídas". */
+export function bgCounts(tasks) {
+  const running = (tasks || []).filter(t => t.status === 'running').length
+  const done = (tasks || []).length - running
+  const parts = []
+  if (running) parts.push(`${running} rodando`)
+  if (done) parts.push(done === 1 ? '1 concluída' : `${done} concluídas`)
+  return parts.join(' · ')
 }
 
 /** Preferência "fechar a original ao duplicar": lê/grava 1 valor por aparelho (localStorage). */

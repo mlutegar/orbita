@@ -12,6 +12,7 @@ import HomeScreen from './components/screens/HomeScreen'
 import PickerScreen from './components/screens/PickerScreen'
 import TabNameHost from './components/TabNameHost'
 import BgTasksHost from './components/BgTasksHost'
+import UsersScreen from './components/screens/UsersScreen'
 import SettingsScreen from './components/screens/SettingsScreen'
 import ChatScreen from './components/screens/ChatScreen'
 import TerminalScreen from './components/screens/TerminalScreen'
@@ -107,10 +108,7 @@ function AppInner() {
       if (location.hash !== '#updates') return
       history.replaceState(null, '', location.pathname + location.search)
       dispatch({ type: 'SET_SCREEN', screen: 'settings' })
-      setTimeout(() => {
-        const el = document.getElementById('settings-updates')
-        if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
-      }, 250)
+      window.dispatchEvent(new CustomEvent('orbita-settings-section', { detail: 'atualizacoes' }))
     }
     openUpdates()
     window.addEventListener('hashchange', openUpdates)
@@ -197,6 +195,7 @@ function AppInner() {
         <HomeScreen active={state.screen === 'home'} />
         <PickerScreen active={state.screen === 'picker'} />
         <SettingsScreen active={state.screen === 'settings'} />
+        <UsersScreen active={state.screen === 'users'} />
         <ChatScreen active={state.screen === 'chat'} />
         <TerminalScreen active={state.screen === 'terminal'} />
         <Suspense fallback={null}>

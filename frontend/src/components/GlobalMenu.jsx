@@ -204,6 +204,14 @@ export default function GlobalMenu() {
           ⏻ Encerrar aplicação
         </button>
 
+        {/* ── Administração (só admin) ────────────────────────── */}
+        {dbEnabled && user?.is_admin && (
+          <>
+            <div className="menu-section-title">Administração</div>
+            <button {...nav('users')} data-testid="menu-admin-users" onClick={() => go('users')}>👥 Administração › Usuários</button>
+          </>
+        )}
+
         {/* ── Conta ───────────────────────────────────────────── */}
         {dbEnabled && user && (
           <>

@@ -81,3 +81,20 @@ test('duplicar: aba ocupada ou com tarefa em segundo plano pede confirmação', 
   assert.equal(both.length, 2)
   assert.match(both[1], /2 tarefas/)
 })
+
+import { shortCommand, toastText, splitToasts, bgCounts } from './bgTasks.js'
+
+test('P40: shortCommand nunca devolve heredoc/várias linhas', () => {
+  const heredoc = { command: "cat > /tmp/x.py <<'EOF' import os print(1) EOF", description: 'Check public DNS for the new subdomain' }
+  assert.equal(shortCommand(heredoc, 40), 'Check public DNS for the new subdomain')
+  assert.equal(shortCommand({ command: 'cat > /tmp/x.py <<EOF\nline2\nEOF' }, 40), 'cat > /tmp/x.py')
+  assert.equal(shortCommand({ command: 'a\nb\nc' }, 40), 'a')
+  assert.ok(shortCommand({ command: 'x'.repeat(100) }, 40).length <= 40)
+  assert.equal(shortCommand({ command: 'pytest -q' }, 40), 'pytest -q')
+})
+test('P40: toastText e pilha', () => {
+  assert.equal(toastText({ command: 'pytest -q', status: 'completed', exit_code: 0 }), '✓ Concluída · pytest -q · código 0')
+  assert.ok(toastText({ command: 'make', status: 'failed', exit_code: 2 }).startsWith('✗ Falhou'))
+  assert.deepEqual(splitToasts([1, 2, 3, 4, 5]), { visible: [1, 2, 3], extra: 2 })
+  assert.equal(bgCounts([{ status: 'running' }, { status: 'running' }, { status: 'completed' }]), '2 rodando · 1 concluída')
+})

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { api, apiFetch } from '../api'
 import { useAuthContext } from '../context/AuthContext'
 import { useUiActions } from '../context/UiActionsContext'
+import { Card } from './settings/ui'
 
 function fmt(iso) {
   if (!iso) return '—'
@@ -52,27 +53,28 @@ export default function DevicesPanel() {
   }
 
   return (
-    <div style={{ background: 'var(--card)', padding: '16px', borderRadius: '12px' }}>
-      <h3 style={{ margin: '0 0 6px 0' }}>Dispositivos</h3>
-      <p style={{ fontSize: 12, color: 'var(--muted)', margin: '0 0 10px' }}>
-        Celulares conectados por QR Code (“Abrir no celular”). Cada um fica conectado por 30 dias.
-      </p>
-      {devs && devs.length === 0 && <div style={{ fontSize: 13, color: 'var(--muted)' }}>Nenhum dispositivo pareado.</div>}
-      {(devs || []).map(d => (
-        <div key={d.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', borderTop: '1px solid var(--border, var(--z700))' }}>
-          <div style={{ flex: 1, fontSize: 13 }}>
-            <div><b>{d.name}</b>{d.current ? ' (este aparelho)' : ''}</div>
-            <div style={{ fontSize: 11, color: 'var(--muted)' }}>Pareado em {fmt(d.paired_at)} · último acesso {fmt(d.last_seen_at)}</div>
+    <>
+      <Card title="Celulares pareados" desc="Conectados por QR Code (“Abrir no celular”). Cada um fica conectado por 30 dias.">
+        {devs && devs.length === 0 && <div className="st-row-desc" data-testid="devices-empty">Nenhum dispositivo pareado.</div>}
+        {(devs || []).map(d => (
+          <div key={d.id} className="st-list-item" data-testid="device-row">
+            <div style={{ flex: 1, minWidth: 0 }}>
+              <div style={{ fontSize: 14, display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                <b className="st-ellipsis">{d.name}</b>
+                {d.current && <span className="st-badge st-badge--ok" data-testid="device-current">este aparelho</span>}
+              </div>
+              <div className="st-row-desc">Último acesso {fmt(d.last_seen_at)} · pareado em {fmt(d.paired_at)}</div>
+            </div>
+            <button className="st-btn st-btn--sm st-btn--danger" onClick={() => revoke(d)}>Desconectar</button>
           </div>
-          <button className="confirm-btn" style={{ padding: '4px 10px', fontSize: 12 }} onClick={() => revoke(d)}>Desconectar</button>
-        </div>
-      ))}
+        ))}
+        {msg && <div className="st-msg err">{msg}</div>}
+      </Card>
       {devs && devs.length > 0 && (
-        <div style={{ marginTop: 10 }}>
-          <button className="confirm-btn" onClick={revokeAll}>Desconectar todos</button>
-        </div>
+        <Card danger title="Desconectar todos" desc="Todos os celulares pareados precisarão ser pareados de novo com um QR Code.">
+          <button className="st-btn st-btn--danger" onClick={revokeAll}>Desconectar todos</button>
+        </Card>
       )}
-      {msg && <div style={{ fontSize: 12, color: 'var(--t-red)', marginTop: 8 }}>{msg}</div>}
-    </div>
+    </>
   )
 }

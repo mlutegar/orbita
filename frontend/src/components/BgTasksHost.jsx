@@ -1,7 +1,9 @@
 import { useEffect, useRef } from 'react'
 import { useApp } from '../context/AppContext'
 import { apiFetch } from '../api'
-import { finishedSince, finishNotice, runningTasks, taskOk } from '../utils/bgTasks'
+import { finishedSince, finishNotice, runningTasks, taskOk, toastText, shortCommand } from '../utils/bgTasks'
+import { bgToasts } from '../utils/bgToastStore'
+import BgToastStack from './BgToastStack'
 
 /**
  * P39 — host global das tarefas em segundo plano (vale para TODAS as abas, não só a ativa):
@@ -80,16 +82,13 @@ export default function BgTasksHost() {
 
   function announce(key, tb, t) {
     const { title, body } = finishNotice(tb.name, t)
-    const isOpen = stateRef.current.activeKey === key && document.visibilityState === 'visible'
     const canNotify = 'Notification' in window && Notification.permission === 'granted'
     if (document.visibilityState !== 'visible' && canNotify) { systemNotify(key, t, title, body); return }
-    dispatch({ type: 'SET_FLASH', flash: {
-      text: `${title}: ${body}`, kind: taskOk(t) ? 'ok' : 'warn', duration: isOpen ? 6000 : 9000,
-      action: isOpen ? undefined : { label: 'Abrir', fn: () => openTab(key) },
-    } })
+    // P40: aviso pequeno de uma linha no topo (nunca o comando inteiro/heredoc)
+    bgToasts.push({ key, ok: taskOk(t), text: toastText(t, 40), title: `${tb.name || 'Aba'} — ${shortCommand(t, 120)}` })
   }
 
-  return null
+  return <BgToastStack onOpen={t => openTab(t.key)} />
 }
 
 async function systemNotify(key, t, title, body) {

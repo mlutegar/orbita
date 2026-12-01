@@ -360,6 +360,15 @@ async def list_users() -> list:
         return [dict(r) for r in rows]
 
 
+async def set_user_admin(user_id: int, is_admin: bool) -> bool:
+    """Liga/desliga o papel de administrador de um usuário."""
+    if not db_enabled():
+        return False
+    async with _pool.acquire() as conn:
+        result = await conn.execute("UPDATE users SET is_admin=$2 WHERE id=$1", user_id, bool(is_admin))
+        return result.endswith("1")
+
+
 async def delete_user(user_id: int) -> bool:
     """Remove um usuário (e suas sessões via ON DELETE CASCADE)."""
     if not db_enabled():
@@ -689,6 +698,10 @@ async def _sq_list_users():
     return await asyncio.to_thread(_sq.list_users)
 
 
+async def _sq_set_user_admin(user_id, is_admin):
+    return await asyncio.to_thread(_sq.set_user_admin, user_id, is_admin)
+
+
 async def _sq_delete_user(user_id):
     return await asyncio.to_thread(_sq.delete_user, user_id)
 
@@ -800,7 +813,7 @@ def _dispatch(name: str):
 
 for _n in ("create_user", "get_user_by_id", "verify_password", "count_users",
            "update_user_password", "touch_last_login", "list_users",
-           "delete_user", "get_user_by_email", "reset_user_password",
+           "delete_user", "set_user_admin", "get_user_by_email", "reset_user_password",
            "logout_all_user_sessions_by_email", "create_user_session",
            "get_session_user", "delete_user_session", "delete_all_user_sessions",
            "cleanup_expired_sessions", "save_message",

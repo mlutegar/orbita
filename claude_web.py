@@ -4674,6 +4674,28 @@ async def api_users_delete(request):
     return JSONResponse({"ok": True})
 
 
+async def api_users_set_admin(request):
+    """POST /api/users/set-admin {id, is_admin} — torna admin / remove o papel (apenas admin)."""
+    admin = _require_admin(request)
+    if not admin:
+        return JSONResponse({"error": "acesso restrito a administradores"}, status_code=403)
+    try:
+        body = await request.json()
+        uid = int(body.get("id"))
+    except Exception:
+        return JSONResponse({"error": "id inválido"}, status_code=400)
+    make = bool(body.get("is_admin", True))
+    if not make:
+        if uid == admin.get("id"):
+            return JSONResponse({"error": "você não pode remover o próprio papel de administrador"}, status_code=400)
+        admins = [u for u in await _db.list_users() if u.get("is_admin")]
+        if len(admins) <= 1:
+            return JSONResponse({"error": "precisa existir pelo menos um administrador"}, status_code=400)
+    if not await _db.set_user_admin(uid, make):
+        return JSONResponse({"error": "usuário não encontrado"}, status_code=404)
+    return JSONResponse({"ok": True})
+
+
 # ── PWA: manifest, service worker e ícones (servidos SEM token) ────────────
 _PWA_FILES = {
     "manifest.webmanifest": "application/manifest+json",
@@ -10847,6 +10869,7 @@ routes = [
     Route("/api/users",         api_users_list,    methods=["GET"]),
     Route("/api/users",         api_users_create,  methods=["POST"]),
     Route("/api/users/delete",  api_users_delete,  methods=["POST"]),
+    Route("/api/users/set-admin", api_users_set_admin, methods=["POST"]),
     Route("/api/projects", api_projects),
     Route("/api/mobile-link", api_mobile_link),
     Route("/api/open", api_open, methods=["POST"]),

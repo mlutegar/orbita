@@ -8,26 +8,9 @@ import useSwipeClose from '../../hooks/useSwipeClose'
 import { haptic } from '../../utils/haptics'
 import useIsMobile from '../../hooks/useIsMobile'
 
-// planOn agora é por aba — lido de tab.planOn em cada card.
+import { FILTERS, STATE_LABEL, lastReply, tabState, selectTabs, projectLabel } from '../../utils/overview'
 
-function getStatus(tab) {
-  if (tab.permId) return { label: 'Aguardando confirmação', color: 'amber', icon: '⚠️' }
-  if (tab.busy)   return { label: 'Em progresso',           color: 'blue',  icon: '⏳' }
-  return                  { label: 'Finalizado',            color: 'green', icon: '✓'  }
-}
-
-function getPreviewText(item) {
-  if (!item) return ''
-  const text = item.text || ''
-  switch (item.type) {
-    case 'tool':   return `[ferramenta: ${item.name || ''}]`
-    case 'user':
-    case 'assistant':
-    case 'sys':
-    case 'error':
-    default:       return text.slice(0, 200)
-  }
-}
+const STATE_COLOR = { waiting: 'amber', working: 'blue', done: 'green', error: 'red' }
 
 export default function OverviewScreen({ active }) {
   const { state, dispatch } = useApp()
@@ -39,6 +22,12 @@ export default function OverviewScreen({ active }) {
     const k = state.activeKey
     dispatch({ type: 'SET_SCREEN', screen: k && tabs[k] ? 'chat' : 'picker' })
   }
+
+  const [filter, setFilter] = useState('all')
+  const [query, setQuery] = useState('')
+  const [sort, setSort] = useState('order')   // 'order' (ordem das abas, com grupos) | 'recent'
+  const flat = filter !== 'all' || query.trim() !== '' || sort === 'recent'
+  const shown = selectTabs(tabOrder, tabs, { filter, query, sort })
 
   const [quickSendTarget, setQuickSendTarget] = useState(null)
   const [quickSendText, setQuickSendText] = useState('')
@@ -52,6 +41,7 @@ export default function OverviewScreen({ active }) {
   // Timer para long-press
   const lpTimer = useRef(null)
   const lpMoved = useRef(false)
+  const lpFired = useRef(false)
 
   useEffect(() => {
     if (quickSendTarget) {
@@ -61,9 +51,11 @@ export default function OverviewScreen({ active }) {
 
   function handlePressStart(k) {
     lpMoved.current = false
+    lpFired.current = false
     lpTimer.current = setTimeout(() => {
       if (!lpMoved.current) {
         haptic(30)
+        lpFired.current = true
         setActionKey(k)
       }
     }, 500)
@@ -79,7 +71,7 @@ export default function OverviewScreen({ active }) {
   }
 
   function handleCardClick(k) {
-    if (lpMoved.current) return
+    if (lpMoved.current || lpFired.current) { lpFired.current = false; return }
     dispatch({ type: 'SWITCH_TAB', key: k })
   }
 
@@ -109,13 +101,34 @@ export default function OverviewScreen({ active }) {
         </span>
       </div>
 
-      <div className="ov-grid">
+      <div className="ov-filters" data-testid="ov-filters">
+        <div className="ov-chips" role="tablist">
+          {FILTERS.map(f => (
+            <button key={f.id} role="tab" aria-selected={filter === f.id} data-testid={`ov-filter-${f.id}`}
+              className={'ov-chip' + (filter === f.id ? ' on' : '')} onClick={() => setFilter(f.id)}>{f.label}</button>
+          ))}
+        </div>
+        <div className="ov-tools">
+          <input className="ov-search" data-testid="ov-search" type="search" placeholder="Buscar aba ou projeto…"
+            value={query} onChange={e => setQuery(e.target.value)} aria-label="Buscar por nome" />
+          <select className="ov-sort" data-testid="ov-sort" value={sort} onChange={e => setSort(e.target.value)} aria-label="Ordenar">
+            <option value="order">Ordem das abas</option>
+            <option value="recent">Atividade recente</option>
+          </select>
+        </div>
+      </div>
+
+      <div className="ov-grid" data-testid="ov-grid">
         {tabOrder.length === 0 && (
           <div className="ov-empty">Nenhuma aba aberta</div>
         )}
+        {tabOrder.length > 0 && shown.length === 0 && (
+          <div className="ov-empty" data-testid="ov-none">Nenhuma aba encontrada</div>
+        )}
 
         {(() => {
-          const ungroupedKeys = tabOrder.filter(k => {
+          if (flat) return shown.map(k => renderCard(k))
+          const ungroupedKeys = shown.filter(k => {
             const gid = tabGroupAssign[k]
             return !gid || !tabGroups[gid]
           })
@@ -124,7 +137,7 @@ export default function OverviewScreen({ active }) {
             .map(gid => ({
               gid,
               group: tabGroups[gid],
-              keys: tabOrder.filter(k => tabGroupAssign[k] === gid),
+              keys: shown.filter(k => tabGroupAssign[k] === gid),
             }))
             .filter(seg => seg.keys.length > 0)
 
@@ -133,18 +146,20 @@ export default function OverviewScreen({ active }) {
           function renderCard(k) {
             const tab = tabs[k]
             if (!tab) return null
-            const status = getStatus(tab)
+            const st = tabState(tab)
             const cost = (usageData.tab_usd || {})[k]
-            const lastItem = tab.items[tab.items.length - 1]
-            const preview = getPreviewText(lastItem)
+            const preview = lastReply(tab)
+            const proj = projectLabel(tab)
             return (
               <div
                 key={k}
+                data-testid="ov-card"
                 className={
                   'ov-card' +
-                  (tab.permId ? ' ov-card--perm' : tab.busy ? ' ov-card--busy' : '')
+                  (st === 'waiting' ? ' ov-card--perm' : st === 'working' ? ' ov-card--busy' : st === 'error' ? ' ov-card--err' : '')
                 }
                 onClick={() => handleCardClick(k)}
+                onContextMenu={e => { e.preventDefault(); setActionKey(k) }}
                 onTouchStart={() => handlePressStart(k)}
                 onTouchEnd={handlePressEnd}
                 onTouchMove={handlePressMove}
@@ -154,19 +169,19 @@ export default function OverviewScreen({ active }) {
               >
                 <div className="ov-card-header">
                   <span className="ov-card-name">{tab.name}</span>
-                  <span className={`ov-status ov-status--${status.color}`}>
-                    {status.icon} {status.label}
+                  <span className={`ov-status ov-status--${STATE_COLOR[st]}`} data-testid="ov-status">
+                    <span className="ov-status-dot" />{STATE_LABEL[st]}
                   </span>
                 </div>
                 <div className="ov-card-meta">
-                  {tab.planOn && <span className="ov-badge-plan">📋 Plano</span>}
+                  {proj && proj !== tab.name && <span className="ov-proj" title={tab.path}>{proj}</span>}
                   <BgBadge tab={tab} size={12} />
                   {cost > 0 && (
                     <span className="ov-badge-cost">{formatCost(cost)}</span>
                   )}
                 </div>
                 {preview && (
-                  <div className="ov-preview">{preview}</div>
+                  <div className="ov-preview" data-testid="ov-preview">{preview}</div>
                 )}
                 {tab.permId && (
                   <div

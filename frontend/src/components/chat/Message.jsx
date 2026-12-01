@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, forwardRef, memo, lazy, Suspense } from 'react'
+import { createPortal } from 'react-dom'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useApp, MSG_TYPE } from '../../context/AppContext'
@@ -777,8 +778,9 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
 
   function LongPressMenu() {
     if (!longPressMenu) return null
-    return (
-      <div className="lp-overlay" onClick={() => setLongPressMenu(false)}>
+    // P40: portal no body — o menu nunca fica atrás do painel de segundo plano, input ou barras fixas.
+    return createPortal(
+      <div className="lp-overlay" data-testid="lp-overlay" onClick={() => setLongPressMenu(false)}>
         <div className="lp-menu" onClick={e => e.stopPropagation()}>
           <button className="lp-item" onClick={async () => { await copyText(); setLongPressMenu(false) }}>
             📋 Copiar
@@ -815,7 +817,8 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
             ✕ Cancelar
           </button>
         </div>
-      </div>
+      </div>,
+      document.body
     )
   }
 
