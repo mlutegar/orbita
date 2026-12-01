@@ -70,8 +70,14 @@ def tailscale_ip():
     return None
 
 
+def is_server_instance():
+    """True em container/servidor (sem Tailscale no host): Docker ou ORBITA_SERVER=1."""
+    import os
+    return os.path.exists("/.dockerenv") or         os.environ.get("ORBITA_SERVER", "").strip() == "1"
+
+
 def build_mobile_links(*, port, token, db_mode, hide_token, ts_ip, lan,
-                       public_url=""):
+                       public_url="", server_mode=False):
     """Monta os links para abrir o Orbita no celular.
 
     Mesma regra do banner/bandeja, mas separada do estado global (testavel):
@@ -91,7 +97,11 @@ def build_mobile_links(*, port, token, db_mode, hide_token, ts_ip, lan,
         "token_included": with_token,
         "needs_token": (not db_mode) and not with_token,
         "tailscale": None, "lan": None, "local": None, "public": None,
+        # Instancia de servidor (Docker) sem PUBLIC_URL: nao ha o que mostrar.
+        "available": bool(public_url) or not server_mode,
     }
+    if server_mode and not public_url:
+        return out
     if public_url:
         out["public"] = public_url.rstrip("/") + suffix
         return out

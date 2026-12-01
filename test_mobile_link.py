@@ -20,6 +20,7 @@ def client(monkeypatch):
     monkeypatch.setattr(cw, "HIDE_TOKEN", False)
     monkeypatch.setattr(cw, "PUBLIC_URL", "")
     monkeypatch.setattr(cw, "_RUN_PORT", 8765)
+    monkeypatch.setattr(cw, "is_server_instance", lambda: False)
     monkeypatch.setattr(cw, "tailscale_ip", lambda: "100.101.102.103")
     monkeypatch.setattr(cw, "lan_ip", lambda: "192.168.0.10")
     monkeypatch.setattr(cw._db, "db_enabled", lambda: False)
@@ -88,3 +89,17 @@ def test_qr_local_sem_rede_externa():
                     "quickchart", "goqr.me"):
             assert bad not in t, f"{f} usa servico externo de QR: {bad}"
     assert (src / "components" / "MobileLinkModal.jsx").exists()
+
+
+def test_servidor_sem_public_url_fica_indisponivel(client, monkeypatch):
+    monkeypatch.setattr(cw, "is_server_instance", lambda: True)
+    d = client.get(f"/api/mobile-link?t={TOK}").json()
+    assert d["available"] is False
+    assert not (d["tailscale"] or d["lan"] or d["local"] or d["public"])
+
+
+def test_servidor_com_public_url_disponivel(client, monkeypatch):
+    monkeypatch.setattr(cw, "is_server_instance", lambda: True)
+    monkeypatch.setattr(cw, "PUBLIC_URL", "https://o.exemplo.com")
+    d = client.get(f"/api/mobile-link?t={TOK}").json()
+    assert d["available"] is True and d["public"].startswith("https://o.exemplo.com")

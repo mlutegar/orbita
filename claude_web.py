@@ -981,7 +981,7 @@ URL_RE = re.compile(
     re.I)
 
 
-from cw.netutils import lan_ip, tailscale_ip, build_mobile_links
+from cw.netutils import lan_ip, tailscale_ip, build_mobile_links, is_server_instance
 
 LAN_IP = lan_ip()
 TS_IP = tailscale_ip()
@@ -4096,7 +4096,8 @@ async def api_mobile_link(request):
     return JSONResponse(build_mobile_links(
         port=_RUN_PORT,
         token=TOKEN, db_mode=_db.db_enabled(), hide_token=HIDE_TOKEN,
-        ts_ip=ts, lan=lan, public_url=PUBLIC_URL))
+        ts_ip=ts, lan=lan, public_url=PUBLIC_URL,
+        server_mode=is_server_instance()))
 
 
 async def api_projects(request):
