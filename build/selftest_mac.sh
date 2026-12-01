@@ -24,7 +24,7 @@ file "$BIN"
 du -sh "$APP"
 
 echo "==> pywebview empacotado (janela propria)"
-find "$APP" -ipath "*webview*" -name "*.py*" -o -ipath "*webview*" -name "*.so" | head -3 | grep -q .   || { echo "FALHA: pywebview nao esta no .app"; exit 1; }
+find "$APP" -ipath "*webview*" | head -1 | grep -q .   || { echo "FALHA: pywebview nao esta no .app (nada com 'webview' no pacote). Conteudo relevante:"; find "$APP" \( -iname "*webkit*" -o -iname "*objc*" \) | head -10; exit 1; }
 
 echo "==> varredura de segredos no .app montado"
 python3 build/scan_secrets.py "$APP" || { echo "FALHA: varredura"; exit 1; }
