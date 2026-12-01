@@ -16,6 +16,7 @@ import TerminalScreen from './components/screens/TerminalScreen'
 import LoginScreen from './components/screens/LoginScreen'
 import GlobalMenu from './components/GlobalMenu'
 import ConfirmDialog from './components/ConfirmDialog'
+import MobileLinkModal from './components/MobileLinkModal'
 import Sidebar from './components/Sidebar'
 import useViewportHeight from './hooks/useViewportHeight'
 import useKeyboardShortcuts from './hooks/useKeyboardShortcuts'
@@ -175,6 +176,7 @@ function AppInner() {
       </div>
       <GlobalMenu />
       <ConfirmDialog />
+      <MobileLinkModal />
       <UsagePanel />
       <Flash />
     </>

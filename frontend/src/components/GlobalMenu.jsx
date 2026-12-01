@@ -7,6 +7,7 @@ import SessionFilesPanel from './chat/SessionFilesPanel'
 import useSwipeClose from '../hooks/useSwipeClose'
 import useInstallPrompt from '../hooks/useInstallPrompt'
 import useChatActions from '../hooks/useChatActions'
+import { useMobileLinkAvailable } from './MobileLinkModal'
 
 /**
  * Menu único do app (☰) — vale para todas as telas (desktop e mobile).
@@ -31,6 +32,7 @@ export default function GlobalMenu() {
   const { activeKey, activeTab, closeTab, clearChat, interrupt } = useChatActions()
   const { user, dbEnabled, logout } = useAuthContext()
 
+  const mobileLinkOk = useMobileLinkAvailable()
   const close = () => dispatch({ type: 'SET_MENU', open: false })
   const swipe = useSwipeClose(close)
   const sheetRef = useRef(null)
@@ -160,6 +162,9 @@ export default function GlobalMenu() {
         {/* ── Sistema ─────────────────────────────────────────── */}
         <div className="menu-section-title">Sistema</div>
         <button className="menu-item" role="menuitem" onClick={openUsage}>💰 Ver uso / custo</button>
+        {mobileLinkOk && (
+          <button className="menu-item" role="menuitem" onClick={() => { close(); invoke('openMobileLink') }}>📱 Abrir no celular</button>
+        )}
         <button {...nav('ports')} onClick={() => go('ports')}>🔌 Portas do sistema</button>
         <button {...nav('project_ports')} onClick={() => go('project_ports')}>📋 Portas dos projetos</button>
         <button {...nav('file_download')} onClick={() => go('file_download')}>📥 Baixar arquivo do PC</button>

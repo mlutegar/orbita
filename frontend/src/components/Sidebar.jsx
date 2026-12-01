@@ -3,12 +3,14 @@ import { useApp } from '../context/AppContext'
 import useNav from '../hooks/useNav'
 import useTabActions from '../hooks/useTabActions'
 import { withShortcut } from '../hooks/shortcuts'
-import { MessageSquare, LayoutGrid, Plus, Terminal, Factory, Settings, Sun, Moon, Menu, Search, X, ChevronDown, ChevronRight, ChevronLeft, GripVertical, Pencil, Trash2, CheckSquare, Square, AlignLeft, User, Bot, MoreHorizontal, PanelLeft } from 'lucide-react'
+import { MessageSquare, LayoutGrid, Plus, Terminal, Factory, Settings, Sun, Moon, Menu, Search, X, ChevronDown, ChevronRight, ChevronLeft, GripVertical, Pencil, Trash2, CheckSquare, Square, AlignLeft, User, Bot, MoreHorizontal, PanelLeft, Smartphone } from 'lucide-react'
 import { formatCost, api } from '../api'
 import useMediaQuery from '../hooks/useMediaQuery'
 import useAutoHideScrollbar from '../hooks/useAutoHideScrollbar'
 import { haptic } from '../utils/haptics'
 import ClosedTabsSection from './ClosedTabsSection'
+import { useMobileLinkAvailable } from './MobileLinkModal'
+import { useUiActions } from '../context/UiActionsContext'
 
 /**
  * Sidebar vertical — desktop (≥900px) sempre visível (colapsável),
@@ -23,6 +25,9 @@ export default function Sidebar() {
   } = state
   const { screen, badge, goChat, goOverview, newTab, openMenu } = useNav()
   const { closeTab, duplicateTab } = useTabActions()
+  const { invoke } = useUiActions()
+  const mobileLinkOk = useMobileLinkAvailable()
+  const openMobileLink = () => invoke('openMobileLink')
   const activePipelineCount = Object.values(tabs || {}).filter(t => t?.pipeline?.active).length
   const dragging = useRef(false)
   const sidebarRef = useRef(null)
@@ -975,6 +980,14 @@ export default function Sidebar() {
             Órbita
           </span>
         )}
+        {!collapsed && mobileLinkOk && (
+          <button
+            onClick={openMobileLink}
+            title="Abrir no celular"
+            aria-label="Abrir no celular"
+            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, display: 'flex', color: 'rgb(161 161 170)' }}
+          ><Smartphone size={16} /></button>
+        )}
         {!collapsed && (
           <span
             style={{
@@ -1535,6 +1548,7 @@ export default function Sidebar() {
       <div style={{ borderTop: '1px solid rgb(39 39 42)', padding: '8px 6px', display: 'flex', flexDirection: 'column', gap: 2, flexShrink: 0 }}>
         {[
           { icon: <Settings size={16} />, label: 'Settings', action: () => { dispatch({ type: 'SET_SCREEN', screen: 'settings' }); closeMobile() }, tip: 'Configurações' },
+          ...(mobileLinkOk ? [{ icon: <Smartphone size={16} />, label: 'Abrir no celular', action: () => { openMobileLink(); closeMobile() }, tip: 'Abrir no celular (QR Code)' }] : []),
           { icon: <Menu size={16} />, label: 'Menu', action: () => { openMenu(); closeMobile() }, tip: 'Menu global' },
           { icon: theme === 'light' ? <Moon size={16} /> : <Sun size={16} />, label: theme === 'light' ? 'Tema escuro' : 'Tema claro', action: toggleTheme, tip: 'Alternar tema' },
         ].map(({ icon, label, action, tip }) => (
@@ -1670,6 +1684,7 @@ export default function Sidebar() {
       <div className="rail-section rail-footer">
         {[
           { k: 'settings', icon: <Settings size={20} />, tip: 'Configurações', onClick: () => dispatch({ type: 'SET_SCREEN', screen: 'settings' }), active: screen === 'settings' },
+          ...(mobileLinkOk ? [{ k: 'celular', icon: <Smartphone size={20} />, tip: 'Abrir no celular', onClick: openMobileLink }] : []),
           { k: 'menu', icon: <Menu size={20} />, tip: 'Menu global', onClick: openMenu },
           { k: 'tema', icon: theme === 'light' ? <Moon size={20} /> : <Sun size={20} />, tip: theme === 'light' ? 'Tema escuro' : 'Tema claro', onClick: toggleTheme },
           { k: 'expandir', icon: <PanelLeft size={20} />, tip: withShortcut('Expandir sidebar', 'toggleSidebar'), onClick: toggleCollapse },
