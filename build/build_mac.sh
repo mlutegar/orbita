@@ -1,30 +1,40 @@
 #!/usr/bin/env bash
-# Build do app/.dmg do Órbita no macOS (rodar NUM MAC — não há cross-compile).
+# Build do Orbita.app / .dmg no macOS (rodar NUM MAC - nao ha cross-compile).
 # Uso:  bash build/build_mac.sh
-# Pré-requisitos: Python + deps, Node/npm, e `create-dmg` (brew install create-dmg).
+# Gera um pacote da arquitetura da maquina onde roda (arm64 ou x86_64);
+# nao ha universal2: no CI cada arquitetura tem o seu job.
+# Pre-requisitos: Python 3.12+, Node/npm e `create-dmg` (brew install create-dmg).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-echo "==> 1/3  Build do frontend (vite)"
+ARCH="$(uname -m)"            # arm64 | x86_64
+VERSION="$(python3 build/version.py)"   # ORBITA_VERSION > tag git > VERSION
+
+echo "==> 1/5  venv limpo (build/.venv) - $ARCH"
+rm -rf build/.venv
+python3 -m venv build/.venv
+PY=build/.venv/bin/python
+"$PY" -m pip install --disable-pip-version-check -q --upgrade pip
+"$PY" -m pip install --disable-pip-version-check -q -r requirements.txt -r requirements-build.txt
+
+echo "==> 2/5  Build do frontend (vite)"
+npm --prefix frontend ci
 npm --prefix frontend run build
 
-echo "==> 2/3  PyInstaller (dist/Orbita.app)"
+echo "==> 3/5  PyInstaller (dist/Orbita.app)"
 rm -rf dist/Orbita dist/Orbita.app
-pyinstaller --noconfirm --windowed --name Orbita \
-  --add-data "static:static" \
-  --collect-submodules uvicorn \
-  --collect-submodules claude_agent_sdk \
-  --hidden-import asyncpg --hidden-import bcrypt --hidden-import dotenv \
-  --hidden-import sse_starlette --hidden-import multipart \
-  --hidden-import claude_web_db --hidden-import cw \
-  claude_web.py
+"$PY" -m PyInstaller --noconfirm --distpath dist --workpath build/orbita build/orbita.spec
 
-echo "==> 3/3  DMG (dist/Orbita.dmg)"
+echo "==> 4/5  Varredura de segredos no conteudo do pacote"
+"$PY" build/scan_secrets.py dist/Orbita.app build/orbita/orbita/PYZ-00.pyz
+
+echo "==> 5/5  DMG (dist/Orbita-${VERSION}-${ARCH}.dmg)"
+DMG="dist/Orbita-${VERSION}-${ARCH}.dmg"
+rm -f "$DMG"
 if command -v create-dmg >/dev/null 2>&1; then
-  rm -f dist/Orbita.dmg
-  create-dmg --volname "Orbita" --app-drop-link 450 120 \
-    dist/Orbita.dmg dist/Orbita.app || true
+  create-dmg --volname "Orbita" --app-drop-link 450 120 "$DMG" dist/Orbita.app
 else
-  echo "create-dmg nao instalado — pulei o .dmg. dist/Orbita.app esta pronto."
+  echo "create-dmg nao instalado - usando hdiutil"
+  hdiutil create -volname "Orbita" -srcfolder dist/Orbita.app -ov -format UDZO "$DMG"
 fi
-echo "OK."
+echo "OK: $DMG"

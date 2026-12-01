@@ -72,3 +72,11 @@ claude_web_token.txt
 # P15: tarballs de deploy (continham logs/config; nunca versionar)
 *.tar.gz
 ..claude_web_deploy.tar.gz
+.venv-orbita/
+build/.venv/
+
+# Binarios de instalador e versao gerada pelo build
+*.exe
+*.dmg
+*.msi
+cw/_version.py

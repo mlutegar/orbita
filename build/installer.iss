@@ -3,16 +3,18 @@
 ; Saída: build\Output\Orbita-Setup-<versao>.exe
 
 #define AppName "Orbita"
-#define AppVersion "0.1.0"
+#ifndef AppVersion
+  #define AppVersion "0.0.0"
+#endif
 #define AppPublisher "mlute"
 #define AppExe "Orbita.exe"
 
 [Setup]
-AppId={{B2E6F1A0-0C3E-4B7A-9E2A-0RBITA000001}}
+AppId={{B2E6F1A0-0C3E-4B7A-9E2A-0B17A0000001}
 AppName={#AppName}
 AppVersion={#AppVersion}
 AppPublisher={#AppPublisher}
-DefaultDirName={autopf}\{#AppName}
+DefaultDirName={userpf}\{#AppName}
 DefaultGroupName={#AppName}
 DisableProgramGroupPage=yes
 OutputDir=Output
@@ -20,8 +22,11 @@ OutputBaseFilename=Orbita-Setup-{#AppVersion}
 Compression=lzma2
 SolidCompression=yes
 WizardStyle=modern
-; Program Files exige elevação; os dados do app vão para %APPDATA%\Orbita em runtime.
-PrivilegesRequired=admin
+SetupIconFile=orbita.ico
+UninstallDisplayIcon={app}\{#AppExe}
+; Por usuario, sem UAC: instala em %LOCALAPPDATA%\Programs\Orbita (userpf). Dados em %APPDATA%\Orbita.
+PrivilegesRequired=lowest
+UsePreviousPrivileges=no
 ArchitecturesInstallIn64BitMode=x64compatible
 
 [Languages]

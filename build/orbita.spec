@@ -2,16 +2,18 @@
 # PyInstaller spec do Órbita (gerenciar_claude_no_iphone).
 #
 # Build:
-#   pip install -r requirements.txt -r requirements-build.txt
+#   build\build_win.ps1 cria o venv limpo e instala so estas dependencias
 #   npm --prefix frontend run build        # gera static/ atualizado
 #   pyinstaller build/orbita.spec          # saída em dist/Orbita/
 #
 # Modo onedir (pasta) — inicia mais rápido e é mais fácil de depurar que onefile.
 import os
+import sys
 from PyInstaller.utils.hooks import collect_submodules
 
 # A spec roda com cwd = raiz do projeto (onde fica claude_web.py).
 ROOT = os.path.abspath(os.getcwd())
+sys.path.insert(0, ROOT)
 
 # static/ = frontend React já buildado; precisa ir junto no pacote.
 datas = [(os.path.join(ROOT, "static"), "static")]
@@ -20,11 +22,18 @@ datas = [(os.path.join(ROOT, "static"), "static")]
 hiddenimports = []
 hiddenimports += collect_submodules("uvicorn")
 hiddenimports += collect_submodules("claude_agent_sdk")
-for mod in ("asyncpg", "bcrypt", "dotenv", "sse_starlette", "multipart"):
+for mod in ("asyncpg", "bcrypt", "dotenv", "sse_starlette", "multipart",
+            "pystray", "PIL.Image", "claude_web_db_sqlite"):
     hiddenimports.append(mod)
 # Módulos locais do próprio projeto.
-for mod in ("claude_web_db", "cw", "cw.procutils", "cw.netutils"):
+for mod in ("claude_web_db", "claude_web_db_sqlite", "cw", "cw.procutils",
+            "cw.netutils", "cw.tray", "cw.version", "cw._version"):
     hiddenimports.append(mod)
+# Backend da bandeja por plataforma (pystray escolhe em runtime).
+if sys.platform == "win32":
+    hiddenimports.append("pystray._win32")
+elif sys.platform == "darwin":
+    hiddenimports += ["pystray._darwin", "rumps"]
 # Codex é opcional — só inclui se estiver instalado.
 try:
     import codex  # noqa: F401
@@ -32,7 +41,8 @@ try:
 except Exception:
     pass
 
-_icon = os.path.join(ROOT, "build", "orbita.ico")
+_icon = os.path.join(ROOT, "build",
+                     "orbita.icns" if sys.platform == "darwin" else "orbita.ico")
 icon = _icon if os.path.exists(_icon) else None
 
 a = Analysis(
@@ -60,7 +70,7 @@ exe = EXE(
     bootloader_ignore_signals=False,
     strip=False,
     upx=True,
-    console=True,          # mostra logs/traceback (coerente com _main_guarded)
+    console=False,         # app de bandeja: logs em DATA_DIR/orbita.log (claude_web.py)
     disable_windowed_traceback=False,
     icon=icon,
 )
@@ -74,3 +84,19 @@ coll = COLLECT(
     upx_exclude=[],
     name="Orbita",
 )
+
+if sys.platform == "darwin":
+    # .app so de bandeja (sem icone no Dock): LSUIElement.
+    app = BUNDLE(
+        coll,
+        name="Orbita.app",
+        icon=icon,
+        bundle_identifier="app.orbita.desktop",
+        info_plist={
+            "CFBundleName": "Orbita",
+            "CFBundleDisplayName": "Orbita",
+            "CFBundleShortVersionString": __import__("cw.version", fromlist=["x"]).__version__,
+            "LSUIElement": True,
+            "NSHighResolutionCapable": True,
+        },
+    )
