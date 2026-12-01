@@ -10,7 +10,51 @@ frontend React, servindo em `http://localhost:8765`.
 
 ## Instalação
 
-### Opção A — Instalador do Windows (recomendado)
+### Instalar e abrir com o Claude Code (recomendado)
+
+O Claude Code baixa o script oficial, explica o que ele faz, instala, abre o Órbita e confere se o próprio Claude Code está logado. O script confere a assinatura ed25519 do Release e o SHA256 do instalador; se algo não bater, não instala nada. Não usa `sudo` nem pede senha de administrador.
+
+**Mac:** abra o Terminal, rode `claude` e cole o texto abaixo.
+
+```text
+Instale e abra o Órbita neste computador. Baixe o script oficial em https://github.com/mlutegar/orbita/releases/latest/download/install-mac.sh, me mostre em poucas linhas o que ele faz e depois rode. Quando terminar, confirme que o Órbita abriu, que o ícone apareceu na barra de menu e se o Claude Code está logado. Se algo falhar, leia o log do Órbita (~/Library/Application Support/Orbita/claude_web.log) e me explique o problema em português.
+```
+
+**Windows:** abra o PowerShell, rode `claude` e cole o texto abaixo.
+
+```text
+Instale e abra o Órbita neste computador. Baixe o script oficial em https://github.com/mlutegar/orbita/releases/latest/download/install-windows.ps1, me mostre em poucas linhas o que ele faz e depois rode. Quando terminar, confirme que o Órbita abriu, que o ícone apareceu na bandeja (perto do relógio) e se o Claude Code está logado. Se algo falhar, leia o log do Órbita (%APPDATA%\Orbita\claude_web.log) e me explique o problema em português.
+```
+
+**Sem usar o Claude** (comando de uma linha):
+
+```bash
+# Mac (Terminal)
+curl -fsSL https://github.com/mlutegar/orbita/releases/latest/download/install-mac.sh | bash
+```
+
+```powershell
+# Windows (PowerShell)
+irm https://github.com/mlutegar/orbita/releases/latest/download/install-windows.ps1 | iex
+```
+
+Opções: Mac `... | bash -s -- --dry-run` (só valida, não instala) e `--channel rc`; Windows `$env:ORBITA_DRYRUN='1'` e `$env:ORBITA_CHANNEL='rc'` antes do `irm`.
+
+**Pré-versão (rc).** O endereço `releases/latest/...` aponta para a versão **estável** mais nova e só existe depois da primeira versão estável. Enquanto só há pré-versões, use o script do repositório com o canal rc (instala a pré-versão mais nova, com as mesmas verificações):
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mlutegar/orbita/master/scripts/install-mac.sh | bash -s -- --channel rc
+```
+
+```powershell
+$env:ORBITA_CHANNEL='rc'; irm https://raw.githubusercontent.com/mlutegar/orbita/master/scripts/install-windows.ps1 | iex
+```
+
+Para o prompt do Claude Code, use os mesmos textos acima trocando o endereço do script por `https://raw.githubusercontent.com/mlutegar/orbita/master/scripts/install-mac.sh` (Mac, e peça para rodar com `--channel rc`) ou `https://raw.githubusercontent.com/mlutegar/orbita/master/scripts/install-windows.ps1` (Windows, definindo `$env:ORBITA_CHANNEL='rc'` antes). Cada Release também traz os scripts anexados, fixos naquela versão (`.../releases/download/<tag>/install-mac.sh`).
+
+Instalação manual, passo a passo:
+
+### Opção A — Instalador do Windows (manual)
 
 1. Baixe o **`Orbita-Setup-x.y.z.exe`** na página de
    [**Releases**](https://github.com/mlutegar/orbita/releases).

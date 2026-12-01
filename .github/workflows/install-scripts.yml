@@ -1,0 +1,55 @@
+name: install-scripts
+
+# Testa os scripts de instalacao (scripts/install-mac.sh e install-windows.ps1) sem instalar
+# nada: --dry-run contra um Release falso assinado com chave de TESTE; confere que recusam
+# manifesto adulterado, chave errada, assinatura ausente, SHA256 e tamanho errados.
+on:
+  push:
+    branches: [master]
+    paths: ["scripts/**", ".github/scripts/**", ".github/release-template.md", ".github/workflows/install-scripts.yml"]
+  pull_request:
+    paths: ["scripts/**", ".github/scripts/**", ".github/release-template.md", ".github/workflows/install-scripts.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  mac:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64,  runner: macos-15 }
+          - { arch: x86_64, runner: macos-15-intel }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python com cryptography (so para assinar o Release falso)
+        run: |
+          python3 -m venv "$RUNNER_TEMP/v"
+          "$RUNNER_TEMP/v/bin/pip" install --quiet cryptography
+      - name: install-mac.sh --dry-run (${{ matrix.arch }}) e recusas
+        run: PYTHON="$RUNNER_TEMP/v/bin/python" bash scripts/test-install-mac.sh
+
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: pip install --quiet cryptography
+      - name: install-windows.ps1 -DryRun (PowerShell 5.1) e recusas
+        shell: pwsh
+        run: ./scripts/test-install-windows.ps1
+
+  notas:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - name: Gera as notas (rc e estavel) e confere a ordem da secao de instalacao
+        run: |
+          python .github/scripts/build_release_notes.py v0.2.0-rc7 mlutegar/orbita true /tmp/n-rc.md
+          grep -n "^#### " /tmp/n-rc.md

@@ -13,6 +13,8 @@ name: release
 # no Mac); os runners nao abrem janela (o selftest do Mac usa --no-tray).
 # Dependencias Python: build_win.ps1 e build_mac.sh instalam de requirements.lock (versoes
 # e hashes travados, --require-hashes). Para atualizar, regenere o lock (ver requirements-lock.in).
+# Scripts de instalacao: scripts/install-mac.sh e install-windows.ps1 sao anexados a todo Release
+# (com a tag gravada). Testados em .github/workflows/install-scripts.yml.
 # Versao do app/instalador/bandeja = a tag (build/version.py le ORBITA_VERSION).
 # Repo publico: o Release usa o GITHUB_TOKEN do proprio workflow (sem PAT).
 # Atualizacao automatica: o job release gera latest.json (versao, canal, notas, e por
@@ -155,9 +157,20 @@ jobs:
           openssl pkeyutl -sign -inkey "$KEYFILE" -rawin -in new/latest.json -out "$RUNNER_TEMP/latest.sig"
           openssl base64 -A -in "$RUNNER_TEMP/latest.sig" > new/latest.json.sig
           shred -u "$KEYFILE" 2>/dev/null || rm -f "$KEYFILE"
+          # scripts de instalacao (scripts/ do codigo construido): anexados a TODO Release, com a
+          # tag gravada (o script do Release instala exatamente aquela versao). Codigo antigo sem
+          # scripts/ -> sem scripts e sem as secoes deles nas notas.
+          COM_SCRIPTS=false
+          if [ -f scripts/install-mac.sh ] && [ -f scripts/install-windows.ps1 ]; then
+            sed "s|^PINNED_TAG=\"\"|PINNED_TAG=\"$TAG\"|" scripts/install-mac.sh > new/install-mac.sh
+            sed "s|^\$script:PINNED_TAG = ''|\$script:PINNED_TAG = '$TAG'|" scripts/install-windows.ps1 > new/install-windows.ps1
+            grep -q "^PINNED_TAG=\"$TAG\"" new/install-mac.sh || { echo "::error::falha ao gravar a tag no install-mac.sh"; exit 1; }
+            grep -qF "\$script:PINNED_TAG = '$TAG'" new/install-windows.ps1 || { echo "::error::falha ao gravar a tag no install-windows.ps1"; exit 1; }
+            COM_SCRIPTS=true
+          fi
           # notas: "Windows e Mac" quando houver .dmg no Release
           COM_MAC=false; ls published/Orbita-*.dmg >/dev/null 2>&1 && COM_MAC=true
-          TITLE="$(python3 .github/scripts/build_release_notes.py "$TAG" "$REPO" "$COM_MAC" notes.md)"
+          TITLE="$(python3 .github/scripts/build_release_notes.py "$TAG" "$REPO" "$COM_MAC" notes.md "$COM_SCRIPTS")"
           if [ "$EXISTE" = "true" ]; then
             gh release upload "$TAG" new/* --repo "$REPO" --clobber
             gh release edit "$TAG" --repo "$REPO" --title "$TITLE" --notes-file notes.md

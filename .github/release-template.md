@@ -2,9 +2,53 @@
 
 Versão do Órbita para rodar no seu computador, com instalador e banco de dados embutido (não precisa instalar nada além do Claude Code).
 
-### Qual arquivo baixar
+### Instalar o Órbita
 
-**Windows baixa o `.exe`.**<!--MAC--> **Mac baixa o `.dmg`.**<!--/MAC--> Não é preciso usar o Terminal para instalar.
+<!--SCRIPTS-->
+#### 1. Instalar com o Claude Code (recomendado)
+
+O Claude Code baixa o script oficial, explica o que ele faz, instala, abre o Órbita e confere se tudo deu certo.
+
+**Windows:** abra o PowerShell, rode `claude` e cole o texto abaixo.
+
+```text
+Instale e abra o Órbita neste computador. Baixe o script oficial em {{SCRIPT_BASE}}/install-windows.ps1, me mostre em poucas linhas o que ele faz e depois rode. Quando terminar, confirme que o Órbita abriu, que o ícone apareceu na bandeja (perto do relógio) e se o Claude Code está logado. Se algo falhar, leia o log do Órbita (%APPDATA%\Orbita\claude_web.log) e me explique o problema em português.
+```
+<!--MAC-->
+
+**Mac:** abra o Terminal, rode `claude` e cole o texto abaixo.
+
+```text
+Instale e abra o Órbita neste computador. Baixe o script oficial em {{SCRIPT_BASE}}/install-mac.sh, me mostre em poucas linhas o que ele faz e depois rode. Quando terminar, confirme que o Órbita abriu, que o ícone apareceu na barra de menu e se o Claude Code está logado. Se algo falhar, leia o log do Órbita (~/Library/Application Support/Orbita/claude_web.log) e me explique o problema em português.
+```
+<!--/MAC-->
+
+#### 2. Comando de uma linha (sem usar o Claude)
+
+O script confere a assinatura do Release (ed25519) e o SHA256 do instalador; se algo não bater, não instala nada. Não pede senha de administrador.
+
+Windows (PowerShell):
+
+```powershell
+irm {{SCRIPT_BASE}}/install-windows.ps1 | iex
+```
+<!--MAC-->
+
+Mac (Terminal):
+
+```bash
+curl -fsSL {{SCRIPT_BASE}}/install-mac.sh | bash
+```
+<!--/MAC-->
+
+{{SCRIPT_NOTA}}
+<!--/SCRIPTS-->
+
+#### 3. Instalação manual
+
+**Qual arquivo baixar**
+
+**Windows baixa o `.exe`.**<!--MAC--> **Mac baixa o `.dmg`.**<!--/MAC--> Na instalação manual não é preciso usar o Terminal.
 
 | Sistema | Arquivo |
 |---|---|
@@ -16,12 +60,12 @@ Versão do Órbita para rodar no seu computador, com instalador e banco de dados
 Não sabe qual é o seu Mac? Menu Apple > Sobre este Mac > Chip ou Processador.
 <!--/MAC-->
 
-### Antes de instalar
+**Antes de instalar**
 
 - **Claude Code instalado e logado** no computador. O Órbita usa o Claude Code para executar os prompts.
 - **Tailscale (opcional)** no computador e no celular, na mesma conta, para usar o Órbita fora de casa.
 
-### Instalação no Windows
+**Instalação no Windows**
 
 1. Rode o `Orbita-Setup-{{VERSION}}.exe`. Não pede senha de administrador.
 2. Se aparecer "O Windows protegeu o computador", clique em **Mais informações > Executar assim mesmo**.
@@ -29,7 +73,7 @@ Não sabe qual é o seu Mac? Menu Apple > Sobre este Mac > Chip ou Processador.
 4. O ícone fica na bandeja, perto do relógio, com: Abrir, Copiar link do celular, Iniciar com o sistema e Sair.
 <!--MAC-->
 
-### Instalação no Mac
+**Instalação no Mac**
 
 O Órbita ainda não tem assinatura da Apple, então o macOS bloqueia a primeira abertura. É normal. No macOS recente o "botão direito > Abrir" **não funciona** para esse tipo de app (só aparece "Mover para o Lixo"); use o caminho abaixo. Os mesmos passos estão no arquivo "Leia antes de abrir" dentro do `.dmg`.
 
