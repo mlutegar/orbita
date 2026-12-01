@@ -27,13 +27,17 @@ for mod in ("asyncpg", "bcrypt", "dotenv", "sse_starlette", "multipart",
     hiddenimports.append(mod)
 # Módulos locais do próprio projeto.
 for mod in ("claude_web_db", "claude_web_db_sqlite", "cw", "cw.procutils",
-            "cw.netutils", "cw.tray", "cw.version", "cw._version"):
+            "cw.netutils", "cw.tray", "cw.appwindow", "cw.version", "cw._version"):
     hiddenimports.append(mod)
 # Backend da bandeja por plataforma (pystray escolhe em runtime).
+# Janela propria (pywebview): o hook do pyinstaller-hooks-contrib leva as DLLs do
+# WebView2 e do pythonnet; os backends sao importados dinamicamente -> explicitos.
+hiddenimports.append("webview")
 if sys.platform == "win32":
-    hiddenimports.append("pystray._win32")
+    hiddenimports += ["pystray._win32", "webview.platforms.edgechromium",
+                      "webview.platforms.winforms", "clr_loader", "pythonnet"]
 elif sys.platform == "darwin":
-    hiddenimports += ["pystray._darwin", "rumps"]
+    hiddenimports += ["pystray._darwin", "rumps", "webview.platforms.cocoa"]
 # Codex é opcional — só inclui se estiver instalado.
 try:
     import codex  # noqa: F401
@@ -86,7 +90,8 @@ coll = COLLECT(
 )
 
 if sys.platform == "darwin":
-    # .app so de bandeja (sem icone no Dock): LSUIElement.
+    # .app com janela propria: aparece no Dock (sem LSUIElement) e, em paralelo,
+    # fica na barra de menu (fechar a janela nao encerra).
     app = BUNDLE(
         coll,
         name="Orbita.app",
@@ -96,7 +101,8 @@ if sys.platform == "darwin":
             "CFBundleName": "Orbita",
             "CFBundleDisplayName": "Orbita",
             "CFBundleShortVersionString": __import__("cw.version", fromlist=["x"]).__version__,
-            "LSUIElement": True,
+            "NSMicrophoneUsageDescription":
+                "O Orbita usa o microfone para transcrever sua voz em texto.",
             "NSHighResolutionCapable": True,
         },
     )

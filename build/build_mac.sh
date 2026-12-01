@@ -17,7 +17,10 @@ rm -rf build/.venv
 "$BASEPY" -m venv build/.venv
 PY=build/.venv/bin/python
 "$PY" -m pip install --disable-pip-version-check -q --upgrade pip
-"$PY" -m pip install --disable-pip-version-check -q -r requirements.txt -r requirements-build.txt
+# setuptools/wheel primeiro + --no-build-isolation: dependencias so-sdist do pywebview.
+"$PY" -m pip install --disable-pip-version-check -q setuptools wheel
+"$PY" -m pip install --disable-pip-version-check -q --no-build-isolation -r requirements.txt -r requirements-build.txt
+"$PY" -c "import webview, pystray; print('pywebview ok')"
 
 echo "==> 2/5  Build do frontend (vite)"
 npm --prefix frontend ci

@@ -23,6 +23,9 @@ BIN="$APP/Contents/MacOS/Orbita"
 file "$BIN"
 du -sh "$APP"
 
+echo "==> pywebview empacotado (janela propria)"
+find "$APP" -ipath "*webview*" -name "*.py*" -o -ipath "*webview*" -name "*.so" | head -3 | grep -q .   || { echo "FALHA: pywebview nao esta no .app"; exit 1; }
+
 echo "==> varredura de segredos no .app montado"
 python3 build/scan_secrets.py "$APP" || { echo "FALHA: varredura"; exit 1; }
 

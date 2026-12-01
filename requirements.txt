@@ -23,6 +23,10 @@ pystray>=0.19          # bandeja (Windows/Linux; macOS tenta primeiro)
 Pillow>=10             # imagem do icone da bandeja (e thumbnails no chat)
 rumps>=0.4; sys_platform == "darwin"   # fallback da bandeja no macOS
 
+# --- App instalado: janela propria (WebView2 no Windows, WKWebView no Mac) ---
+# Sem janela em modo fonte/servidor; no Linux nao ha janela (sem GTK/Qt no pacote).
+pywebview>=5.3; sys_platform != "linux"
+
 # --- Opcionais (o codigo funciona sem elas, com a feature desligada) ---
 # pdfplumber          # extrair texto de PDF anexado
 # pillow-heif         # exibir fotos .heic/.heif do iPhone (converte p/ JPEG ao servir)
