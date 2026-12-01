@@ -42,3 +42,13 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Corrigido: abrir uma aba no app instalado não iniciava o Claude Code** (sem nenhum aviso). O app instalado não leva o `claude.exe` embutido e o SDK não aceita o atalho `claude.cmd` do npm; agora o Órbita acha o Claude Code sozinho (caminho configurado, variável CLAUDE_CLI_PATH, PATH e locais conhecidos no Windows e no Mac, resolvendo o atalho do npm para o `claude.exe` real).
 - Se a aba não puder abrir, aparece o motivo em português com o próximo passo (Claude Code não encontrado, sem login, pasta não permitida ou erro ao iniciar), no PC e no celular.
 - **Configurações > Diagnóstico**: caminho do Claude Code com "Detectar" e "Testar" (roda `claude --version`), versão, login, pastas permitidas, porta e Tailscale, com "Copiar diagnóstico" (sem tokens, senhas ou e-mails).
+
+## 0.2.0-rc5
+
+- **Corrigida a atualização que ficava parada em "Baixando… 97%"**: o app fechava, mas o auxiliar que roda o instalador nunca chegava a executar (era iniciado de um jeito que faz o PowerShell sair sem fazer nada) e nada avisava. Agora o Órbita só fecha depois de o auxiliar confirmar que está rodando. **Quem está na rc4 (ou anterior) precisa instalar esta versão uma vez manualmente**, baixando o instalador do Release; a partir da rc5 o botão "Atualizar agora" funciona.
+- A atualização mostra cada etapa — Baixando (com %), Verificando, Preparando instalação e Fechando o Órbita —, cada uma com limite de tempo. Se estourar ou falhar, aparece o motivo e o link "Baixar manualmente".
+- O auxiliar espera o Órbita sair por completo, roda o instalador em silêncio e reabre o app. Se o instalador falhar, a versão anterior é reaberta e, ao abrir, o Órbita mostra o motivo.
+- Registro detalhado de cada etapa em `%APPDATA%\Orbita\updater.log`.
+- **"Buscar atualizações" sempre responde**, em Configurações e na bandeja: "Você está na versão mais recente (X)", "Nova versão X disponível" ou o erro (sem internet, manifesto inválido...). Pela bandeja vira notificação do Windows e, se houver versão nova, abre a janela já na seção Atualizações.
+- Seção Atualizações mais fácil de achar: atalho no topo de Configurações e ponto azul discreto no ícone de Configurações da barra lateral quando há versão nova.
+- **"Autenticação Anthropic: Não autenticado" enganoso**: o painel e o Diagnóstico agora usam a mesma checagem do Claude Code. Quando não dá para confirmar (demora, erro), mostra "Não foi possível verificar" com o motivo em vez de mandar você fazer login; "Não autenticado" só aparece quando o próprio Claude Code diz que não está logado. O "Fazer login" abre sem janela de console no app instalado.
