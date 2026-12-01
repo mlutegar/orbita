@@ -138,7 +138,7 @@ export default function AccountPanel() {
 
       {/* ── Admin: gerenciar usuários ──────────────────── */}
       {isAdmin && (
-        <div style={{ marginTop: '20px', borderTop: '1px solid var(--border, #2a2a2a)', paddingTop: '16px' }}>
+        <div style={{ marginTop: '20px', borderTop: '1px solid var(--border, var(--z700))', paddingTop: '16px' }}>
           <h4 style={{ margin: '0 0 10px 0' }}>Usuários</h4>
 
           {users && (
@@ -147,18 +147,18 @@ export default function AccountPanel() {
                 <div key={u.id} style={{
                   display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                   gap: '8px', fontSize: '13px', padding: '8px 10px',
-                  background: 'var(--bg, #0f0f0f)', borderRadius: '8px',
+                  background: 'var(--bg, var(--z900))', borderRadius: '8px',
                 }}>
                   <div style={{ minWidth: 0 }}>
                     <div style={{ fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                      {u.email} {u.is_admin && <span style={{ color: '#60a5fa' }}>• admin</span>}
+                      {u.email} {u.is_admin && <span style={{ color: 'var(--t-blue)' }}>• admin</span>}
                     </div>
                     <div style={{ color: 'var(--muted)', fontSize: '11px' }}>
                       último login: {fmtDate(u.last_login_at)} · sessões: {u.active_sessions ?? 0}
                     </div>
                   </div>
                   {u.id !== user.id && (
-                    <button className="btn" style={{ color: '#fca5a5' }}
+                    <button className="btn" style={{ color: 'var(--t-red2)' }}
                             onClick={() => deleteUser(u)}>Remover</button>
                   )}
                 </div>

@@ -14,6 +14,7 @@ import ProjectRenameModal from '../ProjectRenameModal'
 import { isHiddenFolder } from '../../utils/hiddenFolders'
 import FolderBrowserModal from '../FolderBrowserModal'
 import RootsWizard from '../RootsWizard'
+import MiddleEllipsis from '../MiddleEllipsis'
 import { BadgeList } from '../ProjectBadges'
 
 /* ── ícones ───────────────────────────────────────────────────────────────── */
@@ -92,6 +93,24 @@ function shortPath(path) {
 
 /* ── estilos scoped — tokens exatos do mockup ────────────────────────────── */
 const CSS = `
+body.light #picker {
+  --pk-bg:         #f0f2f8;
+  --pk-surface:    #ffffff;
+  --pk-surface-2:  #eef0f6;
+  --pk-line:       #dfe3ee;
+  --pk-text:       #1a1d2e;
+  --pk-muted:      #5a6080;
+  --pk-accent:     #6d4aff;
+  --pk-accent-dim: #e9e4ff;
+  --pk-ok:         #15803d;
+  --pk-warn:       #b45309;
+  --pk-line-2:     #c5cade;
+  --pk-dim:        #7a8099;
+  --pk-dim-2:      #9aa0b6;
+  --pk-soft:       #5a6080;
+  --pk-chev:       #8890a8;
+  --pk-accent-fg:  #6d28d9;
+}
 #picker {
   --pk-bg:         #0E0F14;
   --pk-surface:    #171922;
@@ -103,6 +122,12 @@ const CSS = `
   --pk-accent-dim: #241E45;
   --pk-ok:         #46D39A;
   --pk-warn:       #F2B44C;
+  --pk-line-2:     #343A4A;
+  --pk-dim:        #5C6274;
+  --pk-dim-2:      #3A3F4E;
+  --pk-soft:       #9AA0B2;
+  --pk-chev:       #4B5163;
+  --pk-accent-fg:  #A78BFF;
   background: var(--pk-bg);
   color: var(--pk-text);
 }
@@ -138,7 +163,7 @@ const CSS = `
   padding: 0;
   transition: border-color .15s;
 }
-.pk-icon-btn:hover { border-color: #343A4A !important; }
+.pk-icon-btn:hover { border-color: var(--pk-line-2) !important; }
 .pk-icon-btn:focus-visible { outline: 2px solid var(--pk-accent); outline-offset: 2px; }
 .pk-icon-btn.pk-primary {
   background: var(--pk-accent);
@@ -169,8 +194,8 @@ const CSS = `
   background: var(--pk-warn);
   box-shadow: 0 0 0 3px rgba(242,180,76,.14);
 }
-.pk-rail .pk-sep { color: #3A3F4E; }
-.pk-rail .pk-cost { margin-left: auto; color: #9AA0B2; }
+.pk-rail .pk-sep { color: var(--pk-dim-2); }
+.pk-rail .pk-cost { margin-left: auto; color: var(--pk-soft); }
 
 /* ---- busca + sort ---- */
 .pk-search-wrap {
@@ -204,7 +229,7 @@ const CSS = `
   color: var(--pk-text);
   font: 400 14px/1 inherit;
 }
-.pk-search::placeholder { color: #5C6274; }
+.pk-search::placeholder { color: var(--pk-dim); }
 .pk-search:focus { outline: none; border-color: var(--pk-accent); }
 
 /* sort toggle */
@@ -226,7 +251,7 @@ const CSS = `
   white-space: nowrap;
   transition: border-color .15s, color .15s;
 }
-.pk-sort-btn:hover { border-color: #343A4A !important; }
+.pk-sort-btn:hover { border-color: var(--pk-line-2) !important; }
 .pk-sort-btn.pk-sort-active { color: var(--pk-accent); border-color: rgba(124,92,255,.4) !important; }
 
 /* ---- lista ---- */
@@ -240,7 +265,7 @@ const CSS = `
   font: 600 10px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   letter-spacing: .14em;
   text-transform: uppercase;
-  color: #5C6274;
+  color: var(--pk-dim);
   padding: 12px 4px 8px;
 }
 .pk-row {
@@ -259,7 +284,7 @@ const CSS = `
   overflow: hidden;
   transition: border-color .15s, background .15s, opacity .15s;
 }
-.pk-row:hover { border-color: #343A4A; }
+.pk-row:hover { border-color: var(--pk-line-2); }
 .pk-row:focus-visible { outline: 2px solid var(--pk-accent); outline-offset: 2px; }
 
 /* spine */
@@ -307,7 +332,7 @@ const CSS = `
   gap: 4px;
 }
 .pk-meta-time {
-  color: #5C6274;
+  color: var(--pk-dim);
   flex-shrink: 0;
 }
 
@@ -320,7 +345,7 @@ const CSS = `
   padding: 4px 8px;
   border-radius: 7px;
   background: var(--pk-accent-dim);
-  color: #B7A8FF;
+  color: var(--t-violet);
   font: 600 10px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   letter-spacing: .03em;
 }
@@ -341,7 +366,7 @@ const CSS = `
   flex-shrink: 0;
 }
 
-.pk-chev { flex-shrink: 0; color: #4B5163; display: flex; }
+.pk-chev { flex-shrink: 0; color: var(--pk-chev); display: flex; }
 
 /* ---- empty ---- */
 .pk-empty {
@@ -378,7 +403,7 @@ const CSS = `
   font: 400 13px/1 ui-monospace, "SF Mono", Menlo, Consolas, monospace;
   min-width: 0;
 }
-.pk-dock-input::placeholder { color: #5C6274; }
+.pk-dock-input::placeholder { color: var(--pk-dim); }
 .pk-dock-input:focus { outline: none; border-color: var(--pk-accent); }
 .pk-dock-btn {
   flex-shrink: 0;
@@ -433,12 +458,12 @@ const CSS = `
 }
 .pk-ctx-item + .pk-ctx-item { border-top: 1px solid var(--pk-line) !important; }
 .pk-ctx-item:hover { background: var(--pk-surface); }
-.pk-ctx-item.pk-ctx-accent { color: #A78BFF; }
+.pk-ctx-item.pk-ctx-accent { color: var(--pk-accent-fg); }
 
 /* ---- remover recente / estado vazio / abrir pasta ---- */
 .pk-x { flex-shrink: 0; width: 28px; height: 28px; display: flex; align-items: center; justify-content: center;
   border-radius: 8px; color: var(--pk-muted); font-size: 16px; line-height: 1; }
-.pk-x:hover, .pk-x:focus-visible { background: rgba(248,113,113,.14); color: #f87171; outline: none; }
+.pk-x:hover, .pk-x:focus-visible { background: rgba(248,113,113,.14); color: var(--t-red); outline: none; }
 .pk-empty-actions { display: flex; flex-direction: column; gap: 8px; max-width: 280px; margin: 16px auto 0; }
 .pk-empty-actions button { height: 42px; border-radius: 12px; border: 1px solid var(--pk-line) !important;
   background: var(--pk-surface); color: var(--pk-text); font: 600 14px/1 inherit; cursor: pointer; }
@@ -488,11 +513,11 @@ function ProjectRow({ f, isOpening, tabs, onOpen, onContextMenu, onRemove }) {
         : <span className="pk-pin-placeholder" />
       }
       <span className="pk-body">
-        <span className="pk-name">{f.name}</span>
+        <span className="pk-name"><MiddleEllipsis text={f.name} /></span>
         {f.renamed && f.folder_name && <span className="pk-real" title="Nome real da pasta no disco">pasta: {f.folder_name}</span>}
         <span className="pk-meta">
           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{path}</span>
-          {timeAgo && <><span style={{ color: '#3A3F4E', flexShrink: 0 }}>·</span><span className="pk-meta-time">{timeAgo}</span></>}
+          {timeAgo && <><span style={{ color: 'var(--pk-dim-2)', flexShrink: 0 }}>·</span><span className="pk-meta-time">{timeAgo}</span></>}
         </span>
       </span>
       <BadgeList badges={f.badges} />

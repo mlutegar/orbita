@@ -25,14 +25,14 @@ function resolveTabDot(tb, tag, isActive, hasDraft) {
 // ── Badge de modelo ────────────────────────────────────────────────────────
 const MODEL_META = {
   // Claude
-  'haiku':  { label: 'Haiku',  color: '#22c55e', bg: '#14532d' },
-  'sonnet': { label: 'Sonnet', color: '#60a5fa', bg: '#1e3a5f' },
-  'opus':   { label: 'Opus',   color: '#c084fc', bg: '#3b1a6b' },
-  'codex':  { label: 'Codex',  color: '#e2e8f0', bg: '#334155' },
+  'haiku':  { label: 'Haiku',  color: '#22c55e', bg: 'var(--green-dim)' },
+  'sonnet': { label: 'Sonnet', color: 'var(--t-blue)', bg: 'var(--blue-dim)' },
+  'opus':   { label: 'Opus',   color: 'var(--t-purple)', bg: 'var(--purple-dim)' },
+  'codex':  { label: 'Codex',  color: 'var(--z300)', bg: '#334155' },
   // Gemini
-  'flash':  { label: 'Flash',  color: '#fbbf24', bg: '#451a03' },
-  'pro':    { label: 'Pro',    color: '#fb923c', bg: '#431407' },
-  'ultra':  { label: 'Ultra',  color: '#f472b6', bg: '#500724' },
+  'flash':  { label: 'Flash',  color: 'var(--t-amber)', bg: 'var(--amber-dim)' },
+  'pro':    { label: 'Pro',    color: '#fb923c', bg: 'var(--amber-dim)' },
+  'ultra':  { label: 'Ultra',  color: '#f472b6', bg: 'var(--red-dim)' },
 }
 
 function resolveModelMeta(model = '') {
@@ -42,14 +42,14 @@ function resolveModelMeta(model = '') {
   }
   // fallback genérico
   const short = model.replace(/^(claude|gemini)[^a-z0-9]*/i, '').replace(/-\d+(\.\d+)?(-\d+)?$/, '') || model
-  return { label: short.slice(0, 8), color: '#94a3b8', bg: '#1e293b' }
+  return { label: short.slice(0, 8), color: '#94a3b8', bg: 'var(--z900)' }
 }
 
 // ── Tags de status por aba ──────────────────────────────────────────────────
 // Vocabulário fixo (deve casar com TAG_VALUES no backend).
 const TAG_META = {
-  'planejando':         { label: 'Planejando',          color: '#a78bfa' }, // roxo
-  'implementando':      { label: 'Implementando',       color: '#fbbf24' }, // amarelo
+  'planejando':         { label: 'Planejando',          color: 'var(--t-violet)' }, // roxo
+  'implementando':      { label: 'Implementando',       color: 'var(--t-amber)' }, // amarelo
   'testando':           { label: 'Testando',            color: '#fb923c' }, // laranja
   'pensando melhorias': { label: 'Pensando Melhorias',  color: '#e879f9' }, // pink
   'melhorando':         { label: 'Melhorando',          color: '#38bdf8' }, // azul
@@ -1130,8 +1130,8 @@ export default function TabBar() {
           left: '50%',
           transform: 'translateX(-50%)',
           zIndex: 300,
-          background: 'rgb(24 24 27)',
-          border: '1px solid rgb(63 63 70)',
+          background: 'var(--z900)',
+          border: '1px solid var(--z700)',
           borderRadius: 10,
           padding: 8,
           minWidth: 240,
@@ -1144,20 +1144,20 @@ export default function TabBar() {
         onTouchStart={e => e.stopPropagation()}
       >
         {/* Campo de busca */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8, padding: '5px 8px', background: 'rgb(39 39 42)', borderRadius: 7 }}>
-          <Search size={13} style={{ color: 'rgb(113 113 122)', flexShrink: 0 }} />
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginBottom: 8, padding: '5px 8px', background: 'var(--z800)', borderRadius: 7 }}>
+          <Search size={13} style={{ color: 'var(--z500)', flexShrink: 0 }} />
           <input
             autoFocus
             value={overflowSearch}
             onChange={e => setOverflowSearch(e.target.value)}
             placeholder="Buscar aba…"
-            style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', fontSize: 13, color: 'rgb(228 228 231)' }}
+            style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', fontSize: 13, color: 'var(--z200)' }}
             onKeyDown={e => { if (e.key === 'Escape') { setOverflowOpen(false); setOverflowSearch('') } }}
           />
           {overflowSearch && (
             <button
               onClick={() => setOverflowSearch('')}
-              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'rgb(113 113 122)', padding: 0, display: 'flex' }}
+              style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--z500)', padding: 0, display: 'flex' }}
             >
               <X size={12} />
             </button>
@@ -1177,9 +1177,9 @@ export default function TabBar() {
               style={{
                 display: 'flex', alignItems: 'center', gap: 8,
                 width: '100%', padding: '7px 8px', borderRadius: 7,
-                background: isActive ? 'rgb(39 39 42)' : 'transparent',
+                background: isActive ? 'var(--z800)' : 'transparent',
                 border: 'none', cursor: 'pointer', textAlign: 'left',
-                color: isActive ? 'rgb(228 228 231)' : 'rgb(161 161 170)',
+                color: isActive ? 'var(--z200)' : 'var(--z400)',
                 fontSize: 13,
               }}
               className={!isActive ? 'hover:bg-zinc-800 hover:text-zinc-200' : ''}
@@ -1190,7 +1190,7 @@ export default function TabBar() {
                   {displayName(k)}
                 </span>
                 {tabs[k]?.firstMessage && (
-                  <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 11, color: 'rgb(82 82 91)', fontStyle: 'italic' }}>
+                  <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 11, color: 'var(--z600)', fontStyle: 'italic' }}>
                     {tabs[k].firstMessage.slice(0, 60)}{tabs[k].firstMessage.length > 60 ? '…' : ''}
                   </span>
                 )}
@@ -1209,7 +1209,7 @@ export default function TabBar() {
           <React.Fragment key={gid}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '6px 8px 3px', marginTop: ungroupedFiltered.length > 0 ? 4 : 0 }}>
               <span style={{ width: 8, height: 8, borderRadius: '50%', background: group.color, flexShrink: 0 }} />
-              <span style={{ fontSize: 11, fontWeight: 600, color: 'rgb(113 113 122)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              <span style={{ fontSize: 11, fontWeight: 600, color: 'var(--z500)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                 {group.name}
               </span>
             </div>
@@ -1225,9 +1225,9 @@ export default function TabBar() {
                   style={{
                     display: 'flex', alignItems: 'center', gap: 8,
                     width: '100%', padding: '7px 8px 7px 16px', borderRadius: 7,
-                    background: isActive ? 'rgb(39 39 42)' : 'transparent',
+                    background: isActive ? 'var(--z800)' : 'transparent',
                     border: 'none', cursor: 'pointer', textAlign: 'left',
-                    color: isActive ? 'rgb(228 228 231)' : 'rgb(161 161 170)',
+                    color: isActive ? 'var(--z200)' : 'var(--z400)',
                     fontSize: 13,
                     borderLeft: `2px solid ${group.color}`,
                     marginLeft: 8,
@@ -1240,7 +1240,7 @@ export default function TabBar() {
                       {displayName(k)}
                     </span>
                     {tb.firstMessage && (
-                      <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 11, color: 'rgb(82 82 91)', fontStyle: 'italic' }}>
+                      <span style={{ display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontSize: 11, color: 'var(--z600)', fontStyle: 'italic' }}>
                         {tb.firstMessage.slice(0, 60)}{tb.firstMessage.length > 60 ? '…' : ''}
                       </span>
                     )}
@@ -1257,7 +1257,7 @@ export default function TabBar() {
         ))}
 
         {filtered.length === 0 && (
-          <div style={{ padding: '12px 8px', textAlign: 'center', color: 'rgb(82 82 91)', fontSize: 13 }}>
+          <div style={{ padding: '12px 8px', textAlign: 'center', color: 'var(--z600)', fontSize: 13 }}>
             Nenhuma aba encontrada
           </div>
         )}
@@ -1270,7 +1270,7 @@ export default function TabBar() {
       {/* ── Linha principal de abas ────────────────────────────────────── */}
       <div
         className="flex items-center gap-1 pr-2 pl-0 py-1.5"
-        style={{ borderBottom: '1px solid rgb(39 39 42)', background: 'rgb(9 9 11)', minHeight: 40 }}
+        style={{ borderBottom: '1px solid var(--z800)', background: 'var(--z950)', minHeight: 40 }}
       >
         {/* Botão de toggle do sidebar */}
         <button
@@ -1307,9 +1307,9 @@ export default function TabBar() {
               title={`${hiddenTabCount} aba(s) oculta(s) — clique para ver todas`}
               style={{
                 padding: '3px 9px', borderRadius: 8, fontSize: 12, fontWeight: 600,
-                background: overflowOpen ? 'rgb(63 63 70)' : 'rgb(39 39 42)',
-                border: '1px solid rgb(63 63 70)',
-                color: 'rgb(161 161 170)', cursor: 'pointer',
+                background: overflowOpen ? 'var(--z700)' : 'var(--z800)',
+                border: '1px solid var(--z700)',
+                color: 'var(--z400)', cursor: 'pointer',
                 transition: 'background 0.15s, color 0.15s',
                 whiteSpace: 'nowrap',
               }}
@@ -1353,7 +1353,7 @@ export default function TabBar() {
             <button className="menu-item" onClick={() => newTab(false)}>
               🗨️ Modo Normal
             </button>
-            <button className="menu-item" onClick={() => newTab(true)} style={{ color: '#d8b4fe' }}>
+            <button className="menu-item" onClick={() => newTab(true)} style={{ color: 'var(--t-purple2)' }}>
               🏭 Linha de Produção
             </button>
           </div>

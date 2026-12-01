@@ -140,6 +140,16 @@ function Invoke-ComLimite([string]$Exe, [string[]]$Args2, [int]$Segundos = 25) {
   Stop-Job $job; Remove-Job $job -Force; return $null
 }
 
+# Interpreta a SAIDA do `claude auth status` (nao so o codigo de saida): 'sim' | 'nao' | 'desconhecido'.
+function Get-LoginState([string]$Out, $Code) {
+  $low = ([string]$Out).ToLowerInvariant() -replace '\s+', ' '
+  if ($low -match '"loggedin"\s*:\s*true') { return 'sim' }
+  if ($low -match '"loggedin"\s*:\s*false') { return 'nao' }
+  if ($low -match 'not logged in|not signed in|not authenticated|unauthenticated|no active|run /login|claude login|n\u00e3o est\u00e1 logado|nao esta logado') { return 'nao' }
+  if ($Code -eq 0 -and $low -match 'logged in as|logged in with|signed in as|authenticated as|login method') { return 'sim' }
+  return 'desconhecido'
+}
+
 function Test-ClaudeCode {
   Say 'Conferindo o Claude Code...'
   $script:CLAUDE_AVISO = ''
@@ -153,12 +163,16 @@ function Test-ClaudeCode {
   $ver = if ($v -and $v.Out) { ($v.Out -split "`r?`n" | Select-Object -First 1).Trim() } else { 'vers\u00e3o desconhecida' }
   Ok ('Claude Code instalado: ' + $ver + ' (' + $cl + ')')
   $a = Invoke-ComLimite $cl @('auth', 'status')
-  if ($a -and $a.Code -eq 0) {
+  $estado = Get-LoginState $(if ($a) { $a.Out } else { '' }) $(if ($a) { $a.Code } else { -1 })
+  if ($estado -eq 'sim') {
     Ok 'Claude Code logado'
     ($a.Out -split "`r?`n" | Where-Object { $_.Trim() } | Select-Object -First 3) | ForEach-Object { Write-Host ('     ' + $_) }
-  } else {
+  } elseif ($estado -eq 'nao') {
     Warn 'Claude Code instalado, mas N\u00c3O est\u00e1 logado.'
     $script:CLAUDE_AVISO = (U 'O Claude Code n\u00e3o est\u00e1 logado. Abra o PowerShell, rode  claude  e conclua o login; depois reabra o \u00d3rbita.')
+  } else {
+    Warn (U 'N\u00e3o foi poss\u00edvel verificar se o Claude Code est\u00e1 logado.')
+    $script:CLAUDE_AVISO = (U 'N\u00e3o foi poss\u00edvel verificar o login do Claude Code. Abra o PowerShell, rode  claude auth status  (ou s\u00f3  claude ) e confira.')
   }
 }
 

@@ -209,7 +209,7 @@ export default function FileDownloadScreen({ active }) {
               onClick={addRootAndRetry}
               disabled={addingRoot}
               style={{
-                width: '100%', background: 'var(--card-hover, #2a2a2a)',
+                width: '100%', background: 'var(--card-hover, var(--z700))',
                 border: '1px solid var(--blue, #3b82f6)', color: 'var(--blue, #3b82f6)',
                 padding: 12, borderRadius: 10, fontSize: 14, fontWeight: 600,
                 marginBottom: 12, cursor: addingRoot ? 'default' : 'pointer',
@@ -221,7 +221,7 @@ export default function FileDownloadScreen({ active }) {
 
           {/* Barra de progresso */}
           {progress !== null && (
-            <div style={{ height: 6, background: 'var(--border, #333)', borderRadius: 3, marginBottom: 12, overflow: 'hidden' }}>
+            <div style={{ height: 6, background: 'var(--border, var(--z700))', borderRadius: 3, marginBottom: 12, overflow: 'hidden' }}>
               <div style={{
                 height: '100%', borderRadius: 3,
                 background: 'var(--blue, #3b82f6)',
@@ -288,7 +288,7 @@ export default function FileDownloadScreen({ active }) {
                     key={i}
                     onClick={() => { setPath(p); setError('') }}
                     style={{
-                      background: 'var(--bg)', border: '1px solid var(--border, #333)',
+                      background: 'var(--bg)', border: '1px solid var(--border, var(--z700))',
                       borderRadius: 8, padding: '8px 10px', cursor: 'pointer',
                       textAlign: 'left', fontSize: 12, color: 'var(--muted)',
                       wordBreak: 'break-all',

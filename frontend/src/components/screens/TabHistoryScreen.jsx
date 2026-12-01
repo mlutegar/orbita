@@ -224,7 +224,7 @@ export default function TabHistoryScreen({ active }) {
                 · {c.group_exists ? `grupo: ${c.group_name}` : c.group_name ? `grupo "${c.group_name}" não existe mais → Sem grupo` : 'Sem grupo'}
               </span>
               {!c.has_context && <span>· ⚠ só histórico (sem contexto do Claude)</span>}
-              {c.path_exists === false && <span style={{ color: '#f87171' }}>· ⚠ pasta não existe mais</span>}
+              {c.path_exists === false && <span style={{ color: 'var(--t-red)' }}>· ⚠ pasta não existe mais</span>}
             </div>
             {(hits[c.key] || c.last_msg) && (
               <div style={{ padding: '7px 10px', background: 'var(--card2)', borderRadius: 8, fontSize: 13, color: 'var(--muted)', lineHeight: 1.4, marginBottom: 8 }}>
@@ -235,7 +235,7 @@ export default function TabHistoryScreen({ active }) {
               <button onClick={() => onReopen(c)} disabled={busyKey === c.key || c.path_exists === false}
                 style={{ ...BTN, flex: 1, background: 'var(--purple)' }}>↩ Reabrir</button>
               <button onClick={() => onDelete(c)} disabled={busyKey === c.key} title="Excluir definitivamente"
-                style={{ ...BTN, background: 'var(--card2)', color: '#f87171' }}>🗑 Excluir</button>
+                style={{ ...BTN, background: 'var(--card2)', color: 'var(--t-red)' }}>🗑 Excluir</button>
             </div>
           </div>
         ))}
@@ -246,7 +246,7 @@ export default function TabHistoryScreen({ active }) {
             <div style={{ fontSize: 12, color: 'var(--purple)', marginTop: 2, wordBreak: 'break-all' }}>📁 {e.path}</div>
             <div style={{ fontSize: 11, color: 'var(--muted)', margin: '6px 0' }}>
               última atividade {timeAgoShort(e.last_active)} · {fmtDate(e.last_active)}
-              {e.path_exists === false && <span style={{ color: '#f87171' }}> · ⚠ pasta não existe mais</span>}
+              {e.path_exists === false && <span style={{ color: 'var(--t-red)' }}> · ⚠ pasta não existe mais</span>}
             </div>
             <div style={{ padding: '7px 10px', background: 'var(--card2)', borderRadius: 8, fontSize: 13, color: 'var(--muted)', lineHeight: 1.4, marginBottom: 8, maxHeight: 64, overflow: 'hidden' }}>
               👤 {e.first_msg}

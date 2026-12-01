@@ -270,7 +270,7 @@ export default function PromptHistoryScreen({ active }) {
               }}>
                 <div style={{
                   flex: 1, height: 1,
-                  background: isCurrent ? 'rgba(99,179,237,0.35)' : 'rgba(255,255,255,0.08)',
+                  background: isCurrent ? 'rgba(99,179,237,0.35)' : 'rgba(var(--ov), 0.08)',
                 }} />
                 <span style={{
                   fontSize: '11px', color: isCurrent ? 'rgb(99,179,237)' : 'var(--muted)',
@@ -282,7 +282,7 @@ export default function PromptHistoryScreen({ active }) {
                 </span>
                 <div style={{
                   flex: 1, height: 1,
-                  background: isCurrent ? 'rgba(99,179,237,0.35)' : 'rgba(255,255,255,0.08)',
+                  background: isCurrent ? 'rgba(99,179,237,0.35)' : 'rgba(var(--ov), 0.08)',
                 }} />
               </div>
 

@@ -353,9 +353,11 @@ class AppController:
         self._tray = None
         self._quitting = False
         self._proc = None            # processo do Edge/Chrome (app-browser)
+        self._stop_server = None     # callable que para o uvicorn (definido por run_app)
         self._save_timer = None
         self._state = load_state(data_dir)
         self._lock = threading.Lock()
+        self._hidden = False         # janela escondida pelo "fechar" (volta pelo Dock/bandeja)
 
     # ---- acoes comuns ------------------------------------------------------
     def open_external(self, url: str, with_token_: bool = False) -> bool:
@@ -435,6 +437,9 @@ class AppController:
             try:
                 win.show()
                 win.restore()
+                self._hidden = False
+                if sys.platform == "darwin":
+                    _cocoa_activate()
             except Exception:
                 log.exception("janela: falha ao mostrar")
         threading.Thread(target=_do, name="orbita-show", daemon=True).start()
@@ -477,7 +482,14 @@ class AppController:
         if self._quitting or self._tray is None:
             self._flush_state()
             return True
+        if _quit_requested_by_system():
+            # Cmd+Q / "Sair" do menu do app / Dock > Sair: o handler antigo devolvia False
+            # (esconde) e o macOS desistia de encerrar - o app nunca fechava.
+            self._flush_state()
+            self.quit()
+            return True
         self._flush_state()
+        self._hidden = True
         win = self._window
         threading.Thread(target=lambda: win.hide(), name="orbita-hide",
                          daemon=True).start()
@@ -509,12 +521,19 @@ class AppController:
             log.exception("janela: aviso de primeiro fechamento falhou")
 
     def quit(self) -> None:
-        """"Sair" da bandeja: encerra janela, bandeja e (no chamador) servidor."""
+        """"Sair" (bandeja, menu do app, Cmd+Q): encerra janela, bandeja, servidor e filhos
+        em ate 5 s; passado o prazo, o lifecycle sai do processo na forca."""
         self._quitting = True
         try:
             save_state(self.data_dir, self._state)
         except Exception:
             pass
+        # primeiro o prazo de 5 s (nada abaixo, nem o loop do Cocoa, pode travar o encerramento)
+        from cw import lifecycle
+        if self._stop_server is not None:
+            lifecycle.shutdown_all(self._stop_server)
+        else:
+            lifecycle.arm_watchdog()
         if self._tray is not None:
             try:
                 self._tray.stop()
@@ -560,6 +579,8 @@ class AppController:
             start_kwargs["gui"] = "edgechromium"
         log.info("janela: iniciando (%sx%s, debug=%s)", g["width"], g["height"],
                  self.debug)
+        if sys.platform == "darwin":
+            start_kwargs["func"] = self._install_cocoa_hooks
         webview.start(**start_kwargs)
         # voltou: janela destruida (Sair) ou loop encerrado
         self._quitting = True
@@ -568,6 +589,35 @@ class AppController:
                 self._tray.stop()
             except Exception:
                 pass
+
+    def _install_cocoa_hooks(self) -> None:
+        """macOS: clicar no Dock com a janela escondida traz ela de volta (antes: nada
+        acontecia e parecia que o app nao abria)."""
+        try:
+            from Foundation import NSNotificationCenter
+            from AppKit import NSApplicationDidBecomeActiveNotification
+
+            def _active(_note):
+                if self._hidden and not self._quitting:
+                    self._show_window()
+            self._obs = NSNotificationCenter.defaultCenter().addObserverForName_object_queue_usingBlock_(
+                NSApplicationDidBecomeActiveNotification, None, None, _active)
+        except Exception:
+            log.exception("janela: hook de ativacao do Cocoa nao instalado")
+        try:
+            import objc
+            from AppKit import NSApp
+            cls = NSApp.delegate().__class__
+
+            def _reopen(this, app, has_visible):
+                if self._hidden and not self._quitting:
+                    self._show_window()
+                return True
+            objc.classAddMethod(cls, b"applicationShouldHandleReopen:hasVisibleWindows:",
+                                objc.selector(_reopen, selector=b"applicationShouldHandleReopen:hasVisibleWindows:",
+                                              signature=b"c@:@c"))
+        except Exception:
+            log.exception("janela: hook de reabertura do Dock nao instalado")
 
     def _inject(self, win) -> None:
         try:
@@ -596,14 +646,43 @@ class AppController:
             self.open_browser()
 
 
+def _quit_requested_by_system() -> bool:
+    """macOS: o evento de fechamento veio de um pedido de ENCERRAR o app (Cmd+Q, menu do app,
+    Dock > Sair, logout) e nao do botao vermelho da janela? So macOS; nos demais, False."""
+    if sys.platform != "darwin":
+        return False
+    f = sys._getframe(1)
+    while f is not None:
+        if f.f_code.co_name in ("applicationShouldTerminate_", "terminate_", "applicationWillTerminate_"):
+            return True
+        f = f.f_back
+    try:
+        from AppKit import NSApp, NSKeyDown, NSEventModifierFlagCommand
+        ev = NSApp.currentEvent()
+        if ev is not None and ev.type() == NSKeyDown and (ev.modifierFlags() & NSEventModifierFlagCommand)                 and (ev.charactersIgnoringModifiers() or "").lower() == "q":
+            return True
+    except Exception:
+        pass
+    return False
+
+
+def _cocoa_activate() -> None:
+    try:
+        from AppKit import NSApp
+        NSApp.activateIgnoringOtherApps_(True)
+    except Exception:
+        pass
+
+
 def run_app(url: str, here: str, data_dir: str, port: int, on_quit,
-            want_window: bool = True, debug: bool = False) -> bool:
+            want_window: bool = True, debug: bool = False, stop_server=None) -> bool:
     """Orquestra bandeja + janela. Bloqueia na thread principal. False = sem
     bandeja disponivel (o chamador segue com o servidor em primeiro plano)."""
     global _controller
     from cw.tray import run_tray, start_tray_detached
 
     ctl = AppController(url, here, data_dir, port, debug=debug)
+    ctl._stop_server = stop_server
     _controller = ctl
     wait_for_ping(port)
     mode = choose_mode(want_window, webview_available() if want_window else False,

@@ -59,7 +59,7 @@ export default function DevicesPanel() {
       </p>
       {devs && devs.length === 0 && <div style={{ fontSize: 13, color: 'var(--muted)' }}>Nenhum dispositivo pareado.</div>}
       {(devs || []).map(d => (
-        <div key={d.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', borderTop: '1px solid var(--border, #2a2a2a)' }}>
+        <div key={d.id} style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '8px 0', borderTop: '1px solid var(--border, var(--z700))' }}>
           <div style={{ flex: 1, fontSize: 13 }}>
             <div><b>{d.name}</b>{d.current ? ' (este aparelho)' : ''}</div>
             <div style={{ fontSize: 11, color: 'var(--muted)' }}>Pareado em {fmt(d.paired_at)} · último acesso {fmt(d.last_seen_at)}</div>
@@ -72,7 +72,7 @@ export default function DevicesPanel() {
           <button className="confirm-btn" onClick={revokeAll}>Desconectar todos</button>
         </div>
       )}
-      {msg && <div style={{ fontSize: 12, color: '#f87171', marginTop: 8 }}>{msg}</div>}
+      {msg && <div style={{ fontSize: 12, color: 'var(--t-red)', marginTop: 8 }}>{msg}</div>}
     </div>
   )
 }

@@ -690,8 +690,8 @@ export default function InputBar() {
         if (!filtered.length) return null
         return (
           <div className="px-3" style={{ maxWidth: 768, margin: '0 auto', width: '100%' }}>
-            <div style={{ border: '1px solid rgb(63 63 70)', borderRadius: 10, background: 'rgb(24 24 27)', overflow: 'hidden', marginBottom: 6, maxHeight: 220, overflowY: 'auto' }}>
-              <div style={{ padding: '6px 12px 4px', fontSize: 11, color: 'rgb(82 82 91)', borderBottom: '1px solid rgb(39 39 42)', fontWeight: 600 }}>
+            <div style={{ border: '1px solid var(--z700)', borderRadius: 10, background: 'var(--z900)', overflow: 'hidden', marginBottom: 6, maxHeight: 220, overflowY: 'auto' }}>
+              <div style={{ padding: '6px 12px 4px', fontSize: 11, color: 'var(--z600)', borderBottom: '1px solid var(--z800)', fontWeight: 600 }}>
                 / Snippets <span style={{ fontWeight: 400 }}>— ↑↓ navegar · Enter selecionar · Esc fechar</span>
               </div>
               {filtered.map((p, i) => (
@@ -708,8 +708,8 @@ export default function InputBar() {
                   onMouseEnter={() => setSlashIndex(i)}
                   style={{
                     display: 'block', width: '100%', textAlign: 'left', border: 'none', cursor: 'pointer',
-                    padding: '8px 12px', fontSize: 13, color: 'rgb(212 212 216)',
-                    background: i === slashIndex ? 'rgb(39 39 42)' : 'transparent',
+                    padding: '8px 12px', fontSize: 13, color: 'var(--z300)',
+                    background: i === slashIndex ? 'var(--z800)' : 'transparent',
                   }}
                   className="transition-colors focus:outline-none"
                 >
@@ -726,11 +726,11 @@ export default function InputBar() {
         <div
           className="rounded-xl px-3 py-2 transition-colors"
           style={{
-            border: '1px solid rgb(63 63 70)',
-            background: 'rgb(24 24 27)',
+            border: '1px solid var(--z700)',
+            background: 'var(--z900)',
           }}
-          onFocus={e => e.currentTarget.style.borderColor = 'rgb(82 82 91)'}
-          onBlur={e => e.currentTarget.style.borderColor = 'rgb(63 63 70)'}
+          onFocus={e => e.currentTarget.style.borderColor = 'var(--z600)'}
+          onBlur={e => e.currentTarget.style.borderColor = 'var(--z700)'}
         >
           {/* Banner: rascunho de outro dispositivo disponível */}
           {(() => {
@@ -738,7 +738,7 @@ export default function InputBar() {
             const showConflict = serverDraft && text && serverDraft !== text && serverDraft !== lastServerDraftRef.current
             if (!showConflict) return null
             return (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 4px 6px', fontSize: 12, color: 'rgb(161 161 170)' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 4px 6px', fontSize: 12, color: 'var(--z400)' }}>
                 <span>✏️ Outro dispositivo tem um rascunho diferente</span>
                 <button
                   onClick={() => {
@@ -746,7 +746,7 @@ export default function InputBar() {
                     lastServerDraftRef.current = serverDraft
                     setTimeout(() => autoResize(), 0)
                   }}
-                  style={{ background: 'rgb(63 63 70)', color: 'rgb(228 228 231)', border: 'none', borderRadius: 6, padding: '2px 8px', cursor: 'pointer', fontWeight: 600, fontSize: 12 }}
+                  style={{ background: 'var(--z700)', color: 'var(--z200)', border: 'none', borderRadius: 6, padding: '2px 8px', cursor: 'pointer', fontWeight: 600, fontSize: 12 }}
                 >
                   ↩ Carregar
                 </button>
@@ -756,7 +756,7 @@ export default function InputBar() {
 
           {/* Banner: URL detectada — oferecer fetch */}
           {pendingUrl && (
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 4px 6px', fontSize: 12, color: 'rgb(161 161 170)' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 4px 6px', fontSize: 12, color: 'var(--z400)' }}>
               <span>🌐 URL detectada — anexar como texto?</span>
               <button
                 onClick={() => fetchUrl(pendingUrl)}
@@ -767,7 +767,7 @@ export default function InputBar() {
               </button>
               <button
                 onClick={() => setPendingUrl(null)}
-                style={{ background: 'transparent', border: 'none', color: 'rgb(113 113 122)', cursor: 'pointer', padding: '2px 4px' }}
+                style={{ background: 'transparent', border: 'none', color: 'var(--z500)', cursor: 'pointer', padding: '2px 4px' }}
               >
                 ✕
               </button>
@@ -846,7 +846,7 @@ export default function InputBar() {
                 outline: 'none',
                 fontSize: 14,
                 lineHeight: 1.6,
-                color: 'rgb(228 228 231)',
+                color: 'var(--z200)',
                 fontFamily: 'inherit',
                 padding: 0,
                 maxHeight: 160,
@@ -886,7 +886,7 @@ export default function InputBar() {
             <button
               title="Anexar arquivo (ou Ctrl+V para colar imagem)"
               onClick={() => fileInputRef.current && fileInputRef.current.click()}
-              style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'rgb(113 113 122)', padding: '3px', display: 'flex', alignItems: 'center' }}
+              style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--z500)', padding: '3px', display: 'flex', alignItems: 'center' }}
               className="hover:text-zinc-300 transition-colors focus:outline-none"
             >
               {stagedFiles.some(f => f.loading) ? <span style={{ fontSize: 15 }}>⏳</span> : <Paperclip size={16} />}
@@ -906,7 +906,7 @@ export default function InputBar() {
               title="Abrir terminal do projeto"
               disabled={!activeKey}
               className="hover:text-zinc-300 transition-colors focus:outline-none"
-              style={{ background: 'transparent', border: 'none', cursor: activeKey ? 'pointer' : 'default', color: 'rgb(113 113 122)', padding: '3px', display: 'flex', alignItems: 'center', opacity: activeKey ? 1 : 0.4 }}
+              style={{ background: 'transparent', border: 'none', cursor: activeKey ? 'pointer' : 'default', color: 'var(--z500)', padding: '3px', display: 'flex', alignItems: 'center', opacity: activeKey ? 1 : 0.4 }}
             >
               <TerminalIcon size={16} />
             </button>
@@ -917,7 +917,7 @@ export default function InputBar() {
                 onClick={enqueue}
                 title="Enfileirar (enviar depois)"
                 className="hover:text-zinc-300 transition-colors focus:outline-none"
-                style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'rgb(113 113 122)', padding: '3px', display: 'flex', alignItems: 'center' }}
+                style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--z500)', padding: '3px', display: 'flex', alignItems: 'center' }}
               >
                 <ListPlus size={16} />
               </button>
@@ -933,7 +933,7 @@ export default function InputBar() {
                 className="hover:text-zinc-300 transition-colors focus:outline-none"
                 style={{
                   background: 'transparent', border: 'none', cursor: 'pointer', padding: '3px', fontSize: 14,
-                  color: voiceActive ? 'rgb(52 211 153)' : 'rgb(113 113 122)',
+                  color: voiceActive ? 'rgb(52 211 153)' : 'var(--z500)',
                 }}
               >
                 {voiceTranscribing ? '⏳' : voiceActive ? '⏹' : '🎤'}
@@ -948,7 +948,7 @@ export default function InputBar() {
                 title="Melhorar prompt com IA"
                 type="button"
                 className="hover:text-zinc-300 transition-colors focus:outline-none"
-                style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'rgb(113 113 122)', padding: '3px', fontSize: 14 }}
+                style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--z500)', padding: '3px', fontSize: 14 }}
               >
                 {improving ? '⏳' : <Sparkles size={16} />}
               </button>
@@ -956,7 +956,7 @@ export default function InputBar() {
 
             {/* Estimativa de tokens */}
             {estTokens > 0 && (
-              <span style={{ fontSize: 11, color: 'rgb(82 82 91)', marginLeft: 4 }}>
+              <span style={{ fontSize: 11, color: 'var(--z600)', marginLeft: 4 }}>
                 ~{estTokens.toLocaleString()} tok
               </span>
             )}
@@ -969,7 +969,7 @@ export default function InputBar() {
               title={focusMode ? 'Sair do modo sem distrações' : 'Sem distrações'}
               type="button"
               className="hover:text-zinc-300 transition-colors focus:outline-none"
-              style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '3px', display: 'flex', alignItems: 'center', color: focusMode ? 'rgb(251 146 60)' : 'rgb(113 113 122)' }}
+              style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '3px', display: 'flex', alignItems: 'center', color: focusMode ? 'rgb(251 146 60)' : 'var(--z500)' }}
             >
               {focusMode ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
             </button>
@@ -987,8 +987,8 @@ export default function InputBar() {
               className="flex items-center justify-center rounded-lg transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
               style={{
                 width: 30, height: 30, flexShrink: 0, border: 'none', cursor: text.trim() ? 'pointer' : 'default',
-                background: text.trim() ? 'rgb(234 88 12)' : 'rgb(39 39 42)',
-                color: text.trim() ? 'white' : 'rgb(113 113 122)',
+                background: text.trim() ? 'rgb(234 88 12)' : 'var(--z800)',
+                color: text.trim() ? 'white' : 'var(--z500)',
               }}
             >
               {busy ? <span style={{ fontSize: 14 }}>…</span> : !activeTab?.path ? <span style={{ fontSize: 12 }}>⏳</span> : <ArrowUp size={15} />}

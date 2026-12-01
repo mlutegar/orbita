@@ -45,11 +45,11 @@ export default function QuickPromptsBar() {
       {paletteOpen && (
         <div
           className="mb-2 overflow-hidden rounded-lg"
-          style={{ border: '1px solid rgb(39 39 42)', background: 'rgb(24 24 27)', maxHeight: '40vh', overflowY: 'auto' }}
+          style={{ border: '1px solid var(--z800)', background: 'var(--z900)', maxHeight: '40vh', overflowY: 'auto' }}
         >
           <div
             className="px-3 py-1.5 text-xs"
-            style={{ borderBottom: '1px solid rgb(39 39 42)', color: 'rgb(113 113 122)', position: 'sticky', top: 0, background: 'rgb(24 24 27)', zIndex: 1 }}
+            style={{ borderBottom: '1px solid var(--z800)', color: 'var(--z500)', position: 'sticky', top: 0, background: 'var(--z900)', zIndex: 1 }}
           >
             {projectPrompts.length > 0 ? '📌 Prompts do projeto' : 'Snippets salvos'}
           </div>
@@ -65,11 +65,11 @@ export default function QuickPromptsBar() {
                 transition: 'background 0.15s',
               }}
             >
-              <span className="text-sm" style={{ color: sentIdx === i ? '#4ade80' : 'rgb(212 212 216)' }}>
+              <span className="text-sm" style={{ color: sentIdx === i ? '#4ade80' : 'var(--z300)' }}>
                 {p.length > 40 ? p.slice(0, 39) + '…' : p}
               </span>
               {p.length > 40 && (
-                <span className="truncate text-xs" style={{ color: 'rgb(113 113 122)' }}>{p}</span>
+                <span className="truncate text-xs" style={{ color: 'var(--z500)' }}>{p}</span>
               )}
             </button>
           ))}
@@ -86,7 +86,7 @@ export default function QuickPromptsBar() {
             className="shrink-0 rounded-full border border-zinc-800 px-3 py-1 text-xs transition-colors hover:border-zinc-700 hover:text-zinc-200 focus:outline-none"
             style={{
               background: sentIdx === i ? 'rgb(22 101 52)' : 'transparent',
-              color: sentIdx === i ? '#4ade80' : 'rgb(161 161 170)',
+              color: sentIdx === i ? '#4ade80' : 'var(--z400)',
               cursor: 'pointer', whiteSpace: 'nowrap',
               transition: 'background 0.15s, color 0.15s',
             }}
@@ -98,7 +98,7 @@ export default function QuickPromptsBar() {
           <button
             onClick={() => setPaletteOpen(v => !v)}
             className="shrink-0 px-2 py-1 text-xs transition-colors hover:text-zinc-300 focus:outline-none"
-            style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'rgb(82 82 91)', whiteSpace: 'nowrap' }}
+            style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--z600)', whiteSpace: 'nowrap' }}
           >
             {paletteOpen ? '✕ fechar' : `/ ver todos (${prompts.length})`}
           </button>

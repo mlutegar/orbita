@@ -9,9 +9,9 @@ const CSS = `
 .fb-crumb{background:none;border:0;color:var(--blue,#7c5cff);padding:3px 4px;border-radius:6px;font:inherit;cursor:pointer}
 .fb-crumb:last-child{color:var(--fg);font-weight:600;cursor:default}
 .fb-tools{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
-.fb-list{flex:1;min-height:160px;overflow-y:auto;border:1px solid var(--border,#2a2f3d);border-radius:10px}
+.fb-list{flex:1;min-height:160px;overflow-y:auto;border:1px solid var(--border,var(--z700));border-radius:10px}
 .fb-row{display:flex;align-items:center;gap:8px;width:100%;padding:11px 12px;background:none;border:0;
-  border-bottom:1px solid var(--border,#2a2f3d);color:var(--fg);font:inherit;text-align:left;cursor:pointer}
+  border-bottom:1px solid var(--border,var(--z700));color:var(--fg);font:inherit;text-align:left;cursor:pointer}
 .fb-row:last-child{border-bottom:0}
 .fb-row:hover,.fb-row:focus-visible{background:rgba(124,92,255,.10);outline:none}
 .fb-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}

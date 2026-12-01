@@ -22,7 +22,7 @@ function PinnedOriginal({ item }) {
         {!open && <span style={{ color: 'var(--muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>· {text.slice(0, 60)}</span>}
       </button>
       {open && (
-        <div style={{ padding: '0 12px 10px', fontSize: 14, whiteSpace: 'pre-wrap', color: 'rgb(228 228 231)' }}>{text}</div>
+        <div style={{ padding: '0 12px 10px', fontSize: 14, whiteSpace: 'pre-wrap', color: 'var(--z200)' }}>{text}</div>
       )}
     </div>
   )
@@ -349,7 +349,7 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
               style={{
                 alignSelf: 'center', background: 'transparent',
                 border: '1px solid var(--border)', borderRadius: 20,
-                color: 'var(--fg-muted, #71717a)', cursor: 'pointer',
+                color: 'var(--fg-muted, var(--z500))', cursor: 'pointer',
                 fontSize: 12, padding: '5px 16px',
               }}
             >
@@ -364,7 +364,7 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
               style={{
                 alignSelf: 'center', background: 'transparent',
                 border: '1px solid var(--border)', borderRadius: 20,
-                color: 'var(--fg-muted, #71717a)', cursor: 'pointer',
+                color: 'var(--fg-muted, var(--z500))', cursor: 'pointer',
                 fontSize: 12, padding: '5px 16px',
               }}
             >

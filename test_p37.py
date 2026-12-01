@@ -23,11 +23,10 @@ def _notas(tag, com_mac="true", com_scripts="true", tmp_path=None):
 
 
 def test_versao_consolidada_rc7():
-    assert _read("VERSION").strip() == "0.2.0-rc7"
+    # a secao rc7 continua unica e completa (a versao atual avancou para rc8 no P38)
     cl = _read("CHANGELOG.md")
-    assert "## 0.2.0-rc8" not in cl
     assert len(re.findall(r"^## 0\.2\.0-rc7\s*$", cl, re.M)) == 1
-    sec = cl.split("## 0.2.0-rc7")[1]
+    sec = cl.split("## 0.2.0-rc7")[1].split("## 0.2.0-rc8")[0]
     assert "install-mac.sh" in sec and "Instalação no Mac, passo a passo" in sec and "Header da aba" in sec
 
 

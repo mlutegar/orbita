@@ -1,7 +1,7 @@
 // Testes puros da lógica de modelo (sem React, sem rede).
 // Rode com:  node src/utils/model.test.mjs
 import assert from 'node:assert'
-import { normModel, modelNameFor, deriveModelHeader } from './model.js'
+import { normModel, modelNameFor, deriveModelHeader, modelRowInfo } from './model.js'
 
 const LIST = [
   { id: 'claude-haiku-4-5', name: 'Claude Haiku 4.5', input_mtok: 1, output_mtok: 5 },
@@ -53,6 +53,16 @@ t('modo Auto -> "Auto · <real>"', () => {
   const r = deriveModelHeader(tab, 'claude-sonnet-5', 'claude', LIST)
   assert.equal(r.isAutoModel, true)
   assert.equal(r.currentModelName, 'Auto · Opus 4.8')
+})
+
+t('modelRowInfo separa descrição, contexto e preço', () => {
+  const r = modelRowInfo({ description: 'Equilíbrio velocidade/inteligência • 1M ctx • $2/10 MTok' })
+  assert.strictEqual(r.desc, 'Equilíbrio velocidade/inteligência')
+  assert.strictEqual(r.ctx, '1M ctx')
+  assert.strictEqual(r.price, '$2/10 /MTok')
+  assert.deepStrictEqual(modelRowInfo({ description: 'Legado', input_mtok: 5, output_mtok: 25, context: '1M' }),
+    { desc: 'Legado', ctx: '1M ctx', price: '$5/25 /MTok' })
+  assert.deepStrictEqual(modelRowInfo({}), { desc: '', ctx: '', price: '' })
 })
 
 console.log(`\n${n} TESTES PASSARAM [OK]`)

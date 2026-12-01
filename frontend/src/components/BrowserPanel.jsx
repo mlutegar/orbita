@@ -34,14 +34,14 @@ export default function BrowserPanel() {
     <div style={{
       display: 'flex', flexDirection: 'column', flexShrink: 0,
       height: '45vh', minHeight: 200, maxHeight: '70vh',
-      borderTop: '1px solid rgb(39 39 42)',
-      background: 'rgb(9 9 11)',
+      borderTop: '1px solid var(--z800)',
+      background: 'var(--z950)',
     }}>
       {/* ── Barra de controles ──────────────────────────────────────────── */}
       <div style={{
         display: 'flex', alignItems: 'center', gap: 6,
-        padding: '5px 8px', borderBottom: '1px solid rgb(39 39 42)',
-        flexShrink: 0, background: 'rgb(18 18 20)',
+        padding: '5px 8px', borderBottom: '1px solid var(--z800)',
+        flexShrink: 0, background: 'var(--card2)',
       }}>
         {/* URL bar */}
         <input
@@ -57,8 +57,8 @@ export default function BrowserPanel() {
           placeholder="http://localhost:3000"
           style={{
             flex: 1, fontSize: 12, padding: '4px 8px',
-            background: 'rgb(27 27 30)', color: 'var(--fg)',
-            border: '1px solid rgb(63 63 70)', borderRadius: 6,
+            background: 'var(--card2)', color: 'var(--fg)',
+            border: '1px solid var(--z700)', borderRadius: 6,
             outline: 'none', fontFamily: 'monospace',
           }}
         />
@@ -81,8 +81,8 @@ export default function BrowserPanel() {
           disabled={!browserUrl}
           style={{
             fontSize: 14, padding: '4px 7px', borderRadius: 6, cursor: browserUrl ? 'pointer' : 'default',
-            background: 'rgb(27 27 30)', color: browserUrl ? 'var(--muted)' : 'rgb(63 63 70)',
-            border: '1px solid rgb(63 63 70)', flexShrink: 0, lineHeight: 1,
+            background: 'var(--card2)', color: browserUrl ? 'var(--muted)' : 'var(--z700)',
+            border: '1px solid var(--z700)', flexShrink: 0, lineHeight: 1,
           }}
         >↗</button>
 
@@ -99,8 +99,8 @@ export default function BrowserPanel() {
           disabled={!browserUrl}
           style={{
             fontSize: 14, padding: '4px 7px', borderRadius: 6, cursor: browserUrl ? 'pointer' : 'default',
-            background: 'rgb(27 27 30)', color: browserUrl ? 'var(--muted)' : 'rgb(63 63 70)',
-            border: '1px solid rgb(63 63 70)', flexShrink: 0, lineHeight: 1,
+            background: 'var(--card2)', color: browserUrl ? 'var(--muted)' : 'var(--z700)',
+            border: '1px solid var(--z700)', flexShrink: 0, lineHeight: 1,
           }}
         >⟳</button>
 
@@ -110,8 +110,8 @@ export default function BrowserPanel() {
           title="Fechar browser"
           style={{
             fontSize: 14, padding: '4px 7px', borderRadius: 6, cursor: 'pointer',
-            background: 'rgb(27 27 30)', color: 'var(--muted)',
-            border: '1px solid rgb(63 63 70)', flexShrink: 0, lineHeight: 1,
+            background: 'var(--card2)', color: 'var(--muted)',
+            border: '1px solid var(--z700)', flexShrink: 0, lineHeight: 1,
           }}
         >✕</button>
       </div>
@@ -138,8 +138,8 @@ export default function BrowserPanel() {
                 onClick={() => navigate(tab.weburl)}
                 style={{
                   fontSize: 12, padding: '6px 14px', borderRadius: 8, cursor: 'pointer',
-                  background: 'rgb(27 27 30)', color: 'var(--fg)',
-                  border: '1px solid rgb(63 63 70)',
+                  background: 'var(--card2)', color: 'var(--fg)',
+                  border: '1px solid var(--z700)',
                 }}
               >
                 Abrir {tab.weburl}

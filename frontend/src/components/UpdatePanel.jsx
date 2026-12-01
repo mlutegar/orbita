@@ -7,9 +7,9 @@ function when(ts) {
 }
 
 const KIND_STYLE = {
-  latest: { color: '#4ade80', icon: '✅' },
-  available: { color: '#60a5fa', icon: '🆕' },
-  error: { color: '#f87171', icon: '⚠️' },
+  latest: { color: 'var(--t-green)', icon: '✅' },
+  available: { color: 'var(--t-blue)', icon: '🆕' },
+  error: { color: 'var(--t-red)', icon: '⚠️' },
 }
 
 /** Configurações → "Atualizações": versão atual, buscar (sempre responde), instalar, automático e canal. */
@@ -63,7 +63,7 @@ export default function UpdatePanel() {
         <div style={{ marginTop: 10, fontSize: 13 }}>
           <b>{stageText(st, offline)}</b>
           {st.state === 'downloading' && (
-            <div style={{ height: 6, borderRadius: 3, background: 'var(--border, #333)', marginTop: 6, overflow: 'hidden' }}>
+            <div style={{ height: 6, borderRadius: 3, background: 'var(--border, var(--z700))', marginTop: 6, overflow: 'hidden' }}>
               <div style={{ width: `${Math.round((st.progress || 0) * 100)}%`, height: '100%', background: '#3b82f6' }} />
             </div>
           )}
@@ -76,13 +76,13 @@ export default function UpdatePanel() {
         </div>
       )}
       {st.error && !working && !(cr && cr.kind === 'error') && (
-        <div style={{ marginTop: 10, fontSize: 13, color: '#f87171' }}>
+        <div style={{ marginTop: 10, fontSize: 13, color: 'var(--t-red)' }}>
           {st.error}
           {st.manual_url && <> <a href={st.manual_url} target="_blank" rel="noreferrer" style={{ color: 'inherit', textDecoration: 'underline' }}>Baixar manualmente</a></>}
         </div>
       )}
       {st.last_result && st.last_result.ok && (
-        <div style={{ marginTop: 10, fontSize: 13, color: '#4ade80' }}>
+        <div style={{ marginTop: 10, fontSize: 13, color: 'var(--t-green)' }}>
           Atualizado para {st.last_result.version}. <button className="confirm-btn" disabled={busy} onClick={ack} style={{ marginLeft: 6 }}>OK</button>
         </div>
       )}

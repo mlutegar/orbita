@@ -4,7 +4,7 @@ import { headerLevel } from '../../utils/headerLevel'
 import {
   Zap, Square, PanelLeft, Plus, ChevronDown,
   ChevronRight, ChevronLeft, Check, Trash2, History, FileText,
-  Star, Download, Globe, Telescope, Cpu,
+  Star, Download, Globe, Telescope, Cpu, Factory,
 } from 'lucide-react'
 import useNav from '../../hooks/useNav'
 import useTabActions from '../../hooks/useTabActions'
@@ -16,14 +16,14 @@ function activeDotColor(tb, tag) {
   if (tb?.permId) return '#fbbf24'        // amber — permissão pendente
   if (tag === 'finalizado') return '#22c55e'
   if (tag) return '#fbbf24'
-  return '#52525b'                        // zinc — ociosa
+  return 'var(--z600)'                        // zinc — ociosa
 }
 import { useNetworkQuality } from '../../hooks/useNetworkQuality'
 import { useWakeLock } from '../../hooks/useWakeLock'
 import { useBusyNotification } from '../../hooks/useBusyNotification'
 import { useApp } from '../../context/AppContext'
 import { api, apiFetch, T, formatCost } from '../../api'
-import { deriveModelHeader, modelNameFor as modelNameForUtil } from '../../utils/model'
+import { deriveModelHeader, modelNameFor as modelNameForUtil, modelRowInfo } from '../../utils/model'
 import MessageLog from '../chat/MessageLog'
 import PermissionPanel from '../chat/PermissionPanel'
 import BgTasksBar from '../chat/BgTasksBar'
@@ -579,7 +579,7 @@ export default function ChatScreen({ active }) {
         ref={hdrRef}
         className="chat-context-bar flex shrink-0 items-center gap-2 py-2 text-sm"
         style={{
-          borderBottom: '1px solid rgb(39 39 42)', background: 'rgb(9 9 11)', minHeight: 38,
+          borderBottom: '1px solid var(--z800)', background: 'var(--z950)', minHeight: 38,
           minWidth: 0, overflow: 'hidden',
           paddingLeft: 'max(12px, env(safe-area-inset-left))',
           paddingRight: 'max(12px, env(safe-area-inset-right))',
@@ -615,7 +615,7 @@ export default function ChatScreen({ active }) {
                 {(pending || done) > 0 && (
                   <span style={{
                     position: 'absolute', top: -2, right: -2, width: 8, height: 8, borderRadius: '50%',
-                    background: pending ? '#fbbf24' : '#34d399', boxShadow: '0 0 0 1.5px rgb(9 9 11)',
+                    background: pending ? '#fbbf24' : '#34d399', boxShadow: '0 0 0 1.5px var(--z950)',
                   }} />
                 )}
               </button>
@@ -672,7 +672,7 @@ export default function ChatScreen({ active }) {
               const c = (usageData.tab_usd || {})[activeKey]
               const est = !!activeTab?.costEstimated
               return c > 0 && hdrLevel === 0 ? (
-                <span className="tab-cost-badge shrink-0" title={est ? 'Gasto desta aba (estimado por tokens × preço do modelo)' : 'Gasto desta aba'} style={{ fontSize: 11, color: '#a1a1aa' }}>
+                <span className="tab-cost-badge shrink-0" title={est ? 'Gasto desta aba (estimado por tokens × preço do modelo)' : 'Gasto desta aba'} style={{ fontSize: 11, color: 'var(--z400)' }}>
                   {(est ? '~' : '') + formatCost(c)}
                 </span>
               ) : null
@@ -695,7 +695,7 @@ export default function ChatScreen({ active }) {
                     <div onClick={() => setTabJumpOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 60 }} />
                     <div style={{
                       position: 'absolute', top: '100%', left: 0, marginTop: 4, zIndex: 61,
-                      background: 'rgb(24 24 27)', border: '1px solid rgb(39 39 42)', borderRadius: 8,
+                      background: 'var(--z900)', border: '1px solid var(--z800)', borderRadius: 8,
                       minWidth: 180, maxHeight: 320, overflowY: 'auto', boxShadow: '0 8px 24px rgba(0,0,0,0.5)', padding: 4,
                     }}>
                       {tabOrder.map(k => {
@@ -709,7 +709,7 @@ export default function ChatScreen({ active }) {
                             style={{
                               display: 'flex', alignItems: 'center', gap: 6, width: '100%', textAlign: 'left',
                               padding: '6px 8px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 13,
-                              background: isAct ? 'rgb(39 39 42)' : 'transparent', color: isAct ? '#fafafa' : '#a1a1aa',
+                              background: isAct ? 'var(--z800)' : 'transparent', color: isAct ? 'var(--z50)' : 'var(--z400)',
                             }}
                           >
                             <span style={{ width: 7, height: 7, borderRadius: '50%', background: activeDotColor(tb, tabTags[k]), flexShrink: 0 }} />
@@ -772,7 +772,7 @@ export default function ChatScreen({ active }) {
                   key={p}
                   onClick={() => setOpenPort(p)}
                   className="flex items-center gap-1 rounded-md font-mono text-xs shrink-0 transition-colors focus:outline-none"
-                  style={{ background: 'rgb(5 46 22)', color: 'rgb(52 211 153)', padding: '2px 8px', border: 'none', cursor: 'pointer' }}
+                  style={{ background: 'var(--green-dim)', color: 'rgb(52 211 153)', padding: '2px 8px', border: 'none', cursor: 'pointer' }}
                   title={`Abrir :${p}`}
                 >
                   <Zap size={11} />
@@ -874,7 +874,7 @@ export default function ChatScreen({ active }) {
                 disabled={switchingTabModel || !!activeTab?.busy}
                 title={`Selecionado: ${modelNameFor(activeTab.model)} · em uso: ${modelNameFor(actualModelId)}\nToque para aplicar o modelo selecionado`}
                 className="hdr-desktop-only shrink-0 rounded-md text-xs focus:outline-none"
-                style={{ background: 'rgba(234,179,8,0.12)', color: 'rgb(234 179 8)', border: '1px solid rgba(234,179,8,0.35)', cursor: activeTab?.busy ? 'not-allowed' : 'pointer', padding: '2px 8px', whiteSpace: 'nowrap', opacity: switchingTabModel ? 0.6 : 1 }}
+                style={{ background: 'rgba(234,179,8,0.12)', color: 'var(--t-amber)', border: '1px solid rgba(234,179,8,0.35)', cursor: activeTab?.busy ? 'not-allowed' : 'pointer', padding: '2px 8px', whiteSpace: 'nowrap', opacity: switchingTabModel ? 0.6 : 1 }}
               >
                 ⚠ Selecionado: {modelNameFor(activeTab.model).replace(/^Claude\s+/i, '')} · em uso: {modelNameFor(actualModelId).replace(/^Claude\s+/i, '')} — Aplicar
               </button>
@@ -1021,50 +1021,51 @@ export default function ChatScreen({ active }) {
                     <div style={{ color: 'var(--muted)', fontSize: 13, textAlign: 'center', padding: '16px 0' }}>Carregando…</div>
                   )}
 
-                  {!loadingModels && claudeModelList.map(m => {
-                    const inUse = m.id === currentModelId         // o que a sessão reporta
-                    const isSelected = m.id === activeTab?.model   // escolha explícita do usuário
-                    const isDefault = m.id === defaultModelId
-                    const unavailable = m.available === false
-                    return (
-                      <div key={m.id} style={{ display: 'flex', alignItems: 'stretch', gap: 4 }}>
-                      <button
-                        className={'menu-item' + (inUse ? ' menu-item--active' : '')}
-                        disabled={switchingTabModel || unavailable}
-                        onClick={() => pickClaudeModel(m.id)}
-                        style={{ alignItems: 'flex-start', flex: 1, minWidth: 0 }}
-                        title={m.id}
-                      >
-                        <Cpu {...IC} style={{ marginTop: 2, flexShrink: 0 }} />
-                        <span style={{ flex: 1, minWidth: 0, textAlign: 'left' }}>
-                          <span style={{ display: 'block', fontWeight: 600 }}>
-                            {m.name}
-                            {unavailable && <span data-testid="unavailable-badge" style={{ fontSize: 10, color: '#f87171', marginLeft: 6, border: '1px solid #f87171', borderRadius: 6, padding: '0 5px' }}>Indisponível na sua conta</span>}
-                            {isDefault && <span data-testid="default-badge" style={{ fontSize: 10, color: 'var(--blue)', marginLeft: 6, border: '1px solid var(--blue)', borderRadius: 6, padding: '0 5px' }}>padrão</span>}
-                            {inUse && <span style={{ fontSize: 10, color: 'var(--blue)', marginLeft: 6 }}>em uso</span>}
-                            {isSelected && !inUse && <span style={{ fontSize: 10, color: 'rgb(234 179 8)', marginLeft: 6 }}>selecionado</span>}
-                            {inUse && !isSelected && <span style={{ fontSize: 10, color: 'var(--muted)', marginLeft: 6 }}>{isAutoModel ? 'Auto' : 'sessão'}</span>}
-                          </span>
-                          {m.description && (
-                            <span style={{ display: 'block', fontSize: 11, color: 'var(--muted)', marginTop: 2 }}>{m.description}</span>
-                          )}
-                        </span>
-                        {inUse && <Check size={18} style={{ flexShrink: 0, color: 'var(--blue)' }} />}
-                      </button>
-
-                      {!isDefault && !unavailable && (
-                        <button
-                          className="menu-item"
-                          style={{ flex: '0 0 auto', fontSize: 11, color: 'var(--blue)', padding: '0 10px' }}
-                          onClick={() => setAsDefaultModel(m.id, m.name)}
-                          title="Usar como modelo padrão das abas novas"
-                        >
-                          Definir como padrão
-                        </button>
-                      )}
-                      </div>
-                    )
-                  })}
+                  {!loadingModels && (
+                    <div className="model-list" data-testid="model-list">
+                      {claudeModelList.map(m => {
+                        const inUse = m.id === currentModelId         // o que a sessão reporta
+                        const isSelected = m.id === activeTab?.model   // escolha explícita do usuário
+                        const isDefault = m.id === defaultModelId
+                        const unavailable = m.available === false
+                        const info = modelRowInfo(m)
+                        return (
+                          <div key={m.id} className={'model-row' + (inUse ? ' model-row--active' : '') + (unavailable ? ' model-row--off' : '')}>
+                            <button
+                              className="model-row-main"
+                              disabled={switchingTabModel || unavailable}
+                              onClick={() => pickClaudeModel(m.id)}
+                              title={m.id}
+                            >
+                              <span className="model-row-top">
+                                <span className="model-row-name">{m.name}</span>
+                                {isDefault && <span data-testid="default-badge" className="model-badge model-badge--def">padrão</span>}
+                                {inUse && <span className="model-badge model-badge--use">em uso</span>}
+                                {isSelected && !inUse && <span className="model-badge model-badge--sel">selecionado</span>}
+                                {inUse && !isSelected && <span className="model-badge">{isAutoModel ? 'Auto' : 'sessão'}</span>}
+                                {unavailable && <span data-testid="unavailable-badge" className="model-badge model-badge--err">indisponível na sua conta</span>}
+                              </span>
+                              {info.desc && <span className="model-row-desc">{info.desc}</span>}
+                              {(info.ctx || info.price) && (
+                                <span className="model-row-meta">{[info.ctx, info.price].filter(Boolean).join(' · ')}</span>
+                              )}
+                            </button>
+                            {inUse && <Check size={16} className="model-row-check" aria-hidden="true" />}
+                            {!isDefault && !unavailable && (
+                              <button
+                                className="model-row-star"
+                                onClick={() => setAsDefaultModel(m.id, m.name)}
+                                title="Definir como padrão das abas novas"
+                                aria-label={`Definir ${m.name} como padrão`}
+                              >
+                                <Star size={16} />
+                              </button>
+                            )}
+                          </div>
+                        )
+                      })}
+                    </div>
+                  )}
 
                   {!loadingModels && claudeModelList.length === 0 && (
                     <div style={{ color: 'var(--muted)', fontSize: 13, textAlign: 'center', padding: '16px 0' }}>
@@ -1110,6 +1111,17 @@ export default function ChatScreen({ active }) {
                         <Plus {...IC} /> Nova aba
                       </button>
                     </>
+                  )}
+
+                  {/* Linha de Produção: só aqui (a barra "Ativar" saiu do topo do chat) */}
+                  {!activeTab?.pipeline?.active && (
+                    <button
+                      className="menu-item"
+                      data-testid="more-pipeline"
+                      onClick={() => { closeSheet(); activatePipeline() }}
+                    >
+                      <Factory {...IC} /> Ativar Linha de Produção
+                    </button>
                   )}
 
                   {/* Custo da aba (info) */}
@@ -1280,7 +1292,7 @@ export default function ChatScreen({ active }) {
                 {planPoints.slice(0, 8).map((p, i) => (
                   <div key={i} style={{
                     fontSize: '12px', color: 'var(--fg)',
-                    padding: '6px 10px', background: 'rgba(255,255,255,0.05)',
+                    padding: '6px 10px', background: 'rgba(var(--ov), 0.05)',
                     borderRadius: '6px', borderLeft: '3px solid #7c3aed',
                     lineHeight: 1.4,
                   }}>
@@ -1303,7 +1315,7 @@ export default function ChatScreen({ active }) {
                 onClick={advanceToPipeline}
                 style={{
                   flex: 1, padding: '12px 0', borderRadius: '10px',
-                  background: '#14532d', color: '#4ade80',
+                  background: 'var(--green-dim)', color: 'var(--t-green)',
                   border: '1px solid #16a34a', cursor: 'pointer',
                   fontWeight: 700, fontSize: '13px', textAlign: 'center',
                 }}
@@ -1349,29 +1361,29 @@ export default function ChatScreen({ active }) {
       {/* Feature 3: banner de retomada de pipeline restaurado */}
       {pipeline?.active && pipeline._restored && (
         <div style={{
-          background: '#1e1b4b', borderBottom: '2px solid #6d28d9',
+          background: 'var(--purple-dim)', borderBottom: '2px solid #6d28d9',
           padding: '10px 16px', display: 'flex', alignItems: 'center', gap: '10px',
           flexShrink: 0,
         }}>
           <span style={{ fontSize: '16px' }}>🔄</span>
-          <div style={{ flex: 1, fontSize: '12px', color: '#c4b5fd', lineHeight: 1.4 }}>
+          <div style={{ flex: 1, fontSize: '12px', color: 'var(--t-violet)', lineHeight: 1.4 }}>
             <strong>Pipeline ativo restaurado</strong> — etapa: <em>{pipeline.stage?.replace('_', ' ')}</em>
             {pipeline.task ? ` · "${pipeline.task.slice(0, 50)}${pipeline.task.length > 50 ? '…' : ''}"` : ''}
           </div>
           <button onClick={acknowledgeResume} style={{
             fontSize: '11px', padding: '4px 10px', borderRadius: '6px',
-            background: '#4c1d95', color: '#ddd6fe',
+            background: 'var(--purple-dim)', color: 'var(--t-violet)',
             border: '1px solid #6d28d9', cursor: 'pointer', whiteSpace: 'nowrap',
           }}>✓ Ok, continuar</button>
           <button onClick={exitPipeline} style={{
             fontSize: '11px', padding: '4px 10px', borderRadius: '6px',
-            background: 'rgba(255,255,255,0.06)', color: 'rgba(255,255,255,0.4)',
-            border: '1px solid rgba(255,255,255,0.12)', cursor: 'pointer',
+            background: 'rgba(var(--ov), 0.06)', color: 'rgba(var(--ov), 0.4)',
+            border: '1px solid rgba(var(--ov), 0.12)', cursor: 'pointer',
           }}>✕</button>
         </div>
       )}
 
-      <PipelineStatusBar onAdvance={advanceToPipeline} onAdvanceRequest={requestAdvanceToPipeline} onExit={exitPipeline} onActivate={activatePipeline} />
+      <PipelineStatusBar onAdvance={advanceToPipeline} onAdvanceRequest={requestAdvanceToPipeline} onExit={exitPipeline} />
       {(() => {
         const _items = activeTab?.items || []
         const _hasUser = _items.some(it => it.type === 'user')
@@ -1419,7 +1431,7 @@ export default function ChatScreen({ active }) {
         return (
           <div
             className="flex shrink-0 items-center gap-4 px-4 py-1 text-xs text-zinc-600"
-            style={{ borderTop: '1px solid rgb(39 39 42)', background: 'rgb(9 9 11)' }}
+            style={{ borderTop: '1px solid var(--z800)', background: 'var(--z950)' }}
           >
             <span className="flex items-center gap-1.5">
               <span

@@ -35,3 +35,20 @@ export function deriveModelHeader(tab, globalClaudeModel, provider, modelList = 
     && !!tab?.model && normModel(actualModelId) !== normModel(tab.model)
   return { selectedModelId, actualModelId, isAutoModel, actualConfirmed, currentModelId, currentModelName, modelMismatch }
 }
+
+// Linha compacta da tela "Modelo": separa descrição curta, contexto e preço (P38).
+// A descrição do servidor vem como "Texto • 1M ctx • $2/10 MTok"; input_mtok/output_mtok
+// (quando existem) têm prioridade para o preço.
+export function modelRowInfo(m) {
+  const parts = String(m?.description || '').split('•').map(s => s.trim()).filter(Boolean)
+  let price = ''
+  let ctx = m?.context ? `${m.context} ctx` : ''
+  const text = []
+  for (const p of parts) {
+    if (/^\$[\d.]+\s*\/\s*[\d.]+/.test(p)) { price = p.replace(/\s*MTok\s*$/i, '').trim(); continue }
+    if (/\bctx\b/i.test(p)) { if (!ctx) ctx = p; continue }
+    text.push(p)
+  }
+  if (m?.input_mtok != null && m?.output_mtok != null) price = `$${m.input_mtok}/${m.output_mtok}`
+  return { desc: text.join(' · '), ctx, price: price ? `${price} /MTok` : '' }
+}

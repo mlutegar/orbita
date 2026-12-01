@@ -13,6 +13,7 @@ import { useMobileLinkAvailable } from './MobileLinkModal'
 import { useUiActions } from '../context/UiActionsContext'
 import useUpdate from '../hooks/useUpdate'
 import OrbitaIcon from './OrbitaIcon'
+import MiddleEllipsis from './MiddleEllipsis'
 
 /**
  * Sidebar vertical — desktop (≥900px) sempre visível (colapsável),
@@ -37,7 +38,7 @@ export default function Sidebar() {
       <Settings size={size} />
       {updNew && <span aria-label="Nova versão disponível" style={{
         position: 'absolute', top: -2, right: -3, width: 8, height: 8, borderRadius: '50%',
-        background: '#3b82f6', boxShadow: '0 0 0 2px var(--bg, #0f0f10)' }} />}
+        background: '#3b82f6', boxShadow: '0 0 0 2px var(--bg, var(--z900))' }} />}
     </span>
   )
   const mobileLinkOk = useMobileLinkAvailable()
@@ -603,7 +604,7 @@ export default function Sidebar() {
       >
         {/* Indicador de drop */}
         {isDragOver && (
-          <div style={{ height: 2, background: groupColor || 'rgb(113 113 122)', borderRadius: 2, margin: '1px 4px' }} />
+          <div style={{ height: 2, background: groupColor || 'var(--z500)', borderRadius: 2, margin: '1px 4px' }} />
         )}
         <div
           onClick={e => {
@@ -615,8 +616,8 @@ export default function Sidebar() {
             display: 'flex', alignItems: 'center', gap: indented ? 7 : 8,
             padding: indented ? '5px 6px 5px 20px' : '6px 6px',
             borderRadius: 7, cursor: 'pointer',
-            background: selectMode && selected.has(key) ? 'rgb(30 27 60)' : isActive ? 'rgb(39 39 42)' : isHov ? 'rgb(24 24 27)' : 'transparent',
-            color: isActive ? 'rgb(228 228 231)' : 'rgb(113 113 122)',
+            background: selectMode && selected.has(key) ? 'var(--purple-dim)' : isActive ? 'var(--z800)' : isHov ? 'var(--z900)' : 'transparent',
+            color: isActive ? 'var(--z200)' : 'var(--z500)',
             fontSize: indented ? 12 : 13,
             transition: 'background 0.15s, color 0.15s',
             borderLeft: indented && groupColor ? `2px solid ${groupColor}` : undefined,
@@ -628,7 +629,7 @@ export default function Sidebar() {
           {selectMode ? (
             selected.has(key)
               ? <CheckSquare size={13} style={{ color: 'rgb(167 139 250)', flexShrink: 0 }} />
-              : <Square size={13} style={{ color: 'rgb(82 82 91)', flexShrink: 0 }} />
+              : <Square size={13} style={{ color: 'var(--z600)', flexShrink: 0 }} />
           ) : (
             <span
               className={`shrink-0 rounded-full ${dotCls}`}
@@ -648,8 +649,8 @@ export default function Sidebar() {
               }}
               onBlur={() => commitTabRename(key)}
               style={{
-                flex: 1, background: 'rgb(39 39 42)', border: '1px solid rgb(82 82 91)',
-                borderRadius: 4, padding: '1px 5px', fontSize: 12, color: 'rgb(228 228 231)',
+                flex: 1, background: 'var(--z800)', border: '1px solid var(--z600)',
+                borderRadius: 4, padding: '1px 5px', fontSize: 12, color: 'var(--z200)',
                 outline: 'none', minWidth: 0,
               }}
             />
@@ -659,7 +660,7 @@ export default function Sidebar() {
               style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'text' }}
             >
               {tb.busy ? '⏳ ' : tb.unread && !isActive ? '🟢 ' : tb.permId && !isActive ? '⚠ ' : ''}
-              {tb.name}
+              <MiddleEllipsis text={tb.name} />
               {(() => {
                 const runningAgents = Object.values(tb.agents || {}).filter(a => a.status === 'running').length
                 return runningAgents > 0 ? <span style={{ marginLeft: 4, fontSize: 10, color: 'rgb(99 102 241)', fontWeight: 600 }}>⟳{runningAgents}</span> : null
@@ -668,7 +669,7 @@ export default function Sidebar() {
           )}
           {/* Custo */}
           {cost > 0 && (
-            <span style={{ fontSize: 10, color: 'rgb(82 82 91)', flexShrink: 0 }}>{formatCost(cost)}</span>
+            <span style={{ fontSize: 10, color: 'var(--z600)', flexShrink: 0 }}>{formatCost(cost)}</span>
           )}
           {/* Botão "⋯" — alternativa ao long press (sempre no phone, no hover no desktop) */}
           {!selectMode && renamingTabKey !== key && (isPhone || isHov) && (
@@ -678,7 +679,7 @@ export default function Sidebar() {
               title="Opções da aba"
               style={{
                 background: 'none', border: 'none', cursor: 'pointer',
-                color: 'rgb(113 113 122)', padding: '2px 2px', borderRadius: 4,
+                color: 'var(--z500)', padding: '2px 2px', borderRadius: 4,
                 display: 'flex', alignItems: 'center', flexShrink: 0,
               }}
               className="hover:text-zinc-200"
@@ -765,7 +766,7 @@ export default function Sidebar() {
   }
 
   // ── Popover desktop (flip/shift/size) ─────────────────────────────────
-  const menuBtnStyle = (color = 'rgb(161 161 170)') => ({
+  const menuBtnStyle = (color = 'var(--z400)') => ({
     display: 'flex', alignItems: 'center', gap: 8, width: '100%', padding: '6px 12px',
     background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left', color, fontSize: 12,
   })
@@ -779,57 +780,57 @@ export default function Sidebar() {
       left: (pos?.left ?? 0), top: (pos?.top ?? 0),
       width: 200, maxHeight: pos?.maxHeight, overflowY: 'auto',
       visibility: pos ? 'visible' : 'hidden',
-      background: 'rgb(24 24 27)', border: '1px solid rgb(63 63 70)', borderRadius: 8,
+      background: 'var(--z900)', border: '1px solid var(--z700)', borderRadius: 8,
       padding: '4px 0', boxShadow: '0 8px 24px rgba(0,0,0,0.5)', fontSize: 12,
     },
   })
   const desktopPopover = ctxMenu && ctxTab && !isPhone && (
     <div {...popChrome(popPos, ctxPopRef)} aria-label={`Opções da aba ${ctxTab.name}`}>
-      <div style={{ padding: '5px 12px 6px', color: 'rgb(82 82 91)', fontSize: 11, borderBottom: '1px solid rgb(39 39 42)', marginBottom: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+      <div style={{ padding: '5px 12px 6px', color: 'var(--z600)', fontSize: 11, borderBottom: '1px solid var(--z800)', marginBottom: 3, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
         {ctxTab.name}
       </div>
       {hasGroups && (
         <>
-          <div style={{ padding: '3px 12px 2px', fontSize: 10, color: 'rgb(63 63 70)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Mover para grupo</div>
+          <div style={{ padding: '3px 12px 2px', fontSize: 10, color: 'var(--z700)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>Mover para grupo</div>
           {ctxGroupList.map(gid => {
             const g = tabGroups[gid]
             const isCurrent = ctxCurrentGroup === gid
             return (
-              <button key={gid} role="menuitem" onClick={() => actAssignGroup(gid, isCurrent)} style={menuBtnStyle(isCurrent ? 'rgb(228 228 231)' : 'rgb(161 161 170)')} className="hover:bg-zinc-800">
+              <button key={gid} role="menuitem" onClick={() => actAssignGroup(gid, isCurrent)} style={menuBtnStyle(isCurrent ? 'var(--z200)' : 'var(--z400)')} className="hover:bg-zinc-800">
                 <span style={{ width: 8, height: 8, borderRadius: '50%', background: g.color, flexShrink: 0 }} />
                 <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.name}</span>
-                {isCurrent && <span style={{ fontSize: 10, color: 'rgb(82 82 91)' }}>✓ atual</span>}
+                {isCurrent && <span style={{ fontSize: 10, color: 'var(--z600)' }}>✓ atual</span>}
               </button>
             )
           })}
           {ctxCurrentGroup && (
             <button role="menuitem" onClick={actRemoveFromGroup} style={menuBtnStyle()} className="hover:bg-zinc-800">
-              <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'rgb(63 63 70)', flexShrink: 0 }} />
+              <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--z700)', flexShrink: 0 }} />
               Remover do grupo
             </button>
           )}
-          <div style={{ height: 1, background: 'rgb(39 39 42)', margin: '3px 0' }} />
+          <div style={{ height: 1, background: 'var(--z800)', margin: '3px 0' }} />
         </>
       )}
       <button role="menuitem" onClick={actCreateGroupPrompt} style={menuBtnStyle()} className="hover:bg-zinc-800"><Plus size={12} />Criar novo grupo</button>
       <button role="menuitem" onClick={actDuplicate} style={menuBtnStyle()} className="hover:bg-zinc-800"><Plus size={12} />Duplicar aba</button>
       <button role="menuitem" onClick={actRename} style={menuBtnStyle()} className="hover:bg-zinc-800"><Pencil size={12} />Renomear aba</button>
       <button role="menuitem" onClick={actRenameProject} style={menuBtnStyle()} className="hover:bg-zinc-800" data-testid="ctx-rename-project"><Pencil size={12} />Renomear projeto</button>
-      <div style={{ height: 1, background: 'rgb(39 39 42)', margin: '3px 0' }} />
+      <div style={{ height: 1, background: 'var(--z800)', margin: '3px 0' }} />
       <button role="menuitem" onClick={actCloseTab} style={menuBtnStyle('rgb(248 113 113)')} className="hover:bg-zinc-800"><X size={12} />Fechar aba</button>
     </div>
   )
 
   const desktopGroupPopover = ctxGroup && ctxGroupData && !isPhone && (
     <div {...popChrome(groupPopPos, ctxGroupPopRef)} aria-label={`Opções do grupo ${ctxGroupData.name}`}>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 12px 6px', color: 'rgb(82 82 91)', fontSize: 11, borderBottom: '1px solid rgb(39 39 42)', marginBottom: 3 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 12px 6px', color: 'var(--z600)', fontSize: 11, borderBottom: '1px solid var(--z800)', marginBottom: 3 }}>
         <span style={{ width: 8, height: 8, borderRadius: '50%', background: ctxGroupData.color, flexShrink: 0 }} />
         <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{ctxGroupData.name}</span>
       </div>
       <button role="menuitem" onClick={actGroupNewTab} style={menuBtnStyle()} className="hover:bg-zinc-800"><Plus size={12} />Nova aba no grupo</button>
       <button role="menuitem" onClick={actGroupRename} style={menuBtnStyle()} className="hover:bg-zinc-800"><Pencil size={12} />Renomear grupo</button>
       {groupProjectTabKey && <button role="menuitem" onClick={actGroupRenameProject} style={menuBtnStyle()} className="hover:bg-zinc-800"><Pencil size={12} />Renomear projeto</button>}
-      <div style={{ height: 1, background: 'rgb(39 39 42)', margin: '3px 0' }} />
+      <div style={{ height: 1, background: 'var(--z800)', margin: '3px 0' }} />
       <button role="menuitem" onClick={actGroupDelete} style={menuBtnStyle('rgb(248 113 113)')} className="hover:bg-zinc-800"><Trash2 size={12} />Excluir grupo</button>
     </div>
   )
@@ -840,9 +841,9 @@ export default function Sidebar() {
       onClick={onClick}
       style={{
         display: 'flex', alignItems: 'center', gap: 12, width: '100%',
-        padding: '15px 14px', margin: '4px 0', background: 'rgb(24 24 27)',
-        border: '1px solid rgb(39 39 42)', borderRadius: 12, textAlign: 'left',
-        color: danger ? 'rgb(248 113 113)' : 'rgb(228 228 231)', fontSize: 16, fontWeight: 500, cursor: 'pointer',
+        padding: '15px 14px', margin: '4px 0', background: 'var(--z900)',
+        border: '1px solid var(--z800)', borderRadius: 12, textAlign: 'left',
+        color: danger ? 'rgb(248 113 113)' : 'var(--z200)', fontSize: 16, fontWeight: 500, cursor: 'pointer',
       }}
     >
       {icon}
@@ -851,10 +852,10 @@ export default function Sidebar() {
   )
   const sheetBackHeader = (title, onBack) => (
     <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 4px 10px' }}>
-      <button onClick={onBack} style={{ display: 'flex', alignItems: 'center', gap: 4, background: 'none', border: 'none', color: 'rgb(161 161 170)', fontSize: 15, cursor: 'pointer', padding: '4px 6px' }}>
+      <button onClick={onBack} style={{ display: 'flex', alignItems: 'center', gap: 4, background: 'none', border: 'none', color: 'var(--z400)', fontSize: 15, cursor: 'pointer', padding: '4px 6px' }}>
         <ChevronLeft size={20} /> Voltar
       </button>
-      <span style={{ flex: 1, textAlign: 'center', paddingRight: 48, color: 'rgb(228 228 231)', fontSize: 15, fontWeight: 600 }}>{title}</span>
+      <span style={{ flex: 1, textAlign: 'center', paddingRight: 48, color: 'var(--z200)', fontSize: 15, fontWeight: 600 }}>{title}</span>
     </div>
   )
   // transform segue o dedo; transição suave no release
@@ -902,13 +903,13 @@ export default function Sidebar() {
               onClick={() => actAssignGroup(gid, isCurrent)}
               style={{
                 display: 'flex', alignItems: 'center', gap: 12, width: '100%', padding: '14px 14px', margin: '4px 0',
-                background: 'rgb(24 24 27)', border: `1px solid ${isCurrent ? 'rgb(63 63 70)' : 'rgb(39 39 42)'}`, borderRadius: 12,
-                textAlign: 'left', color: 'rgb(228 228 231)', fontSize: 15, cursor: 'pointer',
+                background: 'var(--z900)', border: `1px solid ${isCurrent ? 'var(--z700)' : 'var(--z800)'}`, borderRadius: 12,
+                textAlign: 'left', color: 'var(--z200)', fontSize: 15, cursor: 'pointer',
               }}
             >
               <span style={{ width: 12, height: 12, borderRadius: '50%', background: g.color, flexShrink: 0 }} />
               <span style={{ flex: 1, wordBreak: 'break-word' }}>{g.name}</span>
-              {isCurrent && <span style={{ fontSize: 12, color: 'rgb(82 82 91)' }}>✓ atual</span>}
+              {isCurrent && <span style={{ fontSize: 12, color: 'var(--z600)' }}>✓ atual</span>}
             </button>
           )
         })}
@@ -926,7 +927,7 @@ export default function Sidebar() {
           onKeyDown={e => { if (e.key === 'Enter') submitNewGroup() }}
           style={{
             width: '100%', padding: '14px', margin: '4px 0', borderRadius: 12, fontSize: 16,
-            background: 'rgb(24 24 27)', border: '1px solid rgb(63 63 70)', color: 'rgb(228 228 231)', outline: 'none', boxSizing: 'border-box',
+            background: 'var(--z900)', border: '1px solid var(--z700)', color: 'var(--z200)', outline: 'none', boxSizing: 'border-box',
           }}
         />
         {sheetAction(<Plus size={18} />, 'Criar e mover para cá', submitNewGroup)}
@@ -934,7 +935,7 @@ export default function Sidebar() {
     ) : sheetView === 'confirmClose' ? (
       <>
         {sheetBackHeader('Fechar aba?', () => setSheetView('main'))}
-        <div style={{ padding: '0 8px 12px', color: 'rgb(161 161 170)', fontSize: 14, lineHeight: 1.4 }}>
+        <div style={{ padding: '0 8px 12px', color: 'var(--z400)', fontSize: 14, lineHeight: 1.4 }}>
           {ctxTab.busy ? 'Esta aba está ocupada (Claude trabalhando). ' : ''}
           Fechar interrompe a tarefa. A conversa fica salva em &ldquo;Fechadas recentemente&rdquo;.
         </div>
@@ -944,14 +945,14 @@ export default function Sidebar() {
     ) : (
       <>
         {/* Nome completo da aba (sem truncar) */}
-        <div style={{ padding: '0 8px 10px', color: 'rgb(161 161 170)', fontSize: 14, fontWeight: 600, wordBreak: 'break-word', whiteSpace: 'normal', lineHeight: 1.35 }}>
+        <div style={{ padding: '0 8px 10px', color: 'var(--z400)', fontSize: 14, fontWeight: 600, wordBreak: 'break-word', whiteSpace: 'normal', lineHeight: 1.35 }}>
           {ctxTab.name}
         </div>
         {sheetAction(<Pencil size={18} />, 'Renomear aba', actRename)}
         {sheetAction(<Pencil size={18} />, 'Renomear projeto', actRenameProject)}
         {sheetAction(<Plus size={18} />, 'Duplicar aba', actDuplicate)}
         {sheetAction(<LayoutGrid size={18} />, 'Mover para grupo', () => setSheetView(hasGroups ? 'groups' : 'newgroup'))}
-        <div style={{ height: 1, background: 'rgb(39 39 42)', margin: '8px 0 4px' }} />
+        <div style={{ height: 1, background: 'var(--z800)', margin: '8px 0 4px' }} />
         {sheetAction(<X size={18} />, 'Fechar aba', actCloseTab, true)}
       </>
     )
@@ -961,14 +962,14 @@ export default function Sidebar() {
   const mobileGroupSheet = ctxGroup && ctxGroupData && isPhone && mobileSheetWrap(
     `Opções do grupo ${ctxGroupData.name}`,
     <>
-      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 8px 10px', color: 'rgb(161 161 170)', fontSize: 14, fontWeight: 600 }}>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '0 8px 10px', color: 'var(--z400)', fontSize: 14, fontWeight: 600 }}>
         <span style={{ width: 12, height: 12, borderRadius: '50%', background: ctxGroupData.color, flexShrink: 0 }} />
         <span style={{ flex: 1, wordBreak: 'break-word' }}>{ctxGroupData.name}</span>
       </div>
       {sheetAction(<Plus size={18} />, 'Nova aba no grupo', actGroupNewTab)}
       {sheetAction(<Pencil size={18} />, 'Renomear grupo', actGroupRename)}
       {groupProjectTabKey && sheetAction(<Pencil size={18} />, 'Renomear projeto', actGroupRenameProject)}
-      <div style={{ height: 1, background: 'rgb(39 39 42)', margin: '8px 0 4px' }} />
+      <div style={{ height: 1, background: 'var(--z800)', margin: '8px 0 4px' }} />
       {sheetAction(<Trash2 size={18} />, 'Excluir grupo', actGroupDelete, true)}
     </>
   )
@@ -983,8 +984,8 @@ export default function Sidebar() {
         display: 'flex',
         flexDirection: 'column',
         height: '100%',
-        background: 'rgb(9 9 11)',
-        borderRight: '1px solid rgb(39 39 42)',
+        background: 'var(--z950)',
+        borderRight: '1px solid var(--z800)',
         width: collapsed ? 0 : sidebarWidth,
         minWidth: collapsed ? 0 : 180,
         transition: 'width 0.2s ease',
@@ -1001,13 +1002,13 @@ export default function Sidebar() {
           boxSizing: 'border-box',
           height: 'var(--hdr-h)',
           padding: '0 10px',
-          borderBottom: '1px solid rgb(39 39 42)',
+          borderBottom: '1px solid var(--z800)',
           flexShrink: 0,
         }}
       >
         <OrbitaIcon size={20} style={{ flexShrink: 0, color: 'var(--purple)' }} />
         {!collapsed && (
-          <span style={{ flex: 1, fontWeight: 700, fontSize: 14, color: 'rgb(228 228 231)', letterSpacing: '0.03em' }}>
+          <span style={{ flex: 1, fontWeight: 700, fontSize: 14, color: 'var(--z200)', letterSpacing: '0.03em' }}>
             Órbita
           </span>
         )}
@@ -1016,7 +1017,7 @@ export default function Sidebar() {
             onClick={openMobileLink}
             title="Abrir no celular"
             aria-label="Abrir no celular"
-            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, display: 'flex', color: 'rgb(161 161 170)' }}
+            style={{ background: 'none', border: 'none', cursor: 'pointer', padding: 4, display: 'flex', color: 'var(--z400)' }}
           ><Smartphone size={16} /></button>
         )}
         {!collapsed && (
@@ -1048,9 +1049,9 @@ export default function Sidebar() {
               display: 'flex', alignItems: 'center', gap: 10,
               padding: collapsed ? '8px' : '7px 10px',
               borderRadius: 8, cursor: disabled ? 'default' : 'pointer',
-              background: isActive ? 'rgb(39 39 42)' : 'transparent',
+              background: isActive ? 'var(--z800)' : 'transparent',
               border: 'none', width: '100%', textAlign: 'left',
-              color: isActive ? 'rgb(228 228 231)' : 'rgb(113 113 122)',
+              color: isActive ? 'var(--z200)' : 'var(--z500)',
               fontSize: 13, fontWeight: isActive ? 500 : 400,
               justifyContent: collapsed ? 'center' : 'flex-start',
               opacity: disabled ? 0.4 : 1,
@@ -1083,7 +1084,7 @@ export default function Sidebar() {
 
       {/* ── Lista de abas abertas com busca e grupos ─────────────────── */}
       {!collapsed && tabOrder.length > 0 && (
-        <div ref={listScrollRef} className="sb-scroll" style={{ flex: 1, overflowY: 'auto', borderTop: '1px solid rgb(39 39 42)', padding: '8px 6px', display: 'flex', flexDirection: 'column', gap: 2 }}>
+        <div ref={listScrollRef} className="sb-scroll" style={{ flex: 1, overflowY: 'auto', borderTop: '1px solid var(--z800)', padding: '8px 6px', display: 'flex', flexDirection: 'column', gap: 2 }}>
 
           {/* Indicador de modo de seleção */}
           {selectMode && (
@@ -1095,21 +1096,21 @@ export default function Sidebar() {
           {/* Campo de busca + botões */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: 4, marginBottom: 4, flexShrink: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-              <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 5, padding: '5px 8px', background: 'rgb(24 24 27)', borderRadius: 8, border: `1px solid ${searchMode === 'messages' ? 'rgb(99 102 241 / 0.5)' : 'rgb(39 39 42)'}` }}>
+              <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: 5, padding: '5px 8px', background: 'var(--z900)', borderRadius: 8, border: `1px solid ${searchMode === 'messages' ? 'rgb(99 102 241 / 0.5)' : 'var(--z800)'}` }}>
                 {searchMode === 'messages'
                   ? <AlignLeft size={12} style={{ color: 'rgb(129 140 248)', flexShrink: 0 }} />
-                  : <Search size={12} style={{ color: 'rgb(82 82 91)', flexShrink: 0 }} />
+                  : <Search size={12} style={{ color: 'var(--z600)', flexShrink: 0 }} />
                 }
                 <input
                   value={search}
                   onChange={e => setSearch(e.target.value)}
                   placeholder={searchMode === 'messages' ? 'Buscar nas mensagens…' : 'Buscar aba ou grupo…'}
-                  style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', fontSize: 12, color: 'rgb(228 228 231)', minWidth: 0 }}
+                  style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', fontSize: 12, color: 'var(--z200)', minWidth: 0 }}
                 />
                 {search && (
                   <button
                     onClick={() => setSearch('')}
-                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'rgb(82 82 91)', padding: 0, display: 'flex', flexShrink: 0 }}
+                    style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--z600)', padding: 0, display: 'flex', flexShrink: 0 }}
                   >
                     <X size={11} />
                   </button>
@@ -1122,7 +1123,7 @@ export default function Sidebar() {
                 style={{
                   background: searchMode === 'messages' ? 'rgb(67 56 202 / 0.35)' : 'none',
                   border: searchMode === 'messages' ? '1px solid rgb(99 102 241 / 0.5)' : '1px solid transparent',
-                  cursor: 'pointer', color: searchMode === 'messages' ? 'rgb(165 180 252)' : 'rgb(82 82 91)',
+                  cursor: 'pointer', color: searchMode === 'messages' ? 'rgb(165 180 252)' : 'var(--z600)',
                   padding: '5px 6px', borderRadius: 7, display: 'flex', alignItems: 'center', flexShrink: 0,
                   transition: 'all 0.15s',
                 }}
@@ -1136,7 +1137,7 @@ export default function Sidebar() {
                 style={{
                   background: selectMode ? 'rgb(88 28 135 / 0.4)' : 'none',
                   border: selectMode ? '1px solid rgb(139 92 246 / 0.5)' : '1px solid transparent',
-                  cursor: 'pointer', color: selectMode ? 'rgb(167 139 250)' : 'rgb(82 82 91)',
+                  cursor: 'pointer', color: selectMode ? 'rgb(167 139 250)' : 'var(--z600)',
                   padding: '5px 6px', borderRadius: 7, display: 'flex', alignItems: 'center', flexShrink: 0,
                   transition: 'all 0.15s', position: 'relative',
                 }}
@@ -1149,7 +1150,7 @@ export default function Sidebar() {
                     background: 'rgb(139 92 246)', color: 'white',
                     borderRadius: '50%', fontSize: 9, fontWeight: 700,
                     width: 15, height: 15, display: 'flex', alignItems: 'center', justifyContent: 'center',
-                    lineHeight: 1, border: '1px solid rgb(9 9 11)',
+                    lineHeight: 1, border: '1px solid var(--z950)',
                   }}>
                     {selected.size > 9 ? '9+' : selected.size}
                   </span>
@@ -1170,8 +1171,8 @@ export default function Sidebar() {
                     style={{
                       flex: 1, fontSize: 11, padding: '3px 0', borderRadius: 6, border: 'none',
                       cursor: 'pointer', fontWeight: msgScope === k ? 600 : 400,
-                      background: msgScope === k ? 'rgb(67 56 202 / 0.4)' : 'rgb(24 24 27)',
-                      color: msgScope === k ? 'rgb(199 210 254)' : 'rgb(113 113 122)',
+                      background: msgScope === k ? 'rgb(67 56 202 / 0.4)' : 'var(--z900)',
+                      color: msgScope === k ? 'rgb(199 210 254)' : 'var(--z500)',
                       transition: 'all 0.15s',
                     }}
                   >
@@ -1189,7 +1190,7 @@ export default function Sidebar() {
               <div style={{
                 display: 'flex', alignItems: 'center', gap: 4,
                 padding: '6px 8px',
-                background: 'rgb(15 10 30)', border: '1px solid rgb(88 28 135 / 0.5)',
+                background: 'var(--purple-dim)', border: '1px solid rgb(88 28 135 / 0.5)',
                 borderRadius: showMoveMenu || hasGroups ? '8px 8px 0 0' : 8,
               }}>
                 <button
@@ -1202,7 +1203,7 @@ export default function Sidebar() {
                 >
                   {selected.size === tabOrder.length ? 'Desmarcar' : 'Todas'}
                 </button>
-                <span style={{ fontSize: 11, color: 'rgb(113 113 122)', flex: 1, textAlign: 'center', whiteSpace: 'nowrap' }}>
+                <span style={{ fontSize: 11, color: 'var(--z500)', flex: 1, textAlign: 'center', whiteSpace: 'nowrap' }}>
                   {selected.size > 0 ? `${selected.size} sel.` : 'Nenhuma'}
                 </span>
                 {/* Botão mover para grupo */}
@@ -1212,9 +1213,9 @@ export default function Sidebar() {
                     disabled={selected.size === 0}
                     title="Mover selecionadas para grupo"
                     style={{
-                      background: showMoveMenu ? 'rgb(39 39 42)' : 'none',
+                      background: showMoveMenu ? 'var(--z800)' : 'none',
                       border: 'none', cursor: selected.size > 0 ? 'pointer' : 'default',
-                      color: selected.size > 0 ? 'rgb(161 161 170)' : 'rgb(63 63 70)',
+                      color: selected.size > 0 ? 'var(--z400)' : 'var(--z700)',
                       fontSize: 11, padding: '3px 6px', borderRadius: 5, flexShrink: 0,
                       display: 'flex', alignItems: 'center', gap: 3,
                       transition: 'all 0.15s',
@@ -1230,7 +1231,7 @@ export default function Sidebar() {
                   style={{
                     background: selected.size > 0 ? 'rgb(127 29 29 / 0.6)' : 'none',
                     border: 'none', cursor: selected.size > 0 ? 'pointer' : 'default',
-                    color: selected.size > 0 ? 'rgb(248 113 113)' : 'rgb(63 63 70)',
+                    color: selected.size > 0 ? 'rgb(248 113 113)' : 'var(--z700)',
                     fontSize: 11, padding: '3px 8px', borderRadius: 5, flexShrink: 0,
                     display: 'flex', alignItems: 'center', gap: 4,
                     transition: 'all 0.15s',
@@ -1244,7 +1245,7 @@ export default function Sidebar() {
               {/* Linha 2: submenu de grupos (aparece ao clicar "Grupo") */}
               {showMoveMenu && hasGroups && (
                 <div className="sb-scroll" style={{
-                  background: 'rgb(24 24 27)', border: '1px solid rgb(88 28 135 / 0.3)',
+                  background: 'var(--z900)', border: '1px solid rgb(88 28 135 / 0.3)',
                   borderTop: 'none', borderRadius: '0 0 8px 8px',
                   padding: '4px 0', maxHeight: 140, overflowY: 'auto',
                 }}>
@@ -1257,7 +1258,7 @@ export default function Sidebar() {
                         style={{
                           display: 'flex', alignItems: 'center', gap: 8,
                           width: '100%', padding: '6px 12px', background: 'none', border: 'none',
-                          cursor: 'pointer', textAlign: 'left', color: 'rgb(161 161 170)', fontSize: 12,
+                          cursor: 'pointer', textAlign: 'left', color: 'var(--z400)', fontSize: 12,
                         }}
                         className="hover:bg-zinc-800"
                       >
@@ -1275,16 +1276,16 @@ export default function Sidebar() {
           {searchMode === 'messages' && (
             <div className="sb-scroll" style={{ flex: 1, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 2 }}>
               {!search.trim() ? (
-                <div style={{ padding: '20px 8px', textAlign: 'center', color: 'rgb(82 82 91)', fontSize: 12 }}>
+                <div style={{ padding: '20px 8px', textAlign: 'center', color: 'var(--z600)', fontSize: 12 }}>
                   Digite para buscar nas mensagens
                 </div>
               ) : msgResults.length === 0 ? (
-                <div style={{ padding: '20px 8px', textAlign: 'center', color: 'rgb(82 82 91)', fontSize: 12 }}>
+                <div style={{ padding: '20px 8px', textAlign: 'center', color: 'var(--z600)', fontSize: 12 }}>
                   Nenhum resultado encontrado
                 </div>
               ) : (
                 <>
-                  <div style={{ fontSize: 11, color: 'rgb(82 82 91)', padding: '2px 6px 4px', flexShrink: 0 }}>
+                  <div style={{ fontSize: 11, color: 'var(--z600)', padding: '2px 6px 4px', flexShrink: 0 }}>
                     {msgResults.length}{msgResults.length === 60 ? '+' : ''} resultado{msgResults.length !== 1 ? 's' : ''}
                   </div>
                   {msgResults.map((r, i) => {
@@ -1302,7 +1303,7 @@ export default function Sidebar() {
                         style={{
                           display: 'flex', flexDirection: 'column', gap: 3,
                           padding: '7px 8px', borderRadius: 7, border: 'none',
-                          background: 'rgb(24 24 27)', cursor: 'pointer', textAlign: 'left',
+                          background: 'var(--z900)', cursor: 'pointer', textAlign: 'left',
                           transition: 'background 0.12s', flexShrink: 0,
                         }}
                         className="hover:bg-zinc-800"
@@ -1316,9 +1317,9 @@ export default function Sidebar() {
                           <span style={{ flexShrink: 0, marginTop: 1, color: r.type === 'user' ? 'rgb(99 102 241)' : 'rgb(52 211 153)' }}>
                             {r.type === 'user' ? <User size={10} /> : <Bot size={10} />}
                           </span>
-                          <span style={{ fontSize: 11, color: 'rgb(161 161 170)', lineHeight: '1.45', wordBreak: 'break-word', minWidth: 0 }}>
+                          <span style={{ fontSize: 11, color: 'var(--z400)', lineHeight: '1.45', wordBreak: 'break-word', minWidth: 0 }}>
                             {before}
-                            <mark style={{ background: 'rgb(250 204 21 / 0.3)', color: 'rgb(253 224 71)', borderRadius: 2, padding: '0 1px', fontWeight: 600 }}>{match}</mark>
+                            <mark style={{ background: 'rgb(250 204 21 / 0.3)', color: 'var(--t-amber)', borderRadius: 2, padding: '0 1px', fontWeight: 600 }}>{match}</mark>
                             {after}
                           </span>
                         </div>
@@ -1333,11 +1334,11 @@ export default function Sidebar() {
           {/* ── Seção de grupos + abas sem grupo (só no modo abas) ─── */}
           {searchMode === 'tabs' && (<><div style={{ flexShrink: 0 }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '2px 6px 4px' }}>
-              <span style={{ fontSize: 11, color: 'rgb(63 63 70)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Grupos</span>
+              <span style={{ fontSize: 11, color: 'var(--z700)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em' }}>Grupos</span>
               <button
                 onClick={() => { setCreatingGroup(true); setTimeout(() => newGroupInputRef.current?.focus(), 50) }}
                 title="Criar novo grupo"
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'rgb(82 82 91)', padding: '2px 4px', borderRadius: 4, display: 'flex', alignItems: 'center' }}
+                style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--z600)', padding: '2px 4px', borderRadius: 4, display: 'flex', alignItems: 'center' }}
                 className="hover:text-zinc-300 hover:bg-zinc-800"
               >
                 <Plus size={13} />
@@ -1346,13 +1347,13 @@ export default function Sidebar() {
 
             {/* Input inline para criar grupo */}
             {creatingGroup && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 8px', background: 'rgb(24 24 27)', borderRadius: 7, border: '1px solid rgb(63 63 70)', marginBottom: 4 }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '5px 8px', background: 'var(--z900)', borderRadius: 7, border: '1px solid var(--z700)', marginBottom: 4 }}>
                 <input
                   ref={newGroupInputRef}
                   value={newGroupName}
                   onChange={e => setNewGroupName(e.target.value)}
                   placeholder="Nome do grupo…"
-                  style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', fontSize: 12, color: 'rgb(228 228 231)' }}
+                  style={{ flex: 1, background: 'transparent', border: 'none', outline: 'none', fontSize: 12, color: 'var(--z200)' }}
                   onKeyDown={e => {
                     if (e.key === 'Enter') {
                       const name = newGroupName.trim() || 'Novo grupo'
@@ -1425,8 +1426,8 @@ export default function Sidebar() {
                     style={{
                       display: 'flex', alignItems: 'center', gap: 4,
                       width: '100%', padding: '5px 4px 5px 2px', borderRadius: 7,
-                      color: 'rgb(161 161 170)', fontSize: 12, fontWeight: 500,
-                      background: isHovered ? 'rgb(24 24 27)' : 'transparent',
+                      color: 'var(--z400)', fontSize: 12, fontWeight: 500,
+                      background: isHovered ? 'var(--z900)' : 'transparent',
                       transition: 'background 0.15s',
                       userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none',
                     }}
@@ -1437,7 +1438,7 @@ export default function Sidebar() {
                       onDragStart={e => onGroupDragStart(e, gid)}
                       title="Arrastar para reordenar"
                       style={{
-                        cursor: 'grab', color: 'rgb(82 82 91)', flexShrink: 0,
+                        cursor: 'grab', color: 'var(--z600)', flexShrink: 0,
                         display: 'flex', alignItems: 'center', padding: '0 2px',
                         opacity: isHovered ? 1 : 0, transition: 'opacity 0.15s',
                       }}
@@ -1463,8 +1464,8 @@ export default function Sidebar() {
                           }}
                           onBlur={() => commitRename(gid)}
                           style={{
-                            flex: 1, background: 'rgb(39 39 42)', border: '1px solid rgb(82 82 91)',
-                            borderRadius: 4, padding: '1px 5px', fontSize: 12, color: 'rgb(228 228 231)',
+                            flex: 1, background: 'var(--z800)', border: '1px solid var(--z600)',
+                            borderRadius: 4, padding: '1px 5px', fontSize: 12, color: 'var(--z200)',
                             outline: 'none', minWidth: 0,
                           }}
                         />
@@ -1478,12 +1479,12 @@ export default function Sidebar() {
                         </span>
                       )}
                       {groupKeys.length === 0
-                        ? <span style={{ fontSize: 10, color: 'rgb(63 63 70)', flexShrink: 0, fontStyle: 'italic' }}>vazio</span>
-                        : <span style={{ fontSize: 10, color: 'rgb(82 82 91)', flexShrink: 0 }}>{groupKeys.length}</span>
+                        ? <span style={{ fontSize: 10, color: 'var(--z700)', flexShrink: 0, fontStyle: 'italic' }}>vazio</span>
+                        : <span style={{ fontSize: 10, color: 'var(--z600)', flexShrink: 0 }}>{groupKeys.length}</span>
                       }
                       {isCollapsed
-                        ? <ChevronRight size={12} style={{ color: 'rgb(82 82 91)', flexShrink: 0 }} />
-                        : <ChevronDown size={12} style={{ color: 'rgb(82 82 91)', flexShrink: 0 }} />
+                        ? <ChevronRight size={12} style={{ color: 'var(--z600)', flexShrink: 0 }} />
+                        : <ChevronDown size={12} style={{ color: 'var(--z600)', flexShrink: 0 }} />
                       }
                     </button>
 
@@ -1493,7 +1494,7 @@ export default function Sidebar() {
                         onClick={e => { e.stopPropagation(); openCtxGroupFromEl(e.currentTarget, gid) }}
                         onContextMenu={e => { e.preventDefault(); e.stopPropagation() }}
                         title="Opções do grupo"
-                        style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'rgb(113 113 122)', padding: '2px 3px', borderRadius: 4, display: 'flex', alignItems: 'center', flexShrink: 0 }}
+                        style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--z500)', padding: '2px 3px', borderRadius: 4, display: 'flex', alignItems: 'center', flexShrink: 0 }}
                       >
                         <MoreHorizontal size={14} />
                       </button>
@@ -1505,21 +1506,21 @@ export default function Sidebar() {
                         <button
                           onClick={e => { e.stopPropagation(); dispatch({ type: 'SET_PENDING_NEW_GROUP', groupId: gid }); newTab() }}
                           title="Nova aba neste grupo"
-                          style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'rgb(161 161 170)', padding: '2px 3px', borderRadius: 4, display: 'flex', alignItems: 'center' }}
+                          style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--z400)', padding: '2px 3px', borderRadius: 4, display: 'flex', alignItems: 'center' }}
                         >
                           <Plus size={11} />
                         </button>
                         <button
                           onClick={e => startRename(gid, group.name, e)}
                           title="Renomear"
-                          style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'rgb(161 161 170)', padding: '2px 3px', borderRadius: 4, display: 'flex', alignItems: 'center' }}
+                          style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--z400)', padding: '2px 3px', borderRadius: 4, display: 'flex', alignItems: 'center' }}
                         >
                           <Pencil size={11} />
                         </button>
                         <button
                           onClick={e => { e.stopPropagation(); if (window.confirm(`Excluir grupo "${group.name}"?`)) dispatch({ type: 'GROUP_DELETE', groupId: gid }) }}
                           title="Excluir grupo"
-                          style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'rgb(161 161 170)', padding: '2px 3px', borderRadius: 4, display: 'flex', alignItems: 'center' }}
+                          style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--z400)', padding: '2px 3px', borderRadius: 4, display: 'flex', alignItems: 'center' }}
                         >
                           <Trash2 size={11} />
                         </button>
@@ -1535,7 +1536,7 @@ export default function Sidebar() {
             })()}
 
             {tabGroupOrder.filter(gid => tabGroups[gid]).length === 0 && !creatingGroup && (
-              <div style={{ padding: '4px 8px 6px', fontSize: 11, color: 'rgb(63 63 70)', fontStyle: 'italic' }}>
+              <div style={{ padding: '4px 8px 6px', fontSize: 11, color: 'var(--z700)', fontStyle: 'italic' }}>
                 Nenhum grupo ainda
               </div>
             )}
@@ -1562,7 +1563,7 @@ export default function Sidebar() {
             if (ungroupedKeys.length === 0) return null
             return (
               <>
-                <div style={{ fontSize: 11, color: 'rgb(63 63 70)', fontWeight: 600, padding: '6px 6px 4px', textTransform: 'uppercase', letterSpacing: '0.05em', flexShrink: 0 }}>
+                <div style={{ fontSize: 11, color: 'var(--z700)', fontWeight: 600, padding: '6px 6px 4px', textTransform: 'uppercase', letterSpacing: '0.05em', flexShrink: 0 }}>
                   {hasGroups ? 'Sem grupo' : 'Abas abertas'}
                 </div>
                 {ungroupedKeys.map(key => renderTab(key))}
@@ -1576,7 +1577,7 @@ export default function Sidebar() {
       {collapsed && <div style={{ flex: 1 }} />}
 
       {/* ── Rodapé: menu + tema ─────────────────────────────────────── */}
-      <div style={{ borderTop: '1px solid rgb(39 39 42)', padding: '8px 6px', display: 'flex', flexDirection: 'column', gap: 2, flexShrink: 0 }}>
+      <div style={{ borderTop: '1px solid var(--z800)', padding: '8px 6px', display: 'flex', flexDirection: 'column', gap: 2, flexShrink: 0 }}>
         {[
           { icon: settingsIcon(16), label: 'Settings', action: () => { dispatch({ type: 'SET_SCREEN', screen: 'settings' }); closeMobile() }, tip: settingsTip },
           ...(mobileLinkOk ? [{ icon: <Smartphone size={16} />, label: 'Abrir no celular', action: () => { openMobileLink(); closeMobile() }, tip: 'Abrir no celular (QR Code)' }] : []),
@@ -1592,7 +1593,7 @@ export default function Sidebar() {
               padding: collapsed ? '8px' : '7px 10px',
               borderRadius: 8, cursor: 'pointer',
               background: 'transparent', border: 'none', width: '100%',
-              color: 'rgb(82 82 91)', fontSize: 13,
+              color: 'var(--z600)', fontSize: 13,
               justifyContent: collapsed ? 'center' : 'flex-start',
               transition: 'color 0.15s',
             }}
@@ -1752,7 +1753,7 @@ export default function Sidebar() {
               onClick={() => { switchTo(key); goChat(); setRailGroupPopover(null) }}
             >
               <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {tb.busy ? '⏳ ' : ''}{tb.name}
+                {tb.busy ? '⏳ ' : ''}<MiddleEllipsis text={tb.name} />
               </span>
               {cost > 0 && <span className="rail-popover-cost">{formatCost(cost)}</span>}
             </button>
@@ -1828,6 +1829,7 @@ export default function Sidebar() {
           <div
             style={{
               position: 'fixed', left: 0, top: 0, bottom: 0, zIndex: 49,
+              paddingTop: 'var(--sat, 0px)', background: 'var(--sb-bg)',
               width: Math.min(sidebarWidth, 280),
               display: 'flex', flexDirection: 'column',
               boxShadow: '4px 0 24px rgba(0,0,0,0.5)',

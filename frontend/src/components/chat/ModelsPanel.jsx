@@ -58,7 +58,7 @@ export default function ModelsPanel() {
         <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 6 }}>
           Vale para toda aba nova (inclusive duplicada, a menos que você troque no modal). Abas já abertas mantêm o modelo que têm.
         </div>
-        {warning && <div role="alert" style={{ fontSize: 12, color: 'rgb(234 179 8)', marginTop: 6 }}>⚠ {warning}</div>}
+        {warning && <div role="alert" style={{ fontSize: 12, color: 'var(--t-amber)', marginTop: 6 }}>⚠ {warning}</div>}
         {saveMsg && <div role="status" style={{ fontSize: 12, marginTop: 6, color: saveMsg.ok ? '#4ade80' : '#f87171' }}>{saveMsg.text}</div>}
       </div>
       <button
@@ -115,7 +115,7 @@ export default function ModelsPanel() {
                           <span style={{ fontSize: 10, color: 'var(--blue)', marginLeft: 6, border: '1px solid var(--blue)', borderRadius: 6, padding: '1px 5px' }}>padrão</span>
                         )}
                         {tab === 'claude' && m.available === false && (
-                          <span data-testid="unavailable-badge" style={{ fontSize: 10, color: '#f87171', marginLeft: 6, border: '1px solid #f87171', borderRadius: 6, padding: '1px 5px' }}>Indisponível na sua conta</span>
+                          <span data-testid="unavailable-badge" style={{ fontSize: 10, color: 'var(--t-red)', marginLeft: 6, border: '1px solid #f87171', borderRadius: 6, padding: '1px 5px' }}>Indisponível na sua conta</span>
                         )}
                       </div>
                       <div style={{ fontSize: 11, color: '#6b7280', fontFamily: 'monospace', marginTop: 2 }}>{m.id}</div>

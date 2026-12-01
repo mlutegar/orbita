@@ -30,7 +30,7 @@ export default function TestModePanel({ onSuccess, onFailure }) {
   return (
     <div style={{
       background: 'var(--card)',
-      borderTop: '2px solid rgba(255,255,255,0.1)',
+      borderTop: '2px solid rgba(var(--ov), 0.1)',
       padding: '14px 16px',
       display: 'flex',
       flexDirection: 'column',
@@ -67,8 +67,8 @@ export default function TestModePanel({ onSuccess, onFailure }) {
               onClick={() => setShowFeedback(true)}
               style={{
                 padding: '9px 18px', borderRadius: '8px',
-                background: 'transparent', color: 'rgba(255,255,255,0.75)',
-                border: '1px solid rgba(255,255,255,0.15)', cursor: 'pointer',
+                background: 'transparent', color: 'rgba(var(--ov), 0.75)',
+                border: '1px solid rgba(var(--ov), 0.15)', cursor: 'pointer',
                 fontWeight: 500, fontSize: '13px',
                 transition: 'border-color 0.12s',
               }}
@@ -104,7 +104,7 @@ export default function TestModePanel({ onSuccess, onFailure }) {
               width: '100%', padding: '10px 12px',
               borderRadius: '8px', resize: 'none',
               background: 'var(--input)', color: 'var(--fg)',
-              border: '1px solid rgba(255,255,255,0.12)',
+              border: '1px solid rgba(var(--ov), 0.12)',
               fontSize: '13px', lineHeight: 1.5,
               boxSizing: 'border-box',
               outline: 'none',
@@ -116,7 +116,7 @@ export default function TestModePanel({ onSuccess, onFailure }) {
               style={{
                 padding: '9px 16px', borderRadius: '8px',
                 background: 'transparent', color: 'var(--muted)',
-                border: '1px solid rgba(255,255,255,0.1)', cursor: 'pointer',
+                border: '1px solid rgba(var(--ov), 0.1)', cursor: 'pointer',
                 fontSize: '13px',
               }}
             >
@@ -127,8 +127,8 @@ export default function TestModePanel({ onSuccess, onFailure }) {
               disabled={!feedback.trim()}
               style={{
                 flex: 1, padding: '9px 0', borderRadius: '8px',
-                background: feedback.trim() ? 'rgba(255,255,255,0.9)' : 'rgba(255,255,255,0.05)',
-                color: feedback.trim() ? '#111' : 'rgba(255,255,255,0.3)',
+                background: feedback.trim() ? 'rgba(255,255,255,0.9)' : 'rgba(var(--ov), 0.05)',
+                color: feedback.trim() ? 'var(--z900)' : 'rgba(var(--ov), 0.3)',
                 border: 'none',
                 cursor: feedback.trim() ? 'pointer' : 'not-allowed',
                 fontWeight: 600, fontSize: '13px',

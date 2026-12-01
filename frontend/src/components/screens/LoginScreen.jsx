@@ -16,8 +16,8 @@ const inputStyle = {
   width: '100%',
   padding: '10px 12px',
   borderRadius: '8px',
-  border: '1px solid var(--border, #2a2a2a)',
-  background: 'var(--input-bg, #111)',
+  border: '1px solid var(--border, var(--z700))',
+  background: 'var(--input-bg, var(--z900))',
   color: 'var(--text, #e8e8e8)',
   fontSize: '14px',
   outline: 'none',
@@ -144,14 +144,14 @@ export default function LoginScreen({ onAuth }) {
       display: 'flex',
       alignItems: 'center',
       justifyContent: 'center',
-      background: 'var(--bg, #0f0f0f)',
+      background: 'var(--bg, var(--z900))',
       padding: '24px',
     }}>
       <div style={{
         width: '100%',
         maxWidth: '400px',
-        background: 'var(--surface, #1a1a1a)',
-        border: '1px solid var(--border, #2a2a2a)',
+        background: 'var(--surface, var(--z900))',
+        border: '1px solid var(--border, var(--z700))',
         borderRadius: '16px',
         padding: '32px',
         boxShadow: '0 8px 32px rgba(0,0,0,0.4)',
@@ -179,20 +179,20 @@ export default function LoginScreen({ onAuth }) {
         {/* Aviso reset (apenas localhost) */}
         {mode === 'reset' && (
           <div style={{
-            background: '#1e3a5f',
+            background: 'var(--blue-dim)',
             border: '1px solid #3b82f6',
             borderRadius: '8px',
             padding: '12px 14px',
             marginBottom: '20px',
             fontSize: '12px',
-            color: '#93c5fd',
+            color: 'var(--t-blue2)',
             lineHeight: '1.5',
           }}>
             <strong>ℹ️ Importante:</strong> A redefinição de senha só funciona acessando de{' '}
-            <code style={{ background: '#0f172a', padding: '2px 6px', borderRadius: '4px' }}>
+            <code style={{ background: 'var(--card2)', padding: '2px 6px', borderRadius: '4px' }}>
               localhost
             </code>. Se estiver acessando remotamente (Tailscale/IP externo), use o comando CLI no computador:{' '}
-            <code style={{ background: '#0f172a', padding: '2px 6px', borderRadius: '4px' }}>
+            <code style={{ background: 'var(--card2)', padding: '2px 6px', borderRadius: '4px' }}>
               python reset_password.py
             </code>
           </div>
@@ -200,12 +200,12 @@ export default function LoginScreen({ onAuth }) {
 
         {needsAdmin && !canCreate && (
           <div data-testid="setup-remote-notice" style={{
-            background: '#3a2a1e',
+            background: 'var(--amber-dim)',
             border: '1px solid #f59e0b',
             borderRadius: '8px',
             padding: '12px 14px',
             fontSize: '13px',
-            color: '#fcd34d',
+            color: 'var(--t-amber)',
             lineHeight: '1.5',
           }}>
             O Órbita ainda não tem administrador. Por segurança, ele só pode ser criado
@@ -316,13 +316,13 @@ export default function LoginScreen({ onAuth }) {
           {/* Sucesso */}
           {success && (
             <div style={{
-              background: '#003b00',
+              background: 'var(--green-dim)',
               border: '1px solid #1d7f1d',
               borderRadius: '8px',
               padding: '10px 14px',
               marginBottom: '16px',
               fontSize: '13px',
-              color: '#a5fca5',
+              color: 'var(--t-green2)',
             }}>
               {success}
             </div>
@@ -331,13 +331,13 @@ export default function LoginScreen({ onAuth }) {
           {/* Erro */}
           {error && (
             <div style={{
-              background: '#3b0000',
-              border: '1px solid #7f1d1d',
+              background: 'var(--red-dim)',
+              border: '1px solid var(--red-dim)',
               borderRadius: '8px',
               padding: '10px 14px',
               marginBottom: '16px',
               fontSize: '13px',
-              color: '#fca5a5',
+              color: 'var(--t-red2)',
             }}>
               {error}
             </div>

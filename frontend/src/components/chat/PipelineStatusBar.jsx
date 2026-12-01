@@ -3,46 +3,27 @@ import { useApp } from '../../context/AppContext'
 import { api } from '../../api'
 
 const STAGES = [
-  { key: 'criando_plano', label: 'Criar Plano',          icon: '📋', bg: '#1e3a5f', color: '#93c5fd', border: '#3b82f6' },
-  { key: 'implementando', label: 'Implementar',           icon: '⚙️', bg: '#431407', color: '#fdba74', border: '#ea580c' },
-  { key: 'testando',      label: 'Testar',                icon: '🧪', bg: '#1a1a2e', color: '#c084fc', border: '#7c3aed' },
-  { key: 'sugerindo',     label: 'Sugerir Melhorias',     icon: '💡', bg: '#422006', color: '#fde68a', border: '#d97706' },
-  { key: 'melhorias',     label: 'Impl. Melhorias',       icon: '✅', bg: '#2e1065', color: '#d8b4fe', border: '#7c3aed' },
-  { key: 'finalizado',    label: 'Finalizar',             icon: '🎉', bg: '#052e16', color: '#86efac', border: '#16a34a' },
+  { key: 'criando_plano', label: 'Criar Plano',          icon: '📋', bg: 'var(--blue-dim)', color: 'var(--t-blue2)', border: '#3b82f6' },
+  { key: 'implementando', label: 'Implementar',           icon: '⚙️', bg: 'var(--amber-dim)', color: 'var(--t-orange)', border: '#ea580c' },
+  { key: 'testando',      label: 'Testar',                icon: '🧪', bg: 'var(--card2)', color: 'var(--t-purple)', border: '#7c3aed' },
+  { key: 'sugerindo',     label: 'Sugerir Melhorias',     icon: '💡', bg: 'var(--amber-dim)', color: 'var(--t-amber2)', border: '#d97706' },
+  { key: 'melhorias',     label: 'Impl. Melhorias',       icon: '✅', bg: 'var(--purple-dim)', color: 'var(--t-purple2)', border: '#7c3aed' },
+  { key: 'finalizado',    label: 'Finalizar',             icon: '🎉', bg: 'var(--green-dim)', color: 'var(--t-green2)', border: '#16a34a' },
 ]
 
-export default function PipelineStatusBar({ onAdvance, onAdvanceRequest, onExit, onActivate }) {
+export default function PipelineStatusBar({ onAdvance, onAdvanceRequest, onExit }) {
   const { state, dispatch } = useApp()
   const { activeKey, tabs } = state
   const tab = activeKey ? tabs[activeKey] : null
   const pipeline = tab?.pipeline
   const [editingStage, setEditingStage] = useState(false)
 
-  // ── Inativo: botão para ativar ──────────────────────────────────────────────
-  if (!pipeline?.active) {
-    if (!onActivate) return null
-    return (
-      <button
-        onClick={onActivate}
-        style={{
-          width: '100%', padding: '7px 14px',
-          background: 'rgba(30,58,95,0.25)', color: '#93c5fd',
-          border: 'none', borderBottom: '1px solid rgba(59,130,246,0.12)',
-          cursor: 'pointer', fontSize: '12px', fontWeight: 600,
-          textAlign: 'left', display: 'flex', alignItems: 'center', gap: '8px',
-          flexShrink: 0,
-        }}
-      >
-        <span style={{ fontSize: '14px' }}>🏭</span>
-        <span style={{ flex: 1 }}>Ativar Linha de Produção</span>
-        <span style={{ opacity: 0.4, fontSize: '14px' }}>+</span>
-      </button>
-    )
-  }
+  // Inativo: sem barra no topo do chat (P38). Ativar fica no menu ⋯ da aba.
+  if (!pipeline?.active) return null
 
   // ── Ativo ───────────────────────────────────────────────────────────────────
   const currentIdx = STAGES.findIndex(s => s.key === pipeline.stage)
-  const current = STAGES[currentIdx] || { label: pipeline.stage, icon: '▶', bg: '#1a1a1a', color: '#fff', border: '#444' }
+  const current = STAGES[currentIdx] || { label: pipeline.stage, icon: '▶', bg: 'var(--z900)', color: '#fff', border: '#444' }
 
   function overrideStage(newStage) {
     if (!activeKey) return
@@ -90,7 +71,7 @@ export default function PipelineStatusBar({ onAdvance, onAdvanceRequest, onExit,
             style={{
               fontSize: '11px', fontWeight: 700,
               padding: '5px 11px', borderRadius: '7px',
-              background: '#14532d', color: '#4ade80',
+              background: 'var(--green-dim)', color: 'var(--t-green)',
               border: '1px solid #16a34a', cursor: 'pointer',
               whiteSpace: 'nowrap',
             }}
@@ -107,8 +88,8 @@ export default function PipelineStatusBar({ onAdvance, onAdvanceRequest, onExit,
             fontSize: '11px', padding: '5px 10px',
             borderRadius: '7px', cursor: 'pointer',
             background: 'transparent',
-            color: 'rgba(255,255,255,0.35)',
-            border: '1px solid rgba(255,255,255,0.1)',
+            color: 'rgba(var(--ov), 0.35)',
+            border: '1px solid rgba(var(--ov), 0.1)',
             fontWeight: 600,
             whiteSpace: 'nowrap',
           }}
@@ -128,8 +109,8 @@ export default function PipelineStatusBar({ onAdvance, onAdvanceRequest, onExit,
                 background: active
                   ? current.color
                   : done
-                  ? 'rgba(255,255,255,0.3)'
-                  : 'rgba(255,255,255,0.08)',
+                  ? 'rgba(var(--ov), 0.3)'
+                  : 'rgba(var(--ov), 0.08)',
                 transition: 'background 0.3s',
               }} />
               {active && (
@@ -157,9 +138,9 @@ export default function PipelineStatusBar({ onAdvance, onAdvanceRequest, onExit,
                 onClick={() => isCurrent ? setEditingStage(false) : overrideStage(s.key)}
                 style={{
                   padding: '4px 10px', borderRadius: '7px', fontSize: '11px',
-                  background: isCurrent ? s.bg : 'rgba(255,255,255,0.04)',
-                  color: isCurrent ? s.color : 'rgba(255,255,255,0.45)',
-                  border: `1px solid ${isCurrent ? s.border : 'rgba(255,255,255,0.1)'}`,
+                  background: isCurrent ? s.bg : 'rgba(var(--ov), 0.04)',
+                  color: isCurrent ? s.color : 'rgba(var(--ov), 0.45)',
+                  border: `1px solid ${isCurrent ? s.border : 'rgba(var(--ov), 0.1)'}`,
                   cursor: 'pointer', fontWeight: isCurrent ? 700 : 500,
                   transition: 'all 0.12s',
                 }}
@@ -172,8 +153,8 @@ export default function PipelineStatusBar({ onAdvance, onAdvanceRequest, onExit,
             onClick={() => setEditingStage(false)}
             style={{
               padding: '4px 8px', borderRadius: '7px', fontSize: '11px',
-              background: 'none', color: 'rgba(255,255,255,0.3)',
-              border: '1px solid rgba(255,255,255,0.08)', cursor: 'pointer',
+              background: 'none', color: 'rgba(var(--ov), 0.3)',
+              border: '1px solid rgba(var(--ov), 0.08)', cursor: 'pointer',
             }}
           >✕</button>
         </div>

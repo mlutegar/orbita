@@ -48,7 +48,7 @@ export default function ClosedTabsSection({ onNavigate, pushDown = false }) {
   return (
     <div
       data-testid="closed-tabs-section"
-      style={{ borderTop: '1px solid rgb(39 39 42)', padding: '4px 6px', flexShrink: 0, marginTop: pushDown ? 'auto' : 0 }}
+      style={{ borderTop: '1px solid var(--z800)', padding: '4px 6px', flexShrink: 0, marginTop: pushDown ? 'auto' : 0 }}
     >
       <button
         onClick={toggle}
@@ -57,14 +57,14 @@ export default function ClosedTabsSection({ onNavigate, pushDown = false }) {
         style={{
           display: 'flex', alignItems: 'center', gap: 6, width: '100%', minHeight: rowMin,
           background: 'none', border: 'none', cursor: 'pointer', textAlign: 'left',
-          color: 'rgb(113 113 122)', fontSize: 11, fontWeight: 600,
+          color: 'var(--z500)', fontSize: 11, fontWeight: 600,
           textTransform: 'uppercase', letterSpacing: '0.05em', padding: '0 6px',
         }}
       >
         {open ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
         <span style={{ flex: 1 }}>Fechadas recentemente</span>
         {closedTabs.length > 0 && (
-          <span style={{ fontSize: 10, background: 'rgb(39 39 42)', borderRadius: 8, padding: '1px 6px', color: 'rgb(161 161 170)' }}>
+          <span style={{ fontSize: 10, background: 'var(--z800)', borderRadius: 8, padding: '1px 6px', color: 'var(--z400)' }}>
             {closedTabs.length}
           </span>
         )}
@@ -73,7 +73,7 @@ export default function ClosedTabsSection({ onNavigate, pushDown = false }) {
       {open && (
         <div className="sb-scroll" style={{ maxHeight: isPhone ? '38vh' : 260, overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: 1 }}>
           {recent.length === 0 && (
-            <div style={{ fontSize: 12, color: 'rgb(82 82 91)', padding: '4px 8px 6px' }}>
+            <div style={{ fontSize: 12, color: 'var(--z600)', padding: '4px 8px 6px' }}>
               Nenhuma aba fechada ainda.
             </div>
           )}
@@ -88,15 +88,15 @@ export default function ClosedTabsSection({ onNavigate, pushDown = false }) {
                 display: 'flex', alignItems: 'center', gap: 8, width: '100%', minHeight: rowMin,
                 padding: '4px 8px', borderRadius: 7, background: 'transparent', border: 'none',
                 cursor: busyKey === c.key ? 'wait' : 'pointer', textAlign: 'left',
-                color: 'rgb(161 161 170)', opacity: busyKey === c.key ? 0.5 : 1,
+                color: 'var(--z400)', opacity: busyKey === c.key ? 0.5 : 1,
               }}
             >
-              <RotateCcw size={12} style={{ flexShrink: 0, color: 'rgb(113 113 122)' }} />
+              <RotateCcw size={12} style={{ flexShrink: 0, color: 'var(--z500)' }} />
               <span style={{ flex: 1, minWidth: 0, display: 'flex', flexDirection: 'column' }}>
-                <span style={{ fontSize: isPhone ? 14 : 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'rgb(212 212 216)' }}>
+                <span style={{ fontSize: isPhone ? 14 : 12, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', color: 'var(--z300)' }}>
                   {c.name}
                 </span>
-                <span style={{ fontSize: 10, color: 'rgb(82 82 91)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                <span style={{ fontSize: 10, color: 'var(--z600)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                   {c.project_name}{c.group_name ? ` · ${c.group_name}` : ''} · {timeAgoShort(c.closed_at)}
                 </span>
               </span>
@@ -108,7 +108,7 @@ export default function ClosedTabsSection({ onNavigate, pushDown = false }) {
             style={{
               display: 'flex', alignItems: 'center', gap: 8, width: '100%', minHeight: rowMin,
               padding: '4px 8px', background: 'none', border: 'none', cursor: 'pointer',
-              textAlign: 'left', color: 'rgb(113 113 122)', fontSize: isPhone ? 13 : 12,
+              textAlign: 'left', color: 'var(--z500)', fontSize: isPhone ? 13 : 12,
             }}
           >
             <History size={12} /> Histórico de abas…

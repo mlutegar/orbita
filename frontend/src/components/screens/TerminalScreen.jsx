@@ -535,7 +535,7 @@ export default function TerminalScreen({ active }) {
         {running && (
           <span style={{
             fontSize: '11px', fontWeight: 700, padding: '2px 7px', borderRadius: '10px',
-            background: '#14532d', color: '#4ade80', whiteSpace: 'nowrap', flexShrink: 0,
+            background: 'var(--green-dim)', color: 'var(--t-green)', whiteSpace: 'nowrap', flexShrink: 0,
           }}>● rodando</span>
         )}
         <button

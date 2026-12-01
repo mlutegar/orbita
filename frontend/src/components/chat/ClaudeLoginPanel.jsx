@@ -157,13 +157,13 @@ export default function ClaudeLoginPanel() {
         <span style={{ fontSize: 20 }}>🔑</span>
         <span style={{ fontWeight: 700, fontSize: 15 }}>Autenticação Anthropic</span>
         {loggedIn === true && (
-          <span style={{ marginLeft: 'auto', background: '#166534', color: '#bbf7d0',
+          <span style={{ marginLeft: 'auto', background: '#166534', color: 'var(--t-green2)',
             borderRadius: 6, padding: '2px 10px', fontSize: 12, fontWeight: 600 }}>
             ✅ Logado
           </span>
         )}
         {loggedIn === false && (
-          <span style={{ marginLeft: 'auto', background: '#7f1d1d', color: '#fca5a5',
+          <span style={{ marginLeft: 'auto', background: 'var(--red-dim)', color: 'var(--t-red2)',
             borderRadius: 6, padding: '2px 10px', fontSize: 12, fontWeight: 600 }}>
             ⚠️ Não autenticado
           </span>
@@ -172,7 +172,7 @@ export default function ClaudeLoginPanel() {
           <span style={{ marginLeft: 'auto', color: 'var(--muted)', fontSize: 12 }}>verificando…</span>
         )}
         {loggedIn === null && status !== 'checking' && authInfo.checked && (
-          <span style={{ marginLeft: 'auto', background: '#78350f', color: '#fde68a',
+          <span style={{ marginLeft: 'auto', background: 'var(--amber-dim)', color: 'var(--t-amber2)',
             borderRadius: 6, padding: '2px 10px', fontSize: 12, fontWeight: 600 }}>
             {authInfo.found ? '❓ Não foi possível verificar' : '⚠️ Claude Code não encontrado'}
           </span>
@@ -183,13 +183,13 @@ export default function ClaudeLoginPanel() {
         <div style={{ color: 'var(--muted)', fontSize: 12, marginBottom: 12 }}>{authDetail}</div>
       )}
       {loggedIn === null && authInfo.checked && status !== 'checking' && (
-        <div style={{ color: '#fde68a', fontSize: 13, marginBottom: 12 }}>
+        <div style={{ color: 'var(--t-amber2)', fontSize: 13, marginBottom: 12 }}>
           {authDetail}{authInfo.next ? ` ${authInfo.next}` : ''}
           {authInfo.found && ' Isso não quer dizer que você está deslogado — toque em “Verificar status” para tentar de novo.'}
         </div>
       )}
       {loggedIn === false && (
-        <div style={{ color: '#fca5a5', fontSize: 13, marginBottom: 12 }}>
+        <div style={{ color: 'var(--t-red2)', fontSize: 13, marginBottom: 12 }}>
           O Claude Code{authInfo.path ? <> (<code>{authInfo.path}</code>)</> : ''} informou que você não está logado.
           Use “Fazer login” abaixo.
         </div>
@@ -197,18 +197,18 @@ export default function ClaudeLoginPanel() {
 
       {/* sucesso */}
       {status === 'success' && (
-        <div style={{ background: '#052e16', border: '1px solid #166534',
+        <div style={{ background: 'var(--green-dim)', border: '1px solid #166534',
           borderRadius: 10, padding: 12, marginBottom: 12,
-          color: '#bbf7d0', fontWeight: 600, fontSize: 14 }}>
+          color: 'var(--t-green2)', fontWeight: 600, fontSize: 14 }}>
           ✅ Login realizado com sucesso!
         </div>
       )}
 
       {/* erro */}
       {status === 'error' && errMsg && (
-        <div style={{ background: '#450a0a', border: '1px solid #991b1b',
+        <div style={{ background: 'var(--red-dim)', border: '1px solid #991b1b',
           borderRadius: 10, padding: 12, marginBottom: 12,
-          color: '#fca5a5', fontSize: 13 }}>
+          color: 'var(--t-red2)', fontSize: 13 }}>
           ❌ {errMsg}
         </div>
       )}
@@ -233,7 +233,7 @@ export default function ClaudeLoginPanel() {
           <div style={{ color: 'var(--muted)', fontSize: 12, marginBottom: 8 }}>
             Gere sua chave em{' '}
             <a href="https://console.anthropic.com/settings/keys" target="_blank"
-              rel="noreferrer" style={{ color: '#60a5fa' }}>
+              rel="noreferrer" style={{ color: 'var(--t-blue)' }}>
               console.anthropic.com → Settings → API Keys
             </a>
           </div>
@@ -244,12 +244,12 @@ export default function ClaudeLoginPanel() {
               onChange={e => setApiKey(e.target.value)}
               placeholder="sk-ant-api03-..."
               style={{
-                flex: 1, background: '#111', color: '#fff', border: '1px solid #374151',
+                flex: 1, background: 'var(--card2)', color: '#fff', border: '1px solid #374151',
                 borderRadius: 8, padding: '10px 12px', fontSize: 13, fontFamily: 'monospace',
               }}
             />
             <button onClick={() => setApiKeyVisible(v => !v)}
-              style={{ background: '#374151', color: '#9ca3af', border: 'none',
+              style={{ background: 'var(--gray)', color: '#9ca3af', border: 'none',
                 borderRadius: 8, padding: '10px 12px', cursor: 'pointer', fontSize: 14 }}>
               {apiKeyVisible ? '🙈' : '👁️'}
             </button>
@@ -276,13 +276,13 @@ export default function ClaudeLoginPanel() {
 
       {/* ── modo OAuth: URL disponível ─────────────────────────────────── */}
       {mode === 'oauth' && loginUrl && (
-        <div style={{ background: '#422006', border: '1px solid #92400e',
+        <div style={{ background: 'var(--amber-dim)', border: '1px solid #92400e',
           borderRadius: 10, padding: 14, marginBottom: 12 }}>
-          <div style={{ color: '#fde68a', fontWeight: 700, fontSize: 13, marginBottom: 8 }}>
+          <div style={{ color: 'var(--t-amber2)', fontWeight: 700, fontSize: 13, marginBottom: 8 }}>
             🔗 Abra este link para autorizar:
           </div>
-          <div style={{ wordBreak: 'break-all', fontSize: 12, color: '#fef3c7',
-            background: '#1c1008', borderRadius: 6, padding: '8px 10px',
+          <div style={{ wordBreak: 'break-all', fontSize: 12, color: 'var(--t-amber)',
+            background: 'var(--amber-dim)', borderRadius: 6, padding: '8px 10px',
             marginBottom: 10, fontFamily: 'monospace' }}>
             {loginUrl}
           </div>
@@ -297,7 +297,7 @@ export default function ClaudeLoginPanel() {
             </button>
           </div>
           {/* campo para colar o código */}
-          <div style={{ color: '#fde68a', fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
+          <div style={{ color: 'var(--t-amber2)', fontSize: 13, fontWeight: 600, marginBottom: 6 }}>
             Após autorizar, cole o código que aparecer na página:
           </div>
           {codeSent ? (
@@ -315,7 +315,7 @@ export default function ClaudeLoginPanel() {
                 placeholder="Cole o código aqui…"
                 autoFocus
                 style={{
-                  flex: 1, background: '#111', color: '#fff',
+                  flex: 1, background: 'var(--card2)', color: '#fff',
                   border: '1px solid #92400e', borderRadius: 8,
                   padding: '10px 12px', fontSize: 13, fontFamily: 'monospace',
                 }}
@@ -338,7 +338,7 @@ export default function ClaudeLoginPanel() {
 
       {/* log de saída — só antes de enviar o código */}
       {logLines.length > 0 && !codeSent && (
-        <div style={{ background: '#0a0a0a', borderRadius: 6, padding: '6px 10px',
+        <div style={{ background: 'var(--card2)', borderRadius: 6, padding: '6px 10px',
           marginBottom: 10, maxHeight: 80, overflowY: 'auto' }}>
           {logLines.map((l, i) => (
             <div key={i} style={{ fontSize: 11, color: '#6b7280', fontFamily: 'monospace' }}>{l}</div>

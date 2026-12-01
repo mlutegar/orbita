@@ -137,7 +137,7 @@ function InlineImage({ src, alt, images, index = 0 }) {
     return (
       <span
         className="flex items-center gap-1 text-xs px-1.5 py-0.5 rounded"
-        style={{ background: 'rgb(63 63 70)', color: 'rgb(161 161 170)' }}
+        style={{ background: 'var(--z700)', color: 'var(--z400)' }}
         title="Imagem indisponível (arquivo removido)"
       >
         <Paperclip size={10} />
@@ -151,7 +151,7 @@ function InlineImage({ src, alt, images, index = 0 }) {
       <div
         className="file-inline-img-wrap"
         style={status === 'loading'
-          ? { minHeight: 80, minWidth: 120, borderRadius: 8, background: 'rgb(39 39 42)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }
+          ? { minHeight: 80, minWidth: 120, borderRadius: 8, background: 'var(--z800)', display: 'inline-flex', alignItems: 'center', justifyContent: 'center' }
           : undefined}
       >
         {status === 'loading' && <span className="inline-img-spinner" aria-hidden="true" />}
@@ -443,7 +443,7 @@ function ImageLightbox({ images, startIndex = 0, onClose }) {
   const opacity = Math.max(0.3, 1 - dragY / 400)
   const navBtn = (side) => ({
     position: 'absolute', top: '50%', [side]: 10, transform: 'translateY(-50%)',
-    background: 'rgba(255,255,255,0.15)', border: 'none', borderRadius: '50%',
+    background: 'rgba(var(--ov), 0.15)', border: 'none', borderRadius: '50%',
     width: 44, height: 44, cursor: 'pointer', color: 'white', fontSize: 22, lineHeight: 1, zIndex: 2,
   })
 
@@ -459,18 +459,18 @@ function ImageLightbox({ images, startIndex = 0, onClose }) {
       <button
         onClick={(e) => { e.stopPropagation(); onClose() }}
         title="Fechar"
-        style={{ position: 'absolute', top: 16, right: 16, background: 'rgba(255,255,255,0.15)', border: 'none', borderRadius: '50%', width: 40, height: 40, cursor: 'pointer', color: 'white', fontSize: 18, lineHeight: 1, zIndex: 2 }}
+        style={{ position: 'absolute', top: 16, right: 16, background: 'rgba(var(--ov), 0.15)', border: 'none', borderRadius: '50%', width: 40, height: 40, cursor: 'pointer', color: 'white', fontSize: 18, lineHeight: 1, zIndex: 2 }}
       >✕</button>
       <div style={{ position: 'absolute', top: 16, left: 16, display: 'flex', gap: 8, zIndex: 2 }}>
         <button
           onClick={(e) => { e.stopPropagation(); downloadOrShareImage(current.src, current.alt) }}
           title="Baixar / compartilhar"
-          style={{ background: 'rgba(255,255,255,0.15)', border: 'none', borderRadius: '50%', width: 40, height: 40, cursor: 'pointer', color: 'white', fontSize: 17, lineHeight: 1 }}
+          style={{ background: 'rgba(var(--ov), 0.15)', border: 'none', borderRadius: '50%', width: 40, height: 40, cursor: 'pointer', color: 'white', fontSize: 17, lineHeight: 1 }}
         >⬇</button>
         <button
           onClick={(e) => { e.stopPropagation(); copyImage(current.src, dispatch) }}
           title="Copiar imagem"
-          style={{ background: 'rgba(255,255,255,0.15)', border: 'none', borderRadius: '50%', width: 40, height: 40, cursor: 'pointer', color: 'white', fontSize: 15, lineHeight: 1 }}
+          style={{ background: 'rgba(var(--ov), 0.15)', border: 'none', borderRadius: '50%', width: 40, height: 40, cursor: 'pointer', color: 'white', fontSize: 15, lineHeight: 1 }}
         >⎘</button>
       </div>
       {list.length > 1 && (
@@ -843,9 +843,9 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
         >
           <div
             className="relative max-w-lg rounded-xl px-4 py-2.5 group"
-            style={{ background: 'rgb(39 39 42)' }}
+            style={{ background: 'var(--z800)' }}
           >
-            <p className="text-sm leading-relaxed" style={{ color: 'rgb(228 228 231)', margin: 0, whiteSpace: 'pre-wrap' }}>
+            <p className="text-sm leading-relaxed" style={{ color: 'var(--z200)', margin: 0, whiteSpace: 'pre-wrap' }}>
               {item.text}
             </p>
             {/* Anexos reais gravados no projeto (<projeto>/.orbita/attachments) */}
@@ -874,7 +874,7 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
                         <InlineImage src={viewUrl + '&w=640'} alt={a.name}
                           images={[{ src: viewUrl, alt: a.name }]} index={0} />
                       )}
-                      <div className="flex items-center gap-1.5 text-xs flex-wrap" style={{ color: 'rgb(161 161 170)' }}>
+                      <div className="flex items-center gap-1.5 text-xs flex-wrap" style={{ color: 'var(--z400)' }}>
                         <Paperclip size={11} />
                         <span title={a.rel}>{a.name}{sizeTxt ? ` · ${sizeTxt}` : ''}{a.mode === 'file_summary' ? ' · resumo' : ''}</span>
                         <button className="att-action" title="Abrir o arquivo"
@@ -915,7 +915,7 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
                 {item.file_names.filter(f => !IMAGE_EXT.test(f)).length > 0 && (
                   <div className="mt-1.5 flex flex-wrap gap-1">
                     {item.file_names.filter(f => !IMAGE_EXT.test(f)).map((fname, i) => (
-                      <span key={i} className="flex items-center gap-1 text-xs px-1.5 py-0.5 rounded" style={{ background: 'rgb(63 63 70)', color: 'rgb(161 161 170)' }}>
+                      <span key={i} className="flex items-center gap-1 text-xs px-1.5 py-0.5 rounded" style={{ background: 'var(--z700)', color: 'var(--z400)' }}>
                         <Paperclip size={10} />
                         {fname}
                       </span>
@@ -926,7 +926,7 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
             )}
             {/* Retrocompat: item.file_path antigo (campo único) */}
             {!item.file_names && item.file_path && (
-              <span className="mt-1.5 flex items-center gap-1.5 text-xs" style={{ color: 'rgb(113 113 122)' }}>
+              <span className="mt-1.5 flex items-center gap-1.5 text-xs" style={{ color: 'var(--z500)' }}>
                 <Paperclip size={12} />
                 {item.file_path.split(/[\\/]/).pop()}
               </span>
@@ -935,17 +935,17 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
               className="absolute -bottom-5 right-0 opacity-0 group-hover:opacity-100 transition-opacity text-xs"
               onClick={editAndResend}
               title="Editar e reenviar"
-              style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'rgb(113 113 122)', padding: '2px 4px' }}
+              style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--z500)', padding: '2px 4px' }}
             >
               ✏️
             </button>
           </div>
           {/* Avatar do usuário */}
           <div
-            style={{ width: 28, height: 28, borderRadius: '50%', background: 'rgb(63 63 70)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
+            style={{ width: 28, height: 28, borderRadius: '50%', background: 'var(--z700)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}
             title="Você"
           >
-            <User size={14} color="rgb(161 161 170)" />
+            <User size={14} color="var(--z400)" />
           </div>
           <LongPressMenu />
         </div>
@@ -968,7 +968,7 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
         >
           {/* Header: avatar laranja + "Claude" — oculto quando agrupado */}
           {!isGrouped && (
-            <div className="mb-2 flex items-center gap-2 text-xs" style={{ color: 'rgb(113 113 122)' }}>
+            <div className="mb-2 flex items-center gap-2 text-xs" style={{ color: 'var(--z500)' }}>
               <span
                 className="flex items-center justify-center rounded"
                 style={{ width: 18, height: 18, background: 'rgb(234 88 12)', flexShrink: 0 }}
@@ -979,15 +979,15 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
               {/* Modelo REAL que gerou esta resposta (#1) */}
               {item.model && (
                 <>
-                  <span style={{ color: 'rgb(63 63 70)' }}>·</span>
-                  <span title={item.model} style={{ color: 'rgb(113 113 122)' }}>
+                  <span style={{ color: 'var(--z700)' }}>·</span>
+                  <span title={item.model} style={{ color: 'var(--z500)' }}>
                     {String(item.model).replace(/^claude-/, '').replace(/-\d{8}$/, '').replace(/-/g, ' ')}
                   </span>
                 </>
               )}
               {item.name && (
                 <>
-                  <span style={{ color: 'rgb(63 63 70)' }}>·</span>
+                  <span style={{ color: 'var(--z700)' }}>·</span>
                   <span className="flex items-center gap-1">
                     <FileText size={12} />
                     {item.name}
@@ -998,7 +998,7 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
           )}
 
           {/* Conteúdo markdown com font-serif */}
-          <div className="msg-claude-body" style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", serif', fontSize: 'var(--msg-font-size, 15px)', lineHeight: 1.7, color: 'rgb(228 228 231)' }}>
+          <div className="msg-claude-body" style={{ fontFamily: 'Georgia, Cambria, "Times New Roman", serif', fontSize: 'var(--msg-font-size, 15px)', lineHeight: 1.7, color: 'var(--z200)' }}>
             <ReactMarkdown remarkPlugins={[remarkGfm]} components={makeMdComponents(tabKey)}>
               {showFull ? item.text : item.text.slice(0, COLLAPSE_LIMIT)}
             </ReactMarkdown>
@@ -1030,7 +1030,7 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
           )}
 
           {/* Rodapé: copiar (aparece no hover) */}
-          <div className="mt-2 flex items-center justify-end gap-3 text-xs" style={{ color: 'rgb(82 82 91)' }}>
+          <div className="mt-2 flex items-center justify-end gap-3 text-xs" style={{ color: 'var(--z600)' }}>
             <button
               className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity hover:text-zinc-300 focus:outline-none"
               onClick={copyText}

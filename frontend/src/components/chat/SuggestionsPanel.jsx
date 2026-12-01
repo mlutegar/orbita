@@ -45,7 +45,7 @@ export default function SuggestionsPanel({ onImplement, onNextRound, onFinalize,
   return (
     <div style={{
       borderTop: '1px solid #7c3aed',
-      background: '#1a0f2e',
+      background: 'var(--purple-dim)',
       maxHeight: '320px',
       overflowY: 'auto',
       flexShrink: 0,
@@ -55,7 +55,7 @@ export default function SuggestionsPanel({ onImplement, onNextRound, onFinalize,
           <div style={{
             padding: '8px 12px 4px',
             fontSize: '11px', fontWeight: 700,
-            color: '#a78bfa', textTransform: 'uppercase', letterSpacing: '0.05em',
+            color: 'var(--t-violet)', textTransform: 'uppercase', letterSpacing: '0.05em',
           }}>
             Selecione as melhorias a implementar:
           </div>
@@ -69,7 +69,7 @@ export default function SuggestionsPanel({ onImplement, onNextRound, onFinalize,
                   style={{
                     marginTop: '8px', padding: '7px 16px',
                     borderRadius: '8px', border: '1px solid #7c3aed',
-                    background: 'rgba(124,58,237,0.15)', color: '#a78bfa',
+                    background: 'rgba(124,58,237,0.15)', color: 'var(--t-violet)',
                     fontSize: '12px', fontWeight: 600, cursor: 'pointer',
                   }}
                 >
@@ -88,7 +88,7 @@ export default function SuggestionsPanel({ onImplement, onNextRound, onFinalize,
                     display: 'flex', alignItems: 'flex-start',
                     background: s.selected ? 'rgba(124,58,237,0.15)' : 'transparent',
                     borderLeft: s.selected ? '3px solid #7c3aed' : '3px solid transparent',
-                    borderBottom: '1px solid rgba(255,255,255,0.05)',
+                    borderBottom: '1px solid rgba(var(--ov), 0.05)',
                   }}
                 >
                   {/* Checkbox + conteúdo */}
@@ -145,7 +145,7 @@ export default function SuggestionsPanel({ onImplement, onNextRound, onFinalize,
               style={{
                 flex: 1, padding: '10px',
                 borderRadius: '10px', border: 'none', cursor: selected.length ? 'pointer' : 'not-allowed',
-                background: selected.length ? '#2e1065' : 'var(--card2)',
+                background: selected.length ? 'var(--purple-dim)' : 'var(--card2)',
                 color: selected.length ? '#c084fc' : 'var(--muted)',
                 fontWeight: 700, fontSize: '13px',
                 outline: selected.length ? '1px solid #7c3aed' : 'none',
@@ -169,14 +169,14 @@ export default function SuggestionsPanel({ onImplement, onNextRound, onFinalize,
         </>
       ) : (
         <div style={{ padding: '12px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-          <span style={{ flex: 1, fontSize: '13px', color: '#86efac', fontWeight: 600 }}>
+          <span style={{ flex: 1, fontSize: '13px', color: 'var(--t-green2)', fontWeight: 600 }}>
             ✓ Melhorias implementadas!
           </span>
           <button
             onClick={onNextRound}
             style={{
               padding: '8px 14px', borderRadius: '10px', cursor: 'pointer',
-              background: '#422006', color: '#fde68a',
+              background: 'var(--amber-dim)', color: 'var(--t-amber2)',
               border: '1px solid #d97706', fontSize: '13px', fontWeight: 600,
             }}
           >
@@ -186,7 +186,7 @@ export default function SuggestionsPanel({ onImplement, onNextRound, onFinalize,
             onClick={onFinalize}
             style={{
               padding: '8px 14px', borderRadius: '10px', cursor: 'pointer',
-              background: '#052e16', color: '#4ade80',
+              background: 'var(--green-dim)', color: 'var(--t-green)',
               border: '1px solid #16a34a', fontSize: '13px', fontWeight: 700,
             }}
           >

@@ -28,7 +28,7 @@ export default function Flash() {
         <button
           onClick={e => { e.stopPropagation(); flash.action.fn(); dismiss() }}
           style={{
-            background: 'rgba(255,255,255,0.15)', border: 'none', borderRadius: 4,
+            background: 'rgba(var(--ov), 0.15)', border: 'none', borderRadius: 4,
             color: 'inherit', fontSize: 11, fontWeight: 600, padding: '2px 8px',
             cursor: 'pointer', flexShrink: 0, letterSpacing: '0.03em',
           }}
@@ -39,7 +39,7 @@ export default function Flash() {
       {flash.action && (
         <button
           onClick={e => { e.stopPropagation(); dismiss() }}
-          style={{ background: 'none', border: 'none', color: 'rgba(255,255,255,0.5)', fontSize: 14, cursor: 'pointer', padding: '0 2px', flexShrink: 0, lineHeight: 1 }}
+          style={{ background: 'none', border: 'none', color: 'rgba(var(--ov), 0.5)', fontSize: 14, cursor: 'pointer', padding: '0 2px', flexShrink: 0, lineHeight: 1 }}
           title="Fechar"
         >×</button>
       )}

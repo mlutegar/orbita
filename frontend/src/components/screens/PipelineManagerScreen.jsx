@@ -22,12 +22,12 @@ const PROMPT_LABELS = {
 }
 
 const STAGES = [
-  { key: 'criando_plano', label: 'Criar Plano',       icon: '📋', bg: '#1e3a5f', color: '#93c5fd', border: '#3b82f6' },
-  { key: 'implementando', label: 'Implementar',        icon: '⚙️', bg: '#431407', color: '#fdba74', border: '#ea580c' },
-  { key: 'testando',      label: 'Testar',             icon: '🧪', bg: '#1a1a2e', color: '#c084fc', border: '#7c3aed' },
-  { key: 'sugerindo',     label: 'Sugerir Melhorias',  icon: '💡', bg: '#422006', color: '#fde68a', border: '#d97706' },
-  { key: 'melhorias',     label: 'Impl. Melhorias',    icon: '✅', bg: '#2e1065', color: '#d8b4fe', border: '#7c3aed' },
-  { key: 'finalizado',    label: 'Finalizar',          icon: '🎉', bg: '#052e16', color: '#86efac', border: '#16a34a' },
+  { key: 'criando_plano', label: 'Criar Plano',       icon: '📋', bg: 'var(--blue-dim)', color: 'var(--t-blue2)', border: '#3b82f6' },
+  { key: 'implementando', label: 'Implementar',        icon: '⚙️', bg: 'var(--amber-dim)', color: 'var(--t-orange)', border: '#ea580c' },
+  { key: 'testando',      label: 'Testar',             icon: '🧪', bg: 'var(--card2)', color: 'var(--t-purple)', border: '#7c3aed' },
+  { key: 'sugerindo',     label: 'Sugerir Melhorias',  icon: '💡', bg: 'var(--amber-dim)', color: 'var(--t-amber2)', border: '#d97706' },
+  { key: 'melhorias',     label: 'Impl. Melhorias',    icon: '✅', bg: 'var(--purple-dim)', color: 'var(--t-purple2)', border: '#7c3aed' },
+  { key: 'finalizado',    label: 'Finalizar',          icon: '🎉', bg: 'var(--green-dim)', color: 'var(--t-green2)', border: '#16a34a' },
 ]
 
 function useElapsed(startedAt) {
@@ -53,9 +53,9 @@ function LastMessagePreview({ items }) {
     <div style={{
       fontSize: '12px', color: 'var(--muted)',
       lineHeight: 1.5, padding: '8px 10px',
-      background: 'rgba(255,255,255,0.03)',
+      background: 'rgba(var(--ov), 0.03)',
       borderRadius: '8px',
-      borderLeft: '2px solid rgba(255,255,255,0.1)',
+      borderLeft: '2px solid rgba(var(--ov), 0.1)',
       overflow: 'hidden',
       display: '-webkit-box',
       WebkitLineClamp: 2,
@@ -87,8 +87,8 @@ function SummaryBar({ items, filterStage, onFilter }) {
             style={{
               display: 'flex', alignItems: 'center', gap: '4px',
               padding: '4px 9px', borderRadius: '20px', flexShrink: 0,
-              background: isActive ? s.bg : 'rgba(255,255,255,0.04)',
-              border: `1px solid ${isActive ? s.border : 'rgba(255,255,255,0.09)'}`,
+              background: isActive ? s.bg : 'rgba(var(--ov), 0.04)',
+              border: `1px solid ${isActive ? s.border : 'rgba(var(--ov), 0.09)'}`,
               color: isActive ? s.color : 'var(--muted)',
               cursor: 'pointer', fontSize: '11px', fontWeight: 600,
               transition: 'all 0.15s',
@@ -98,8 +98,8 @@ function SummaryBar({ items, filterStage, onFilter }) {
             <span style={{ fontSize: '12px' }}>{s.icon}</span>
             <span>{s.label}</span>
             <span style={{
-              background: isActive ? s.color + '28' : 'rgba(255,255,255,0.08)',
-              color: isActive ? s.color : 'rgba(255,255,255,0.45)',
+              background: isActive ? `color-mix(in srgb, ${s.color} 16%, transparent)` : 'rgba(var(--ov), 0.08)',
+              color: isActive ? s.color : 'rgba(var(--ov), 0.45)',
               borderRadius: '8px', padding: '0 5px',
               fontSize: '10px', fontWeight: 700, lineHeight: '16px',
             }}>{s.count}</span>
@@ -167,7 +167,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
   if (!tab || !pipeline?.active) return null
 
   const stageIdx = STAGES.findIndex(s => s.key === pipeline.stage)
-  const stage = STAGES[stageIdx] || { label: pipeline.stage, icon: '▶', bg: '#1a1a1a', color: '#fff', border: '#444' }
+  const stage = STAGES[stageIdx] || { label: pipeline.stage, icon: '▶', bg: 'var(--z900)', color: '#fff', border: '#444' }
   const isBusy = tab.busy
   const { awaitingAdvance, suggestions = [] } = pipeline
   const selectedSuggestions = suggestions.filter(s => s.selected)
@@ -244,7 +244,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
 
   return (
     <div style={{
-      border: `1px solid ${selected ? '#3b82f6' : expanded ? stage.border + '99' : 'rgba(255,255,255,0.07)'}`,
+      border: `1px solid ${selected ? '#3b82f6' : expanded ? stage.border + '99' : 'rgba(var(--ov), 0.07)'}`,
       borderRadius: '11px',
       background: selected ? 'rgba(59,130,246,0.05)' : 'var(--card)',
       overflow: 'hidden',
@@ -265,7 +265,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
           onClick={e => { e.stopPropagation(); onToggleSelect(tabKey) }}
           style={{
             width: 17, height: 17, borderRadius: '4px', flexShrink: 0,
-            border: `2px solid ${selected ? '#3b82f6' : 'rgba(255,255,255,0.18)'}`,
+            border: `2px solid ${selected ? '#3b82f6' : 'rgba(var(--ov), 0.18)'}`,
             background: selected ? '#3b82f6' : 'transparent',
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             cursor: 'pointer', transition: 'all 0.12s',
@@ -297,7 +297,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
               <div key={s.key} style={{
                 width: isActive ? 9 : 5, height: isActive ? 9 : 5,
                 borderRadius: '50%',
-                background: isActive ? stage.color : done ? 'rgba(255,255,255,0.38)' : 'rgba(255,255,255,0.1)',
+                background: isActive ? stage.color : done ? 'rgba(var(--ov), 0.38)' : 'rgba(var(--ov), 0.1)',
                 transition: 'all 0.3s', flexShrink: 0,
               }} />
             )
@@ -321,14 +321,14 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
 
         {/* Busy / perm indicators */}
         {isBusy && <span style={{ fontSize: '11px', flexShrink: 0 }}>⚙️</span>}
-        {tab.permId && !isBusy && <span style={{ fontSize: '11px', color: '#fca5a5', flexShrink: 0 }}>⚠</span>}
+        {tab.permId && !isBusy && <span style={{ fontSize: '11px', color: 'var(--t-red2)', flexShrink: 0 }}>⚠</span>}
 
         {/* Quick actions — não propagam o expand */}
         <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }} onClick={e => e.stopPropagation()}>
           {isBusy && (
             <button onClick={interrupt} title="Interromper" style={{
               fontSize: '11px', padding: '3px 8px', borderRadius: '6px',
-              background: '#7f1d1d', color: '#fca5a5',
+              background: 'var(--red-dim)', color: 'var(--t-red2)',
               border: '1px solid #ef4444', cursor: 'pointer', fontWeight: 700,
             }}>■</button>
           )}
@@ -341,7 +341,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                 title="Funcionou!"
                 style={{
                   fontSize: '11px', padding: '3px 9px', borderRadius: '6px',
-                  background: '#052e16', color: '#4ade80',
+                  background: 'var(--green-dim)', color: 'var(--t-green)',
                   border: '1px solid #16a34a', cursor: 'pointer', fontWeight: 700,
                 }}>✅</button>
               <button
@@ -349,7 +349,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                 title="Não funcionou — expandir para detalhar"
                 style={{
                   fontSize: '11px', padding: '3px 9px', borderRadius: '6px',
-                  background: '#3b0764', color: '#f472b6',
+                  background: 'var(--purple-dim)', color: '#f472b6',
                   border: '1px solid #9d174d', cursor: 'pointer', fontWeight: 700,
                 }}>❌</button>
             </>
@@ -362,7 +362,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
               title="Implementar"
               style={{
                 fontSize: '11px', padding: '3px 9px', borderRadius: '6px',
-                background: '#14532d', color: '#4ade80',
+                background: 'var(--green-dim)', color: 'var(--t-green)',
                 border: '1px solid #16a34a', cursor: 'pointer', fontWeight: 700,
               }}>⚙️ Impl.</button>
           )}
@@ -374,20 +374,20 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
               title="Fechar pipeline"
               style={{
                 fontSize: '11px', padding: '3px 9px', borderRadius: '6px',
-                background: '#052e16', color: '#4ade80',
+                background: 'var(--green-dim)', color: 'var(--t-green)',
                 border: '1px solid #16a34a', cursor: 'pointer', fontWeight: 600,
               }}>Fechar ✓</button>
           )}
 
           <button onClick={goToChat} style={{
             fontSize: '11px', padding: '3px 8px', borderRadius: '6px',
-            background: 'rgba(255,255,255,0.06)', color: 'rgba(255,255,255,0.55)',
-            border: '1px solid rgba(255,255,255,0.1)', cursor: 'pointer',
+            background: 'rgba(var(--ov), 0.06)', color: 'rgba(var(--ov), 0.55)',
+            border: '1px solid rgba(var(--ov), 0.1)', cursor: 'pointer',
           }}>Chat →</button>
           <button onClick={exitPipeline} title="Cancelar pipeline" style={{
             fontSize: '11px', padding: '3px 7px', borderRadius: '6px',
-            background: 'transparent', color: 'rgba(255,255,255,0.22)',
-            border: '1px solid rgba(255,255,255,0.07)', cursor: 'pointer',
+            background: 'transparent', color: 'rgba(var(--ov), 0.22)',
+            border: '1px solid rgba(var(--ov), 0.07)', cursor: 'pointer',
           }}>✕</button>
         </div>
 
@@ -400,7 +400,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
       {/* ── Painel expandido ── */}
       {expanded && (
         <div style={{
-          borderTop: `1px solid rgba(255,255,255,0.07)`,
+          borderTop: `1px solid rgba(var(--ov), 0.07)`,
           padding: '12px 14px',
           display: 'flex', flexDirection: 'column', gap: '10px',
           background: 'rgba(0,0,0,0.15)',
@@ -415,7 +415,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                 <div key={s.key} style={{ flex: 1, display: 'flex', flexDirection: 'column', gap: '3px' }}>
                   <div style={{
                     height: '2px', borderRadius: '2px',
-                    background: isActive ? stage.color : done ? 'rgba(255,255,255,0.28)' : 'rgba(255,255,255,0.08)',
+                    background: isActive ? stage.color : done ? 'rgba(var(--ov), 0.28)' : 'rgba(var(--ov), 0.08)',
                     transition: 'background 0.3s',
                   }} />
                   {isActive && (
@@ -450,8 +450,8 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
               {!isBusy ? (
                 <div style={{
                   padding: '12px 14px', borderRadius: '10px',
-                  background: 'rgba(255,255,255,0.03)',
-                  border: '1px solid rgba(255,255,255,0.08)',
+                  background: 'rgba(var(--ov), 0.03)',
+                  border: '1px solid rgba(var(--ov), 0.08)',
                 }}>
                   <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--fg)', marginBottom: '2px' }}>
                     Plano pronto
@@ -461,7 +461,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                   </div>
                   <button onClick={advanceToPipeline} style={{
                     padding: '9px 18px', borderRadius: '8px',
-                    background: '#14532d', color: '#4ade80',
+                    background: 'var(--green-dim)', color: 'var(--t-green)',
                     border: '1px solid #16a34a', cursor: 'pointer',
                     fontWeight: 700, fontSize: '13px',
                   }}>Implementar →</button>
@@ -497,8 +497,8 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
           {pipeline.stage === 'implementando' && (
             <div style={{
               padding: '10px 14px', borderRadius: '10px',
-              background: 'rgba(255,255,255,0.03)',
-              border: '1px solid rgba(255,255,255,0.07)',
+              background: 'rgba(var(--ov), 0.03)',
+              border: '1px solid rgba(var(--ov), 0.07)',
               fontSize: '13px', color: 'var(--muted)',
             }}>
               {isBusy ? 'Implementando…' : 'Aguardando implementação…'}
@@ -509,8 +509,8 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
           {pipeline.stage === 'testando' && !showFailInput && (
             <div style={{
               padding: '12px 14px', borderRadius: '10px',
-              background: 'rgba(255,255,255,0.03)',
-              border: '1px solid rgba(255,255,255,0.08)',
+              background: 'rgba(var(--ov), 0.03)',
+              border: '1px solid rgba(var(--ov), 0.08)',
             }}>
               <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--fg)', marginBottom: '2px' }}>
                 Testou no app?
@@ -526,8 +526,8 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                 }}>Funcionou</button>
                 <button onClick={() => setShowFailInput(true)} style={{
                   padding: '8px 16px', borderRadius: '8px',
-                  background: 'transparent', color: 'rgba(255,255,255,0.75)',
-                  border: '1px solid rgba(255,255,255,0.15)', cursor: 'pointer',
+                  background: 'transparent', color: 'rgba(var(--ov), 0.75)',
+                  border: '1px solid rgba(var(--ov), 0.15)', cursor: 'pointer',
                   fontWeight: 500, fontSize: '13px',
                 }}>Não funcionou</button>
                 <button onClick={askHowToTest} disabled={isBusy} style={{
@@ -544,8 +544,8 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
           {pipeline.stage === 'testando' && showFailInput && (
             <div style={{
               padding: '12px 14px', borderRadius: '10px',
-              background: 'rgba(255,255,255,0.03)',
-              border: '1px solid rgba(255,255,255,0.08)',
+              background: 'rgba(var(--ov), 0.03)',
+              border: '1px solid rgba(var(--ov), 0.08)',
               display: 'flex', flexDirection: 'column', gap: '8px',
             }}>
               <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--fg)' }}>
@@ -559,7 +559,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                 style={{
                   width: '100%', padding: '10px 12px', borderRadius: '8px', resize: 'none',
                   background: 'var(--input)', color: 'var(--fg)',
-                  border: '1px solid rgba(255,255,255,0.12)',
+                  border: '1px solid rgba(var(--ov), 0.12)',
                   fontSize: '13px', lineHeight: 1.5, boxSizing: 'border-box', outline: 'none',
                 }}
               />
@@ -567,12 +567,12 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                 <button onClick={() => { setShowFailInput(false); setFailFeedback('') }} style={{
                   padding: '8px 14px', borderRadius: '8px',
                   background: 'transparent', color: 'var(--muted)',
-                  border: '1px solid rgba(255,255,255,0.1)', cursor: 'pointer', fontSize: '13px',
+                  border: '1px solid rgba(var(--ov), 0.1)', cursor: 'pointer', fontSize: '13px',
                 }}>Voltar</button>
                 <button onClick={pipelineTestFailure} disabled={!failFeedback.trim()} style={{
                   flex: 1, padding: '8px 0', borderRadius: '8px',
                   background: failFeedback.trim() ? 'rgba(255,255,255,0.9)' : 'var(--card2)',
-                  color: failFeedback.trim() ? '#111' : 'var(--muted)',
+                  color: failFeedback.trim() ? 'var(--z900)' : 'var(--muted)',
                   border: 'none',
                   cursor: failFeedback.trim() ? 'pointer' : 'not-allowed',
                   fontWeight: 600, fontSize: '13px',
@@ -585,8 +585,8 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
           {pipeline.stage === 'sugerindo' && (
             <div style={{
               padding: '10px 14px', borderRadius: '10px',
-              background: 'rgba(255,255,255,0.03)',
-              border: '1px solid rgba(255,255,255,0.07)',
+              background: 'rgba(var(--ov), 0.03)',
+              border: '1px solid rgba(var(--ov), 0.07)',
               fontSize: '13px', color: 'var(--muted)',
             }}>
               {isBusy ? 'Sugerindo melhorias…' : 'Aguardando sugestões…'}
@@ -597,8 +597,8 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
           {pipeline.stage === 'melhorias' && !awaitingAdvance && (
             <div style={{
               padding: '12px 14px', borderRadius: '10px',
-              background: 'rgba(255,255,255,0.03)',
-              border: '1px solid rgba(255,255,255,0.08)',
+              background: 'rgba(var(--ov), 0.03)',
+              border: '1px solid rgba(var(--ov), 0.08)',
               display: 'flex', flexDirection: 'column', gap: '8px',
             }}>
               <div style={{ fontSize: '12px', fontWeight: 600, color: 'var(--muted)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>
@@ -609,8 +609,8 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                   <span>Nenhuma sugestão — parse não encontrou lista.</span>
                   <button onClick={pipelineRetrySuggestions} style={{
                     padding: '6px 14px', borderRadius: '7px',
-                    border: '1px solid rgba(255,255,255,0.15)', cursor: 'pointer',
-                    background: 'rgba(255,255,255,0.06)', color: 'var(--muted)',
+                    border: '1px solid rgba(var(--ov), 0.15)', cursor: 'pointer',
+                    background: 'rgba(var(--ov), 0.06)', color: 'var(--muted)',
                     fontSize: '12px', fontWeight: 600,
                   }}>↺ Tentar novamente</button>
                 </div>
@@ -626,8 +626,8 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                     return (
                       <div key={s.id} style={{
                         display: 'flex', alignItems: 'flex-start',
-                        background: s.selected ? 'rgba(255,255,255,0.06)' : 'transparent',
-                        borderLeft: `2px solid ${s.selected ? 'rgba(255,255,255,0.4)' : 'transparent'}`,
+                        background: s.selected ? 'rgba(var(--ov), 0.06)' : 'transparent',
+                        borderLeft: `2px solid ${s.selected ? 'rgba(var(--ov), 0.4)' : 'transparent'}`,
                         borderRadius: '6px', transition: 'all 0.12s',
                       }}>
                         <button onClick={() => toggleSuggestion(s.id)} style={{
@@ -673,7 +673,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                       flex: 1, padding: '9px 12px', borderRadius: '8px',
                       cursor: selectedSuggestions.length ? 'pointer' : 'not-allowed',
                       background: selectedSuggestions.length ? 'rgba(255,255,255,0.9)' : 'var(--card2)',
-                      color: selectedSuggestions.length ? '#111' : 'var(--muted)',
+                      color: selectedSuggestions.length ? 'var(--z900)' : 'var(--muted)',
                       border: 'none',
                       fontWeight: 600, fontSize: '13px',
                     }}>
@@ -683,7 +683,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                     </button>
                     <button onClick={pipelineFinalize} style={{
                       padding: '9px 14px', borderRadius: '8px',
-                      border: '1px solid rgba(255,255,255,0.1)', cursor: 'pointer',
+                      border: '1px solid rgba(var(--ov), 0.1)', cursor: 'pointer',
                       background: 'transparent', color: 'var(--muted)', fontSize: '13px',
                     }}>Pular</button>
                   </div>
@@ -696,17 +696,17 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
           {pipeline.stage === 'melhorias' && awaitingAdvance && (
             <div style={{
               padding: '12px 14px', borderRadius: '10px',
-              background: 'rgba(255,255,255,0.03)',
-              border: '1px solid rgba(255,255,255,0.08)',
+              background: 'rgba(var(--ov), 0.03)',
+              border: '1px solid rgba(var(--ov), 0.08)',
             }}>
-              <div style={{ fontSize: '13px', fontWeight: 600, color: '#86efac', marginBottom: '10px' }}>
+              <div style={{ fontSize: '13px', fontWeight: 600, color: 'var(--t-green2)', marginBottom: '10px' }}>
                 Melhorias implementadas
               </div>
               <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                 <button onClick={pipelineNextRound} style={{
                   padding: '8px 16px', borderRadius: '8px', cursor: 'pointer',
-                  background: 'transparent', color: 'rgba(255,255,255,0.75)',
-                  border: '1px solid rgba(255,255,255,0.15)', fontSize: '13px', fontWeight: 500,
+                  background: 'transparent', color: 'rgba(var(--ov), 0.75)',
+                  border: '1px solid rgba(var(--ov), 0.15)', fontSize: '13px', fontWeight: 500,
                 }}>Mais melhorias</button>
                 <button onClick={pipelineFinalize} style={{
                   padding: '8px 16px', borderRadius: '8px', cursor: 'pointer',
@@ -721,11 +721,11 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
           {pipeline.stage === 'finalizado' && (
             <div style={{
               padding: '12px 14px', borderRadius: '10px',
-              background: 'rgba(255,255,255,0.03)',
-              border: '1px solid rgba(255,255,255,0.08)',
+              background: 'rgba(var(--ov), 0.03)',
+              border: '1px solid rgba(var(--ov), 0.08)',
               display: 'flex', alignItems: 'center', gap: '12px', flexWrap: 'wrap',
             }}>
-              <span style={{ flex: 1, fontSize: '13px', color: '#86efac', fontWeight: 600 }}>
+              <span style={{ flex: 1, fontSize: '13px', color: 'var(--t-green2)', fontWeight: 600 }}>
                 Concluído com sucesso
               </span>
               <button onClick={exitPipeline} style={{
@@ -737,18 +737,18 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
           )}
 
           {/* ── Editor de prompts da pipeline ── */}
-          <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '10px', marginTop: '2px' }}>
+          <div style={{ borderTop: '1px solid rgba(var(--ov), 0.06)', paddingTop: '10px', marginTop: '2px' }}>
             <button
               onClick={() => setShowPromptEditor(v => !v)}
               style={{
                 background: 'none', border: 'none', cursor: 'pointer',
-                fontSize: '11px', color: showPromptEditor ? 'rgba(255,255,255,0.6)' : 'rgba(255,255,255,0.3)',
+                fontSize: '11px', color: showPromptEditor ? 'rgba(var(--ov), 0.6)' : 'rgba(var(--ov), 0.3)',
                 display: 'flex', alignItems: 'center', gap: '4px',
                 padding: '2px 0',
                 transition: 'color 0.15s',
               }}
-              onMouseEnter={e => e.currentTarget.style.color = 'rgba(255,255,255,0.6)'}
-              onMouseLeave={e => e.currentTarget.style.color = showPromptEditor ? 'rgba(255,255,255,0.6)' : 'rgba(255,255,255,0.3)'}
+              onMouseEnter={e => e.currentTarget.style.color = 'rgba(var(--ov), 0.6)'}
+              onMouseLeave={e => e.currentTarget.style.color = showPromptEditor ? 'rgba(var(--ov), 0.6)' : 'rgba(var(--ov), 0.3)'}
             >
               ✏️ {showPromptEditor ? 'Ocultar' : 'Editar'} prompts da pipeline
             </button>
@@ -756,13 +756,13 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
             {showPromptEditor && (
               <div style={{
                 marginTop: '10px',
-                border: '1px solid rgba(255,255,255,0.1)',
+                border: '1px solid rgba(var(--ov), 0.1)',
                 borderRadius: '10px',
                 padding: '12px',
                 background: 'rgba(0,0,0,0.2)',
                 display: 'flex', flexDirection: 'column', gap: '12px',
               }}>
-                <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.4)', fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
+                <div style={{ fontSize: '11px', color: 'rgba(var(--ov), 0.4)', fontWeight: 600, letterSpacing: '0.05em', textTransform: 'uppercase' }}>
                   Prompts da pipeline — {tab.name}
                 </div>
                 {Object.keys(DEFAULT_PROMPTS).map(key => {
@@ -770,7 +770,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                   return (
                     <div key={key} style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
-                        <span style={{ fontSize: '11px', fontWeight: 600, color: isCustom ? '#93c5fd' : 'rgba(255,255,255,0.45)', flex: 1 }}>
+                        <span style={{ fontSize: '11px', fontWeight: 600, color: isCustom ? '#93c5fd' : 'rgba(var(--ov), 0.45)', flex: 1 }}>
                           {PROMPT_LABELS[key]}
                           {isCustom && <span style={{ marginLeft: '6px', fontSize: '10px', opacity: 0.7 }}>✦ customizado</span>}
                         </span>
@@ -780,12 +780,12 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                             title="Restaurar padrão"
                             style={{
                               background: 'none', border: 'none', cursor: 'pointer',
-                              fontSize: '10px', color: 'rgba(255,255,255,0.35)',
+                              fontSize: '10px', color: 'rgba(var(--ov), 0.35)',
                               padding: '2px 4px', borderRadius: '4px',
                               transition: 'color 0.15s',
                             }}
                             onMouseEnter={e => e.currentTarget.style.color = '#fca5a5'}
-                            onMouseLeave={e => e.currentTarget.style.color = 'rgba(255,255,255,0.35)'}
+                            onMouseLeave={e => e.currentTarget.style.color = 'rgba(var(--ov), 0.35)'}
                           >↩ padrão</button>
                         )}
                       </div>
@@ -795,8 +795,8 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                         rows={Math.min(6, (draftPrompts[key] || DEFAULT_PROMPTS[key]).split('\n').length + 1)}
                         style={{
                           width: '100%', boxSizing: 'border-box',
-                          background: 'rgba(255,255,255,0.04)',
-                          border: `1px solid ${isCustom ? 'rgba(59,130,246,0.35)' : 'rgba(255,255,255,0.08)'}`,
+                          background: 'rgba(var(--ov), 0.04)',
+                          border: `1px solid ${isCustom ? 'rgba(59,130,246,0.35)' : 'rgba(var(--ov), 0.08)'}`,
                           borderRadius: '7px', padding: '8px 10px',
                           color: 'var(--fg)', fontSize: '11px', lineHeight: 1.5,
                           resize: 'vertical', outline: 'none',
@@ -804,13 +804,13 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                           transition: 'border-color 0.15s',
                         }}
                         onFocus={e => e.currentTarget.style.borderColor = 'rgba(59,130,246,0.6)'}
-                        onBlur={e => e.currentTarget.style.borderColor = isCustom ? 'rgba(59,130,246,0.35)' : 'rgba(255,255,255,0.08)'}
+                        onBlur={e => e.currentTarget.style.borderColor = isCustom ? 'rgba(59,130,246,0.35)' : 'rgba(var(--ov), 0.08)'}
                         placeholder={DEFAULT_PROMPTS[key]}
                       />
                     </div>
                   )
                 })}
-                <div style={{ fontSize: '10px', color: 'rgba(255,255,255,0.25)', fontStyle: 'italic' }}>
+                <div style={{ fontSize: '10px', color: 'rgba(var(--ov), 0.25)', fontStyle: 'italic' }}>
                   Alterações salvas automaticamente por projeto.
                 </div>
               </div>
@@ -818,25 +818,25 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
           </div>
 
           {/* ── Override manual de estágio ── */}
-          <div style={{ borderTop: '1px solid rgba(255,255,255,0.06)', paddingTop: '10px', marginTop: '2px' }}>
+          <div style={{ borderTop: '1px solid rgba(var(--ov), 0.06)', paddingTop: '10px', marginTop: '2px' }}>
             {!editingStage ? (
               <button
                 onClick={() => setEditingStage(true)}
                 style={{
                   background: 'none', border: 'none', cursor: 'pointer',
-                  fontSize: '11px', color: 'rgba(255,255,255,0.3)',
+                  fontSize: '11px', color: 'rgba(var(--ov), 0.3)',
                   display: 'flex', alignItems: 'center', gap: '4px',
                   padding: '2px 0',
                   transition: 'color 0.15s',
                 }}
-                onMouseEnter={e => e.currentTarget.style.color = 'rgba(255,255,255,0.55)'}
-                onMouseLeave={e => e.currentTarget.style.color = 'rgba(255,255,255,0.3)'}
+                onMouseEnter={e => e.currentTarget.style.color = 'rgba(var(--ov), 0.55)'}
+                onMouseLeave={e => e.currentTarget.style.color = 'rgba(var(--ov), 0.3)'}
               >
                 ✏️ Alterar estágio manualmente
               </button>
             ) : (
               <div style={{
-                border: '1px solid rgba(255,255,255,0.12)',
+                border: '1px solid rgba(var(--ov), 0.12)',
                 borderRadius: '10px',
                 padding: '10px',
                 background: 'rgba(0,0,0,0.25)',
@@ -845,14 +845,14 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                   display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                   marginBottom: '8px',
                 }}>
-                  <span style={{ fontSize: '11px', color: 'rgba(255,255,255,0.45)', fontWeight: 600 }}>
+                  <span style={{ fontSize: '11px', color: 'rgba(var(--ov), 0.45)', fontWeight: 600 }}>
                     Selecione o novo estágio:
                   </span>
                   <button
                     onClick={() => setEditingStage(false)}
                     style={{
                       background: 'none', border: 'none', cursor: 'pointer',
-                      fontSize: '13px', color: 'rgba(255,255,255,0.35)', lineHeight: 1, padding: '0 2px',
+                      fontSize: '13px', color: 'rgba(var(--ov), 0.35)', lineHeight: 1, padding: '0 2px',
                     }}
                   >✕</button>
                 </div>
@@ -866,16 +866,16 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                         style={{
                           display: 'flex', alignItems: 'center', gap: '5px',
                           padding: '6px 11px', borderRadius: '8px',
-                          background: isCurrent ? s.bg : 'rgba(255,255,255,0.04)',
-                          color: isCurrent ? s.color : 'rgba(255,255,255,0.45)',
-                          border: `1px solid ${isCurrent ? s.border : 'rgba(255,255,255,0.1)'}`,
+                          background: isCurrent ? s.bg : 'rgba(var(--ov), 0.04)',
+                          color: isCurrent ? s.color : 'rgba(var(--ov), 0.45)',
+                          border: `1px solid ${isCurrent ? s.border : 'rgba(var(--ov), 0.1)'}`,
                           cursor: isCurrent ? 'default' : 'pointer',
                           fontSize: '12px', fontWeight: isCurrent ? 700 : 500,
                           transition: 'all 0.15s',
                           opacity: isCurrent ? 1 : 0.8,
                         }}
-                        onMouseEnter={e => { if (!isCurrent) { e.currentTarget.style.background = s.bg + '55'; e.currentTarget.style.color = s.color; e.currentTarget.style.borderColor = s.border + '88' } }}
-                        onMouseLeave={e => { if (!isCurrent) { e.currentTarget.style.background = 'rgba(255,255,255,0.04)'; e.currentTarget.style.color = 'rgba(255,255,255,0.45)'; e.currentTarget.style.borderColor = 'rgba(255,255,255,0.1)' } }}
+                        onMouseEnter={e => { if (!isCurrent) { e.currentTarget.style.background = `color-mix(in srgb, ${s.bg} 33%, transparent)`; e.currentTarget.style.color = s.color; e.currentTarget.style.borderColor = s.border + '88' } }}
+                        onMouseLeave={e => { if (!isCurrent) { e.currentTarget.style.background = 'rgba(var(--ov), 0.04)'; e.currentTarget.style.color = 'rgba(var(--ov), 0.45)'; e.currentTarget.style.borderColor = 'rgba(var(--ov), 0.1)' } }}
                       >
                         <span style={{ fontSize: '13px' }}>{s.icon}</span>
                         <span>{s.label}</span>
@@ -957,11 +957,11 @@ function PipelineHistory() {
                 return (
                   <div key={i} style={{
                     padding: '10px 13px',
-                    borderBottom: i < history.length - 1 ? '1px solid rgba(255,255,255,0.05)' : 'none',
+                    borderBottom: i < history.length - 1 ? '1px solid rgba(var(--ov), 0.05)' : 'none',
                     display: 'flex', flexDirection: 'column', gap: '4px',
                   }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                      <span style={{ fontSize: '13px', fontWeight: 700, color: '#86efac', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--t-green2)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         🎉 {entry.project_name || entry.key || 'Projeto'}
                       </span>
                       {dur && <span style={{ fontSize: '11px', color: 'var(--muted)', flexShrink: 0 }}>⏱ {dur}</span>}
@@ -979,7 +979,7 @@ function PipelineHistory() {
                           return st ? (
                             <span key={s} style={{
                               fontSize: '10px', padding: '1px 6px', borderRadius: '6px',
-                              background: 'rgba(255,255,255,0.07)', color: 'var(--muted)',
+                              background: 'rgba(var(--ov), 0.07)', color: 'var(--muted)',
                             }}>{st.icon} {st.label}</span>
                           ) : null
                         })}
@@ -1231,7 +1231,7 @@ export default function PipelineManagerScreen({ active }) {
           </div>
           <button onClick={openPicker} style={{
             fontSize: '12px', padding: '7px 14px', borderRadius: '10px',
-            background: '#1e3a5f', color: '#93c5fd',
+            background: 'var(--blue-dim)', color: 'var(--t-blue2)',
             border: '1px solid #3b82f6', cursor: 'pointer', fontWeight: 700,
           }}>+ Novo</button>
         </div>
@@ -1280,7 +1280,7 @@ export default function PipelineManagerScreen({ active }) {
                     title={opt.title}
                     style={{
                       padding: '7px 9px', fontSize: '11px',
-                      background: groupBy === opt.key ? '#1e3a5f' : 'var(--card)',
+                      background: groupBy === opt.key ? 'var(--blue-dim)' : 'var(--card)',
                       color: groupBy === opt.key ? '#93c5fd' : 'var(--muted)',
                       border: 'none',
                       borderRight: opt.key !== 'group' ? '1px solid var(--border)' : 'none',
@@ -1321,17 +1321,17 @@ export default function PipelineManagerScreen({ active }) {
                 background: 'rgba(59,130,246,0.08)',
                 border: '1px solid rgba(59,130,246,0.25)',
               }}>
-                <span style={{ flex: 1, fontSize: '12px', color: '#93c5fd', fontWeight: 600 }}>
+                <span style={{ flex: 1, fontSize: '12px', color: 'var(--t-blue2)', fontWeight: 600 }}>
                   {selectedKeys.size} selecionado{selectedKeys.size > 1 ? 's' : ''}
                 </span>
                 <button onClick={selectAll} style={{
                   fontSize: '11px', padding: '3px 9px', borderRadius: '6px',
-                  background: 'rgba(255,255,255,0.06)', color: 'var(--muted)',
+                  background: 'rgba(var(--ov), 0.06)', color: 'var(--muted)',
                   border: '1px solid var(--border)', cursor: 'pointer',
                 }}>Todos ({filtered.length})</button>
                 <button onClick={closeSelected} style={{
                   fontSize: '11px', padding: '3px 9px', borderRadius: '6px',
-                  background: '#7f1d1d', color: '#fca5a5',
+                  background: 'var(--red-dim)', color: 'var(--t-red2)',
                   border: '1px solid #ef4444', cursor: 'pointer', fontWeight: 600,
                 }}>✕ Fechar pipeline</button>
                 <button onClick={clearSelection} style={{
@@ -1366,8 +1366,8 @@ export default function PipelineManagerScreen({ active }) {
             </div>
             <button onClick={openPicker} style={{
               padding: '10px 22px', borderRadius: '9px',
-              background: 'rgba(255,255,255,0.07)', color: 'var(--fg)',
-              border: '1px solid rgba(255,255,255,0.12)', cursor: 'pointer',
+              background: 'rgba(var(--ov), 0.07)', color: 'var(--fg)',
+              border: '1px solid rgba(var(--ov), 0.12)', cursor: 'pointer',
               fontWeight: 600, fontSize: '13px', marginTop: '4px',
             }}>Iniciar Linha de Produção</button>
           </div>
@@ -1375,7 +1375,7 @@ export default function PipelineManagerScreen({ active }) {
           <div style={{ textAlign: 'center', padding: '24px', fontSize: '13px', color: 'var(--muted)' }}>
             Nenhum projeto corresponde ao filtro.{' '}
             <button onClick={() => { setSearch(''); setFilterStage(null) }} style={{
-              background: 'none', border: 'none', color: '#93c5fd',
+              background: 'none', border: 'none', color: 'var(--t-blue2)',
               cursor: 'pointer', fontSize: '13px', textDecoration: 'underline',
             }}>Limpar filtros</button>
           </div>

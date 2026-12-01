@@ -11344,10 +11344,20 @@ def main():
     # outro (o _free_port abaixo mataria a instancia em uso).
     from cw import appwindow
     want_tray, want_window = appwindow.wants_app(_FROZEN, os.environ, sys.argv)
-    if want_tray and appwindow.activate_existing(_port):
-        print("[claude_web] Orbita ja esta aberto - janela trazida para frente.")
-        return
+    from cw import lifecycle
+    if want_tray:
+        # P38: trava de instancia. Dono vivo e respondendo -> traz a janela dele; trava
+        # orfa (processo morto, ou vivo mas sem responder no /api/ping) -> este processo assume.
+        _lk = lifecycle.evaluate_lock(DATA_DIR)
+        if _lk in ("orphan_dead", "orphan_hung"):
+            log.warning("instancia anterior orfa (%s) - assumindo", _lk)
+            lifecycle.take_over_orphan(DATA_DIR, _lk)
+        elif appwindow.activate_existing(_port):
+            print("[claude_web] Orbita ja esta aberto - janela trazida para frente.")
+            return
     _free_port(_port)
+    if want_tray:
+        lifecycle.free_port_posix(_port)
     _maybe_build_frontend()
     # CLAUDE_WEB_HIDE_TOKEN=true: o token nunca vai para stdout/log nem para o
     # claude_web_url.txt (servidor/Docker). Local continua igual.
@@ -11419,14 +11429,22 @@ def main():
         except Exception:
             log.exception("updater: auto-check nao iniciou")
 
-        def _stop():
+        lifecycle.write_lock(DATA_DIR, _port)
+        lifecycle.bind_children_to_job()
+
+        def _stop_server():
             server.should_exit = True
             th.join(timeout=10)
 
+        def _stop():
+            # P38: encerra servidor + filhos + trava, com saida forcada em 5 s
+            lifecycle.shutdown_all(_stop_server)
+
         debug = os.environ.get("ORBITA_DEBUG", "").strip() == "1"
         if appwindow.run_app(local, _HERE, DATA_DIR, _port, _stop,
-                             want_window=want_window, debug=debug):
+                             want_window=want_window, debug=debug, stop_server=_stop_server):
             _stop()
+            time.sleep(lifecycle.QUIT_DEADLINE + 2)   # o shutdown_all sai do processo antes disso
             return
         # sem lib de bandeja: segue com o servidor em primeiro plano
         th.join()

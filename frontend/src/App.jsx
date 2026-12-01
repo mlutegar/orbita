@@ -21,6 +21,7 @@ import MobileLinkModal from './components/MobileLinkModal'
 import UpdateBanner from './components/UpdateBanner'
 import OpenFailedModal from './components/OpenFailedModal'
 import Sidebar from './components/Sidebar'
+import { syncStatusBar } from './utils/statusBar'
 import useViewportHeight from './hooks/useViewportHeight'
 import useKeyboardShortcuts from './hooks/useKeyboardShortcuts'
 import useAppLifecycle from './hooks/useAppLifecycle'
@@ -56,6 +57,7 @@ function AppInner() {
 
   useEffect(() => {
     document.body.classList.toggle('light', state.theme === 'light')
+    syncStatusBar(state.theme)
   }, [state.theme])
 
   // Relatório da migração de histórico legado → store durável (uma vez). (#2)
@@ -171,8 +173,8 @@ function AppInner() {
       <Toast />
       {state.sseDisconnected && (
         <div style={{
-          position: 'fixed', top: 0, left: 0, right: 0, zIndex: 9999,
-          background: '#7f1d1d', color: '#fca5a5',
+          position: 'fixed', top: 'var(--sat, 0px)', left: 0, right: 0, zIndex: 9999,
+          background: 'var(--red-dim)', color: 'var(--t-red2)',
           borderBottom: '1px solid #ef4444',
           padding: '8px 16px',
           display: 'flex', alignItems: 'center', gap: '10px',
@@ -185,7 +187,7 @@ function AppInner() {
             style={{
               fontSize: '12px', padding: '4px 12px', borderRadius: '8px',
               background: '#991b1b', border: '1px solid #ef4444',
-              color: '#fca5a5', cursor: 'pointer', fontWeight: 700,
+              color: 'var(--t-red2)', cursor: 'pointer', fontWeight: 700,
             }}
           >↺ Recarregar</button>
         </div>
@@ -230,7 +232,7 @@ function AuthGate() {
       <div style={{
         minHeight: '100dvh', display: 'flex',
         alignItems: 'center', justifyContent: 'center',
-        background: 'var(--bg, #0f0f0f)',
+        background: 'var(--bg, var(--z900))',
         color: 'var(--muted, #888)', fontSize: '14px',
       }}>
         Carregando…

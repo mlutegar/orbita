@@ -42,7 +42,7 @@ export default function PipelineKickoffPanel() {
   }
 
   const cardStyle = {
-    background: '#1a0a3b',
+    background: 'var(--purple-dim)',
     border: '1px solid #7c3aed',
     borderRadius: '20px',
     padding: '28px 24px',
@@ -57,10 +57,10 @@ export default function PipelineKickoffPanel() {
         <div style={cardStyle}>
           <div style={{ textAlign: 'center' }}>
             <div style={{ fontSize: '32px', marginBottom: '8px' }}>🏭</div>
-            <div style={{ fontSize: '17px', fontWeight: 800, color: '#d8b4fe' }}>
+            <div style={{ fontSize: '17px', fontWeight: 800, color: 'var(--t-purple2)' }}>
               Linha de Produção
             </div>
-            <div style={{ fontSize: '13px', color: '#a78bfa', marginTop: '6px', lineHeight: 1.5 }}>
+            <div style={{ fontSize: '13px', color: 'var(--t-violet)', marginTop: '6px', lineHeight: 1.5 }}>
               Antes de planejar, quer que o Claude faça um resumo do projeto?
             </div>
           </div>
@@ -69,8 +69,8 @@ export default function PipelineKickoffPanel() {
             onClick={chooseResume}
             style={{
               width: '100%', padding: '14px 0', borderRadius: '12px',
-              background: '#2e1065', border: '2px solid #7c3aed',
-              color: '#d8b4fe', cursor: 'pointer',
+              background: 'var(--purple-dim)', border: '2px solid #7c3aed',
+              color: 'var(--t-purple2)', cursor: 'pointer',
               fontWeight: 700, fontSize: '15px',
               display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
             }}
@@ -82,7 +82,7 @@ export default function PipelineKickoffPanel() {
             onClick={chooseTask}
             style={{
               width: '100%', padding: '14px 0', borderRadius: '12px',
-              background: '#0f172a', border: '1px solid rgba(255,255,255,0.15)',
+              background: 'var(--card2)', border: '1px solid rgba(var(--ov), 0.15)',
               color: '#94a3b8', cursor: 'pointer',
               fontWeight: 600, fontSize: '14px',
             }}
@@ -100,10 +100,10 @@ export default function PipelineKickoffPanel() {
       <div style={cardStyle}>
         <div style={{ textAlign: 'center' }}>
           <div style={{ fontSize: '26px', marginBottom: '6px' }}>🎯</div>
-          <div style={{ fontSize: '16px', fontWeight: 800, color: '#d8b4fe' }}>
+          <div style={{ fontSize: '16px', fontWeight: 800, color: 'var(--t-purple2)' }}>
             O que você quer implementar?
           </div>
-          <div style={{ fontSize: '12px', color: '#a78bfa', marginTop: '4px' }}>
+          <div style={{ fontSize: '12px', color: 'var(--t-violet)', marginTop: '4px' }}>
             Descreva a tarefa — o Claude vai criar um plano.
           </div>
         </div>
@@ -118,7 +118,7 @@ export default function PipelineKickoffPanel() {
           style={{
             width: '100%', padding: '12px',
             borderRadius: '10px', resize: 'none',
-            background: '#0f0f1a', color: '#e2e8f0',
+            background: 'var(--card2)', color: 'var(--z300)',
             border: '1px solid #7c3aed',
             fontSize: '13px', lineHeight: 1.6,
             boxSizing: 'border-box', outline: 'none',
@@ -130,9 +130,9 @@ export default function PipelineKickoffPanel() {
             onClick={() => setPhase('question')}
             style={{
               padding: '11px 16px', borderRadius: '10px',
-              background: 'rgba(255,255,255,0.06)',
-              color: 'rgba(255,255,255,0.45)',
-              border: '1px solid rgba(255,255,255,0.1)',
+              background: 'rgba(var(--ov), 0.06)',
+              color: 'rgba(var(--ov), 0.45)',
+              border: '1px solid rgba(var(--ov), 0.1)',
               cursor: 'pointer', fontSize: '13px',
             }}
           >← Voltar</button>
@@ -141,9 +141,9 @@ export default function PipelineKickoffPanel() {
             disabled={!taskText.trim()}
             style={{
               flex: 1, padding: '11px 0', borderRadius: '10px',
-              background: taskText.trim() ? '#2e1065' : 'rgba(255,255,255,0.04)',
-              border: `2px solid ${taskText.trim() ? '#7c3aed' : 'rgba(255,255,255,0.08)'}`,
-              color: taskText.trim() ? '#d8b4fe' : 'rgba(255,255,255,0.2)',
+              background: taskText.trim() ? 'var(--purple-dim)' : 'rgba(var(--ov), 0.04)',
+              border: `2px solid ${taskText.trim() ? '#7c3aed' : 'rgba(var(--ov), 0.08)'}`,
+              color: taskText.trim() ? '#d8b4fe' : 'rgba(var(--ov), 0.2)',
               cursor: taskText.trim() ? 'pointer' : 'not-allowed',
               fontWeight: 700, fontSize: '14px',
             }}
@@ -151,7 +151,7 @@ export default function PipelineKickoffPanel() {
             🎯 Começar a planejar
           </button>
         </div>
-        <div style={{ fontSize: '11px', color: 'rgba(255,255,255,0.25)', textAlign: 'center' }}>
+        <div style={{ fontSize: '11px', color: 'rgba(var(--ov), 0.25)', textAlign: 'center' }}>
           Ctrl+Enter para enviar
         </div>
       </div>

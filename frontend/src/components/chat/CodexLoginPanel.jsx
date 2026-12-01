@@ -112,16 +112,16 @@ export default function CodexLoginPanel() {
 
       {/* sucesso */}
       {status === 'success' && (
-        <div style={{ background: '#052e16', border: '1px solid #166534',
-          borderRadius: 10, padding: 12, marginBottom: 12, color: '#bbf7d0', fontWeight: 600 }}>
+        <div style={{ background: 'var(--green-dim)', border: '1px solid #166534',
+          borderRadius: 10, padding: 12, marginBottom: 12, color: 'var(--t-green2)', fontWeight: 600 }}>
           ✅ Login realizado com sucesso!
         </div>
       )}
 
       {/* erro */}
       {status === 'error' && errMsg && (
-        <div style={{ background: '#450a0a', border: '1px solid #991b1b',
-          borderRadius: 10, padding: 12, marginBottom: 12, color: '#fca5a5', fontSize: 13 }}>
+        <div style={{ background: 'var(--red-dim)', border: '1px solid #991b1b',
+          borderRadius: 10, padding: 12, marginBottom: 12, color: 'var(--t-red2)', fontSize: 13 }}>
           ❌ {errMsg}
         </div>
       )}
@@ -144,16 +144,16 @@ export default function CodexLoginPanel() {
       )}
 
       {mode === 'device' && deviceCode && (
-        <div style={{ background: '#1e1b4b', border: '1px solid #4f46e5',
+        <div style={{ background: 'var(--purple-dim)', border: '1px solid #4f46e5',
           borderRadius: 10, padding: 14, marginBottom: 12 }}>
 
           {/* URL */}
           {loginUrl && (
             <>
-              <div style={{ color: '#a5b4fc', fontWeight: 700, fontSize: 13, marginBottom: 8 }}>
+              <div style={{ color: 'var(--t-violet)', fontWeight: 700, fontSize: 13, marginBottom: 8 }}>
                 1. Abra este link no navegador:
               </div>
-              <div style={{ fontSize: 12, color: '#e0e7ff', background: '#0f0e2a',
+              <div style={{ fontSize: 12, color: 'var(--t-violet)', background: 'var(--purple-dim)',
                 borderRadius: 6, padding: '6px 10px', marginBottom: 10, fontFamily: 'monospace',
                 wordBreak: 'break-all' }}>
                 {loginUrl}
@@ -170,14 +170,14 @@ export default function CodexLoginPanel() {
           )}
 
           {/* Código */}
-          <div style={{ color: '#a5b4fc', fontWeight: 700, fontSize: 13, marginBottom: 8 }}>
+          <div style={{ color: 'var(--t-violet)', fontWeight: 700, fontSize: 13, marginBottom: 8 }}>
             2. Digite este código na página:
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 10 }}>
             <div style={{
               fontSize: 28, fontWeight: 900, letterSpacing: 6,
               color: '#fff', fontFamily: 'monospace',
-              background: '#0f0e2a', borderRadius: 8, padding: '10px 20px',
+              background: 'var(--purple-dim)', borderRadius: 8, padding: '10px 20px',
             }}>
               {deviceCode}
             </div>
@@ -197,7 +197,7 @@ export default function CodexLoginPanel() {
           <div style={{ color: 'var(--muted)', fontSize: 12, marginBottom: 8 }}>
             Gere sua chave em{' '}
             <a href="https://platform.openai.com/api-keys" target="_blank"
-              rel="noreferrer" style={{ color: '#60a5fa' }}>
+              rel="noreferrer" style={{ color: 'var(--t-blue)' }}>
               platform.openai.com → API Keys
             </a>
           </div>
@@ -207,11 +207,11 @@ export default function CodexLoginPanel() {
               value={apiKey}
               onChange={e => setApiKey(e.target.value)}
               placeholder="sk-proj-..."
-              style={{ flex: 1, background: '#111', color: '#fff', border: '1px solid #374151',
+              style={{ flex: 1, background: 'var(--card2)', color: '#fff', border: '1px solid #374151',
                 borderRadius: 8, padding: '10px 12px', fontSize: 13, fontFamily: 'monospace' }}
             />
             <button onClick={() => setApiKeyVisible(v => !v)}
-              style={{ background: '#374151', color: '#9ca3af', border: 'none',
+              style={{ background: 'var(--gray)', color: '#9ca3af', border: 'none',
                 borderRadius: 8, padding: '10px 12px', cursor: 'pointer', fontSize: 14 }}>
               {apiKeyVisible ? '🙈' : '👁️'}
             </button>
@@ -251,7 +251,7 @@ function Badge({ green, red, children }) {
   return (
     <span style={{
       marginLeft: 'auto',
-      background: green ? '#166534' : '#7f1d1d',
+      background: green ? '#166534' : 'var(--red-dim)',
       color: green ? '#bbf7d0' : '#fca5a5',
       borderRadius: 6, padding: '2px 10px', fontSize: 12, fontWeight: 600,
     }}>{children}</span>

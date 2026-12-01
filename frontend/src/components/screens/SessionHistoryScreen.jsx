@@ -268,7 +268,7 @@ export default function SessionHistoryScreen({ active }) {
                       title={s.has_claude_context ? 'Contexto do Claude salvo — retoma com memória completa' : 'Só histórico visual — Claude não vai lembrar desta conversa'}
                       style={{
                         fontSize: '10px', padding: '2px 6px', borderRadius: '6px',
-                        background: s.has_claude_context ? 'rgba(139,92,246,0.2)' : 'rgba(255,255,255,0.07)',
+                        background: s.has_claude_context ? 'rgba(139,92,246,0.2)' : 'rgba(var(--ov), 0.07)',
                         color: s.has_claude_context ? 'var(--purple)' : 'var(--muted)',
                       }}>
                       {s.has_claude_context ? '✓ contexto' : '⚠ só histórico'}
@@ -353,7 +353,7 @@ export default function SessionHistoryScreen({ active }) {
                   <button
                     onClick={() => deleteSession(s.key)}
                     disabled={deletingKey === s.key}
-                    style={{ background: 'var(--card2)', padding: '10px 0', minWidth: '44px', fontSize: '15px', color: '#f87171' }}
+                    style={{ background: 'var(--card2)', padding: '10px 0', minWidth: '44px', fontSize: '15px', color: 'var(--t-red)' }}
                     title="Apagar sessão"
                   >
                     🗑

@@ -5,17 +5,31 @@
     <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>Órbita</title>
     <link rel="manifest" href="/manifest.webmanifest" />
-    <meta name="theme-color" content="#0d0f17" />
+    <meta name="theme-color" content="#09090b" />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Órbita" />
+    <script>
+      /* P38: barra de status coerente com o tema salvo, antes da 1ª pintura */
+      (function () {
+        try {
+          var t = localStorage.getItem('theme');
+          if (!t && window.matchMedia && matchMedia('(prefers-color-scheme: light)').matches) t = 'light';
+          if (t === 'light') {
+            document.querySelector('meta[name="theme-color"]').setAttribute('content', '#f0f2f8');
+            document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]').setAttribute('content', 'default');
+            document.documentElement.style.background = '#f0f2f8';
+          }
+        } catch (e) {}
+      })();
+    </script>
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
-    <script type="module" crossorigin src="/assets/index-2Hot79QR.js"></script>
+    <script type="module" crossorigin src="/assets/index-eDa75Wsu.js"></script>
     <link rel="modulepreload" crossorigin href="/assets/markdown-qk6wabqp.js">
     <link rel="modulepreload" crossorigin href="/assets/react-vendor-C7DWEwHm.js">
-    <link rel="stylesheet" crossorigin href="/assets/index-Du85SXnt.css">
+    <link rel="stylesheet" crossorigin href="/assets/index-CcHU7XYl.css">
   </head>
   <body>
     <div id="root"></div>

@@ -3,7 +3,7 @@ import useUpdate, { stageText } from '../hooks/useUpdate'
 
 const box = {
   position: 'fixed', right: 16, bottom: 16, zIndex: 9000, maxWidth: 340,
-  background: 'var(--card)', border: '1px solid var(--border, #333)', borderRadius: 12,
+  background: 'var(--card)', border: '1px solid var(--border, var(--z700))', borderRadius: 12,
   padding: '12px 14px', boxShadow: '0 6px 24px rgba(0,0,0,.35)', fontSize: 13,
 }
 
@@ -24,7 +24,7 @@ export default function UpdateBanner() {
     return (
       <div role="alert" style={box}>
         <div style={{ fontWeight: 700 }}>Não foi possível atualizar para {st.last_result.version || 'a nova versão'}</div>
-        <div style={{ color: '#f87171', margin: '6px 0' }}>
+        <div style={{ color: 'var(--t-red)', margin: '6px 0' }}>
           {st.last_result.error || 'O instalador não terminou.'} O Órbita anterior foi reaberto e continua funcionando.
           <ManualLink url={st.manual_url} />
         </div>
@@ -46,7 +46,7 @@ export default function UpdateBanner() {
       {first && <div style={{ color: 'var(--muted)', fontSize: 12, margin: '4px 0' }}>{first.replace(/^[-*]\s*/, '').slice(0, 160)}</div>}
       {working && <div style={{ margin: '6px 0' }}>{stageText(st, offline)}</div>}
       {st.error && !working && (
-        <div style={{ color: '#f87171', margin: '6px 0' }}>
+        <div style={{ color: 'var(--t-red)', margin: '6px 0' }}>
           {st.error}<ManualLink url={st.manual_url} />
         </div>
       )}

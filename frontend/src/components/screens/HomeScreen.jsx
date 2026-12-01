@@ -35,17 +35,17 @@ export default function HomeScreen({ active }) {
             width: '100%', maxWidth: '340px',
             padding: '20px 24px',
             borderRadius: '16px',
-            background: '#1e3a5f',
+            background: 'var(--blue-dim)',
             border: '1px solid #3b82f6',
-            color: '#60a5fa',
+            color: 'var(--t-blue)',
             cursor: 'pointer',
             display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px',
             textAlign: 'left',
           }}
         >
           <span style={{ fontSize: '22px' }}>🗨️</span>
-          <span style={{ fontSize: '17px', fontWeight: 700, color: '#93c5fd' }}>Modo Normal</span>
-          <span style={{ fontSize: '12px', color: '#60a5fa', opacity: 0.8, lineHeight: 1.4 }}>
+          <span style={{ fontSize: '17px', fontWeight: 700, color: 'var(--t-blue2)' }}>Modo Normal</span>
+          <span style={{ fontSize: '12px', color: 'var(--t-blue)', opacity: 0.8, lineHeight: 1.4 }}>
             Chat livre com o Claude. Você controla tudo manualmente.
           </span>
         </button>
@@ -57,17 +57,17 @@ export default function HomeScreen({ active }) {
             width: '100%', maxWidth: '340px',
             padding: '20px 24px',
             borderRadius: '16px',
-            background: '#2e1065',
+            background: 'var(--purple-dim)',
             border: '1px solid #7c3aed',
-            color: '#c084fc',
+            color: 'var(--t-purple)',
             cursor: 'pointer',
             display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: '4px',
             textAlign: 'left',
           }}
         >
           <span style={{ fontSize: '22px' }}>🏭</span>
-          <span style={{ fontSize: '17px', fontWeight: 700, color: '#d8b4fe' }}>Linha de Produção</span>
-          <span style={{ fontSize: '12px', color: '#c084fc', opacity: 0.8, lineHeight: 1.4 }}>
+          <span style={{ fontSize: '17px', fontWeight: 700, color: 'var(--t-purple2)' }}>Linha de Produção</span>
+          <span style={{ fontSize: '12px', color: 'var(--t-purple)', opacity: 0.8, lineHeight: 1.4 }}>
             Fluxo guiado: Plano → Implementar → Testar → Melhorias → Commit/Push
           </span>
         </button>

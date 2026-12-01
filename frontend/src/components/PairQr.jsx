@@ -44,7 +44,7 @@ function LinkRow({ title, url, warn, onCopied }) {
           {done ? 'Copiado ✓' : 'Copiar'}
         </button>
       </div>
-      {warn && <div style={{ fontSize: 11, color: '#fbbf24', marginTop: 3 }}>⚠️ {warn}</div>}
+      {warn && <div style={{ fontSize: 11, color: 'var(--t-amber)', marginTop: 3 }}>⚠️ {warn}</div>}
     </div>
   )
 }
@@ -109,7 +109,7 @@ export default function PairQr({ qrSize = 220, onData }) {
               : links.tailscale ? 'Tailscale — o link é criptografado e funciona de qualquer lugar'
                 : 'Rede de casa (mesmo Wi-Fi)'}
           </div>
-          {isLan && <div style={{ fontSize: 12, color: '#fbbf24', marginTop: 4 }}>⚠️ {WARN_HTTP}</div>}
+          {isLan && <div style={{ fontSize: 12, color: 'var(--t-amber)', marginTop: 4 }}>⚠️ {WARN_HTTP}</div>}
           {!expired && (
             <>
               <LinkRow title="Copiar link do celular" url={main} />

@@ -308,11 +308,31 @@ verify_signature() {
   return 1
 }
 
+# Interpreta a SAIDA do `claude auth status` (nao so o codigo de saida): imprime sim | nao | desconhecido.
+# JSON ("loggedIn": true/false) quando houver; senao texto; na duvida, desconhecido.
+interpretar_login() {
+  local out="$1" rc="${2:-0}" low
+  low="$(printf '%s' "$out" | tr '[:upper:]' '[:lower:]' | tr -s '[:space:]' ' ')"
+  case "$low" in
+    *'"loggedin": true'*|*'"loggedin":true'*) echo sim; return 0 ;;
+    *'"loggedin": false'*|*'"loggedin":false'*) echo nao; return 0 ;;
+  esac
+  case "$low" in
+    *"not logged in"*|*"not signed in"*|*"not authenticated"*|*"unauthenticated"*|*"no active"*|*"run /login"*|*"claude login"*|*"não está logado"*|*"nao esta logado"*) echo nao; return 0 ;;
+  esac
+  if [ "$rc" -eq 0 ]; then
+    case "$low" in
+      *"logged in as"*|*"logged in with"*|*"signed in as"*|*"authenticated as"*|*"login method"*) echo sim; return 0 ;;
+    esac
+  fi
+  echo desconhecido
+}
+
 # ── Claude Code ──────────────────────────────────────────────────────────────
 claude_check() {
   say "Conferindo o Claude Code…"
   CLAUDE_AVISO=""
-  local cl="" c ver st
+  local cl="" c ver st rc
   for c in "$(command -v claude 2>/dev/null)" /opt/homebrew/bin/claude /usr/local/bin/claude "$HOME/.local/bin/claude" "$HOME/.claude/local/claude" "$HOME/.npm-global/bin/claude"; do
     [ -n "$c" ] && [ -x "$c" ] && { cl="$c"; break; }
   done
@@ -324,13 +344,22 @@ claude_check() {
   fi
   ver="$(com_limite 20 "$cl" --version 2>/dev/null | head -1)"
   ok "Claude Code instalado: ${ver:-versão desconhecida} ($cl)"
-  if st="$(com_limite 20 "$cl" auth status 2>&1)"; then
-    ok "Claude Code logado"
-    printf '%s\n' "$st" | head -3 | sed 's/^/     /'
-  else
-    warn "Claude Code instalado, mas NÃO está logado."
-    CLAUDE_AVISO="O Claude Code não está logado. Abra o Terminal, rode  claude  e conclua o login; depois reabra o Órbita."
-  fi
+  st="$(com_limite 20 "$cl" auth status 2>&1)"; rc=$?
+  case "$(interpretar_login "$st" "$rc")" in
+    sim)
+      ok "Claude Code logado"
+      printf '%s
+' "$st" | head -3 | sed 's/^/     /'
+      ;;
+    nao)
+      warn "Claude Code instalado, mas NÃO está logado."
+      CLAUDE_AVISO="O Claude Code não está logado. Abra o Terminal, rode  claude  e conclua o login; depois reabra o Órbita."
+      ;;
+    *)
+      warn "Não foi possível verificar se o Claude Code está logado."
+      CLAUDE_AVISO="Não foi possível verificar o login do Claude Code. Abra o Terminal, rode  claude auth status  (ou só  claude ) e confira."
+      ;;
+  esac
 }
 
 main "$@"

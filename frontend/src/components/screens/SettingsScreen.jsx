@@ -11,6 +11,7 @@ import UpdatePanel from '../UpdatePanel'
 import DevicesPanel from '../DevicesPanel'
 import DiagnosticsPanel from '../DiagnosticsPanel'
 import useUpdate from '../../hooks/useUpdate'
+import { getWrapNames, setWrapNames } from '../../utils/names'
 
 /** Atalhos no topo: Atualizações (com ponto quando há versão nova) e Claude Code. */
 function SettingsJumpBar() {
@@ -20,7 +21,7 @@ function SettingsJumpBar() {
     const el = document.getElementById(id)
     if (el && el.scrollIntoView) el.scrollIntoView({ behavior: 'smooth', block: 'start' })
   }
-  const chip = { padding: '8px 14px', borderRadius: 999, border: '1px solid var(--border, #333)',
+  const chip = { padding: '8px 14px', borderRadius: 999, border: '1px solid var(--border, var(--z700))',
     background: 'var(--card)', color: 'inherit', fontSize: 13, cursor: 'pointer', fontWeight: 600 }
   return (
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
@@ -116,6 +117,7 @@ export default function SettingsScreen({ active }) {
   const [cfg, setCfg] = useState(defaultCfg)
   const [saveLabel, setSaveLabel] = useState('💾 Salvar Configurações')
   const [fontSize, setFontSize] = useState(loadFontSize)
+  const [wrapNames, setWrapNamesState] = useState(getWrapNames)
 
   const onFontChange = useCallback((px) => {
     setFontSize(px)
@@ -417,6 +419,20 @@ export default function SettingsScreen({ active }) {
             >Padrão</button>
             <span>A ({FONT_MAX}px)</span>
           </div>
+          <label data-testid="wrap-names" style={{ display: 'flex', alignItems: 'flex-start', gap: '10px', marginTop: '14px', fontSize: '14px', cursor: 'pointer' }}>
+            <input
+              type="checkbox"
+              checked={wrapNames}
+              onChange={e => { setWrapNamesState(e.target.checked); setWrapNames(e.target.checked) }}
+              style={{ marginTop: '3px', accentColor: 'var(--blue)' }}
+            />
+            <span>
+              Quebrar nomes longos em 2 linhas
+              <span style={{ display: 'block', fontSize: '12px', color: 'var(--muted)' }}>
+                Nas abas e projetos da barra lateral e da tela Projetos. Desligado: o nome é encurtado mantendo o começo e o fim (o nome completo aparece ao passar o mouse ou no toque longo).
+              </span>
+            </span>
+          </label>
           <div style={{ marginTop: '12px', padding: '10px', background: 'var(--card2)', borderRadius: '8px', fontSize: fontSize + 'px', lineHeight: 1.5 }}>
             Prévia: O Claude vai implementar a funcionalidade.
           </div>
@@ -430,7 +446,7 @@ export default function SettingsScreen({ active }) {
                 if (!window.confirm('Reiniciar o servidor?')) return
                 await api('/api/restart')
               }}
-              style={{ flex: 1, padding: '14px', fontSize: '15px', background: '#1e3a5f', border: '1px solid #3b82f6', color: '#93c5fd', borderRadius: '10px', cursor: 'pointer' }}
+              style={{ flex: 1, padding: '14px', fontSize: '15px', background: 'var(--blue-dim)', border: '1px solid #3b82f6', color: 'var(--t-blue2)', borderRadius: '10px', cursor: 'pointer' }}
             >
               🔄 Reiniciar
             </button>
@@ -439,7 +455,7 @@ export default function SettingsScreen({ active }) {
                 if (!window.confirm('Desligar o servidor?')) return
                 await api('/api/shutdown')
               }}
-              style={{ flex: 1, padding: '14px', fontSize: '15px', background: '#3b0f0f', border: '1px solid #ef4444', color: '#fca5a5', borderRadius: '10px', cursor: 'pointer' }}
+              style={{ flex: 1, padding: '14px', fontSize: '15px', background: 'var(--red-dim)', border: '1px solid #ef4444', color: 'var(--t-red2)', borderRadius: '10px', cursor: 'pointer' }}
             >
               ⛔ Desligar
             </button>

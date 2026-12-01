@@ -139,8 +139,8 @@ export default function ImageGenScreen({ active }) {
 
         {/* erro */}
         {error && (
-          <div style={{ background: '#450a0a', border: '1px solid #991b1b', borderRadius: 10,
-            padding: 14, color: '#fca5a5', fontSize: 13 }}>
+          <div style={{ background: 'var(--red-dim)', border: '1px solid #991b1b', borderRadius: 10,
+            padding: 14, color: 'var(--t-red2)', fontSize: 13 }}>
             ❌ {error}
           </div>
         )}
