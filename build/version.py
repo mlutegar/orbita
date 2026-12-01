@@ -1,11 +1,9 @@
 # -*- coding: utf-8 -*-
 """Resolve a versao do build e grava cw/_version.py.
 
-Ordem: variavel ORBITA_VERSION > tag git mais recente (git describe) > arquivo
-VERSION. Um prefixo "v" e removido. Imprime a versao (uso: iscc /DAppVersion=...).
+Ordem: variavel ORBITA_VERSION (o CI a preenche com a tag v*) > arquivo VERSION. Um prefixo "v" e removido. Imprime a versao (uso: iscc /DAppVersion=...).
 """
 import os
-import subprocess
 import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -13,12 +11,6 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 
 def resolve() -> str:
     v = os.environ.get("ORBITA_VERSION", "").strip()
-    if not v:
-        try:
-            v = subprocess.run(["git", "describe", "--tags", "--abbrev=0"], cwd=ROOT,
-                               capture_output=True, text=True, check=True).stdout.strip()
-        except Exception:
-            v = ""
     if not v:
         try:
             v = open(os.path.join(ROOT, "VERSION"), encoding="utf-8").read().strip()

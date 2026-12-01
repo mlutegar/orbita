@@ -8,7 +8,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 ARCH="$(uname -m)"            # arm64 | x86_64
-VERSION="$(python3 build/version.py)"   # ORBITA_VERSION > tag git > VERSION
+VERSION="$(python3 build/version.py)"   # ORBITA_VERSION (tag no CI) > VERSION
 
 echo "==> 1/5  venv limpo (build/.venv) - $ARCH"
 rm -rf build/.venv
