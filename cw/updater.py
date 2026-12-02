@@ -33,6 +33,8 @@ log = logging.getLogger("orbita.updater")
 
 REPO = "mlutegar/orbita"
 API_RELEASES = f"https://api.github.com/repos/{REPO}/releases?per_page=30"
+API_TAGS = f"https://api.github.com/repos/{REPO}/git/matching-refs/tags/v"
+API_TAG_RELEASE = f"https://api.github.com/repos/{REPO}/releases/tags/"
 MANIFEST_NAME = "latest.json"
 SIG_NAME = "latest.json.sig"
 
@@ -198,7 +200,13 @@ class Http:
     def _open(self, url, timeout=20):
         req = urllib.request.Request(url, headers={"User-Agent": self.UA,
                                                    "Accept": "application/octet-stream, application/json"})
-        return urllib.request.urlopen(req, timeout=timeout)
+        try:
+            r = urllib.request.urlopen(req, timeout=timeout)
+        except urllib.error.HTTPError as e:
+            log.info("updater: GET %s -> HTTP %s", url, e.code)
+            raise
+        log.info("updater: GET %s -> HTTP %s", url, getattr(r, "status", "?"))
+        return r
 
     def get(self, url: str, limit: int = MANIFEST_MAX_BYTES) -> bytes:
         with self._open(url) as r:
@@ -222,6 +230,19 @@ class Http:
                     progress(got, expected_size)
 
 
+def _accepts(key: tuple, prerelease, channel: str) -> bool:
+    """O canal Estavel ignora rc; o canal rc aceita tudo."""
+    return not (channel == CHANNEL_STABLE and (key[3] == 0 or prerelease))
+
+
+def _manifest_urls(rel: dict):
+    assets = {a.get("name"): a.get("browser_download_url")
+              for a in rel.get("assets") or [] if isinstance(a, dict)}
+    if assets.get(MANIFEST_NAME) and assets.get(SIG_NAME):
+        return assets[MANIFEST_NAME], assets[SIG_NAME]
+    return None
+
+
 def pick_release(releases: list, channel: str):
     """Release mais novo aceitavel para o canal, entre os do GitHub API.
     Devolve (versao, url_manifest, url_sig) ou None."""
@@ -234,17 +255,31 @@ def pick_release(releases: list, channel: str):
             key = parse_version(ver)
         except UpdateError:
             continue
-        if channel == CHANNEL_STABLE and (key[3] == 0 or rel.get("prerelease")):
+        if not _accepts(key, rel.get("prerelease"), channel):
             continue
-        assets = {a.get("name"): a.get("browser_download_url")
-                  for a in rel.get("assets") or [] if isinstance(a, dict)}
-        if assets.get(MANIFEST_NAME) and assets.get(SIG_NAME):
-            cands.append((key, ver, assets[MANIFEST_NAME], assets[SIG_NAME]))
+        urls = _manifest_urls(rel)
+        if urls:
+            cands.append((key, ver) + urls)
     if not cands:
         return None
     cands.sort(key=lambda c: c[0], reverse=True)
     _k, ver, murl, surl = cands[0]
     return ver, murl, surl
+
+
+def newest_tag(refs, channel: str):
+    """Tag de versao mais nova aceitavel para o canal, na lista de refs do GitHub
+    (git/matching-refs). Devolve (chave, 'x.y.z[-rcN]') ou None."""
+    best = None
+    for r in refs if isinstance(refs, list) else []:
+        name = str(r.get("ref") or "")[len("refs/tags/"):] if isinstance(r, dict) else ""
+        try:
+            key = parse_version(name)
+        except UpdateError:
+            continue
+        if name.startswith("v") and _accepts(key, False, channel) and (best is None or key > best[0]):
+            best = (key, name.lstrip("v"))
+    return best
 
 
 # ── scripts auxiliares (fecham o app, instalam, reabrem) ─────────────────────
@@ -605,6 +640,12 @@ class Updater:
         except Exception:
             raise UpdateError("resposta inesperada do GitHub")
         picked = pick_release(releases, channel)
+        log.info("updater: lista de releases: %d; mais novo (canal %s): %s",
+                 len(releases) if isinstance(releases, list) else 0, channel, picked[0] if picked else "nenhum")
+        # A lista de releases do GitHub pode ficar defasada (indice proprio, ja ficou ~30 min
+        # sem mostrar um release recem-publicado). Confere contra a lista de tags, que vem
+        # de outro indice: se ha tag mais nova, busca aquele release direto pela tag.
+        picked = self._cross_check_tags(picked, channel)
         if not picked:
             return None, None
         ver, murl, surl = picked
@@ -614,9 +655,38 @@ class Updater:
         data = self.http.get(murl)
         sig = self.http.get(surl, limit=4096).strip()
         manifest = load_manifest(data, sig, self.public_key_hex)
+        log.info("updater: manifesto lido: versao %s, canal %s (release escolhido: %s)",
+                 manifest["version"], manifest["channel"], ver)
         if manifest["version"] != ver:
             raise UpdateError("versão do manifesto não confere com a do Release")
         return manifest, ver
+
+    def _cross_check_tags(self, picked, channel: str):
+        try:
+            refs = json.loads(self.http.get(API_TAGS, limit=2 * 1024 * 1024).decode("utf-8"))
+        except UpdateError:
+            raise
+        except urllib.error.HTTPError:
+            raise
+        except (OSError, ValueError):
+            raise UpdateError("resposta inesperada do GitHub (lista de tags)")
+        tag = newest_tag(refs, channel)
+        log.info("updater: tag mais nova (canal %s): %s", channel, tag[1] if tag else "nenhuma")
+        if not tag or (picked and tag[0] <= parse_version(picked[0])):
+            return picked
+        try:
+            rel = json.loads(self.http.get(API_TAG_RELEASE + "v" + tag[1], limit=2 * 1024 * 1024).decode("utf-8"))
+        except urllib.error.HTTPError as e:
+            if e.code == 404:            # tag criada, release ainda nao publicado (CI em andamento)
+                return picked
+            raise
+        except ValueError:
+            raise UpdateError("resposta inesperada do GitHub (release da tag)")
+        if not isinstance(rel, dict) or rel.get("draft") or not _accepts(tag[0], rel.get("prerelease"), channel):
+            return picked
+        urls = _manifest_urls(rel)
+        log.info("updater: release %s achado pela tag (ausente da lista de releases)", tag[1])
+        return (tag[1],) + urls if urls else picked
 
     def check(self, manual: bool = False) -> dict:
         """Consulta o GitHub. Nunca levanta: o resultado fica em status()."""

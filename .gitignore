@@ -84,3 +84,6 @@ cw/_version.py
 # Capturas do teste de navegador
 frontend/e2e/**/*.png
 frontend/e2e/mobile-nav/shots/
+
+# Estado local do app (nao versionar)
+orbita_claude.json

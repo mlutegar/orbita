@@ -14,6 +14,7 @@ import os
 import shutil
 import subprocess
 import sys
+import urllib.error
 
 import pytest
 from cryptography.hazmat.primitives import serialization as ser
@@ -206,10 +207,22 @@ class FakeHttp:
         self.payload = payload + (b"!" if tamper_payload else b"")
         self.sig = sig
         self.downloads = 0
+        self.hidden = []        # releases que existem mas a lista do GitHub nao mostra
+
+    def tags_extra_or(self, rels):
+        return self.hidden + rels
 
     def get(self, url, limit=0):
         if url == up.API_RELEASES:
             return json.dumps(self.releases).encode()
+        if url == up.API_TAGS:
+            return json.dumps([{"ref": "refs/tags/" + r["tag_name"]} for r in self.tags_extra_or(self.releases)]).encode()
+        if url.startswith(up.API_TAG_RELEASE):
+            tag = url[len(up.API_TAG_RELEASE):]
+            for r in self.hidden + self.releases:
+                if r["tag_name"] == tag:
+                    return json.dumps(r).encode()
+            raise urllib.error.HTTPError(url, 404, "nf", {}, None)
         data = json.dumps(self.manifest).encode()
         if url.endswith("latest.json"):
             return data
@@ -278,6 +291,54 @@ def test_check_manifesto_de_versao_diferente_do_release(tmp_path):
     http.releases = [_rel("v0.2.0-rc4", prerelease=True)]      # release diz rc4, manifesto diz rc3
     u.set_settings(channel="rc")
     assert "não confere" in u.check()["error"]
+
+
+def test_release_ausente_da_lista_mas_com_tag_e_oferecido(tmp_path):
+    """Causa da P43: a lista de releases do GitHub nao mostrava a rc10 (indice defasado)."""
+    k, pub = _keypair()
+    u, http = _updater(tmp_path, k, pub)
+    rc3 = http.releases[0]
+    http.releases = [_rel("v0.2.0-rc2", prerelease=True)]       # a lista so conhece a rc2
+    http.hidden = [rc3]                                          # rc3 existe (tag + release por tag)
+    u.set_settings(channel="rc")
+    st = u.check()
+    assert st["error"] == "" and st["available"]["version"] == "0.2.0-rc3"
+
+
+def test_tag_sem_release_publicado_nao_vira_erro(tmp_path):
+    k, pub = _keypair()
+    u, http = _updater(tmp_path, k, pub, current="0.2.0-rc3")
+    http.hidden = [_rel("v0.2.0-rc9", prerelease=True)]
+    orig = http.get
+    def get(url, limit=0):
+        if url.startswith(up.API_TAG_RELEASE):
+            raise urllib.error.HTTPError(url, 404, "nf", {}, None)
+        return orig(url, limit)
+    http.get = get
+    u.set_settings(channel="rc")
+    st = u.check()
+    assert st["error"] == "" and st["check_result"]["kind"] == "latest"
+
+
+def test_falha_ao_conferir_tags_mostra_erro_e_nao_latest(tmp_path):
+    k, pub = _keypair()
+    u, http = _updater(tmp_path, k, pub, current="0.2.0-rc3")
+    orig = http.get
+    def get(url, limit=0):
+        if url == up.API_TAGS:
+            raise urllib.error.HTTPError(url, 500, "x", {}, None)
+        return orig(url, limit)
+    http.get = get
+    u.set_settings(channel="rc")
+    st = u.check()
+    assert st["check_result"]["kind"] == "error" and "500" in st["error"]
+
+
+def test_rc10_maior_que_rc9_numericamente():
+    assert up.is_newer("0.2.0-rc10", "0.2.0-rc9") and not up.is_newer("0.2.0-rc9", "0.2.0-rc10")
+    assert up.newest_tag([{"ref": "refs/tags/v0.2.0-rc9"}, {"ref": "refs/tags/v0.2.0-rc10"},
+                          {"ref": "refs/tags/lixo"}], "rc")[1] == "0.2.0-rc10"
+    assert up.newest_tag([{"ref": "refs/tags/v0.2.0-rc9"}], "stable") is None
 
 
 def _wait_install(u, timeout=10):
