@@ -24,6 +24,10 @@ export default function TelegramPanel() {
   const [token, setToken] = useState('')
   const [msg, setMsg] = useState(null)
   const [busy, setBusy] = useState(false)
+  // P46: seção "Inteligência" (o token do gateway nunca volta da API; o campo só envia um novo valor)
+  const [ai, setAi] = useState(null)        // { provider, url, model } em edição
+  const [aiToken, setAiToken] = useState('')
+  const [aiTest, setAiTest] = useState(null)
   const timer = useRef(null)
 
   const load = useCallback(async () => {
@@ -70,6 +74,32 @@ export default function TelegramPanel() {
   const setNotify = (k, v) => { setSt(s => ({ ...s, notify: { ...s.notify, [k]: v } })); return call('/api/telegram/settings', { notify: { [k]: v } }) }
   const setQuiet = (patch) => { setSt(s => ({ ...s, quiet: { ...s.quiet, ...patch } })); return call('/api/telegram/settings', { quiet: patch }) }
 
+  useEffect(() => {
+    if (st && !ai) setAi({ provider: st.ai?.provider || 'gateway', url: st.ai?.url || '', model: st.ai?.model || '' })
+  }, [st, ai])
+
+  async function saveAi() {
+    const body = { provider: ai.provider, url: ai.url, model: ai.model }
+    if (aiToken.trim()) body.token = aiToken.trim()
+    const ok = await call('/api/telegram/settings', { ai: body }, 'Inteligência salva.')
+    if (ok) setAiToken('')
+    return ok
+  }
+  async function clearAiToken() {
+    const ok = await invoke('confirm', { title: 'Apagar token do gateway', danger: true, confirmLabel: 'Apagar',
+      message: 'O token do gateway Orbita é apagado deste computador. O bot passa a usar o Claude Code local.' })
+    if (ok) call('/api/telegram/settings', { ai: { clear_token: true } }, 'Token apagado.')
+  }
+  async function testAi() {
+    setAiTest({ running: true })
+    if (aiToken.trim() || ai.url !== (st.ai?.url || '') || ai.model !== (st.ai?.model || '')) { if (!(await saveAi())) { setAiTest(null); return } }
+    try {
+      const r = await api('/api/telegram/ai-test', {}, { noRetry: true, timeout: 150000 })
+      const j = await r.json().catch(() => ({}))
+      setAiTest(j.test || { ok: false, error: j.error || 'Sem resposta do Órbita.' })
+    } catch { setAiTest({ ok: false, error: 'Sem resposta do Órbita.' }) }
+  }
+
   if (!st) return <Card title="Telegram" desc="Carregando…"><Message msg={msg} /></Card>
 
   const status = !st.token_set ? ['Sem bot', '']
@@ -89,6 +119,39 @@ export default function TelegramPanel() {
           computador, conecte lá outro bot (ou desligue aqui).
         </div>
       </Card>
+
+      {ai && (
+        <Card icon="bot" title="Inteligência" desc="Quem entende o que você escreve no Telegram. O Gateway Orbita é bem mais preciso; o Claude Code local é o plano B e também entra sozinho se o gateway falhar.">
+          <Field label="Provedor">
+            <select className="txt" data-testid="tg-ai-provider" value={ai.provider} onChange={e => setAi({ ...ai, provider: e.target.value })}>
+              <option value="gateway">Gateway Orbita (padrão quando há token)</option>
+              <option value="local">Claude Code local (claude -p)</option>
+            </select>
+          </Field>
+          <Field label="URL base">
+            <input className="txt" data-testid="tg-ai-url" spellCheck="false" placeholder={st.ai?.url_effective || 'https://orbita.mlutegar.com'} value={ai.url} onChange={e => setAi({ ...ai, url: e.target.value })} />
+          </Field>
+          <Field label="Token do gateway">
+            <input className="txt" data-testid="tg-ai-token" type="password" autoComplete="new-password" spellCheck="false"
+              placeholder={st.ai?.token_set ? 'Token salvo (digite para trocar)' : st.ai?.token_env ? 'Usando ORBITA_GATEWAY_TOKEN do ambiente' : 'Cole o token'}
+              value={aiToken} onChange={e => setAiToken(e.target.value)} />
+          </Field>
+          <Field label="Modelo">
+            <input className="txt" data-testid="tg-ai-model" spellCheck="false" placeholder={st.ai?.model_effective || 'claude-sonnet-4-6'} value={ai.model} onChange={e => setAi({ ...ai, model: e.target.value })} />
+          </Field>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <button className="st-btn st-btn--sm" data-testid="tg-ai-save" disabled={busy} onClick={saveAi}><Icon name="check" /> Salvar</button>
+            <button className="st-btn st-btn--sm" data-testid="tg-ai-test" disabled={busy || aiTest?.running} onClick={testAi}><Icon name="zap" /> Testar</button>
+            {st.ai?.token_set && <button className="st-btn st-btn--sm st-btn--danger" data-testid="tg-ai-clear" disabled={busy} onClick={clearAiToken}><Icon name="trash" /> Apagar token</button>}
+            <span className="st-row-desc" data-testid="tg-ai-mode">Em uso agora: {st.ai?.effective === 'gateway' ? 'Gateway Orbita' : 'Claude Code local'}</span>
+          </div>
+          {aiTest && (aiTest.running
+            ? <div className="st-row-desc" data-testid="tg-ai-result">Testando…</div>
+            : <div className={'st-msg ' + (aiTest.ok ? 'ok' : 'err')} data-testid="tg-ai-result">
+                {aiTest.ok ? `Funcionou (${(aiTest.ms / 1000).toFixed(1)} s).` : `${aiTest.error || 'Falhou.'} (${(aiTest.ms / 1000 || 0).toFixed(1)} s)`}
+              </div>)}
+        </Card>
+      )}
 
       {!st.token_set && (
         <Card icon="bot" title="1. Criar e conectar o bot" desc="Leva 1 minuto e é grátis.">

@@ -177,6 +177,20 @@ function AppInner() {
     })
   }, [dispatch])
 
+  // P46: link do Telegram (abrir_arquivos) -> ?orbita_files=<pasta do projeto>: abre a aba Arquivos desse projeto.
+  // A pasta continua sujeita às mesmas permissões do servidor (a API de arquivos recusa o que estiver fora).
+  useEffect(() => {
+    let p
+    try { p = new URLSearchParams(location.search).get('orbita_files') } catch { p = null }
+    if (!p) return
+    try {
+      const url = new URL(location.href)
+      url.searchParams.delete('orbita_files')
+      window.history.replaceState({}, '', url.toString())
+    } catch {}
+    dispatch({ type: 'FILES_OPEN', project: p, name: p.replace(/[\\/]+$/, '').split(/[\\/]/).pop() })
+  }, [dispatch])
+
   // Título dinâmico da aba do browser (inclui custo da sessão)
   useEffect(() => {
     const { activeKey, tabs, usageData } = state

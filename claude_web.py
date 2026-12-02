@@ -11248,6 +11248,8 @@ async def api_image_generate(request):
 
 # ── P42: agente do Telegram ───────────────────────────────────────────────────────────────
 from cw import telegram_bot as _tg
+from cw import telegram_agent as _tg_agent
+from cw import orbita_gateway as _og   # P46: também instala o mascaramento de ?t= nos logs
 
 
 def _self_http(method, path, body=None, files=None, timeout=30):
@@ -11420,6 +11422,43 @@ class OrbitaTgBackend:
                         "name": os.path.basename(real)}
         return {"error": "nenhum endereço de rede disponível (Tailscale/rede de casa)"}
 
+    # -- P46: ações novas do agente (mesmo fluxo da interface) ----------------------------------
+    async def close_tab(self, key):
+        """Igual ao botão de fechar da interface: vai para "Fechadas recentemente" e pode ser desfeito."""
+        st, r = await self._http("POST", "/api/close", {"key": key})
+        if st != 200:
+            raise RuntimeError((r or {}).get("error") or f"HTTP {st}")
+        return bool((r or {}).get("recoverable"))
+
+    async def reopen_last_closed(self):
+        """Reabre a aba fechada mais recente. Devolve o nome, ou None se não houver."""
+        st, r = await self._http("POST", "/api/closed/reopen", {}, timeout=60)
+        if st == 404:
+            return None
+        if st != 200:
+            raise RuntimeError((r or {}).get("error") or f"HTTP {st}")
+        return (r or {}).get("name") or "aba"
+
+    async def rename_tab(self, key, name):
+        st, r = await self._http("POST", "/api/rename", {"key": key, "label": name})
+        if st != 200:
+            raise RuntimeError((r or {}).get("error") or f"HTTP {st}")
+
+    async def files_link(self, project_path):
+        """Link para a aba Arquivos de um projeto (o aparelho precisa estar pareado/conectado)."""
+        project_path = (project_path or "").strip()
+        if not project_path or not os.path.isdir(project_path):
+            return {"error": "a pasta do projeto não existe"}
+        st, links = await self._http("GET", "/api/mobile-link")
+        from urllib.parse import urlsplit, quote
+        for k in ("tailscale", "public", "lan"):
+            u = (links or {}).get(k) if st == 200 else None
+            if u:
+                sp = urlsplit(u)
+                return {"url": f"{sp.scheme}://{sp.netloc}/?orbita_files={quote(project_path, safe='')}",
+                        "name": project_display_name(project_path) or os.path.basename(project_path)}
+        return {"error": "nenhum endereço de rede disponível (Tailscale/rede de casa)"}
+
     async def permission_decide(self, rid, allow):
         if rid not in S.pending:
             return False
@@ -11447,7 +11486,16 @@ def _tg_cli_path():
     return found["path"] if found else None
 
 
-TG = _tg.TelegramService(DATA_DIR, OrbitaTgBackend(), _tg.ClaudeInterpreter(_tg_cli_path))
+_TG_INTERPRETER = _tg.ClaudeInterpreter(_tg_cli_path)
+
+
+def _tg_agent_factory(bot):
+    """P46: agente com memória; usa o gateway Orbita e cai no Claude Code local se ele falhar."""
+    return _tg_agent.TelegramAgent(bot, _tg_agent.AgentLLM(TG.ai_config, _TG_INTERPRETER.raw))
+
+
+TG = _tg.TelegramService(DATA_DIR, OrbitaTgBackend(), _TG_INTERPRETER, agent_factory=_tg_agent_factory)
+_og.set_config_provider(lambda: TG.store.get("ai"))
 
 
 def _tg_admin(request):
@@ -11510,6 +11558,10 @@ async def api_telegram_settings(request):
     return await _tg_action(request, lambda b: TG.update_settings(b))
 
 
+async def api_telegram_ai_test(request):
+    return await _tg_action(request, lambda b: TG.ai_test())
+
+
 async def api_telegram_test(request):
     return await _tg_action(request, lambda b: TG.send_test())
 
@@ -11533,6 +11585,7 @@ routes = [
     Route("/api/telegram/unlink", api_telegram_unlink, methods=["POST"]),
     Route("/api/telegram/settings", api_telegram_settings, methods=["POST"]),
     Route("/api/telegram/test", api_telegram_test, methods=["POST"]),
+    Route("/api/telegram/ai-test", api_telegram_ai_test, methods=["POST"]),
     Route("/api/devices",       api_devices),
     Route("/api/devices/revoke", api_devices_revoke, methods=["POST"]),
     Route("/api/devices/revoke-all", api_devices_revoke_all, methods=["POST"]),
