@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback } from 'react'
 import { useApp } from '../../context/AppContext'
 import { api, apiFetch } from '../../api'
 import { copyToClipboard } from '../../utils/clipboard'
+import Icon from '../Icon'
 
 // ── Favoritos persistidos no localStorage ────────────────────────────────────
 function usePromptFavorites() {
@@ -127,7 +128,7 @@ export default function PromptHistoryScreen({ active }) {
 
   async function copy(text) {
     const ok = await copyToClipboard(text)
-    dispatch({ type: 'SET_FLASH', flash: { text: ok ? 'Prompt copiado ✓' : 'Falha ao copiar', kind: ok ? 'ok' : 'err' } })
+    dispatch({ type: 'SET_FLASH', flash: { text: ok ? 'Prompt copiado' : 'Falha ao copiar', kind: ok ? 'ok' : 'err' } })
   }
 
   async function clearAll() {
@@ -159,9 +160,9 @@ export default function PromptHistoryScreen({ active }) {
       <div className="top">
         <button onClick={close}>‹ Voltar</button>
         <div className="title">
-          📜 {tab === 'favorites' ? 'Favoritos' : `Histórico${activeTab ? ` · ${activeTab.name}` : ''}`}
+          <Icon name="scroll" /> {tab === 'favorites' ? 'Favoritos' : `Histórico${activeTab ? ` · ${activeTab.name}` : ''}`}
         </div>
-        {tab === 'history' && <button onClick={load} style={{ background: 'var(--gray)' }}>🔄</button>}
+        {tab === 'history' && <button onClick={load} style={{ background: 'var(--gray)' }}><Icon name="refresh" /></button>}
       </div>
 
       {/* Abas: Histórico | Favoritos */}
@@ -170,19 +171,19 @@ export default function PromptHistoryScreen({ active }) {
           className={'ph-tab' + (tab === 'history' ? ' ph-tab--active' : '')}
           onClick={() => setTab('history')}
         >
-          📜 Histórico
+          <Icon name="scroll" /> Histórico
         </button>
         <button
           className={'ph-tab' + (tab === 'favorites' ? ' ph-tab--active' : '')}
           onClick={() => setTab('favorites')}
         >
-          ⭐ Favoritos {favs.length > 0 ? `(${favs.length})` : ''}
+          <Icon name="star-fill" /> Favoritos {favs.length > 0 ? `(${favs.length})` : ''}
         </button>
         <button
           className={'ph-tab' + (tab === 'transcripts' ? ' ph-tab--active' : '')}
           onClick={() => setTab('transcripts')}
         >
-          🔍 Respostas
+          <Icon name="search" /> Respostas
         </button>
       </div>
 
@@ -191,7 +192,7 @@ export default function PromptHistoryScreen({ active }) {
         <div style={{ background: 'var(--card)', padding: '16px', borderRadius: '12px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
           <input
             className="txt"
-            placeholder="🔎 filtrar prompts..."
+            placeholder="filtrar prompts..."
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
@@ -203,7 +204,7 @@ export default function PromptHistoryScreen({ active }) {
             </span>
             {tab === 'history' && activeTab && items.length > 0 && (
               <button className="red" onClick={clearAll} style={{ padding: '6px 12px', fontSize: '13px' }}>
-                🗑 Limpar histórico
+                <Icon name="trash" /> Limpar histórico
               </button>
             )}
           </div>
@@ -211,7 +212,7 @@ export default function PromptHistoryScreen({ active }) {
 
         {loading && (
           <div style={{ color: 'var(--muted)', fontSize: '14px', padding: '10px 0' }}>
-            ⏳ Carregando...
+            <Icon name="working" /> Carregando...
           </div>
         )}
 
@@ -230,7 +231,7 @@ export default function PromptHistoryScreen({ active }) {
         {/* ── Aba: Respostas do Claude (#7) ──────────────────────────── */}
         {tab === 'transcripts' && (
           <>
-            {transcriptLoading && <div style={{ color: 'var(--muted)', fontSize: '14px' }}>⏳ Buscando...</div>}
+            {transcriptLoading && <div style={{ color: 'var(--muted)', fontSize: '14px' }}><Icon name="working" /> Buscando...</div>}
             {!transcriptLoading && search.trim() && transcriptResults.length === 0 && (
               <div style={{ color: 'var(--muted)', fontSize: '14px' }}>Nenhum resultado.</div>
             )}
@@ -240,16 +241,16 @@ export default function PromptHistoryScreen({ active }) {
             {transcriptResults.map((it, i) => (
               <div key={i} style={{ background: 'var(--card)', padding: '12px 16px', borderRadius: '12px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
                 <div style={{ fontSize: '11px', color: 'var(--muted)' }}>
-                  {it.type === 'user' ? '👤 Você' : '🤖 Claude'} · {formatTs(it.ts)} {it.project ? `· ${it.project}` : ''}
+                  {it.type === 'user' ? <><Icon name="user" />{" Você"}</> : <><Icon name="bot" />{" Claude"}</>} · {formatTs(it.ts)} {it.project ? `· ${it.project}` : ''}
                 </div>
                 <div style={{ fontSize: '13px', whiteSpace: 'pre-wrap', wordBreak: 'break-word', maxHeight: '120px', overflow: 'hidden' }}>
                   {highlight(it.text)}
                 </div>
                 <div style={{ display: 'flex', gap: '8px' }}>
                   {activeTab && it.type === 'user' && (
-                    <button onClick={() => reusePrompt(it.text)} style={{ background: 'var(--gray)', padding: '5px 10px', fontSize: '12px' }}>↩ Usar</button>
+                    <button onClick={() => reusePrompt(it.text)} style={{ background: 'var(--gray)', padding: '5px 10px', fontSize: '12px' }}><Icon name="undo" /> Usar</button>
                   )}
-                  <button onClick={() => copy(it.text)} style={{ background: 'var(--gray)', padding: '5px 10px', fontSize: '12px' }}>📋 Copiar</button>
+                  <button onClick={() => copy(it.text)} style={{ background: 'var(--gray)', padding: '5px 10px', fontSize: '12px' }}><Icon name="copy" /> Copiar</button>
                 </div>
               </div>
             ))}
@@ -276,7 +277,7 @@ export default function PromptHistoryScreen({ active }) {
                   fontSize: '11px', color: isCurrent ? 'rgb(99,179,237)' : 'var(--muted)',
                   whiteSpace: 'nowrap', display: 'flex', alignItems: 'center', gap: '4px',
                 }}>
-                  {isCurrent && <span title="Conversa atual">●</span>}
+                  {isCurrent && <span title="Conversa atual"><Icon name="dot" /></span>}
                   {hasSession ? `Conversa · ${formatTsShort(firstItem?.ts)}` : formatTsShort(firstItem?.ts)}
                   <span style={{ opacity: 0.6 }}>({group.items.length} prompt{group.items.length !== 1 ? 's' : ''})</span>
                 </span>
@@ -298,7 +299,7 @@ export default function PromptHistoryScreen({ active }) {
                   }}
                 >
                   <div style={{ fontSize: '12px', color: 'var(--muted)', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    {i === group.items.length - 1 && <span title="Primeiro prompt desta conversa" style={{ fontSize: '10px' }}>🔖</span>}
+                    {i === group.items.length - 1 && <span title="Primeiro prompt desta conversa" style={{ fontSize: '10px' }}><Icon name="bookmark" /></span>}
                     {formatTs(it.ts)}
                     {!activeTab && it.project ? ` · ${it.project}` : ''}
                   </div>
@@ -311,14 +312,14 @@ export default function PromptHistoryScreen({ active }) {
                         onClick={() => reusePrompt(it.text)}
                         style={{ background: 'var(--gray)', padding: '6px 12px', fontSize: '13px' }}
                       >
-                        ↩ Usar de novo
+                        <Icon name="undo" /> Usar de novo
                       </button>
                     )}
                     <button
                       onClick={() => copy(it.text)}
                       style={{ background: 'var(--gray)', padding: '6px 12px', fontSize: '13px' }}
                     >
-                      📋 Copiar
+                      <Icon name="copy" /> Copiar
                     </button>
                     <button
                       onClick={() => toggle(it.text)}
@@ -330,7 +331,7 @@ export default function PromptHistoryScreen({ active }) {
                         borderRadius: '8px', cursor: 'pointer',
                       }}
                     >
-                      {isFav(it.text) ? '⭐' : '☆'}
+                      {isFav(it.text) ? <Icon name="star-fill" /> : <Icon name="star" />}
                     </button>
                   </div>
                 </div>
@@ -360,14 +361,14 @@ export default function PromptHistoryScreen({ active }) {
                   onClick={() => reusePrompt(it.text)}
                   style={{ background: 'var(--gray)', padding: '6px 12px', fontSize: '13px' }}
                 >
-                  ↩ Usar de novo
+                  <Icon name="undo" /> Usar de novo
                 </button>
               )}
               <button
                 onClick={() => copy(it.text)}
                 style={{ background: 'var(--gray)', padding: '6px 12px', fontSize: '13px' }}
               >
-                📋 Copiar
+                <Icon name="copy" /> Copiar
               </button>
               <button
                 onClick={() => toggle(it.text)}
@@ -379,7 +380,7 @@ export default function PromptHistoryScreen({ active }) {
                   borderRadius: '8px', cursor: 'pointer',
                 }}
               >
-                ⭐
+                <Icon name="star-fill" />
               </button>
             </div>
           </div>

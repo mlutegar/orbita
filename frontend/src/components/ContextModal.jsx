@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react'
 import { useApp } from '../context/AppContext'
 import { api } from '../api'
 import { haptic } from '../utils/haptics'
+import Icon from './Icon'
 
 // Estimativa grosseira: ~4 chars por token
 const CHARS_PER_TOKEN = 4
@@ -119,7 +120,7 @@ export default function ContextModal({ tabKey, onClose }) {
       }
     } catch (e) {
       console.error(e)
-      dispatch({ type: 'SET_FLASH', flash: { text: '❌ Erro ao salvar contexto.', kind: 'err', duration: 4000 } })
+      dispatch({ type: 'SET_FLASH', flash: { text: 'Erro ao salvar contexto.', kind: 'err', duration: 4000 } })
     } finally { setSaving(false) }
   }
 
@@ -140,7 +141,7 @@ export default function ContextModal({ tabKey, onClose }) {
     } catch (e) {
       console.error(e)
       setList(prev => prev.map(c => c.id === item.id ? item : c))
-      flashErr('❌ Erro ao atualizar contexto.')
+      flashErr('Erro ao atualizar contexto.')
     }
   }
 
@@ -157,7 +158,7 @@ export default function ContextModal({ tabKey, onClose }) {
     } catch (e) {
       console.error(e)
       setList(prev => [...prev, item].sort((a, b) => (a.order ?? 0) - (b.order ?? 0)))
-      flashErr('❌ Erro ao excluir contexto.')
+      flashErr('Erro ao excluir contexto.')
     }
   }
 
@@ -177,7 +178,7 @@ export default function ContextModal({ tabKey, onClose }) {
       })
     } catch (e) {
       console.error(e)
-      flashErr('❌ Erro ao reordenar contextos.')
+      flashErr('Erro ao reordenar contextos.')
     }
   }
 
@@ -261,7 +262,7 @@ export default function ContextModal({ tabKey, onClose }) {
 
         {/* Cabeçalho */}
         <div className="ctx-modal-header">
-          <span className="ctx-modal-title">📌 Contextos Fixos</span>
+          <span className="ctx-modal-title"><Icon name="pin" /> Contextos Fixos</span>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
             {/* Total de tokens ativos */}
             {totalActiveTokens > 0 && (
@@ -269,10 +270,10 @@ export default function ContextModal({ tabKey, onClose }) {
                 className={`ctx-modal-token-total${warnTokens ? ' warn' : ''}`}
                 title={`~${totalActiveTokens.toLocaleString()} tokens de contexto ativos no total`}
               >
-                ~{totalActiveTokens.toLocaleString()} tok {warnTokens ? '⚠' : ''}
+                ~{totalActiveTokens.toLocaleString()} tok {warnTokens ? <Icon name="warn" /> : ''}
               </span>
             )}
-            <button className="ctx-modal-close" onClick={onClose}>✕</button>
+            <button className="ctx-modal-close" onClick={onClose}><Icon name="x" /></button>
           </div>
         </div>
 
@@ -288,14 +289,14 @@ export default function ContextModal({ tabKey, onClose }) {
             className={`ctx-modal-tab${activeTab === 'project' ? ' active' : ''}`}
             onClick={() => { setActiveTab('project'); cancelForm() }}
           >
-            📁 Projeto
+            <Icon name="folder" /> Projeto
             {countActive(localProject) > 0 && <span className="ctx-modal-badge">{countActive(localProject)}</span>}
           </button>
           <button
             className={`ctx-modal-tab${activeTab === 'global' ? ' active' : ''}`}
             onClick={() => { setActiveTab('global'); cancelForm() }}
           >
-            🌐 Global
+            <Icon name="globe" /> Global
             {countActive(localGlobal) > 0 && <span className="ctx-modal-badge">{countActive(localGlobal)}</span>}
           </button>
           <button
@@ -303,14 +304,14 @@ export default function ContextModal({ tabKey, onClose }) {
             onClick={() => { setActiveTab('session'); cancelForm() }}
             title="Contextos temporários — válidos só nesta conversa, somem ao fechar a aba"
           >
-            ⚡ Sessão
+            <Icon name="zap" /> Sessão
             {countActive(localSession) > 0 && <span className="ctx-modal-badge">{countActive(localSession)}</span>}
           </button>
         </div>
 
         {activeTab === 'session' && (
           <p className="ctx-modal-desc" style={{ marginTop: 0, paddingTop: 0, color: 'rgb(251 146 60 / 0.8)' }}>
-            ⚡ Contextos de sessão são temporários — somem ao fechar esta aba ou reiniciar o servidor.
+            <Icon name="zap" /> Contextos de sessão são temporários — somem ao fechar esta aba ou reiniciar o servidor.
           </p>
         )}
 
@@ -332,13 +333,13 @@ export default function ContextModal({ tabKey, onClose }) {
                     onClick={() => moveItem(idx, -1)}
                     disabled={idx === 0}
                     title="Mover para cima"
-                  >▲</button>
+                  ><Icon name="chevron-up" /></button>
                   <button
                     className="ctx-modal-reorder-btn"
                     onClick={() => moveItem(idx, 1)}
                     disabled={idx === currentList.length - 1}
                     title="Mover para baixo"
-                  >▼</button>
+                  ><Icon name="chevron-down" /></button>
                 </div>
 
                 {/* Toggle on/off */}
@@ -347,7 +348,7 @@ export default function ContextModal({ tabKey, onClose }) {
                   onClick={() => toggleEnabled(item)}
                   title={item.enabled ? 'Desabilitar' : 'Habilitar'}
                 >
-                  {item.enabled ? '●' : '○'}
+                  {item.enabled ? <Icon name="dot" /> : <Icon name="dot-idle" />}
                 </button>
 
                 <div style={{ flex: 1, minWidth: 0 }}>
@@ -355,7 +356,7 @@ export default function ContextModal({ tabKey, onClose }) {
                   {/* Badge de modelo */}
                   {item.model_filter && item.model_filter !== 'all' && (
                     <span className={`ctx-model-badge ${item.model_filter}`}>
-                      {item.model_filter === 'claude' ? '◆ Claude' : item.model_filter === 'codex' ? '◉ Codex' : '✦ Gemini'}
+                      {item.model_filter === 'claude' ? <><Icon name="diamond" />{" Claude"}</> : item.model_filter === 'codex' ? <><Icon name="circle-dot" />{" Codex"}</> : <><Icon name="sparkles" />{" Gemini"}</>}
                     </span>
                   )}
                 </div>
@@ -366,8 +367,8 @@ export default function ContextModal({ tabKey, onClose }) {
                 </span>
 
                 <div className="ctx-modal-item-actions">
-                  <button className="ctx-modal-btn-edit" onClick={() => openEditForm(item)} title="Editar">✏️</button>
-                  <button className="ctx-modal-btn-del" onClick={() => deleteItem(item)} title="Excluir">🗑</button>
+                  <button className="ctx-modal-btn-edit" onClick={() => openEditForm(item)} title="Editar"><Icon name="edit" /></button>
+                  <button className="ctx-modal-btn-del" onClick={() => deleteItem(item)} title="Excluir"><Icon name="trash" /></button>
                 </div>
               </div>
               <div className="ctx-modal-item-preview">{item.text.slice(0, 140)}{item.text.length > 140 ? '…' : ''}</div>
@@ -397,7 +398,7 @@ export default function ContextModal({ tabKey, onClose }) {
               <div className="ctx-form-meta">
                 <span className={`ctx-form-counter${formWarn ? ' warn' : ''}`}>
                   {formChars.toLocaleString()} / 20.000 chars · ~{formTokens.toLocaleString()} tokens
-                  {formWarn && <span style={{ marginLeft: 6 }}>⚠ contexto longo</span>}
+                  {formWarn && <span style={{ marginLeft: 6 }}><Icon name="warn" /> contexto longo</span>}
                 </span>
                 {/* Filtro de modelo */}
                 <select
@@ -406,10 +407,10 @@ export default function ContextModal({ tabKey, onClose }) {
                   onChange={e => setForm(f => ({ ...f, model_filter: e.target.value }))}
                   title="Aplicar apenas para este modelo"
                 >
-                  <option value="all">🔀 Todos os modelos</option>
-                  <option value="claude">◆ Só Claude</option>
-                  <option value="codex">◉ Só Codex</option>
-                  <option value="gemini">✦ Só Gemini</option>
+                  <option value="all">Todos os modelos</option>
+                  <option value="claude">Só Claude</option>
+                  <option value="codex">Só Codex</option>
+                  <option value="gemini">Só Gemini</option>
                 </select>
               </div>
               <div className="ctx-modal-form-actions">
@@ -440,14 +441,14 @@ export default function ContextModal({ tabKey, onClose }) {
               title="Exportar contextos como JSON"
               disabled={currentList.length === 0}
             >
-              ↑ Exportar
+              <Icon name="arrow-up" /> Exportar
             </button>
             <button
               className="ctx-modal-btn-io"
               onClick={() => importRef.current?.click()}
               title="Importar contextos de um JSON"
             >
-              ↓ Importar
+              <Icon name="arrow-down" /> Importar
             </button>
             <input ref={importRef} type="file" accept=".json" style={{ display: 'none' }} onChange={importContexts} />
           </div>

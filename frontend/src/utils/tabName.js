@@ -1,8 +1,10 @@
+import { TAG_ICONS } from './iconMap.js'
 // Lógica pura do modal de nome de aba (nova / duplicada / renomear) — sem React, testável.
 
 export const NAME_MAX = 60
 export const FALLBACK_MODEL_ID = 'claude-sonnet-5-5'
-export const NAME_EMOJIS = ['🐛', '✨', '🔧', '📝', '🚀', '🔍', '🧪', '🔥']
+// Tags escolhidas no modal: o nome da aba guarda o emoji (compatibilidade); a interface mostra o ícone (TAG_ICONS).
+export const NAME_EMOJIS = TAG_ICONS.map(t => t.emoji)
 export const NAME_TEMPLATES = ['bug', 'feature', 'review', 'refactor', 'teste', 'hotfix']
 // Largura em que o modal vira bottom sheet (mesmo breakpoint do useIsMobile).
 export const SHEET_MAX_WIDTH = 899

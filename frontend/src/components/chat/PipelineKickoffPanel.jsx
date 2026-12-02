@@ -1,6 +1,7 @@
 import React, { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { api } from '../../api'
+import Icon from '../Icon'
 
 export default function PipelineKickoffPanel() {
   const { state, dispatch } = useApp()
@@ -56,7 +57,7 @@ export default function PipelineKickoffPanel() {
       <div style={overlayStyle}>
         <div style={cardStyle}>
           <div style={{ textAlign: 'center' }}>
-            <div style={{ fontSize: '32px', marginBottom: '8px' }}>🏭</div>
+            <div style={{ fontSize: '32px', marginBottom: '8px' }}><Icon name="factory" /></div>
             <div style={{ fontSize: '17px', fontWeight: 800, color: 'var(--t-purple2)' }}>
               Linha de Produção
             </div>
@@ -75,7 +76,7 @@ export default function PipelineKickoffPanel() {
               display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '8px',
             }}
           >
-            <span>📋</span> Sim, ver resumo primeiro
+            <span><Icon name="copy" /></span> Sim, ver resumo primeiro
           </button>
 
           <button
@@ -87,7 +88,7 @@ export default function PipelineKickoffPanel() {
               fontWeight: 600, fontSize: '14px',
             }}
           >
-            ✏️ Não, já sei o que quero fazer
+            <Icon name="edit" /> Não, já sei o que quero fazer
           </button>
         </div>
       </div>
@@ -99,7 +100,7 @@ export default function PipelineKickoffPanel() {
     <div style={overlayStyle}>
       <div style={cardStyle}>
         <div style={{ textAlign: 'center' }}>
-          <div style={{ fontSize: '26px', marginBottom: '6px' }}>🎯</div>
+          <div style={{ fontSize: '26px', marginBottom: '6px' }}><Icon name="target" /></div>
           <div style={{ fontSize: '16px', fontWeight: 800, color: 'var(--t-purple2)' }}>
             O que você quer implementar?
           </div>
@@ -135,7 +136,7 @@ export default function PipelineKickoffPanel() {
               border: '1px solid rgba(var(--ov), 0.1)',
               cursor: 'pointer', fontSize: '13px',
             }}
-          >← Voltar</button>
+          ><Icon name="arrow-left" /> Voltar</button>
           <button
             onClick={submitTask}
             disabled={!taskText.trim()}
@@ -148,7 +149,7 @@ export default function PipelineKickoffPanel() {
               fontWeight: 700, fontSize: '14px',
             }}
           >
-            🎯 Começar a planejar
+            <Icon name="target" /> Começar a planejar
           </button>
         </div>
         <div style={{ fontSize: '11px', color: 'rgba(var(--ov), 0.25)', textAlign: 'center' }}>

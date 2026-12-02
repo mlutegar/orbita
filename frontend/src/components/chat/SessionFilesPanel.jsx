@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react'
 import { useApp } from '../../context/AppContext'
 import { useUiActions } from '../../context/UiActionsContext'
 import { T } from '../../api'
+import Icon from '../Icon'
 
 /**
  * SessionFilesPanel — dois modos:
@@ -62,14 +63,14 @@ export default function SessionFilesPanel({ inline = false, onAction }) {
     const downloadUrl = `/api/download?key=${encodeURIComponent(activeKey)}&path=${encodeURIComponent(f.path)}&t=${encodeURIComponent(T)}`
     const isEdit = f.tool === 'Edit' || f.tool === 'MultiEdit' || f.tool === 'str_replace_editor'
     const gone = !!missing[f.path]
-    const icon = gone ? '⚠️' : (f.isPlan ? '📋' : (isEdit ? '✏️' : '📄'))
+    const icon = gone ? 'warn' : (f.isPlan ? 'copy' : (isEdit ? 'edit' : 'file'))
     return (
       <div
         key={i}
         className={'sf-row' + (f.isPlan ? ' sf-row--plan' : '') + (inline ? ' sf-row--inline' : '')}
         style={gone ? { opacity: 0.5 } : undefined}
       >
-        <span className="sf-icon">{icon}</span>
+        <span className="sf-icon"><Icon name={icon} /></span>
         <span
           className="sf-name"
           title={gone ? `${f.path} (arquivo não encontrado)` : f.path}
@@ -79,7 +80,7 @@ export default function SessionFilesPanel({ inline = false, onAction }) {
           {f.name}
         </span>
         {!gone && (
-          <a href={downloadUrl} download={f.name} className="sf-dl" title="Baixar" onClick={e => e.stopPropagation()}>⬇</a>
+          <a href={downloadUrl} download={f.name} className="sf-dl" title="Baixar" onClick={e => e.stopPropagation()}><Icon name="download" /></a>
         )}
       </div>
     )
@@ -103,7 +104,7 @@ export default function SessionFilesPanel({ inline = false, onAction }) {
         onClick={() => setOpen(o => !o)}
         title="Arquivos desta sessão"
       >
-        📁 <span className="sf-count">{files.length}</span>
+        <Icon name="folder" /> <span className="sf-count">{files.length}</span>
       </button>
 
       {open && (

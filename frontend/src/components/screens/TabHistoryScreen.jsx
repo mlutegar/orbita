@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import { api, apiFetch } from '../../api'
 import useClosedTabs, { timeAgoShort } from '../../hooks/useClosedTabs'
+import Icon from '../Icon'
 
 const BTN = { minHeight: 44, minWidth: 44, padding: '10px 12px', fontSize: 14, fontWeight: 600, borderRadius: 10 }
 const FIELD = {
@@ -140,15 +141,15 @@ export default function TabHistoryScreen({ active }) {
       const d = await r.json().catch(() => ({}))
       if (!r.ok || d.error) {
         dispatch({ type: 'SET_OPENING_NEW', value: false })
-        dispatch({ type: 'SET_FLASH', flash: { text: `❌ ${d.error || 'Não foi possível importar'}`, kind: 'err', duration: 6000 } })
+        dispatch({ type: 'SET_FLASH', flash: { text: `${d.error || 'Não foi possível importar'}`, kind: 'err', duration: 6000 } })
       } else {
         setExternal(prev => prev.filter(x => x.session_id !== e.session_id))
         dispatch({ type: 'SET_SCREEN', screen: 'chat' })
-        dispatch({ type: 'SET_FLASH', flash: { text: `✓ Sessão importada (${d.imported_messages} mensagens)`, kind: 'ok', duration: 3500 } })
+        dispatch({ type: 'SET_FLASH', flash: { text: `Sessão importada (${d.imported_messages} mensagens)`, kind: 'ok', duration: 3500 } })
       }
     } catch {
       dispatch({ type: 'SET_OPENING_NEW', value: false })
-      dispatch({ type: 'SET_FLASH', flash: { text: '❌ Erro de conexão ao importar', kind: 'err', duration: 5000 } })
+      dispatch({ type: 'SET_FLASH', flash: { text: 'Erro de conexão ao importar', kind: 'err', duration: 5000 } })
     }
     setBusyKey(null)
   }
@@ -160,8 +161,8 @@ export default function TabHistoryScreen({ active }) {
     <div className={'scr' + (active ? ' on' : '')} id="tab_history">
       <div className="top">
         <button onClick={close} style={{ minHeight: 44 }}>‹ Voltar</button>
-        <div className="title">🗂 Histórico de abas</div>
-        <button onClick={() => (mode === 'closed' ? loadClosed() : loadExternal())} style={{ background: 'var(--gray)', minHeight: 44, minWidth: 44 }}>🔄</button>
+        <div className="title"><Icon name="layers" /> Histórico de abas</div>
+        <button onClick={() => (mode === 'closed' ? loadClosed() : loadExternal())} style={{ background: 'var(--gray)', minHeight: 44, minWidth: 44 }}><Icon name="refresh" /></button>
       </div>
 
       <div className="pad" style={{ flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 10 }}>
@@ -182,7 +183,7 @@ export default function TabHistoryScreen({ active }) {
 
         {/* Busca + filtros */}
         <input
-          placeholder="🔍 Buscar por nome, pasta ou conteúdo da conversa…"
+          placeholder="Buscar por nome, pasta ou conteúdo da conversa…"
           value={search} onChange={e => setSearch(e.target.value)}
           style={{ ...FIELD, width: '100%' }}
         />
@@ -202,7 +203,7 @@ export default function TabHistoryScreen({ active }) {
 
         <div style={{ fontSize: 12, color: 'var(--muted)' }}>
           {error ? <span style={{ color: '#ff8a80' }}>{error}</span>
-            : isLoading ? '⏳ Carregando…'
+            : isLoading ? <><Icon name="working" />{" Carregando…"}</>
             : `${list.length} resultado${list.length !== 1 ? 's' : ''}`}
         </div>
 
@@ -215,7 +216,7 @@ export default function TabHistoryScreen({ active }) {
         {mode === 'closed' && closedFiltered.map(c => (
           <div key={c.key} style={{ background: 'var(--card)', borderRadius: 12, border: '1px solid var(--border)', padding: '12px 14px', opacity: busyKey === c.key ? 0.5 : 1 }}>
             <div style={{ fontSize: 15, fontWeight: 700, wordBreak: 'break-word' }}>{c.name}</div>
-            <div style={{ fontSize: 12, color: 'var(--purple)', marginTop: 2, wordBreak: 'break-all' }}>📁 {c.path}</div>
+            <div style={{ fontSize: 12, color: 'var(--purple)', marginTop: 2, wordBreak: 'break-all' }}><Icon name="folder" /> {c.path}</div>
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', margin: '6px 0', fontSize: 11, color: 'var(--muted)' }}>
               <span>fechada {timeAgoShort(c.closed_at)} · {fmtDate(c.closed_at)}</span>
               <span>· {c.msg_count} msg</span>
@@ -223,19 +224,19 @@ export default function TabHistoryScreen({ active }) {
               <span style={{ color: c.group_exists ? 'var(--fg)' : 'var(--muted)' }}>
                 · {c.group_exists ? `grupo: ${c.group_name}` : c.group_name ? `grupo "${c.group_name}" não existe mais → Sem grupo` : 'Sem grupo'}
               </span>
-              {!c.has_context && <span>· ⚠ só histórico (sem contexto do Claude)</span>}
-              {c.path_exists === false && <span style={{ color: 'var(--t-red)' }}>· ⚠ pasta não existe mais</span>}
+              {!c.has_context && <span>· <Icon name="warn" size="sm" /> só histórico (sem contexto do Claude)</span>}
+              {c.path_exists === false && <span style={{ color: 'var(--t-red)' }}>· <Icon name="warn" size="sm" /> pasta não existe mais</span>}
             </div>
             {(hits[c.key] || c.last_msg) && (
               <div style={{ padding: '7px 10px', background: 'var(--card2)', borderRadius: 8, fontSize: 13, color: 'var(--muted)', lineHeight: 1.4, marginBottom: 8 }}>
-                {hits[c.key] ? <><b>💬 </b>{snippet(hits[c.key], q)}</> : <>👤 {c.last_msg}</>}
+                {hits[c.key] ? <><b><Icon name="chat" /> </b>{snippet(hits[c.key], q)}</> : <><Icon name="user" /> {c.last_msg}</>}
               </div>
             )}
             <div style={{ display: 'flex', gap: 8 }}>
               <button onClick={() => onReopen(c)} disabled={busyKey === c.key || c.path_exists === false}
-                style={{ ...BTN, flex: 1, background: 'var(--purple)' }}>↩ Reabrir</button>
+                style={{ ...BTN, flex: 1, background: 'var(--purple)' }}><Icon name="undo" /> Reabrir</button>
               <button onClick={() => onDelete(c)} disabled={busyKey === c.key} title="Excluir definitivamente"
-                style={{ ...BTN, background: 'var(--card2)', color: 'var(--t-red)' }}>🗑 Excluir</button>
+                style={{ ...BTN, background: 'var(--card2)', color: 'var(--t-red)' }}><Icon name="trash" /> Excluir</button>
             </div>
           </div>
         ))}
@@ -243,17 +244,17 @@ export default function TabHistoryScreen({ active }) {
         {mode === 'external' && externalFiltered.map(e => (
           <div key={e.session_id} style={{ background: 'var(--card)', borderRadius: 12, border: '1px solid var(--border)', padding: '12px 14px', opacity: busyKey === e.session_id ? 0.5 : 1 }}>
             <div style={{ fontSize: 15, fontWeight: 700, wordBreak: 'break-word' }}>{e.name}</div>
-            <div style={{ fontSize: 12, color: 'var(--purple)', marginTop: 2, wordBreak: 'break-all' }}>📁 {e.path}</div>
+            <div style={{ fontSize: 12, color: 'var(--purple)', marginTop: 2, wordBreak: 'break-all' }}><Icon name="folder" /> {e.path}</div>
             <div style={{ fontSize: 11, color: 'var(--muted)', margin: '6px 0' }}>
               última atividade {timeAgoShort(e.last_active)} · {fmtDate(e.last_active)}
-              {e.path_exists === false && <span style={{ color: 'var(--t-red)' }}> · ⚠ pasta não existe mais</span>}
+              {e.path_exists === false && <span style={{ color: 'var(--t-red)' }}> · <Icon name="warn" size="sm" /> pasta não existe mais</span>}
             </div>
             <div style={{ padding: '7px 10px', background: 'var(--card2)', borderRadius: 8, fontSize: 13, color: 'var(--muted)', lineHeight: 1.4, marginBottom: 8, maxHeight: 64, overflow: 'hidden' }}>
-              👤 {e.first_msg}
+              <Icon name="user" /> {e.first_msg}
             </div>
             <button onClick={() => onImport(e)} disabled={busyKey === e.session_id || e.path_exists === false}
               style={{ ...BTN, width: '100%', background: 'var(--purple)' }}>
-              {busyKey === e.session_id ? '⏳ Importando…' : '⬇ Importar e abrir'}
+              {busyKey === e.session_id ? <><Icon name="working" />{" Importando…"}</> : <><Icon name="download" />{" Importar e abrir"}</>}
             </button>
           </div>
         ))}

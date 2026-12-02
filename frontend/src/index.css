@@ -4641,8 +4641,10 @@ a.menu-item {
   display: none;
 }
 .tab-proj::before {
-  content: "📁 ";
-  opacity: 0.6;
+  content: "";
+  display: inline-block; width: 11px; height: 11px; margin-right: 4px; vertical-align: -1px;
+  background: currentColor; opacity: 0.6;
+  -webkit-mask: var(--ic-folder) center / contain no-repeat; mask: var(--ic-folder) center / contain no-repeat;
 }
 .tab--active .tab-proj,
 .tab:hover .tab-proj {
@@ -5842,7 +5844,7 @@ html, body, #root { max-width: 100%; overflow-x: hidden; }
 }
 .bg-toast {
   pointer-events: auto; box-sizing: border-box; max-width: min(100%, 560px); min-height: 36px;
-  display: flex; align-items: center; padding: 8px 14px; border-radius: 10px;
+  display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-radius: 10px;
   font-size: 13px; font-weight: 600; line-height: 1.2; color: #fff; cursor: pointer;
   background: #15803d; box-shadow: 0 6px 20px rgba(0, 0, 0, .35); touch-action: pan-y; user-select: none;
   animation: bgToastIn .18s ease-out;
@@ -5913,3 +5915,37 @@ input.st-switch:focus-visible { outline: 2px solid var(--blue); outline-offset: 
 .st-badge--ok { background: var(--green-dim); color: var(--green); }
 .st-ellipsis { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #settings .top button, #users-scr .top button { color: var(--fg); background: transparent; }
+
+/* ===== P41 - icones (componente Icon) ===== */
+.ic { display: inline-block; vertical-align: -0.2em; flex-shrink: 0; }
+.ic + .ic { margin-inline-start: 2px; }
+.ic-ok { color: var(--green); }
+.ic-err { color: var(--red); }
+.ic-warn { color: var(--amber); }
+.ic-muted { color: var(--muted); }
+.ic-star { color: var(--amber); }
+.ic-dot { stroke: none; }
+.ic-spin { animation: ic-spin 1.6s linear infinite; }
+@keyframes ic-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .ic-spin { animation-duration: 4s; } }
+:root { --ic-folder: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 20a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-7.9a2 2 0 0 1-1.69-.9L9.6 3.9A2 2 0 0 0 7.93 3H4a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2Z'/%3E%3C/svg%3E"); }
+
+/* P41 - paineis de login (Claude/Codex) e Atualizacoes no visual de Configuracoes */
+.st-auth { margin-bottom: 0; scroll-margin-top: 8px; }
+.st-auth-head { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; min-width: 0; }
+.st-auth-title { margin: 0; }
+.st-auth-badge { margin-left: auto; font-size: 11px; padding: 2px 9px; }
+.st-badge--err { background: var(--red-dim); color: var(--red); }
+.st-badge--warn { background: var(--amber-dim); color: var(--amber); }
+.st-btn--ok { background: var(--green); border-color: var(--green); color: #fff; }
+.st-auth .st-btn { flex: 1; }
+.st-auth .st-btn--sm { flex: none; }
+.st-auth .txt { min-height: 40px; box-sizing: border-box; padding: 10px; font-size: 14px; }
+.st-note { border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin-bottom: 12px; font-size: 13px; background: var(--card2); }
+.st-note--ok { border-color: rgba(34, 197, 94, .5); background: var(--green-dim); }
+.st-note--err { border-color: rgba(239, 68, 68, .5); background: var(--red-dim); }
+.st-note--warn { border-color: rgba(245, 158, 11, .5); background: var(--amber-dim); }
+.st-note--info { border-color: rgba(124, 58, 237, .5); background: var(--card2); }
+#settings-updates .st-row { padding: 8px 0; justify-content: flex-start; gap: 8px; }
+#settings-updates .st-row input[type=checkbox] { flex: none; }
+.st-card-title .st-card-ic { margin-right: 8px; vertical-align: -3px; }

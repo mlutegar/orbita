@@ -7,6 +7,7 @@ import { copyToClipboard } from '../../utils/clipboard'
 import useLocalStorage from '../../hooks/useLocalStorage'
 import ShortcutGroup from '../terminal/ShortcutGroup'
 import ContextSection from '../terminal/ContextSection'
+import Icon from '../Icon'
 
 const GLOBAL_KEY = '__global__'
 
@@ -295,7 +296,7 @@ export default function TerminalScreen({ active }) {
     const c = cmd.trim()
     if (!c) return
     if (DANGER_RE.test(c) &&
-        !window.confirm(`⚠️ Comando potencialmente destrutivo:\n\n${c}\n\nRodar mesmo assim?`)) return
+        !window.confirm(`Comando potencialmente destrutivo:\n\n${c}\n\nRodar mesmo assim?`)) return
     runCmd(c)
     setCmd('')
   }
@@ -340,7 +341,7 @@ export default function TerminalScreen({ active }) {
     if (!txt) return
     const ok = await copyToClipboard(txt)
     if (ok) haptic(8)
-    dispatch({ type: 'SET_FLASH', flash: { text: ok ? 'Saída copiada ✓' : 'Falha ao copiar', kind: ok ? 'ok' : 'err' } })
+    dispatch({ type: 'SET_FLASH', flash: { text: ok ? 'Saída copiada' : 'Falha ao copiar', kind: ok ? 'ok' : 'err' } })
   }
 
   // ── Slots: adicionar / fechar ────────────────────────────────────────────
@@ -404,7 +405,7 @@ export default function TerminalScreen({ active }) {
         dispatch({ type: 'SET_FLASH', flash: { text: 'Alguns processos não puderam ser finalizados', kind: 'err' } })
         alert('Alguns processos não puderam ser finalizados:\n' + JSON.stringify(d.errors, null, 2))
       } else {
-        dispatch({ type: 'SET_FLASH', flash: { text: `${byPid.size} processo(s) encerrado(s) ✓`, kind: 'ok' } })
+        dispatch({ type: 'SET_FLASH', flash: { text: `${byPid.size} processo(s) encerrado(s)`, kind: 'ok' } })
       }
     } finally {
       setKilling(false)
@@ -442,7 +443,7 @@ export default function TerminalScreen({ active }) {
       const r = await api('/api/ports/kill_many', { pids: [info.pid] })
       const d = await r.json()
       if (d.ok) {
-        dispatch({ type: 'SET_FLASH', flash: { text: `Porta ${conflictPort} liberada ✓ (PID ${info.pid} encerrado)`, kind: 'ok' } })
+        dispatch({ type: 'SET_FLASH', flash: { text: `Porta ${conflictPort} liberada (PID ${info.pid} encerrado)`, kind: 'ok' } })
         setConflictPort(null)
         setConflictInfo(null)
         setConflictModal(false)
@@ -478,7 +479,7 @@ export default function TerminalScreen({ active }) {
       const r = await api('/api/ports/project', { key: projectKey, ports: newPorts })
       const d = await r.json()
       if (d.ok) {
-        dispatch({ type: 'SET_FLASH', flash: { text: `Porta atualizada para ${newPort} ✓ (reinicie o servidor para aplicar)`, kind: 'ok' } })
+        dispatch({ type: 'SET_FLASH', flash: { text: `Porta atualizada para ${newPort} (reinicie o servidor para aplicar)`, kind: 'ok' } })
         setConflictModal(false)
         setConflictPort(null)
         setConflictInfo(null)
@@ -524,39 +525,39 @@ export default function TerminalScreen({ active }) {
           title="Voltar ao chat"
           style={{ fontWeight: 700 }}
         >‹</button>
-        <div className="title">🖥 Terminal — {tab?.name || 'projeto'}</div>
+        <div className="title"><Icon name="monitor" /> Terminal — {tab?.name || 'projeto'}</div>
         {quickShortcut && (
           <button
             className={'term-quick-btn' + (running ? ' running' : '')}
             onClick={() => runShortcut(quickShortcut)}
             title={running ? `"${quickShortcut.name}" rodando em outro slot` : `Rodar: ${quickShortcut.cmd}`}
-          >▶ {quickShortcut.name}</button>
+          ><Icon name="play" /> {quickShortcut.name}</button>
         )}
         {running && (
           <span style={{
             fontSize: '11px', fontWeight: 700, padding: '2px 7px', borderRadius: '10px',
             background: 'var(--green-dim)', color: 'var(--t-green)', whiteSpace: 'nowrap', flexShrink: 0,
-          }}>● rodando</span>
+          }}><Icon name="dot" /> rodando</span>
         )}
         <button
           className={'icon-btn' + (showSearch ? ' on' : '')}
           onClick={() => setShowSearch(v => !v)}
           title="Buscar na saída"
-        >🔎</button>
+        ><Icon name="search" /></button>
         <button
           className={'icon-btn' + (showTs ? ' on' : '')}
           onClick={() => setShowTs(v => !v)}
           title="Mostrar horário de cada linha"
-        >🕑</button>
-        <button className="icon-btn" onClick={copyLog} title="Copiar saída">📋</button>
+        ><Icon name="clock" /></button>
+        <button className="icon-btn" onClick={copyLog} title="Copiar saída"><Icon name="copy" /></button>
         <button
           className={'icon-btn' + (killing ? ' improve-btn--loading' : '')}
           onClick={killAllProcesses}
           disabled={killing}
           title="Fechar todos os processos (mantém o gerenciar_claude)"
           style={{ background: killing ? undefined : 'var(--red, #dc2626)' }}
-        >{killing ? '⏳' : '🛑'}</button>
-        <button className="icon-btn" onClick={clearLog} title="Limpar terminal">🧹</button>
+        >{killing ? <Icon name="working" /> : <Icon name="stop" />}</button>
+        <button className="icon-btn" onClick={clearLog} title="Limpar terminal"><Icon name="eraser" /></button>
       </div>
 
       {/* ── Slots (terminais) ─────────────────────────── */}
@@ -564,7 +565,7 @@ export default function TerminalScreen({ active }) {
         {slots.map(s => (
           <span key={s} className={'term-slot' + (s === slot ? ' on' : '')}>
             <button className="term-slot-btn" onClick={() => setSlot(s)}>
-              {termsMap[s]?.running ? '● ' : ''}{slotLabel(s)}
+              {termsMap[s]?.running ? <><Icon name="dot" />{" "}</> : ''}{slotLabel(s)}
             </button>
             {s !== 'main' && (
               <button className="term-slot-x" onClick={() => closeSlot(s)} title="Fechar terminal">×</button>
@@ -595,7 +596,7 @@ export default function TerminalScreen({ active }) {
           onClick={() => setInfoOpen(o => !o)}
           title="Observações e atalhos do projeto"
         >
-          <span>{infoOpen ? '▾' : '▸'} 📌 Observações & atalhos</span>
+          <span>{infoOpen ? <Icon name="chevron-down" /> : <Icon name="chevron-right" />} <Icon name="pin" /> Observações & atalhos</span>
           {(pn.shortcuts.length + gpn.shortcuts.length) > 0 && (
             <span className="term-info-count">{pn.shortcuts.length + gpn.shortcuts.length}</span>
           )}
@@ -605,7 +606,7 @@ export default function TerminalScreen({ active }) {
           <div className="term-info-body">
             {/* ── Contexto base do projeto (enviado ao Claude) ── */}
             <ContextSection
-              icon="🧠"
+              icon={<Icon name="brain" />}
               title="Contexto base do projeto"
               value={pn.project_context}
               enabled={pn.project_context_enabled ?? true}
@@ -617,7 +618,7 @@ export default function TerminalScreen({ active }) {
 
             {/* ── Contexto para todos os projetos (global) ── */}
             <ContextSection
-              icon="🌐"
+              icon={<Icon name="globe" />}
               title="Contexto para todos os projetos"
               value={gpn.project_context}
               enabled={gpn.project_context_enabled ?? true}
@@ -633,7 +634,7 @@ export default function TerminalScreen({ active }) {
                 ⓘ Injetado em <b>toda</b> mensagem (consome tokens). Ordem: global → projeto → sessão. Use <code>{'//'}</code> no início para pular.
               </span>
               <button className="term-ctx-preview-btn" onClick={openPreview} title="Ver exatamente o que será enviado ao Claude">
-                👁 Ver contexto fixo
+                <Icon name="eye" /> Ver contexto fixo
               </button>
             </div>
 
@@ -731,7 +732,7 @@ export default function TerminalScreen({ active }) {
       {/* ── Banner: servidor no ar ────────────────────────────────────────── */}
       {serverUpPort && !conflictPort && (
         <div className="server-up-banner">
-          <span>✅ Servidor no ar na porta <b>{serverUpPort}</b></span>
+          <span><Icon name="done" /> Servidor no ar na porta <b>{serverUpPort}</b></span>
           <button
             className="server-up-btn"
             onClick={() => {
@@ -740,7 +741,7 @@ export default function TerminalScreen({ active }) {
               window.open(url, '_blank', 'noopener,noreferrer')
             }}
             title="Abrir no navegador"
-          >🌐 Abrir</button>
+          ><Icon name="globe" /> Abrir</button>
           <button
             className="server-up-dismiss"
             onClick={() => setServerUpPort(null)}
@@ -752,20 +753,20 @@ export default function TerminalScreen({ active }) {
       {/* ── Banner: porta em conflito ──────────────────────────────────────── */}
       {conflictPort && !conflictModal && (
         <div className="port-conflict-banner">
-          <span className="port-conflict-icon">⚠️</span>
+          <span className="port-conflict-icon"><Icon name="warn" /></span>
           <span className="port-conflict-msg">Porta <b>{conflictPort}</b> já está em uso</span>
           <button
             className="port-conflict-btn danger"
             onClick={killConflictPort}
             disabled={conflictLoading}
             title={`Encerrar o processo que usa a porta ${conflictPort}`}
-          >{conflictLoading ? '⏳' : '🔴 Fechar porta'}</button>
+          >{conflictLoading ? <Icon name="working" /> : <><Icon name="dot-err" />{" Fechar porta"}</>}</button>
           <button
             className="port-conflict-btn"
             onClick={openConflictModal}
             disabled={conflictLoading}
             title="Ver qual processo/projeto usa essa porta e opções de resolução"
-          >{conflictLoading ? '⏳' : '🔍 Ver quem usa'}</button>
+          >{conflictLoading ? <Icon name="working" /> : <><Icon name="search" />{" Ver quem usa"}</>}</button>
           <button
             className="port-conflict-dismiss"
             onClick={() => { setConflictPort(null); setConflictModal(false) }}
@@ -779,7 +780,7 @@ export default function TerminalScreen({ active }) {
         <div className="port-conflict-overlay" onClick={() => setConflictModal(false)}>
           <div className="port-conflict-modal" onClick={e => e.stopPropagation()}>
             <div className="port-conflict-modal-title">
-              🔴 Conflito na porta <b>{conflictPort}</b>
+              <Icon name="dot-err" /> Conflito na porta <b>{conflictPort}</b>
             </div>
 
             {conflictLoading && !conflictInfo ? (
@@ -821,7 +822,7 @@ export default function TerminalScreen({ active }) {
                       onClick={killConflictPort}
                       disabled={conflictLoading}
                     >
-                      🔴 Encerrar processo (PID {conflictInfo.pid}) e liberar porta {conflictPort}
+                      <Icon name="dot-err" /> Encerrar processo (PID {conflictInfo.pid}) e liberar porta {conflictPort}
                     </button>
                   </div>
                 )}
@@ -830,7 +831,7 @@ export default function TerminalScreen({ active }) {
                 {activeKey && (
                   <div className="port-conflict-action">
                     <div className="port-conflict-action-label">
-                      ✏️ Mudar a porta monitorada do <b>projeto atual</b> ({tab?.name || getPathFromKey(activeKey).split(/[/\\]/).pop()}):
+                      <Icon name="edit" /> Mudar a porta monitorada do <b>projeto atual</b> ({tab?.name || getPathFromKey(activeKey).split(/[/\\]/).pop()}):
                     </div>
                     <div className="port-conflict-input-row">
                       <input
@@ -856,7 +857,7 @@ export default function TerminalScreen({ active }) {
                 {conflictInfo?.owner_project && conflictInfo.owner_project.key !== getPathFromKey(activeKey) && (
                   <div className="port-conflict-action">
                     <div className="port-conflict-action-label">
-                      ✏️ Mudar a porta monitorada de <b>{conflictInfo.owner_project.name}</b>:
+                      <Icon name="edit" /> Mudar a porta monitorada de <b>{conflictInfo.owner_project.name}</b>:
                     </div>
                     <div className="port-conflict-input-row">
                       <input
@@ -887,8 +888,8 @@ export default function TerminalScreen({ active }) {
 
       {/* ── Teclas especiais (celular não tem essas teclas à mão) ── */}
       <div className="term-keys">
-        <button className="term-key" onClick={histPrev} title="Comando anterior">↑</button>
-        <button className="term-key" onClick={histNext} title="Próximo comando">↓</button>
+        <button className="term-key" onClick={histPrev} title="Comando anterior"><Icon name="arrow-up" /></button>
+        <button className="term-key" onClick={histNext} title="Próximo comando"><Icon name="arrow-down" /></button>
         {running && (
           <button className="term-key danger" onClick={stop} title="Parar processo (Ctrl-C)">^C</button>
         )}
@@ -912,9 +913,9 @@ export default function TerminalScreen({ active }) {
           spellCheck={false}
         />
         {running ? (
-          <button onClick={stop} style={{ background: 'var(--red, #dc2626)' }} title="Parar processo">■ Parar</button>
+          <button onClick={stop} style={{ background: 'var(--red, #dc2626)' }} title="Parar processo"><Icon name="stop-sq" /> Parar</button>
         ) : (
-          <button onClick={run} style={{ background: 'var(--green)' }} title="Executar">▶</button>
+          <button onClick={run} style={{ background: 'var(--green)' }} title="Executar"><Icon name="play" /></button>
         )}
       </div>
     </div>
@@ -995,7 +996,7 @@ function TermLine({ line, baseColor, query, showTs, tsIp, lanIp }) {
       className="term-port-link"
       onClick={openLocalhostPort}
       title={mobileIp ? `Abrir no mobile: ${mobileIp}:${localhostPort}` : `Abrir: localhost:${localhostPort}`}
-    >🌐</button>
+    ><Icon name="globe" /></button>
   ) : null
 
   if (!segs) {

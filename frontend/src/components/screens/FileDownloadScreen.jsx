@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { useApp } from '../../context/AppContext'
 import { T } from '../../api'
+import Icon from '../Icon'
 
 const canShare = !!(navigator.share)
 const HISTORY_KEY = 'dl_path_history'
@@ -97,7 +98,7 @@ export default function FileDownloadScreen({ active }) {
       if (res.ok && j.ok) {
         setDenied(false)
         setError('')
-        dispatch({ type: 'SET_FLASH', flash: { text: '✓ Pasta adicionada às permitidas', kind: 'ok' } })
+        dispatch({ type: 'SET_FLASH', flash: { text: 'Pasta adicionada às permitidas', kind: 'ok' } })
         download()
       } else {
         setError(j.error || 'Falha ao adicionar pasta')
@@ -128,7 +129,7 @@ export default function FileDownloadScreen({ active }) {
       setTimeout(() => URL.revokeObjectURL(a.href), 5000)
       saveHistory(p)
       setHistory(loadHistory())
-      dispatch({ type: 'SET_FLASH', flash: { text: `✓ ${fileName} baixado`, kind: 'ok' } })
+      dispatch({ type: 'SET_FLASH', flash: { text: `${fileName} baixado`, kind: 'ok' } })
     } catch (e) {
       setError(e.message || 'Erro ao baixar')
     } finally {
@@ -161,7 +162,7 @@ export default function FileDownloadScreen({ active }) {
         a.click()
         document.body.removeChild(a)
         setTimeout(() => URL.revokeObjectURL(a.href), 5000)
-        setTip('Arquivo baixado! Abra o app Arquivos/Downloads e compartilhe de lá para o WhatsApp 📂')
+        setTip('Arquivo baixado! Abra o app Arquivos/Downloads e compartilhe de lá para o WhatsApp')
         saveHistory(p)
         setHistory(loadHistory())
       }
@@ -215,7 +216,7 @@ export default function FileDownloadScreen({ active }) {
                 marginBottom: 12, cursor: addingRoot ? 'default' : 'pointer',
               }}
             >
-              {addingRoot ? '⏳ Adicionando…' : '➕ Permitir esta pasta e tentar de novo'}
+              {addingRoot ? <><Icon name="working" />{" Adicionando…"}</> : <><Icon name="plus" />{" Permitir esta pasta e tentar de novo"}</>}
             </button>
           )}
 
@@ -241,7 +242,7 @@ export default function FileDownloadScreen({ active }) {
                 fontSize: 15, fontWeight: 600, opacity: busy ? 0.6 : 1,
               }}
             >
-              {downloading ? (progress !== null ? `⏳ ${progress}%` : '⏳ Baixando…') : '⬇ Baixar'}
+              {downloading ? (progress !== null ? <><Icon name="working" />{" "}{progress}{"%"}</> : <><Icon name="working" />{" Baixando…"}</>) : <><Icon name="download" />{" Baixar"}</>}
             </button>
             <button
               onClick={share}
@@ -251,7 +252,7 @@ export default function FileDownloadScreen({ active }) {
                 fontSize: 15, fontWeight: 600, opacity: busy ? 0.6 : 1,
               }}
             >
-              {sharing ? (progress !== null ? `⏳ ${progress}%` : '⏳ Carregando…') : '↗ Compartilhar'}
+              {sharing ? (progress !== null ? <><Icon name="working" />{" "}{progress}{"%"}</> : <><Icon name="working" />{" Carregando…"}</>) : <><Icon name="external" />{" Compartilhar"}</>}
             </button>
           </div>
 
@@ -270,7 +271,7 @@ export default function FileDownloadScreen({ active }) {
                 onClick={() => setShowHistory(h => !h)}
                 style={{ background: 'none', border: 'none', cursor: 'pointer', fontSize: 14, fontWeight: 600, color: 'var(--fg)', padding: 0 }}
               >
-                🕒 Recentes {showHistory ? '▲' : '▼'}
+                <Icon name="clock" /> Recentes {showHistory ? <Icon name="chevron-up" /> : <Icon name="chevron-down" />}
               </button>
               {showHistory && (
                 <button
@@ -304,7 +305,7 @@ export default function FileDownloadScreen({ active }) {
         )}
 
         <div style={{ background: 'var(--card)', padding: 16, borderRadius: 12 }}>
-          <h3 style={{ margin: '0 0 8px 0', fontSize: 14 }}>💡 Como encontrar o caminho</h3>
+          <h3 style={{ margin: '0 0 8px 0', fontSize: 14 }}><Icon name="idea" /> Como encontrar o caminho</h3>
           <ul style={{ margin: 0, paddingLeft: 20, color: 'var(--muted)', fontSize: 13, lineHeight: 1.6 }}>
             <li>No Explorador de Arquivos: clique na barra de endereço</li>
             <li>No terminal: <code>cd</code> na pasta e <code>echo %cd%\arquivo</code></li>

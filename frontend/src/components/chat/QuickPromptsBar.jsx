@@ -2,6 +2,7 @@ import React, { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { api } from '../../api'
 import useIsMobile from '../../hooks/useIsMobile'
+import Icon from '../Icon'
 
 export default function QuickPromptsBar() {
   const isMobile = useIsMobile()
@@ -51,7 +52,7 @@ export default function QuickPromptsBar() {
             className="px-3 py-1.5 text-xs"
             style={{ borderBottom: '1px solid var(--z800)', color: 'var(--z500)', position: 'sticky', top: 0, background: 'var(--z900)', zIndex: 1 }}
           >
-            {projectPrompts.length > 0 ? '📌 Prompts do projeto' : 'Snippets salvos'}
+            {projectPrompts.length > 0 ? <><Icon name="pin" />{" Prompts do projeto"}</> : 'Snippets salvos'}
           </div>
           {prompts.map((p, i) => (
             <button
@@ -100,7 +101,7 @@ export default function QuickPromptsBar() {
             className="shrink-0 px-2 py-1 text-xs transition-colors hover:text-zinc-300 focus:outline-none"
             style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--z600)', whiteSpace: 'nowrap' }}
           >
-            {paletteOpen ? '✕ fechar' : `/ ver todos (${prompts.length})`}
+            {paletteOpen ? <><Icon name="x" />{" fechar"}</> : `/ ver todos (${prompts.length})`}
           </button>
         )}
       </div>

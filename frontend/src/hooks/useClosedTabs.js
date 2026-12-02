@@ -37,7 +37,7 @@ export default function useClosedTabs() {
       const d = await r.json().catch(() => ({}))
       if (!r.ok || d.error) {
         dispatch({ type: 'SET_OPENING_NEW', value: false })
-        flash(`❌ ${d.error || 'Não foi possível reabrir a aba'}`, 'err', 5000)
+        flash(`${d.error || 'Não foi possível reabrir a aba'}`, 'err', 5000)
         return { ok: false }
       }
       if (d.already_open) {
@@ -47,11 +47,11 @@ export default function useClosedTabs() {
       dispatch({ type: 'SET_SCREEN', screen: 'chat' })
       flash(d.group_fallback
         ? `Aba reaberta em "Sem grupo" (o grupo original não existe mais)`
-        : `✓ Aba reaberta${d.name ? `: ${d.name}` : ''}`, d.group_fallback ? 'info' : 'ok', d.group_fallback ? 5000 : 3000)
+        : `Aba reaberta${d.name ? `: ${d.name}` : ''}`, d.group_fallback ? 'info' : 'ok', d.group_fallback ? 5000 : 3000)
       return { ok: true, ...d }
     } catch {
       dispatch({ type: 'SET_OPENING_NEW', value: false })
-      flash('❌ Erro de conexão ao reabrir a aba', 'err', 5000)
+      flash('Erro de conexão ao reabrir a aba', 'err', 5000)
       return { ok: false }
     }
   }
@@ -63,11 +63,11 @@ export default function useClosedTabs() {
     try {
       const r = await api('/api/closed/delete', { key }, { noRetry: true })
       const d = await r.json().catch(() => ({}))
-      if (!r.ok || d.error) { flash(`❌ ${d.error || 'Não foi possível excluir'}`, 'err', 5000); return false }
+      if (!r.ok || d.error) { flash(`${d.error || 'Não foi possível excluir'}`, 'err', 5000); return false }
       flash('Aba excluída definitivamente', 'info')
       return true
     } catch {
-      flash('❌ Erro de conexão ao excluir', 'err', 5000)
+      flash('Erro de conexão ao excluir', 'err', 5000)
       return false
     }
   }

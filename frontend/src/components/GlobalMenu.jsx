@@ -8,6 +8,7 @@ import useSwipeClose from '../hooks/useSwipeClose'
 import useInstallPrompt from '../hooks/useInstallPrompt'
 import useChatActions from '../hooks/useChatActions'
 import { useMobileLinkAvailable } from './MobileLinkModal'
+import Icon from './Icon'
 
 /**
  * Menu único do app (☰) — vale para todas as telas (desktop e mobile).
@@ -110,26 +111,26 @@ export default function GlobalMenu() {
           <>
             <div className="menu-section-title">Aba</div>
             <button className={cls('terminal')} role="menuitem" onClick={() => go('terminal')}>
-              🖥 Terminal do projeto {activeTab?.termRunning ? '● ' : ''}
+              <Icon name="monitor" /> Terminal do projeto {activeTab?.termRunning ? <><Icon name="dot" />{" "}</> : ''}
             </button>
             {weburl && (
               <a className="menu-item" role="menuitem" href={weburl} target="_blank" rel="noopener noreferrer" onClick={close}>
-                🌐 Abrir front-end
+                <Icon name="globe" /> Abrir front-end
               </a>
             )}
             <button className="menu-item" role="menuitem" onClick={editFrontUrl}>
-              {weburl ? '✏️ Editar URL do front' : '📌 Definir URL do front'}
+              {weburl ? <><Icon name="edit" />{" Editar URL do front"}</> : <><Icon name="pin" />{" Definir URL do front"}</>}
             </button>
             {backend === 'antigravity' && (
               <button className="menu-item" role="menuitem" onClick={openModelPicker}>
-                ✦ Trocar modelo ({geminiModel?.replace('gemini-', 'G').replace(/-/g, ' ')})
+                <Icon name="sparkles" /> Trocar modelo ({geminiModel?.replace('gemini-', 'G').replace(/-/g, ' ')})
               </button>
             )}
             <button className="menu-item menu-item--warn" role="menuitem" onClick={() => { close(); interrupt() }}>
-              ■ Interromper Claude
+              <Icon name="stop-sq" /> Interromper Claude
             </button>
             <button className="menu-item" role="menuitem" onClick={() => { close(); clearChat() }}>
-              🧹 Limpar conversa
+              <Icon name="eraser" /> Limpar conversa
             </button>
             <a
               className="menu-item"
@@ -138,51 +139,51 @@ export default function GlobalMenu() {
               download
               onClick={close}
             >
-              📤 Exportar conversa (.md)
+              <Icon name="upload" /> Exportar conversa (.md)
             </a>
             <SessionFilesPanel inline onAction={close} />
             <button className="menu-item menu-item--danger" role="menuitem" onClick={() => { close(); closeTab() }}>
-              ✕ Fechar esta aba
+              <Icon name="x" /> Fechar esta aba
             </button>
           </>
         )}
 
         {/* ── Navegação ───────────────────────────────────────── */}
         <div className="menu-section-title">Ir para</div>
-        <button {...nav('picker')} onClick={() => go('picker')}>📂 Projetos</button>
+        <button {...nav('picker')} onClick={() => go('picker')}><Icon name="folder-open" /> Projetos</button>
         <button className="menu-item" role="menuitem" onClick={() => {
           close()
           dispatch({ type: 'SET_PIPELINE_PENDING', value: true })
           dispatch({ type: 'SET_SCREEN', screen: 'picker' })
-        }}>🏭 Linha de Produção</button>
-        <button {...nav('tab_history')} onClick={() => go('tab_history')}>🗂 Histórico de abas</button>
-        <button {...nav('session_history')} onClick={() => go('session_history')}>📚 Sessões anteriores</button>
-        <button {...nav('prompt_history')} onClick={() => go('prompt_history')}>📜 Histórico de prompts</button>
+        }}><Icon name="factory" /> Linha de Produção</button>
+        <button {...nav('tab_history')} onClick={() => go('tab_history')}><Icon name="layers" /> Histórico de abas</button>
+        <button {...nav('session_history')} onClick={() => go('session_history')}><Icon name="library" /> Sessões anteriores</button>
+        <button {...nav('prompt_history')} onClick={() => go('prompt_history')}><Icon name="scroll" /> Histórico de prompts</button>
 
         {/* ── Sistema ─────────────────────────────────────────── */}
         <div className="menu-section-title">Sistema</div>
-        <button className="menu-item" role="menuitem" onClick={openUsage}>💰 Ver uso / custo</button>
+        <button className="menu-item" role="menuitem" onClick={openUsage}><Icon name="coins" /> Ver uso / custo</button>
         {mobileLinkOk && (
-          <button className="menu-item" role="menuitem" onClick={() => { close(); invoke('openMobileLink') }}>📱 Abrir no celular</button>
+          <button className="menu-item" role="menuitem" onClick={() => { close(); invoke('openMobileLink') }}><Icon name="phone" /> Abrir no celular</button>
         )}
-        <button {...nav('ports')} onClick={() => go('ports')}>🔌 Portas do sistema</button>
-        <button {...nav('project_ports')} onClick={() => go('project_ports')}>📋 Portas dos projetos</button>
-        <button {...nav('file_download')} onClick={() => go('file_download')}>📥 Baixar arquivo do PC</button>
-        <button {...nav('image_gen')} onClick={() => go('image_gen')}>🎨 Gerar Imagem (DALL-E)</button>
-        <button {...nav('settings')} onClick={() => go('settings')}>⚙️ Configurações</button>
+        <button {...nav('ports')} onClick={() => go('ports')}><Icon name="plug" /> Portas do sistema</button>
+        <button {...nav('project_ports')} onClick={() => go('project_ports')}><Icon name="copy" /> Portas dos projetos</button>
+        <button {...nav('file_download')} onClick={() => go('file_download')}><Icon name="download" /> Baixar arquivo do PC</button>
+        <button {...nav('image_gen')} onClick={() => go('image_gen')}><Icon name="palette" /> Gerar Imagem (DALL-E)</button>
+        <button {...nav('settings')} onClick={() => go('settings')}><Icon name="settings" /> Configurações</button>
         <button className="menu-item" role="menuitem" onClick={() => dispatch({ type: 'SET_TABBAR_MODE' })}>
           {tabBarMode === 'hidden'
-            ? '🗂️ Barra de abas: oculta (tocar: só no PC)'
+            ? <><Icon name="layers" />{" Barra de abas: oculta (tocar: só no PC)"}</>
             : tabBarMode === 'mobile'
-              ? '🗂️ Barra de abas: só no PC (tocar: sempre)'
-              : '🗂️ Barra de abas: sempre (tocar: ocultar)'}
+              ? <><Icon name="layers" />{" Barra de abas: só no PC (tocar: sempre)"}</>
+              : <><Icon name="layers" />{" Barra de abas: sempre (tocar: ocultar)"}</>}
         </button>
         {/* Tema: só no mobile (no desktop já está na Sidebar). */}
         <button className="menu-item menu-item--mobile-only" role="menuitem" onClick={toggleTheme}>
-          {theme === 'light' ? '🌙 Tema escuro' : '☀️ Tema claro'}
+          {theme === 'light' ? <><Icon name="moon" />{" Tema escuro"}</> : <><Icon name="sun" />{" Tema claro"}</>}
         </button>
         {canInstall && (
-          <button className="menu-item" role="menuitem" onClick={install}>📲 Instalar app</button>
+          <button className="menu-item" role="menuitem" onClick={install}><Icon name="phone" /> Instalar app</button>
         )}
 
         {/* ── Aplicativo (ações destrutivas separadas por um divisor) ── */}
@@ -190,25 +191,25 @@ export default function GlobalMenu() {
         {/* "Criar pasta" depende do contexto da tela de Projetos. */}
         {screen === 'picker' && (
           <button className="menu-item" role="menuitem" onClick={() => { close(); invoke('createFolder') }}>
-            📁 Criar nova pasta
+            <Icon name="folder" /> Criar nova pasta
           </button>
         )}
         <button className="menu-item" role="menuitem" onClick={() => { close(); invoke('saveState') }}>
-          💾 Salvar estado agora
+          <Icon name="drive" /> Salvar estado agora
         </button>
         <div className="menu-divider" role="separator" />
         <button className="menu-item menu-item--warn" role="menuitem" onClick={() => { close(); invoke('restartApp') }}>
-          🔄 Reiniciar aplicação
+          <Icon name="refresh" /> Reiniciar aplicação
         </button>
         <button className="menu-item menu-item--danger" role="menuitem" onClick={() => { close(); invoke('shutdownApp') }}>
-          ⏻ Encerrar aplicação
+          <Icon name="power" /> Encerrar aplicação
         </button>
 
         {/* ── Administração (só admin) ────────────────────────── */}
         {dbEnabled && user?.is_admin && (
           <>
             <div className="menu-section-title">Administração</div>
-            <button {...nav('users')} data-testid="menu-admin-users" onClick={() => go('users')}>👥 Administração › Usuários</button>
+            <button {...nav('users')} data-testid="menu-admin-users" onClick={() => go('users')}><Icon name="users" /> Administração › Usuários</button>
           </>
         )}
 
@@ -217,14 +218,14 @@ export default function GlobalMenu() {
           <>
             <div className="menu-section-title">Conta</div>
             <div className="menu-item" style={{ opacity: 0.7, cursor: 'default', fontSize: '13px' }}>
-              👤 {user.name || user.email}
+              <Icon name="user" /> {user.name || user.email}
             </div>
             <button
               className="menu-item menu-item--danger"
               role="menuitem"
               onClick={() => { close(); logout() }}
             >
-              🚪 Sair
+              <Icon name="logout" /> Sair
             </button>
           </>
         )}

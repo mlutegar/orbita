@@ -4,6 +4,7 @@ import { api, apiFetch } from '../../api'
 import { BG_STATUS as STATUS, formatElapsed, shortCommand, bgCounts } from '../../utils/bgTasks'
 import { useUiActions } from '../../context/UiActionsContext'
 import useIsMobile from '../../hooks/useIsMobile'
+import Icon from '../Icon'
 
 /** Saída ao vivo de UMA tarefa: consulta o servidor a cada 1,5 s enquanto aberta e rodando. */
 function OutputPanel({ tabKey, task }) {
@@ -85,7 +86,7 @@ export default function BgTasksBar() {
       const r = await api('/api/bg_tasks/stop', { key, id: t.id }, { noRetry: true, timeout: 15000 })
       if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || 'falhou')
     } catch (e) {
-      dispatch({ type: 'SET_FLASH', flash: { text: `❌ Não foi possível parar a tarefa: ${e.message}`, kind: 'err', duration: 5000 } })
+      dispatch({ type: 'SET_FLASH', flash: { text: `Não foi possível parar a tarefa: ${e.message}`, kind: 'err', duration: 5000 } })
     }
   }
 
@@ -113,7 +114,7 @@ export default function BgTasksBar() {
       <div className="bg-bar-head">
         <button className="bg-bar-toggle" data-testid="bg-toggle" aria-expanded={!collapsed}
           onClick={() => setCollapsed(c => !c)}>
-          <span className="bg-bar-caret">{collapsed ? '▸' : '▾'}</span>
+          <span className="bg-bar-caret">{collapsed ? <Icon name="chevron-right" /> : <Icon name="chevron-down" />}</span>
           <span className="bg-bar-title">Em segundo plano</span>
           <span className="bg-bar-count" data-testid="bg-count">{bgCounts(visible)}</span>
         </button>
@@ -139,7 +140,7 @@ export default function BgTasksBar() {
               )}
               {run
                 ? <button className="bg-mini bg-stop" onClick={() => stopTask(t)}>Parar</button>
-                : <button className="bg-x" onClick={() => setHidden(h => ({ ...h, [t.id]: true }))} aria-label="Dispensar" title="Dispensar">✕</button>}
+                : <button className="bg-x" onClick={() => setHidden(h => ({ ...h, [t.id]: true }))} aria-label="Dispensar" title="Dispensar"><Icon name="x" /></button>}
             </div>
             {open[t.id] && <OutputPanel tabKey={key} task={t} />}
           </div>

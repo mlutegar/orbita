@@ -1,6 +1,7 @@
 import React from 'react'
 import useNav from '../../hooks/useNav'
 import { useApp } from '../../context/AppContext'
+import Icon from '../Icon'
 
 /**
  * Barra de navegação inferior GLOBAL — visível no mobile (escondida no desktop
@@ -20,7 +21,7 @@ export default function BottomNav() {
         disabled={!activeKey}
         title="Conversa ativa"
       >
-        <span className="bn-icon">💬</span>
+        <span className="bn-icon"><Icon name="chat" /></span>
         <span className="bn-label">Chat</span>
       </button>
 
@@ -45,7 +46,7 @@ export default function BottomNav() {
             {activePipelineCount}
           </span>
         )}
-        <span className="bn-icon">🏭</span>
+        <span className="bn-icon"><Icon name="factory" /></span>
         <span className="bn-label">Produção</span>
       </button>
 
@@ -55,7 +56,7 @@ export default function BottomNav() {
       </button>
 
       <button className="bn-btn" onClick={openMenu} title="Menu">
-        <span className="bn-icon">☰</span>
+        <span className="bn-icon"><Icon name="menu" /></span>
         <span className="bn-label">Menu</span>
       </button>
     </nav>

@@ -20,13 +20,13 @@ export default function PermissionPanel() {
     if (!activeTab?.permId || loading) return
     try {
       await runPermission({ id: activeTab.permId, allow: ok })
-      const it = { type: 'sys', text: ok ? '✓ Aprovado' : '✗ Negado' }
+      const it = { type: 'sys', text: ok ? 'Aprovado' : 'Negado' }
       const updated = { ...activeTab, permId: null, items: [...(activeTab.items || []), it] }
       dispatch({ type: 'UPSERT_TAB', tab: updated })
     } catch {
       dispatch({
         type: 'SET_FLASH',
-        flash: { text: '⚠ Falha ao responder permissão — tente de novo', kind: 'err', duration: 3000 },
+        flash: { text: 'Falha ao responder permissão — tente de novo', kind: 'err', duration: 3000 },
       })
     }
   }

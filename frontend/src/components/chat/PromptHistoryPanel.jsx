@@ -1,5 +1,6 @@
 import React, { useState, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
+import Icon from '../Icon'
 
 export default function PromptHistoryPanel() {
   const { state, dispatch } = useApp()
@@ -32,7 +33,7 @@ export default function PromptHistoryPanel() {
 
   function copy(text) {
     navigator.clipboard?.writeText(text).catch(() => {})
-    dispatch({ type: 'SET_FLASH', flash: { text: 'Copiado ✓', kind: 'ok' } })
+    dispatch({ type: 'SET_FLASH', flash: { text: 'Copiado', kind: 'ok' } })
   }
 
   return (
@@ -49,7 +50,7 @@ export default function PromptHistoryPanel() {
             onClick={close}
             style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--z500)', fontSize: 18, lineHeight: 1, padding: '2px 4px' }}
           >
-            ✕
+            <Icon name="x" />
           </button>
         </div>
 
@@ -103,7 +104,7 @@ export default function PromptHistoryPanel() {
                   style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--z600)', fontSize: 14, padding: '2px 4px' }}
                   className="opacity-0 group-hover:opacity-100 transition-opacity hover:text-zinc-300"
                 >
-                  📋
+                  <Icon name="copy" />
                 </button>
                 <button
                   onClick={() => resend(p.text)}
@@ -111,7 +112,7 @@ export default function PromptHistoryPanel() {
                   style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--z600)', fontSize: 14, padding: '2px 4px' }}
                   className="opacity-0 group-hover:opacity-100 transition-opacity hover:text-zinc-300"
                 >
-                  ↩
+                  <Icon name="undo" />
                 </button>
               </div>
             </div>

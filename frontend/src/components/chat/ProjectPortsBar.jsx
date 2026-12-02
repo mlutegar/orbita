@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect } from 'react'
 import { useApp } from '../../context/AppContext'
 import { api, apiFetch } from '../../api'
 import { copyToClipboard } from '../../utils/clipboard'
+import Icon from '../Icon'
 
 /**
  * Exibe as portas detectadas do projeto ativo como chips clicáveis.
@@ -101,11 +102,11 @@ export function PortOpenModal({ port, tsIp, lanIp, label, onClose }) {
     <div className="port-modal-overlay">
       <div className="port-modal" ref={ref}>
         <div className="port-modal-title">
-          🔌 {label ? `${label} (:${port})` : `:${port}`}
+          <Icon name="plug" /> {label ? `${label} (:${port})` : `:${port}`}
           {serviceName && <span style={{ fontSize: 11, color: 'var(--muted)', marginLeft: 6 }}>{serviceName}</span>}
         </div>
         <button className="port-modal-btn" onClick={() => open(localUrl)}>
-          <span className="port-modal-icon">💻</span>
+          <span className="port-modal-icon"><Icon name="laptop" /></span>
           <span>
             <div className="port-modal-label">Computador</div>
             <div className="port-modal-sub">{localUrl}</div>
@@ -117,7 +118,7 @@ export function PortOpenModal({ port, tsIp, lanIp, label, onClose }) {
           title={!mobileIp ? 'Tailscale / LAN não detectado' : ''}
           onClick={() => mobileUrl && open(mobileUrl)}
         >
-          <span className="port-modal-icon">📱</span>
+          <span className="port-modal-icon"><Icon name="phone" /></span>
           <span>
             <div className="port-modal-label">
               Mobile {tsIp ? '(Tailscale)' : lanIp ? '(LAN)' : ''}
@@ -135,7 +136,7 @@ export function PortOpenModal({ port, tsIp, lanIp, label, onClose }) {
             onClick={() => handleCopy(localUrl)}
             style={{ flex: 1 }}
           >
-            {copied === 'local' ? '✓ Copiado' : '📋 Copiar local'}
+            {copied === 'local' ? <><Icon name="check" />{" Copiado"}</> : <><Icon name="copy" />{" Copiar local"}</>}
           </button>
           {mobileUrl && (
             <button
@@ -143,11 +144,11 @@ export function PortOpenModal({ port, tsIp, lanIp, label, onClose }) {
               onClick={() => handleCopy(mobileUrl)}
               style={{ flex: 1 }}
             >
-              {copied === 'mobile' ? '✓ Copiado' : '📋 Copiar mobile'}
+              {copied === 'mobile' ? <><Icon name="check" />{" Copiado"}</> : <><Icon name="copy" />{" Copiar mobile"}</>}
             </button>
           )}
         </div>
-        <button className="port-modal-close" onClick={onClose}>✕ Fechar</button>
+        <button className="port-modal-close" onClick={onClose}><Icon name="x" /> Fechar</button>
       </div>
     </div>
   )
@@ -265,7 +266,7 @@ export default function ProjectPortsBar() {
   function notifyPortsOnline(ps) {
     if (navigator.vibrate) navigator.vibrate([100, 50, 100])
     if (Notification.permission === 'granted') {
-      new Notification('Porta online! 🟢', {
+      new Notification('Porta online!', {
         body: `${ps.map(p => ':' + p).join(', ')} voltou a responder`,
         icon: '/favicon.ico'
       })
@@ -474,10 +475,10 @@ export default function ProjectPortsBar() {
           disabled={saving}
         />
         <button className="project-ports-save-btn" onClick={handleSave} disabled={saving}>
-          {saving ? '…' : '✓'}
+          {saving ? '…' : <Icon name="check" />}
         </button>
         <button className="project-ports-cancel-btn" onClick={() => { setAdding(false); setInputVal('') }} disabled={saving}>
-          ✕
+          <Icon name="x" />
         </button>
         {portHistory.length > 0 && (
           <div className="port-history-chips">
@@ -503,37 +504,37 @@ export default function ProjectPortsBar() {
       <div className="project-ports-bar" style={{ flexDirection: 'column', alignItems: 'flex-start', gap: 6 }}>
         {suggestedPorts?.length > 0 && (
           <div className="port-suggestion-banner">
-            <span>🔍 Porta {suggestedPorts.map(p => `:${p}`).join(', ')} detectada na conversa</span>
+            <span><Icon name="search" /> Porta {suggestedPorts.map(p => `:${p}`).join(', ')} detectada na conversa</span>
             <button style={{ background: 'var(--blue)', color: '#fff', border: 'none', borderRadius: 8, padding: '3px 10px', cursor: 'pointer', fontSize: 12 }} onClick={saveSuggested}>Salvar</button>
-            <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', fontSize: 13 }} onClick={() => dispatch({ type: 'DISMISS_PORT_SUGGESTION', key: activeKey })}>✕</button>
+            <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', fontSize: 13 }} onClick={() => dispatch({ type: 'DISMISS_PORT_SUGGESTION', key: activeKey })}><Icon name="x" /></button>
           </div>
         )}
         {detected?.length > 0 && (
           <div className="port-suggestion-banner">
-            <span>🔍 Porta(s) em execução: {detected.map(p => `:${p}`).join(', ')}</span>
+            <span><Icon name="search" /> Porta(s) em execução: {detected.map(p => `:${p}`).join(', ')}</span>
             <button style={{ background: 'var(--blue)', color: '#fff', border: 'none', borderRadius: 8, padding: '3px 10px', cursor: 'pointer', fontSize: 12 }} onClick={saveDetected} disabled={saving}>Salvar</button>
-            <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', fontSize: 13 }} onClick={() => setDetected(null)}>✕</button>
+            <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', fontSize: 13 }} onClick={() => setDetected(null)}><Icon name="x" /></button>
           </div>
         )}
         {detected !== null && detected.length === 0 && (
           <div className="port-suggestion-banner">
             <span style={{ color: 'var(--muted)' }}>Nenhuma porta em execução detectada.</span>
-            <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', fontSize: 13 }} onClick={() => setDetected(null)}>✕</button>
+            <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', fontSize: 13 }} onClick={() => setDetected(null)}><Icon name="x" /></button>
           </div>
         )}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
           {adding ? (
             <>
-              <span className="project-ports-label">🔌</span>
+              <span className="project-ports-label"><Icon name="plug" /></span>
               {renderAddInput()}
             </>
           ) : (
             <>
               <button className="project-ports-add-btn" onClick={() => setAdding(true)} title="Definir porta manualmente">
-                🔌 + porta
+                <Icon name="plug" /> + porta
               </button>
               <button className="port-detect-btn" onClick={handleDetect} disabled={detecting} title="Detectar portas em execução">
-                {detecting ? '⏳' : '🔍 Detectar'}
+                {detecting ? <Icon name="working" /> : <><Icon name="search" />{" Detectar"}</>}
               </button>
             </>
           )}
@@ -549,8 +550,8 @@ export default function ProjectPortsBar() {
       {/* Toast: porta voltou online */}
       {onlineToast && (
         <div className="port-online-toast">
-          🟢 {onlineToast.map(p => `:${p}`).join(', ')} online!
-          <button onClick={() => setOnlineToast(null)}>✕</button>
+          <Icon name="dot-ok" /> {onlineToast.map(p => `:${p}`).join(', ')} online!
+          <button onClick={() => setOnlineToast(null)}><Icon name="x" /></button>
         </div>
       )}
 
@@ -558,23 +559,23 @@ export default function ProjectPortsBar() {
       {undoState && (
         <div className="port-undo-toast">
           <span>:{undoState.port} removida</span>
-          <button className="port-undo-btn" onClick={undoRemove}>↩ Desfazer</button>
-          <button onClick={() => { clearTimeout(undoState.timer); removePortMeta(activeKey, undoState.port); setUndoState(null) }}>✕</button>
+          <button className="port-undo-btn" onClick={undoRemove}><Icon name="undo" /> Desfazer</button>
+          <button onClick={() => { clearTimeout(undoState.timer); removePortMeta(activeKey, undoState.port); setUndoState(null) }}><Icon name="x" /></button>
         </div>
       )}
 
       {/* Sugestão da conversa */}
       {suggestedPorts?.length > 0 && (
         <div className="port-suggestion-banner">
-          <span>🔍 Porta {suggestedPorts.map(p => `:${p}`).join(', ')} detectada na conversa</span>
+          <span><Icon name="search" /> Porta {suggestedPorts.map(p => `:${p}`).join(', ')} detectada na conversa</span>
           <button style={{ background: 'var(--blue)', color: '#fff', border: 'none', borderRadius: 8, padding: '3px 10px', cursor: 'pointer', fontSize: 12 }} onClick={saveSuggested}>Salvar</button>
-          <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', fontSize: 13 }} onClick={() => dispatch({ type: 'DISMISS_PORT_SUGGESTION', key: activeKey })}>✕</button>
+          <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', fontSize: 13 }} onClick={() => dispatch({ type: 'DISMISS_PORT_SUGGESTION', key: activeKey })}><Icon name="x" /></button>
         </div>
       )}
 
       {/* Lista de chips */}
       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-        <span className="project-ports-label">🔌</span>
+        <span className="project-ports-label"><Icon name="plug" /></span>
 
         {ports.map((port, idx) => {
           const meta = portMeta[port] || {}
@@ -607,14 +608,14 @@ export default function ProjectPortsBar() {
                     onClick={() => editing ? startEditPort(port) : setOpenModal(port)}
                     title={editing ? `Clique para editar número` : `Abrir :${port}`}
                   >
-                    {isFav && <span style={{ fontSize: 9, marginRight: 2 }}>⭐</span>}
+                    {isFav && <span style={{ fontSize: 9, marginRight: 2 }}><Icon name="star-fill" /></span>}
                     :{port}
                     <button
                       className="port-chip-remove"
                       onClick={e => { e.stopPropagation(); removePort(port) }}
                       title={`Remover porta ${port}`}
                       style={editing ? { opacity: 1 } : undefined}
-                    >✕</button>
+                    ><Icon name="x" /></button>
                   </button>
                 )}
               </span>
@@ -657,13 +658,13 @@ export default function ProjectPortsBar() {
                     className="port-ctrl-btn"
                     onClick={() => toggleFavorite(port)}
                     title={isFav ? 'Remover favorito' : 'Marcar como favorito'}
-                  >{isFav ? '⭐' : '☆'}</button>
+                  >{isFav ? <Icon name="star-fill" /> : <Icon name="star" />}</button>
                   <button
                     className="port-ctrl-btn"
                     onClick={() => movePort(port, -1)}
                     disabled={idx === 0}
                     title="Mover para esquerda"
-                  >←</button>
+                  ><Icon name="arrow-left" /></button>
                   <button
                     className="port-ctrl-btn"
                     onClick={() => movePort(port, 1)}
@@ -690,18 +691,18 @@ export default function ProjectPortsBar() {
             className="port-edit-done-btn"
             onClick={() => { setEditing(false); setEditingPort(null); setEditVal(''); setEditingLabel(null) }}
             title="Concluir edição"
-          >✓ Concluir</button>
+          ><Icon name="check" /> Concluir</button>
         ) : (
           <button
             className="port-edit-toggle-btn"
             onClick={enterEditing}
             title="Editar / remover portas"
-          >✏️</button>
+          ><Icon name="edit" /></button>
         )}
 
         {!editing && (
           <button className="port-detect-btn" onClick={handleDetect} disabled={detecting} title="Detectar portas em execução">
-            {detecting ? '⏳' : '🔍'}
+            {detecting ? <Icon name="working" /> : <Icon name="search" />}
           </button>
         )}
       </div>
@@ -711,13 +712,13 @@ export default function ProjectPortsBar() {
         <div className="port-suggestion-banner">
           {detected.length > 0 ? (
             <>
-              <span>🔍 Detectadas: {detected.map(p => `:${p}`).join(', ')}</span>
+              <span><Icon name="search" /> Detectadas: {detected.map(p => `:${p}`).join(', ')}</span>
               <button style={{ background: 'var(--blue)', color: '#fff', border: 'none', borderRadius: 8, padding: '3px 10px', cursor: 'pointer', fontSize: 12 }} onClick={saveDetected} disabled={saving}>Salvar</button>
             </>
           ) : (
             <span style={{ color: 'var(--muted)' }}>Nenhuma nova porta detectada.</span>
           )}
-          <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', fontSize: 13 }} onClick={() => setDetected(null)}>✕</button>
+          <button style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'var(--muted)', fontSize: 13 }} onClick={() => setDetected(null)}><Icon name="x" /></button>
         </div>
       )}
 

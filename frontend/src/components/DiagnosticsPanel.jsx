@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { api, apiFetch } from '../api'
 import { copyToClipboard } from '../utils/clipboard'
+import Icon from './Icon'
 
 /** Settings → "Diagnóstico": Claude Code (caminho, versão, login), pastas, porta, Tailscale. */
 export default function DiagnosticsPanel() {
@@ -87,7 +88,7 @@ export default function DiagnosticsPanel() {
             <div style={row}>Órbita <b>{diag.app_version}</b> · porta {diag.port} · {diag.frozen ? 'instalado' : 'modo código'}</div>
             <div style={row}>Claude Code: <b>{c.path || 'NÃO ENCONTRADO'}</b>{c.source ? ` (${c.source})` : ''}</div>
             <div style={row}>Versão: {c.version || '—'}{c.version_error ? ` · ${c.version_error}` : ''}</div>
-            <div style={row}>Login: {c.logged_in === true ? '✅ ok' : c.logged_in === false ? '❌ NÃO logado' : 'não verificado'}{c.auth_method ? ` (${c.auth_method})` : ''}</div>
+            <div style={row}>Login: {c.logged_in === true ? <><Icon name="done" />{" ok"}</> : c.logged_in === false ? <><Icon name="error" />{" NÃO logado"}</> : 'não verificado'}{c.auth_method ? ` (${c.auth_method})` : ''}</div>
             <div style={row}>Tailscale: {diag.tailscale_ip || 'não detectado'}</div>
             <div style={{ ...row, marginTop: 6 }}>Pastas permitidas:</div>
             {diag.allowed_roots.map(r => <div key={r} style={{ ...row, fontFamily: 'monospace', fontSize: 12, wordBreak: 'break-all' }}>• {r}</div>)}
@@ -95,8 +96,8 @@ export default function DiagnosticsPanel() {
         )}
       </div>
       <div style={{ marginTop: 12, display: 'flex', gap: 8 }}>
-        <button className="confirm-btn" disabled={!diag} onClick={copy}>{copied ? 'Copiado ✓' : 'Copiar diagnóstico'}</button>
-        <button className="confirm-btn" disabled={busy === 'diag'} onClick={loadDiag}>{busy === 'diag' ? 'Atualizando…' : '↻ Atualizar'}</button>
+        <button className="confirm-btn" disabled={!diag} onClick={copy}>{copied ? <>{"Copiado "}<Icon name="check" /></> : 'Copiar diagnóstico'}</button>
+        <button className="confirm-btn" disabled={busy === 'diag'} onClick={loadDiag}>{busy === 'diag' ? 'Atualizando…' : <><Icon name="refresh" />{" Atualizar"}</>}</button>
       </div>
     </div>
   )

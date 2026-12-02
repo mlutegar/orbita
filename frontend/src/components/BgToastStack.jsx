@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
+import Icon from './Icon'
 import { bgToasts } from '../utils/bgToastStore'
 import { splitToasts } from '../utils/bgTasks'
 
@@ -51,7 +52,7 @@ function ToastItem({ toast, onOpen }) {
       onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
       onClick={click}
     >
-      <span className="bg-toast-text">{toast.text}</span>
+      <Icon name={toast.ok ? 'done' : 'error'} /><span className="bg-toast-text">{toast.text}</span>
     </div>
   )
 }

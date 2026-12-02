@@ -1,5 +1,6 @@
 import React from 'react'
 import { useApp } from '../context/AppContext'
+import Icon from './Icon'
 
 export default function Toast() {
   const { state, dispatch } = useApp()
@@ -18,7 +19,7 @@ export default function Toast() {
 
   return (
     <div className="toast on" onClick={toastGo}>
-      <div className="tmsg">{'⚠ ' + tb.name + ' precisa da sua permissão'}</div>
+      <div className="tmsg"><Icon name="warn" /> {tb.name + ' precisa da sua permissão'}</div>
       <div className="tgo">Abrir ›</div>
     </div>
   )

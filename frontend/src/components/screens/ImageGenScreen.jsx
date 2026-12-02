@@ -1,6 +1,7 @@
 import React, { useState, useRef } from 'react'
 import { useApp } from '../../context/AppContext'
 import { apiFetch } from '../../api'
+import Icon from '../Icon'
 
 const SIZES = [
   { value: '1024x1024', label: '1:1 — Quadrado' },
@@ -71,7 +72,7 @@ export default function ImageGenScreen({ active }) {
       {/* header */}
       <div className="top">
         <button onClick={goBack}>‹ Voltar</button>
-        <div className="title">🎨 Gerar Imagem</div>
+        <div className="title"><Icon name="palette" /> Gerar Imagem</div>
       </div>
 
       <div className="pad" style={{ flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -130,7 +131,7 @@ export default function ImageGenScreen({ active }) {
             opacity: loading || !prompt.trim() ? 0.6 : 1,
           }}
         >
-          {loading ? '⏳ Gerando…' : '🎨 Gerar Imagem'}
+          {loading ? <><Icon name="working" />{" Gerando…"}</> : <><Icon name="palette" />{" Gerar Imagem"}</>}
         </button>
 
         <div style={{ fontSize: 11, color: 'var(--muted)', textAlign: 'center', marginTop: -8 }}>
@@ -141,7 +142,7 @@ export default function ImageGenScreen({ active }) {
         {error && (
           <div style={{ background: 'var(--red-dim)', border: '1px solid #991b1b', borderRadius: 10,
             padding: 14, color: 'var(--t-red2)', fontSize: 13 }}>
-            ❌ {error}
+            <Icon name="error" /> {error}
           </div>
         )}
 
@@ -165,14 +166,14 @@ export default function ImageGenScreen({ active }) {
                 style={{ flex: 1, background: '#166534', color: '#fff', border: 'none',
                   borderRadius: 8, padding: '12px 0', fontSize: 14, fontWeight: 700, cursor: 'pointer' }}
               >
-                📥 Baixar
+                <Icon name="download" /> Baixar
               </button>
               <button
                 onClick={() => window.open(result.url, '_blank')}
                 style={{ flex: 1, background: '#1d4ed8', color: '#fff', border: 'none',
                   borderRadius: 8, padding: '12px 0', fontSize: 14, fontWeight: 700, cursor: 'pointer' }}
               >
-                🔗 Abrir
+                <Icon name="link" /> Abrir
               </button>
             </div>
           </div>

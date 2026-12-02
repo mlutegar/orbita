@@ -30,6 +30,7 @@ import useAppLifecycle from './hooks/useAppLifecycle'
 import useTabBarHidden from './hooks/useTabBarHidden'
 import useBrowserBack from './hooks/useBrowserBack'
 import { useUiActions } from './context/UiActionsContext'
+import Icon from './components/Icon'
 
 // Telas menos usadas carregadas sob demanda (reduz bundle inicial)
 const PortsScreen            = lazy(() => import('./components/screens/PortsScreen'))
@@ -72,7 +73,7 @@ function AppInner() {
         if (rep && (rep.tabs || rep.items)) {
           const failed = (rep.failed || []).length
           dispatch({ type: 'SET_FLASH', flash: {
-            text: `🗄️ Histórico migrado: ${rep.tabs} aba(s), ${rep.items} mensagem(ns)`
+            text: `Histórico migrado: ${rep.tabs} aba(s), ${rep.items} mensagem(ns)`
               + (failed ? ` · ${failed} não recuperável(is)` : ''),
             kind: 'ok', duration: 6000,
           } })
@@ -85,7 +86,7 @@ function AppInner() {
   // Dica única: quando a barra de abas está oculta, avisa onde as abas foram parar.
   useEffect(() => {
     if (tabBarHidden && !state.tabBarHintSeen) {
-      dispatch({ type: 'SET_FLASH', flash: { text: '💡 As abas agora ficam na barra lateral (toque em ☰)', kind: 'ok' } })
+      dispatch({ type: 'SET_FLASH', flash: { text: 'As abas agora ficam na barra lateral (toque no menu)', kind: 'ok' } })
       dispatch({ type: 'TABBAR_HINT_SEEN' })
     }
   }, [tabBarHidden, state.tabBarHintSeen])
@@ -156,7 +157,7 @@ function AppInner() {
     const sessionUsd = usageData?.session_usd || 0
     const costStr = sessionUsd > 0 ? ` · $${sessionUsd.toFixed(3)}` : ''
     if (tab?.name) {
-      const prefix = tab.busy ? '⏳ ' : tab.permId ? '⚠️ ' : ''
+      const prefix = tab.busy ? '… ' : tab.permId ? '(!) ' : ''
       document.title = prefix + tab.name + costStr + ' — Órbita'
     } else {
       document.title = 'Órbita' + costStr
@@ -180,7 +181,7 @@ function AppInner() {
           fontSize: '13px', fontWeight: 600,
           animation: 'pulse 1.5s ease-in-out infinite',
         }}>
-          <span style={{ flex: 1 }}>⚠️ Desconectado do servidor — reconectando…</span>
+          <span style={{ flex: 1 }}><Icon name="warn" /> Desconectado do servidor — reconectando…</span>
           <button
             onClick={() => location.reload()}
             style={{
@@ -188,7 +189,7 @@ function AppInner() {
               background: '#991b1b', border: '1px solid #ef4444',
               color: 'var(--t-red2)', cursor: 'pointer', fontWeight: 700,
             }}
-          >↺ Recarregar</button>
+          ><Icon name="refresh" /> Recarregar</button>
         </div>
       )}
       <div id="screens" style={state.sseDisconnected ? { paddingTop: '37px' } : {}}>

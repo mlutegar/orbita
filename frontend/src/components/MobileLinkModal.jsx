@@ -4,6 +4,7 @@ import { apiFetch } from '../api'
 import { copyToClipboard } from '../utils/clipboard'
 import { qrPath } from '../utils/qr'
 import PairQr from './PairQr'
+import Icon from './Icon'
 
 /** Consulta /api/mobile-link. `available:false` = instância de servidor sem PUBLIC_URL. */
 export async function fetchMobileLinks() {
@@ -54,7 +55,7 @@ function CopyBtn({ text, label = 'Copiar', small }) {
         setDone(true)
         setTimeout(() => setDone(false), 1500)
       }}
-    >{done ? 'Copiado ✓' : label}</button>
+    >{done ? <>{"Copiado "}<Icon name="check" /></> : label}</button>
   )
 }
 
@@ -109,7 +110,7 @@ export default function MobileLinkModal() {
         style={{ maxWidth: 420, maxHeight: '90vh', overflowY: 'auto' }}
         onClick={e => e.stopPropagation()}
       >
-        <div className="confirm-title">📱 Abrir no celular</div>
+        <div className="confirm-title"><Icon name="phone" /> Abrir no celular</div>
 
         {err && <div className="confirm-msg" style={{ color: 'var(--red, #f87171)' }}>{err}</div>}
         {!data && !err && <div className="confirm-msg">Detectando…</div>}
@@ -152,7 +153,7 @@ export default function MobileLinkModal() {
 
         <div className="confirm-actions" style={{ marginTop: 16 }}>
           <button className="confirm-btn" onClick={load} disabled={loading}>
-            {loading ? 'Atualizando…' : '↻ Atualizar'}
+            {loading ? 'Atualizando…' : <><Icon name="refresh" />{" Atualizar"}</>}
           </button>
           <button className="confirm-btn confirm-btn--primary" onClick={() => setOpen(false)}>Fechar</button>
         </div>

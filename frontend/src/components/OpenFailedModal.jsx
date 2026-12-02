@@ -1,5 +1,6 @@
 import React from 'react'
 import { useApp } from '../context/AppContext'
+import Icon from './Icon'
 
 /**
  * Aviso global quando uma aba NÃO pôde abrir (Claude Code não encontrado, sem login,
@@ -17,7 +18,7 @@ export default function OpenFailedModal() {
     <div className="modal-overlay confirm-overlay" onClick={close}>
       <div className="confirm-box" role="alertdialog" aria-modal="true" aria-label={f.title}
            style={{ maxWidth: 420 }} onClick={e => e.stopPropagation()}>
-        <div className="confirm-title">⚠️ {f.title || 'Não foi possível abrir a aba'}</div>
+        <div className="confirm-title"><Icon name="warn" /> {f.title || 'Não foi possível abrir a aba'}</div>
         <div className="confirm-msg" style={{ whiteSpace: 'pre-wrap' }}>
           {f.message}
           {f.path ? `\n\nPasta: ${f.path}` : ''}

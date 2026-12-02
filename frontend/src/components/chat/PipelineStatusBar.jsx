@@ -1,14 +1,15 @@
 import React, { useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { api } from '../../api'
+import Icon from '../Icon'
 
 const STAGES = [
-  { key: 'criando_plano', label: 'Criar Plano',          icon: '📋', bg: 'var(--blue-dim)', color: 'var(--t-blue2)', border: '#3b82f6' },
-  { key: 'implementando', label: 'Implementar',           icon: '⚙️', bg: 'var(--amber-dim)', color: 'var(--t-orange)', border: '#ea580c' },
-  { key: 'testando',      label: 'Testar',                icon: '🧪', bg: 'var(--card2)', color: 'var(--t-purple)', border: '#7c3aed' },
-  { key: 'sugerindo',     label: 'Sugerir Melhorias',     icon: '💡', bg: 'var(--amber-dim)', color: 'var(--t-amber2)', border: '#d97706' },
-  { key: 'melhorias',     label: 'Impl. Melhorias',       icon: '✅', bg: 'var(--purple-dim)', color: 'var(--t-purple2)', border: '#7c3aed' },
-  { key: 'finalizado',    label: 'Finalizar',             icon: '🎉', bg: 'var(--green-dim)', color: 'var(--t-green2)', border: '#16a34a' },
+  { key: 'criando_plano', label: 'Criar Plano',          icon: <Icon name="copy" />, bg: 'var(--blue-dim)', color: 'var(--t-blue2)', border: '#3b82f6' },
+  { key: 'implementando', label: 'Implementar',           icon: <Icon name="settings" />, bg: 'var(--amber-dim)', color: 'var(--t-orange)', border: '#ea580c' },
+  { key: 'testando',      label: 'Testar',                icon: <Icon name="flask" />, bg: 'var(--card2)', color: 'var(--t-purple)', border: '#7c3aed' },
+  { key: 'sugerindo',     label: 'Sugerir Melhorias',     icon: <Icon name="idea" />, bg: 'var(--amber-dim)', color: 'var(--t-amber2)', border: '#d97706' },
+  { key: 'melhorias',     label: 'Impl. Melhorias',       icon: <Icon name="done" />, bg: 'var(--purple-dim)', color: 'var(--t-purple2)', border: '#7c3aed' },
+  { key: 'finalizado',    label: 'Finalizar',             icon: <Icon name="party" />, bg: 'var(--green-dim)', color: 'var(--t-green2)', border: '#16a34a' },
 ]
 
 export default function PipelineStatusBar({ onAdvance, onAdvanceRequest, onExit }) {
@@ -23,7 +24,7 @@ export default function PipelineStatusBar({ onAdvance, onAdvanceRequest, onExit 
 
   // ── Ativo ───────────────────────────────────────────────────────────────────
   const currentIdx = STAGES.findIndex(s => s.key === pipeline.stage)
-  const current = STAGES[currentIdx] || { label: pipeline.stage, icon: '▶', bg: 'var(--z900)', color: '#fff', border: '#444' }
+  const current = STAGES[currentIdx] || { label: pipeline.stage, icon: <Icon name="play" />, bg: 'var(--z900)', color: '#fff', border: '#444' }
 
   function overrideStage(newStage) {
     if (!activeKey) return
@@ -44,7 +45,7 @@ export default function PipelineStatusBar({ onAdvance, onAdvanceRequest, onExit 
       <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
         {/* Título */}
         <div style={{ flex: 1, display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <span style={{ fontSize: '13px', opacity: 0.6 }}>🏭</span>
+          <span style={{ fontSize: '13px', opacity: 0.6 }}><Icon name="factory" /></span>
           <span style={{ fontSize: '12px', fontWeight: 700, color: 'var(--fg)', letterSpacing: '-0.01em' }}>
             Linha de Produção
           </span>
@@ -61,7 +62,7 @@ export default function PipelineStatusBar({ onAdvance, onAdvanceRequest, onExit 
               padding: '0 2px', lineHeight: 1,
               transition: 'opacity 0.15s',
             }}
-          >✏️</button>
+          ><Icon name="edit" /></button>
         </div>
 
         {/* Botão "Implementar →" — só em criando_plano aguardando */}
@@ -93,7 +94,7 @@ export default function PipelineStatusBar({ onAdvance, onAdvanceRequest, onExit 
             fontWeight: 600,
             whiteSpace: 'nowrap',
           }}
-        >✕</button>
+        ><Icon name="x" /></button>
       </div>
 
       {/* ── Stepper horizontal (estilo border-top) ── */}
@@ -145,7 +146,7 @@ export default function PipelineStatusBar({ onAdvance, onAdvanceRequest, onExit 
                   transition: 'all 0.12s',
                 }}
               >
-                {s.icon} {s.label}{isCurrent ? ' ✓' : ''}
+                {s.icon} {s.label}{isCurrent ? <>{" "}<Icon name="check" /></> : ''}
               </button>
             )
           })}
@@ -156,7 +157,7 @@ export default function PipelineStatusBar({ onAdvance, onAdvanceRequest, onExit 
               background: 'none', color: 'rgba(var(--ov), 0.3)',
               border: '1px solid rgba(var(--ov), 0.08)', cursor: 'pointer',
             }}
-          >✕</button>
+          ><Icon name="x" /></button>
         </div>
       )}
     </div>

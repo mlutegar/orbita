@@ -4,6 +4,7 @@ import { api, apiFetch } from '../../api'
 import { useAuthContext } from '../../context/AuthContext'
 import { useUiActions } from '../../context/UiActionsContext'
 import { Card, Toggle, Field, Message } from '../settings/ui'
+import Icon from '../Icon'
 
 const fmtDate = s => {
   if (!s) return '—'
@@ -114,7 +115,7 @@ export default function UsersScreen({ active }) {
             <Toggle checked={admin} onChange={setAdmin} label="Administrador" desc="Pode criar e remover usuários." />
             <div className="st-actions">
               <button className="st-btn st-btn--primary" type="submit" disabled={busy || !email || !pass}>
-                {busy ? 'Criando…' : '➕ Criar usuário'}
+                {busy ? 'Criando…' : <><Icon name="plus" />{" Criar usuário"}</>}
               </button>
             </div>
             <Message msg={msg} />

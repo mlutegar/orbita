@@ -15,6 +15,8 @@ import { useUiActions } from '../context/UiActionsContext'
 import useUpdate from '../hooks/useUpdate'
 import OrbitaIcon from './OrbitaIcon'
 import MiddleEllipsis from './MiddleEllipsis'
+import Icon from './Icon'
+import TabTag, { tagRest } from './TabTag'
 
 /**
  * Sidebar vertical — desktop (≥900px) sempre visível (colapsável),
@@ -660,8 +662,8 @@ export default function Sidebar() {
               onDoubleClick={e => { e.stopPropagation(); startTabRename(key, e) }}
               style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', cursor: 'text' }}
             >
-              {tb.busy ? '⏳ ' : tb.unread && !isActive ? '🟢 ' : tb.permId && !isActive ? '⚠ ' : ''}
-              <MiddleEllipsis text={tb.name} />
+              {tb.busy ? <><Icon name="working" />{" "}</> : tb.unread && !isActive ? <><Icon name="dot-ok" />{" "}</> : tb.permId && !isActive ? <><Icon name="warn" />{" "}</> : ''}
+              <TabTag name={tb.name} /><MiddleEllipsis text={tagRest(tb.name)} />
               {(() => {
                 const runningAgents = Object.values(tb.agents || {}).filter(a => a.status === 'running').length
                 return runningAgents > 0 ? <span style={{ marginLeft: 4, fontSize: 10, color: 'rgb(99 102 241)', fontWeight: 600 }}>⟳{runningAgents}</span> : null
@@ -801,7 +803,7 @@ export default function Sidebar() {
               <button key={gid} role="menuitem" onClick={() => actAssignGroup(gid, isCurrent)} style={menuBtnStyle(isCurrent ? 'var(--z200)' : 'var(--z400)')} className="hover:bg-zinc-800">
                 <span style={{ width: 8, height: 8, borderRadius: '50%', background: g.color, flexShrink: 0 }} />
                 <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{g.name}</span>
-                {isCurrent && <span style={{ fontSize: 10, color: 'var(--z600)' }}>✓ atual</span>}
+                {isCurrent && <span style={{ fontSize: 10, color: 'var(--z600)' }}><Icon name="check" /> atual</span>}
               </button>
             )
           })}
@@ -911,7 +913,7 @@ export default function Sidebar() {
             >
               <span style={{ width: 12, height: 12, borderRadius: '50%', background: g.color, flexShrink: 0 }} />
               <span style={{ flex: 1, wordBreak: 'break-word' }}>{g.name}</span>
-              {isCurrent && <span style={{ fontSize: 12, color: 'var(--z600)' }}>✓ atual</span>}
+              {isCurrent && <span style={{ fontSize: 12, color: 'var(--z600)' }}><Icon name="check" /> atual</span>}
             </button>
           )
         })}
@@ -1091,7 +1093,7 @@ export default function Sidebar() {
           {/* Indicador de modo de seleção */}
           {selectMode && (
             <div style={{ fontSize: 11, color: 'rgb(139 92 246)', fontWeight: 600, padding: '2px 6px 4px', letterSpacing: '0.04em', flexShrink: 0 }}>
-              ☑ Modo de seleção — Shift+Click para range
+              <Icon name="checked" /> Modo de seleção — Shift+Click para range
             </div>
           )}
 
@@ -1378,7 +1380,7 @@ export default function Sidebar() {
                     setNewGroupName('')
                   }}
                   style={{ background: 'none', border: 'none', cursor: 'pointer', color: 'rgb(34 197 94)', padding: 0, fontSize: 14 }}
-                >✓</button>
+                ><Icon name="check" /></button>
               </div>
             )}
 
@@ -1755,7 +1757,7 @@ export default function Sidebar() {
               onClick={() => { switchTo(key); goChat(); setRailGroupPopover(null) }}
             >
               <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                {tb.busy ? '⏳ ' : ''}<MiddleEllipsis text={tb.name} />
+                {tb.busy ? <><Icon name="working" />{" "}</> : ''}<TabTag name={tb.name} /><MiddleEllipsis text={tagRest(tb.name)} />
               </span>
               <BgBadge tab={tb} size={10} />
               {cost > 0 && <span className="rail-popover-cost">{formatCost(cost)}</span>}

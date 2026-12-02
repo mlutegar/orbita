@@ -1,5 +1,6 @@
 import React, { useState } from 'react'
 import { useApp } from '../../context/AppContext'
+import Icon from '../Icon'
 
 function wordCount(str) {
   return str ? str.trim().split(/\s+/).filter(Boolean).length : 0
@@ -73,7 +74,7 @@ export default function SuggestionsPanel({ onImplement, onNextRound, onFinalize,
                     fontSize: '12px', fontWeight: 600, cursor: 'pointer',
                   }}
                 >
-                  ↺ Tentar novamente
+                  <Icon name="refresh" /> Tentar novamente
                 </button>
               )}
             </div>
@@ -104,7 +105,7 @@ export default function SuggestionsPanel({ onImplement, onNextRound, onFinalize,
                   >
                     <div style={{ display: 'flex', alignItems: 'flex-start', gap: '8px' }}>
                       <span style={{ fontSize: '14px', flexShrink: 0, marginTop: '1px' }}>
-                        {s.selected ? '☑' : '☐'}
+                        {s.selected ? <Icon name="checked" /> : <Icon name="unchecked" />}
                       </span>
                       <div style={{ flex: 1 }}>
                         <div style={{ fontWeight: 600 }}>{s.title}</div>
@@ -127,11 +128,11 @@ export default function SuggestionsPanel({ onImplement, onNextRound, onFinalize,
                   <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', paddingTop: '6px', paddingRight: '6px', gap: '1px' }}>
                     {hasDesc && (
                       <button onClick={() => toggleExpand(s.id)} style={{ ...btnBase, color: isExpanded ? '#a78bfa' : 'var(--muted)' }} title={isExpanded ? 'Ocultar descrição' : 'Ver descrição'}>
-                        {isExpanded ? '▴' : '▾'}
+                        {isExpanded ? <Icon name="chevron-up" /> : <Icon name="chevron-down" />}
                       </button>
                     )}
-                    <button onClick={() => reorder(s.id, 'up')} disabled={idx === 0} style={{ ...btnBase, opacity: idx === 0 ? 0.3 : 1 }} title="Mover para cima">↑</button>
-                    <button onClick={() => reorder(s.id, 'down')} disabled={idx === suggestions.length - 1} style={{ ...btnBase, opacity: idx === suggestions.length - 1 ? 0.3 : 1 }} title="Mover para baixo">↓</button>
+                    <button onClick={() => reorder(s.id, 'up')} disabled={idx === 0} style={{ ...btnBase, opacity: idx === 0 ? 0.3 : 1 }} title="Mover para cima"><Icon name="arrow-up" /></button>
+                    <button onClick={() => reorder(s.id, 'down')} disabled={idx === suggestions.length - 1} style={{ ...btnBase, opacity: idx === suggestions.length - 1 ? 0.3 : 1 }} title="Mover para baixo"><Icon name="arrow-down" /></button>
                   </div>
                 </div>
               )
@@ -170,7 +171,7 @@ export default function SuggestionsPanel({ onImplement, onNextRound, onFinalize,
       ) : (
         <div style={{ padding: '12px', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           <span style={{ flex: 1, fontSize: '13px', color: 'var(--t-green2)', fontWeight: 600 }}>
-            ✓ Melhorias implementadas!
+            <Icon name="check" /> Melhorias implementadas!
           </span>
           <button
             onClick={onNextRound}
@@ -190,7 +191,7 @@ export default function SuggestionsPanel({ onImplement, onNextRound, onFinalize,
               border: '1px solid #16a34a', fontSize: '13px', fontWeight: 700,
             }}
           >
-            Finalizar ✓
+            Finalizar <Icon name="check" />
           </button>
         </div>
       )}

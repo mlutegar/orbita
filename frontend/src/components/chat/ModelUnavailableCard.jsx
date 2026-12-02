@@ -1,4 +1,5 @@
 import React from 'react'
+import Icon from '../Icon'
 
 /**
  * Aviso quando o modelo da aba não está disponível (aposentado ou sem acesso na conta).
@@ -8,7 +9,7 @@ export default function ModelUnavailableCard({ ev, busy, onSwitchDefault, onChoo
   if (!ev) return null
   return (
     <div role="alert" data-testid="model-unavailable" className="model-unavail">
-      <div className="model-unavail-title">⚠ {ev.text || `O modelo ${ev.model_name || ev.model} não está disponível para a sua conta.`}</div>
+      <div className="model-unavail-title"><Icon name="warn" /> {ev.text || `O modelo ${ev.model_name || ev.model} não está disponível para a sua conta.`}</div>
       <div className="model-unavail-sub">
         {ev.can_resend
           ? 'Escolha outro modelo e a sua última mensagem será reenviada automaticamente.'
@@ -19,7 +20,7 @@ export default function ModelUnavailableCard({ ev, busy, onSwitchDefault, onChoo
           Trocar para {ev.default_name || ev.default_model}
         </button>
         <button disabled={busy} onClick={() => onChoose(ev)}>Escolher outro modelo</button>
-        <button className="model-unavail-x" onClick={onDismiss} aria-label="Dispensar aviso">✕</button>
+        <button className="model-unavail-x" onClick={onDismiss} aria-label="Dispensar aviso"><Icon name="x" /></button>
       </div>
     </div>
   )

@@ -1,5 +1,6 @@
 import React, { useState, useRef } from 'react'
 import { useApp } from '../context/AppContext'
+import Icon from './Icon'
 
 export default function BrowserPanel() {
   const { state, dispatch } = useApp()
@@ -71,7 +72,7 @@ export default function BrowserPanel() {
               fontSize: 12, padding: '4px 8px', borderRadius: 6, cursor: 'pointer',
               background: 'var(--green)', color: '#fff', border: 'none', flexShrink: 0,
             }}
-          >↵</button>
+          ><Icon name="enter" /></button>
         )}
 
         {/* Popout */}
@@ -84,7 +85,7 @@ export default function BrowserPanel() {
             background: 'var(--card2)', color: browserUrl ? 'var(--muted)' : 'var(--z700)',
             border: '1px solid var(--z700)', flexShrink: 0, lineHeight: 1,
           }}
-        >↗</button>
+        ><Icon name="external" /></button>
 
         {/* Reload */}
         <button
@@ -113,7 +114,7 @@ export default function BrowserPanel() {
             background: 'var(--card2)', color: 'var(--muted)',
             border: '1px solid var(--z700)', flexShrink: 0, lineHeight: 1,
           }}
-        >✕</button>
+        ><Icon name="x" /></button>
       </div>
 
       {/* ── Iframe ──────────────────────────────────────────────────────── */}
@@ -131,7 +132,7 @@ export default function BrowserPanel() {
             display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center',
             height: '100%', gap: 12, color: 'var(--muted)', fontSize: 13,
           }}>
-            <span style={{ fontSize: 32 }}>🌐</span>
+            <span style={{ fontSize: 32 }}><Icon name="globe" /></span>
             <span>Digite uma URL acima para abrir</span>
             {tab?.weburl && (
               <button

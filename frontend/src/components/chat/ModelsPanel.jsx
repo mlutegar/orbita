@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { apiFetch } from '../../api'
 import useDefaultModel, { saveDefaultModel } from '../../hooks/useDefaultModel'
+import Icon from '../Icon'
 
 /**
  * Exibe lista de modelos disponíveis para Claude e OpenAI/Codex.
@@ -58,7 +59,7 @@ export default function ModelsPanel() {
         <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 6 }}>
           Vale para toda aba nova (inclusive duplicada, a menos que você troque no modal). Abas já abertas mantêm o modelo que têm.
         </div>
-        {warning && <div role="alert" style={{ fontSize: 12, color: 'var(--t-amber)', marginTop: 6 }}>⚠ {warning}</div>}
+        {warning && <div role="alert" style={{ fontSize: 12, color: 'var(--t-amber)', marginTop: 6 }}><Icon name="warn" /> {warning}</div>}
         {saveMsg && <div role="status" style={{ fontSize: 12, marginTop: 6, color: saveMsg.ok ? '#4ade80' : '#f87171' }}>{saveMsg.text}</div>}
       </div>
       <button
@@ -69,8 +70,8 @@ export default function ModelsPanel() {
           padding: 0, color: 'var(--fg)',
         }}
       >
-        <span style={{ fontWeight: 700, fontSize: 15 }}>📋 Modelos Disponíveis</span>
-        <span style={{ fontSize: 18, color: 'var(--muted)' }}>{open ? '▲' : '▼'}</span>
+        <span style={{ fontWeight: 700, fontSize: 15 }}><Icon name="copy" /> Modelos Disponíveis</span>
+        <span style={{ fontSize: 18, color: 'var(--muted)' }}>{open ? <Icon name="chevron-up" /> : <Icon name="chevron-down" />}</span>
       </button>
 
       {open && (
@@ -84,7 +85,7 @@ export default function ModelsPanel() {
                 background: tab === t ? (t === 'claude' ? '#4f46e5' : '#166534') : 'var(--card2)',
                 color: tab === t ? '#fff' : 'var(--muted)',
               }}>
-                {t === 'claude' ? '🔑 Claude (Anthropic)' : '🤖 OpenAI / Codex'}
+                {t === 'claude' ? <><Icon name="key" />{" Claude (Anthropic)"}</> : <><Icon name="bot" />{" OpenAI / Codex"}</>}
               </button>
             ))}
           </div>
@@ -141,7 +142,7 @@ export default function ModelsPanel() {
                         padding: '6px 10px', fontSize: 12, cursor: 'pointer', whiteSpace: 'nowrap',
                       }}
                     >
-                      {copied === m.id ? '✓' : '📋'}
+                      {copied === m.id ? <Icon name="check" /> : <Icon name="copy" />}
                     </button>
                   </div>
                 ))}
@@ -157,7 +158,7 @@ export default function ModelsPanel() {
               color: 'var(--muted)', fontSize: 12, cursor: 'pointer',
             }}
           >
-            🔄 Atualizar lista
+            <Icon name="refresh" /> Atualizar lista
           </button>
         </div>
       )}

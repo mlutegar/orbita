@@ -1,7 +1,9 @@
 import React, { useState, useRef, useLayoutEffect, useEffect } from 'react'
 import useIsMobile from '../hooks/useIsMobile'
 import { releaseKeyboardPrime } from '../utils/primeKeyboard'
-import { NAME_MAX, NAME_EMOJIS, NAME_TEMPLATES, baseName } from '../utils/tabName'
+import { NAME_MAX, NAME_TEMPLATES, baseName } from '../utils/tabName'
+import { TAG_ICONS } from '../utils/iconMap'
+import Icon from './Icon'
 import { TAG_ORDER } from '../context/AppContext'
 
 /**
@@ -90,12 +92,12 @@ export default function TabNameModal({
       >
         {sheet && <div className="tnm-handle" />}
         <div className="tnm-title" id="tnm-title">{title}</div>
-        <div className="tnm-proj" title={projectPath}>📁 {folder}</div>
+        <div className="tnm-proj" title={projectPath}><Icon name="folder" size="sm" /> {folder}</div>
 
-        <div className="tnm-chips" aria-label="Emojis">
-          {NAME_EMOJIS.map(e => (
-            <button key={e} type="button" className="tnm-chip tnm-emoji"
-                    onClick={() => prefixEmoji(e)} aria-label={`Emoji ${e}`}>{e}</button>
+        <div className="tnm-chips" aria-label="Tags">
+          {TAG_ICONS.map(t => (
+            <button key={t.key} type="button" className="tnm-chip tnm-emoji" data-tag={t.key}
+                    onClick={() => prefixEmoji(t.emoji)} aria-label={`Tag ${t.label}`} title={t.label}><Icon name={t.key} /></button>
           ))}
         </div>
         {mode === 'new' && (

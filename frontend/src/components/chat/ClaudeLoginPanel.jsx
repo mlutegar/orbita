@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { api, apiFetch } from '../../api'
+import Icon from '../Icon'
 
 /**
  * Painel de autenticação Anthropic.
@@ -148,33 +149,27 @@ export default function ClaudeLoginPanel() {
 
   // ── render ─────────────────────────────────────────────────────────────
   return (
-    <div id="settings-claude-auth" style={{
-      background: 'var(--surface2)', borderRadius: 12,
-      padding: 16, marginBottom: 20, scrollMarginTop: 8,
-    }}>
+    <div id="settings-claude-auth" className="st-card st-auth">
       {/* cabeçalho */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-        <span style={{ fontSize: 20 }}>🔑</span>
-        <span style={{ fontWeight: 700, fontSize: 15 }}>Autenticação Anthropic</span>
+      <div className="st-auth-head">
+        <Icon name="key" size="lg" />
+        <span className="st-card-title st-auth-title">Autenticação Anthropic</span>
         {loggedIn === true && (
-          <span style={{ marginLeft: 'auto', background: '#166534', color: 'var(--t-green2)',
-            borderRadius: 6, padding: '2px 10px', fontSize: 12, fontWeight: 600 }}>
-            ✅ Logado
+          <span className="st-badge st-badge--ok st-auth-badge">
+            <Icon name="done" /> Logado
           </span>
         )}
         {loggedIn === false && (
-          <span style={{ marginLeft: 'auto', background: 'var(--red-dim)', color: 'var(--t-red2)',
-            borderRadius: 6, padding: '2px 10px', fontSize: 12, fontWeight: 600 }}>
-            ⚠️ Não autenticado
+          <span className="st-badge st-badge--err st-auth-badge">
+            <Icon name="warn" /> Não autenticado
           </span>
         )}
         {loggedIn === null && status === 'checking' && (
           <span style={{ marginLeft: 'auto', color: 'var(--muted)', fontSize: 12 }}>verificando…</span>
         )}
         {loggedIn === null && status !== 'checking' && authInfo.checked && (
-          <span style={{ marginLeft: 'auto', background: 'var(--amber-dim)', color: 'var(--t-amber2)',
-            borderRadius: 6, padding: '2px 10px', fontSize: 12, fontWeight: 600 }}>
-            {authInfo.found ? '❓ Não foi possível verificar' : '⚠️ Claude Code não encontrado'}
+          <span className="st-badge st-badge--warn st-auth-badge">
+            {authInfo.found ? <><Icon name="help" />{" Não foi possível verificar"}</> : <><Icon name="warn" />{" Claude Code não encontrado"}</>}
           </span>
         )}
       </div>
@@ -197,19 +192,15 @@ export default function ClaudeLoginPanel() {
 
       {/* sucesso */}
       {status === 'success' && (
-        <div style={{ background: 'var(--green-dim)', border: '1px solid #166534',
-          borderRadius: 10, padding: 12, marginBottom: 12,
-          color: 'var(--t-green2)', fontWeight: 600, fontSize: 14 }}>
-          ✅ Login realizado com sucesso!
+        <div className="st-note st-note--ok">
+          <Icon name="done" /> Login realizado com sucesso!
         </div>
       )}
 
       {/* erro */}
       {status === 'error' && errMsg && (
-        <div style={{ background: 'var(--red-dim)', border: '1px solid #991b1b',
-          borderRadius: 10, padding: 12, marginBottom: 12,
-          color: 'var(--t-red2)', fontSize: 13 }}>
-          ❌ {errMsg}
+        <div className="st-note st-note--err">
+          <Icon name="error" /> {errMsg}
         </div>
       )}
 
@@ -217,12 +208,12 @@ export default function ClaudeLoginPanel() {
       {!isRunning && status !== 'success' && mode === null && !loggedIn && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <button onClick={() => { setMode('apikey'); setStatus('idle'); setErrMsg(null) }}
-            style={btnStyle('#1d4ed8')}>
-            🗝️ Usar API Key (console.anthropic.com)
+            className="st-btn st-btn--primary">
+            <Icon name="key" /> Usar API Key (console.anthropic.com)
           </button>
           <button onClick={() => { setMode('oauth'); handleOAuthStart() }}
-            style={btnStyle('#4f46e5')}>
-            🌐 Fazer login com a conta Anthropic
+            className="st-btn st-btn--primary">
+            <Icon name="globe" /> Fazer login com a conta Anthropic
           </button>
         </div>
       )}
@@ -243,24 +234,20 @@ export default function ClaudeLoginPanel() {
               value={apiKey}
               onChange={e => setApiKey(e.target.value)}
               placeholder="sk-ant-api03-..."
-              style={{
-                flex: 1, background: 'var(--card2)', color: '#fff', border: '1px solid #374151',
-                borderRadius: 8, padding: '10px 12px', fontSize: 13, fontFamily: 'monospace',
-              }}
+              className="txt" style={{ flex: 1, fontFamily: 'monospace' }}
             />
             <button onClick={() => setApiKeyVisible(v => !v)}
-              style={{ background: 'var(--gray)', color: '#9ca3af', border: 'none',
-                borderRadius: 8, padding: '10px 12px', cursor: 'pointer', fontSize: 14 }}>
-              {apiKeyVisible ? '🙈' : '👁️'}
+              className="st-btn">
+              {apiKeyVisible ? <Icon name="eye-off" /> : <Icon name="eye" />}
             </button>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <button onClick={handleSaveApiKey} disabled={saving || !apiKey.trim()}
               style={btnStyle('#166534', saving || !apiKey.trim())}>
-              {saving ? 'Salvando…' : '💾 Salvar e Autenticar'}
+              {saving ? 'Salvando…' : <><Icon name="drive" />{" Salvar e Autenticar"}</>}
             </button>
             <button onClick={() => { setMode(null); setApiKey(''); setErrMsg(null) }}
-              style={btnStyle('#374151')}>
+              className="st-btn">
               Cancelar
             </button>
           </div>
@@ -270,16 +257,15 @@ export default function ClaudeLoginPanel() {
       {/* ── modo OAuth: aguardando URL ─────────────────────────────────── */}
       {mode === 'oauth' && status === 'waiting' && !loginUrl && (
         <div style={{ color: 'var(--muted)', fontSize: 13, marginBottom: 10 }}>
-          ⏳ Gerando link de autorização…
+          <Icon name="working" /> Gerando link de autorização…
         </div>
       )}
 
       {/* ── modo OAuth: URL disponível ─────────────────────────────────── */}
       {mode === 'oauth' && loginUrl && (
-        <div style={{ background: 'var(--amber-dim)', border: '1px solid #92400e',
-          borderRadius: 10, padding: 14, marginBottom: 12 }}>
+        <div className="st-note st-note--warn">
           <div style={{ color: 'var(--t-amber2)', fontWeight: 700, fontSize: 13, marginBottom: 8 }}>
-            🔗 Abra este link para autorizar:
+            <Icon name="link" /> Abra este link para autorizar:
           </div>
           <div style={{ wordBreak: 'break-all', fontSize: 12, color: 'var(--t-amber)',
             background: 'var(--amber-dim)', borderRadius: 6, padding: '8px 10px',
@@ -288,12 +274,12 @@ export default function ClaudeLoginPanel() {
           </div>
           <div style={{ display: 'flex', gap: 8, marginBottom: 12 }}>
             <button onClick={() => window.open(loginUrl, '_blank')}
-              style={btnStyle('#d97706')}>
-              🌐 Abrir no navegador
+              className="st-btn st-btn--primary">
+              <Icon name="globe" /> Abrir no navegador
             </button>
             <button onClick={handleCopy}
-              style={btnStyle(copied ? '#166534' : '#374151')}>
-              {copied ? '✓ Copiado' : '📋 Copiar'}
+              className={'st-btn' + (copied ? ' st-btn--ok' : '')}>
+              {copied ? <><Icon name="check" />{" Copiado"}</> : <><Icon name="copy" />{" Copiar"}</>}
             </button>
           </div>
           {/* campo para colar o código */}
@@ -302,7 +288,7 @@ export default function ClaudeLoginPanel() {
           </div>
           {codeSent ? (
             <div style={{ color: '#a3a3a3', fontSize: 13, padding: '10px 0', display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ animation: 'spin 1s linear infinite', display: 'inline-block' }}>⏳</span>
+              <Icon name="working" />
               Código enviado — aguardando confirmação do servidor…
             </div>
           ) : (
@@ -314,15 +300,11 @@ export default function ClaudeLoginPanel() {
                 onKeyDown={e => e.key === 'Enter' && handleSubmitCode()}
                 placeholder="Cole o código aqui…"
                 autoFocus
-                style={{
-                  flex: 1, background: 'var(--card2)', color: '#fff',
-                  border: '1px solid #92400e', borderRadius: 8,
-                  padding: '10px 12px', fontSize: 13, fontFamily: 'monospace',
-                }}
+                className="txt" style={{ flex: 1, fontFamily: 'monospace' }}
               />
               <button onClick={handleSubmitCode} disabled={!oauthCode.trim()}
                 style={btnStyle('#166534', !oauthCode.trim())}>
-                ✓ OK
+                <Icon name="check" /> OK
               </button>
             </div>
           )}
@@ -332,7 +314,7 @@ export default function ClaudeLoginPanel() {
       {/* ── aguardando resultado após código ──────────────────────────── */}
       {mode === 'oauth' && status === 'waiting' && loginUrl && !oauthCode && (
         <div style={{ color: '#a3a3a3', fontSize: 12, marginTop: -4, marginBottom: 8 }}>
-          ⏳ Aguardando confirmação…
+          <Icon name="working" /> Aguardando confirmação…
         </div>
       )}
 
@@ -349,14 +331,14 @@ export default function ClaudeLoginPanel() {
       {/* botões de controle */}
       <div style={{ display: 'flex', gap: 8, marginTop: mode ? 8 : 0 }}>
         {isRunning && (
-          <button onClick={handleCancel} style={btnStyle('#374151')}>Cancelar</button>
+          <button onClick={handleCancel} className="st-btn">Cancelar</button>
         )}
-        <button onClick={checkAuth} style={{ ...btnStyle('#374151'), opacity: 0.7, fontSize: 12 }}>
-          🔄 Verificar status
+        <button onClick={checkAuth} className="st-btn st-btn--sm">
+          <Icon name="refresh" /> Verificar status
         </button>
         {(loggedIn || status === 'error') && mode === null && (
           <button onClick={() => { setMode(null); setStatus('idle'); setErrMsg(null) }}
-            style={{ ...btnStyle('#374151'), opacity: 0.7, fontSize: 12 }}>
+            className="st-btn st-btn--sm">
             Trocar conta
           </button>
         )}
@@ -365,11 +347,3 @@ export default function ClaudeLoginPanel() {
   )
 }
 
-function btnStyle(bg, disabled = false) {
-  return {
-    flex: 1, background: bg, color: '#fff', border: 'none',
-    borderRadius: 8, padding: '11px 0', fontWeight: 700,
-    fontSize: 14, cursor: disabled ? 'not-allowed' : 'pointer',
-    opacity: disabled ? 0.45 : 1,
-  }
-}

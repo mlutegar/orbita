@@ -7,6 +7,7 @@ import { useUiActions } from '../../context/UiActionsContext'
 import { T, apiFetch, api } from '../../api'
 import { copyToClipboard } from '../../utils/clipboard'
 import { Sparkles, Copy, Check, FileText, Paperclip, User } from 'lucide-react'
+import Icon, { IconText } from '../Icon'
 
 function formatTs(ts) {
   if (!ts) return ''
@@ -35,7 +36,7 @@ function CodeBlock({ lang, code }) {
     const ok = await copyToClipboard(code)
     setCopied(ok)
     setTimeout(() => setCopied(false), 1500)
-    dispatch({ type: 'SET_FLASH', flash: { text: ok ? 'Código copiado ✓' : 'Falha ao copiar', kind: ok ? 'ok' : 'err' } })
+    dispatch({ type: 'SET_FLASH', flash: { text: ok ? 'Código copiado' : 'Falha ao copiar', kind: ok ? 'ok' : 'err' } })
   }
 
   return (
@@ -47,7 +48,7 @@ function CodeBlock({ lang, code }) {
           onClick={copyCode}
           title="Copiar código"
         >
-          {copied ? '✓' : '📋'}
+          {copied ? <Icon name="check" /> : <Icon name="copy" />}
         </button>
       </div>
       {lang ? (
@@ -186,7 +187,7 @@ function FileActions({ filePath, tabKey, toolName }) {
   const downloadUrl = `/api/download?key=${encodeURIComponent(tabKey)}&path=${encodeURIComponent(filePath)}&t=${encodeURIComponent(T)}`
   const isEdit = toolName === 'Edit' || toolName === 'MultiEdit' || toolName === 'str_replace_editor'
   const isImage = IMAGE_EXT.test(fileName)
-  const icon = isEdit ? '✏️' : isImage ? '🖼️' : '📄'
+  const icon = isEdit ? 'edit' : isImage ? 'image' : 'file'
 
   function openVSCode() {
     apiFetch(`/api/open_vscode?key=${encodeURIComponent(tabKey)}&path=${encodeURIComponent(filePath)}`)
@@ -232,7 +233,7 @@ function FileActions({ filePath, tabKey, toolName }) {
         a.href = url; a.download = fileName
         document.body.appendChild(a); a.click(); document.body.removeChild(a)
         setTimeout(() => URL.revokeObjectURL(url), 5000)
-        alert('Arquivo baixado! Abra o app Arquivos/Downloads e compartilhe para o WhatsApp 📂')
+        alert('Arquivo baixado! Abra o app Arquivos/Downloads e compartilhe para o WhatsApp')
       }
     } catch (e) {
       if (e.name !== 'AbortError') console.error('share error', e)
@@ -243,14 +244,14 @@ function FileActions({ filePath, tabKey, toolName }) {
 
   return (
     <span className="file-actions">
-      <span className="file-action-name">{icon} {fileName}</span>
+      <span className="file-action-name"><Icon name={icon} /> {fileName}</span>
       {isImage && (
         <button
           className="file-action-btn preview-btn"
           onClick={() => setImgExpanded(e => !e)}
           title={imgExpanded ? 'Ocultar imagem' : 'Ver imagem'}
         >
-          {imgExpanded ? '🔼' : '🖼'}
+          {imgExpanded ? <Icon name="chevron-up" /> : <Icon name="image" />}
         </button>
       )}
       <button
@@ -258,14 +259,14 @@ function FileActions({ filePath, tabKey, toolName }) {
         onClick={() => invoke('openFilePreview', filePath, tabKey, fileName)}
         title="Visualizar arquivo"
       >
-        👁
+        <Icon name="eye" />
       </button>
       <button
         className="file-action-btn download-btn"
         onClick={forceDownload}
         title="Baixar arquivo"
       >
-        ⬇
+        <Icon name="download" />
       </button>
       <button
         className="file-action-btn"
@@ -274,14 +275,14 @@ function FileActions({ filePath, tabKey, toolName }) {
         title="Compartilhar (WhatsApp, Drive…)"
         style={{ opacity: sharing ? 0.5 : 1 }}
       >
-        {sharing ? '⏳' : '↗'}
+        {sharing ? <Icon name="working" /> : <Icon name="external" />}
       </button>
       <button
         className="file-action-btn vscode-btn"
         onClick={openVSCode}
         title="Abrir no VS Code"
       >
-        ⎈
+        <Icon name="code" />
       </button>
       {isImage && imgExpanded && (
         <div className="file-inline-img-wrap">
@@ -334,7 +335,7 @@ async function copyImage(src, dispatch) {
       // Safari aceita só alguns tipos; tenta direto, cai para PNG via canvas
       try {
         await navigator.clipboard.write([new window.ClipboardItem({ [blob.type]: blob })])
-        dispatch?.({ type: 'SET_FLASH', flash: { text: 'Imagem copiada ✓', kind: 'ok' } })
+        dispatch?.({ type: 'SET_FLASH', flash: { text: 'Imagem copiada', kind: 'ok' } })
         return
       } catch {
         const bmp = await createImageBitmap(blob)
@@ -343,7 +344,7 @@ async function copyImage(src, dispatch) {
         canvas.getContext('2d').drawImage(bmp, 0, 0)
         const png = await new Promise(r => canvas.toBlob(r, 'image/png'))
         await navigator.clipboard.write([new window.ClipboardItem({ 'image/png': png })])
-        dispatch?.({ type: 'SET_FLASH', flash: { text: 'Imagem copiada ✓', kind: 'ok' } })
+        dispatch?.({ type: 'SET_FLASH', flash: { text: 'Imagem copiada', kind: 'ok' } })
         return
       }
     }
@@ -461,18 +462,18 @@ function ImageLightbox({ images, startIndex = 0, onClose }) {
         onClick={(e) => { e.stopPropagation(); onClose() }}
         title="Fechar"
         style={{ position: 'absolute', top: 16, right: 16, background: 'rgba(var(--ov), 0.15)', border: 'none', borderRadius: '50%', width: 40, height: 40, cursor: 'pointer', color: 'white', fontSize: 18, lineHeight: 1, zIndex: 2 }}
-      >✕</button>
+      ><Icon name="x" /></button>
       <div style={{ position: 'absolute', top: 16, left: 16, display: 'flex', gap: 8, zIndex: 2 }}>
         <button
           onClick={(e) => { e.stopPropagation(); downloadOrShareImage(current.src, current.alt) }}
           title="Baixar / compartilhar"
           style={{ background: 'rgba(var(--ov), 0.15)', border: 'none', borderRadius: '50%', width: 40, height: 40, cursor: 'pointer', color: 'white', fontSize: 17, lineHeight: 1 }}
-        >⬇</button>
+        ><Icon name="download" /></button>
         <button
           onClick={(e) => { e.stopPropagation(); copyImage(current.src, dispatch) }}
           title="Copiar imagem"
           style={{ background: 'rgba(var(--ov), 0.15)', border: 'none', borderRadius: '50%', width: 40, height: 40, cursor: 'pointer', color: 'white', fontSize: 15, lineHeight: 1 }}
-        >⎘</button>
+        ><Icon name="copy" /></button>
       </div>
       {list.length > 1 && (
         <span style={{ position: 'absolute', bottom: 16, left: '50%', transform: 'translateX(-50%)', color: 'white', fontSize: 13, background: 'rgba(0,0,0,0.4)', padding: '2px 10px', borderRadius: 12, zIndex: 2 }}>
@@ -618,12 +619,12 @@ function AbsPathDownloadBtn({ filePath, tabKey }) {
       a.download = fileName
       document.body.appendChild(a); a.click(); document.body.removeChild(a)
       setTimeout(() => URL.revokeObjectURL(objUrl), 5000)
-      dispatch({ type: 'SET_FLASH', flash: { text: `✓ ${fileName} baixado`, kind: 'ok' } })
+      dispatch({ type: 'SET_FLASH', flash: { text: `${fileName} baixado`, kind: 'ok' } })
     } catch (err) {
       // Fallback: abre a tela manual já pré-preenchida
       dispatch({ type: 'SET_DOWNLOAD_PATH', path: filePath })
       dispatch({ type: 'SET_SCREEN', screen: 'file_download' })
-      dispatch({ type: 'SET_FLASH', flash: { text: `✗ ${err.message}`, kind: 'err' } })
+      dispatch({ type: 'SET_FLASH', flash: { text: `${err.message}`, kind: 'err' } })
     }
   }
 
@@ -662,18 +663,18 @@ function AbsPathDownloadBtn({ filePath, tabKey }) {
           onClick={handlePreview}
           title="Visualizar arquivo"
           style={btnStyle('var(--muted, #888)')}
-        >👁</button>
+        ><Icon name="eye" /></button>
         <button
           onClick={handleDownload}
           title={`Baixar "${fileName}" no celular`}
           style={btnStyle('var(--blue, #3b82f6)')}
-        >📥 baixar</button>
+        ><Icon name="download" /> baixar</button>
         <button
           onClick={handleOpenFolder}
           title="Abrir pasta no VS Code"
           disabled={openingVsc}
           style={btnStyle('var(--muted, #555)', openingVsc)}
-        >⎈</button>
+        ><Icon name="code" /></button>
       </span>
     </span>
   )
@@ -702,7 +703,7 @@ function DownloadAllBtn({ paths }) {
       if (!res.ok) {
         let msg = `Erro ${res.status}`
         try { const d = await res.json(); msg = d.error || msg } catch {}
-        dispatch({ type: 'SET_FLASH', flash: { text: `✗ ${msg}`, kind: 'err' } })
+        dispatch({ type: 'SET_FLASH', flash: { text: `${msg}`, kind: 'err' } })
         return
       }
       const blob = await res.blob()
@@ -711,9 +712,9 @@ function DownloadAllBtn({ paths }) {
       a.download = 'arquivos.zip'
       document.body.appendChild(a); a.click(); document.body.removeChild(a)
       setTimeout(() => URL.revokeObjectURL(a.href), 5000)
-      dispatch({ type: 'SET_FLASH', flash: { text: `✓ arquivos.zip baixado`, kind: 'ok' } })
+      dispatch({ type: 'SET_FLASH', flash: { text: `arquivos.zip baixado`, kind: 'ok' } })
     } catch (e) {
-      dispatch({ type: 'SET_FLASH', flash: { text: `✗ ${e.message}`, kind: 'err' } })
+      dispatch({ type: 'SET_FLASH', flash: { text: `${e.message}`, kind: 'err' } })
     } finally {
       setBusy(false)
     }
@@ -726,13 +727,13 @@ function DownloadAllBtn({ paths }) {
       title="Baixar todos como ZIP"
       style={{ ...btnStyle('var(--blue, #3b82f6)', busy), marginTop: 4, fontSize: 12, padding: '4px 10px' }}
     >
-      {busy ? '⏳ Compactando…' : `📦 Baixar todos (${paths.length}) como ZIP`}
+      {busy ? <><Icon name="working" />{" Compactando…"}</> : <><Icon name="package" />{" Baixar todos ("}{paths.length}{") como ZIP"}</>}
     </button>
   )
 }
 
 const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreaming, 'data-msg-index': dataMsgIndex }, ref) {
-  const [copyState, setCopyState] = useState('📋')
+  const [copyState, setCopyState] = useState('idle')
   const [expanded, setExpanded] = useState(false)
   const [longPressMenu, setLongPressMenu] = useState(false)
   const longPressTimer = useRef(null)
@@ -741,9 +742,9 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
 
   async function copyText() {
     const ok = await copyToClipboard(item.text)
-    setCopyState(ok ? '✓' : '✗')
-    setTimeout(() => setCopyState('📋'), 1500)
-    dispatch({ type: 'SET_FLASH', flash: { text: ok ? 'Mensagem copiada ✓' : 'Falha ao copiar', kind: ok ? 'ok' : 'err' } })
+    setCopyState(ok ? 'ok' : 'fail')
+    setTimeout(() => setCopyState('idle'), 1500)
+    dispatch({ type: 'SET_FLASH', flash: { text: ok ? 'Mensagem copiada' : 'Falha ao copiar', kind: ok ? 'ok' : 'err' } })
   }
 
   function editAndResend() {
@@ -783,16 +784,16 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
       <div className="lp-overlay" data-testid="lp-overlay" onClick={() => setLongPressMenu(false)}>
         <div className="lp-menu" onClick={e => e.stopPropagation()}>
           <button className="lp-item" onClick={async () => { await copyText(); setLongPressMenu(false) }}>
-            📋 Copiar
+            <Icon name="copy" /> Copiar
           </button>
           {item.type === MSG_TYPE.USER && item.text && (
             <button className="lp-item" onClick={() => { editAndResend(); setLongPressMenu(false) }}>
-              ✏️ Editar e reenviar
+              <Icon name="edit" /> Editar e reenviar
             </button>
           )}
           {item.type !== MSG_TYPE.USER && item.text && (
             <button className="lp-item" onClick={() => { editAndResend(); setLongPressMenu(false) }}>
-              ↩ Usar como prompt
+              <Icon name="undo" /> Usar como prompt
             </button>
           )}
           {item.text && (
@@ -803,18 +804,18 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
                 if (!exists) {
                   favs.unshift({ text: item.text, ts: Math.floor(Date.now() / 1000) })
                   localStorage.setItem('prompt_favorites', JSON.stringify(favs))
-                  dispatch({ type: 'SET_FLASH', flash: { text: '⭐ Salvo nos favoritos', kind: 'ok' } })
+                  dispatch({ type: 'SET_FLASH', flash: { text: 'Salvo nos favoritos', kind: 'ok' } })
                 } else {
                   dispatch({ type: 'SET_FLASH', flash: { text: 'Já está nos favoritos', kind: 'ok' } })
                 }
               } catch {}
               setLongPressMenu(false)
             }}>
-              ⭐ Salvar nos favoritos
+              <Icon name="star-fill" /> Salvar nos favoritos
             </button>
           )}
           <button className="lp-item lp-cancel" onClick={() => setLongPressMenu(false)}>
-            ✕ Cancelar
+            <Icon name="x" /> Cancelar
           </button>
         </div>
       </div>,
@@ -836,7 +837,7 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
       )
 
     case MSG_TYPE.SYS:
-      return <div ref={ref} data-msg-index={dataMsgIndex} className="msg sys">{item.text}</div>
+      return <div ref={ref} data-msg-index={dataMsgIndex} className="msg sys"><IconText text={item.text} /></div>
 
     case MSG_TYPE.USER:
       return (
@@ -866,7 +867,7 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
                       const r = await api('/api/attachment_reveal', { key: tabKey, rel: a.rel })
                       if (r && r.error) throw new Error(r.error)
                     } catch (e) {
-                      dispatch({ type: 'SET_FLASH', flash: { text: '⚠️ Arquivo indisponível (pode ter sido removido/movido)', kind: 'err', duration: 4000 } })
+                      dispatch({ type: 'SET_FLASH', flash: { text: 'Arquivo indisponível (pode ter sido removido/movido)', kind: 'err', duration: 4000 } })
                     }
                   }
                   return (
@@ -940,7 +941,7 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
               title="Editar e reenviar"
               style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--z500)', padding: '2px 4px' }}
             >
-              ✏️
+              <Icon name="edit" />
             </button>
           </div>
           {/* Avatar do usuário */}
@@ -1010,13 +1011,13 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
 
           {isLong && (
             <button className="expand-btn" onClick={() => setExpanded(e => !e)}>
-              {expanded ? '▲ recolher' : '▼ ver resposta completa'}
+              {expanded ? <><Icon name="chevron-up" />{" recolher"}</> : <><Icon name="chevron-down" />{" ver resposta completa"}</>}
             </button>
           )}
 
           {mentionedFiles.length > 0 && (
             <div className="msg-mentioned-files">
-              <span className="msg-mentioned-files-label">📁 Arquivos gerados:</span>
+              <span className="msg-mentioned-files-label"><Icon name="folder" /> Arquivos gerados:</span>
               {mentionedFiles.map(path => (
                 <FileActions key={path} filePath={path} tabKey={tabKey} toolName="Write" />
               ))}
@@ -1040,8 +1041,8 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
               title="Copiar mensagem inteira"
               style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'inherit', padding: 0 }}
             >
-              {copyState === '✓' ? <Check size={12} /> : <Copy size={12} />}
-              {copyState === '✓' ? 'copiado' : 'copiar'}
+              {copyState === 'ok' ? <Check size={12} /> : <Copy size={12} />}
+              {copyState === 'ok' ? 'copiado' : 'copiar'}
             </button>
           </div>
 
@@ -1054,12 +1055,12 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
       const hasDiff = Array.isArray(item.diff) && item.diff.length > 0
       return (
         <div ref={ref} className="msg tool">
-          <span>{'🔧 ' + item.name + '\n' + (item.summary || '')}</span>
+          <span><Icon name="wrench" /> {item.name + '\n' + (item.summary || '')}</span>
           <FileActions filePath={item.file_path} tabKey={tabKey} toolName={item.name} />
           {hasDiff && (
             <>
               <button className="expand-btn" onClick={() => setExpanded(e => !e)}>
-                {expanded ? '▲ ocultar alterações' : '▼ ver alterações'}
+                {expanded ? <><Icon name="chevron-up" />{" ocultar alterações"}</> : <><Icon name="chevron-down" />{" ver alterações"}</>}
               </button>
               {expanded && (
                 <pre className="tool-diff">
@@ -1090,7 +1091,7 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
               className="expand-btn"
               onClick={() => setExpanded(e => !e)}
             >
-              {expanded ? '▲ recolher' : '▼ ver tudo'}
+              {expanded ? <><Icon name="chevron-up" />{" recolher"}</> : <><Icon name="chevron-down" />{" ver tudo"}</>}
             </button>
           )}
         </div>
@@ -1098,7 +1099,7 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
     }
 
     case MSG_TYPE.ERROR:
-      return <div ref={ref} className="msg err">{item.text}</div>
+      return <div ref={ref} className="msg err"><IconText text={item.text} /></div>
 
     default:
       return null

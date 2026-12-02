@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react'
 import { useApp } from '../../context/AppContext'
 import { api, apiFetch } from '../../api'
+import Icon from '../Icon'
 
 // ── Preview rápido de sessão (#8) ──────────────────────────────────────────
 function SessionPreview({ sessionKey }) {
@@ -19,7 +20,7 @@ function SessionPreview({ sessionKey }) {
   }, [sessionKey])
 
   if (loading) return (
-    <div style={{ padding: '6px 14px 10px', fontSize: '12px', color: 'var(--muted)' }}>⏳ Carregando...</div>
+    <div style={{ padding: '6px 14px 10px', fontSize: '12px', color: 'var(--muted)' }}><Icon name="working" /> Carregando...</div>
   )
   const visible = (msgs || []).filter(m => m.type === 'user' || m.type === 'assistant').slice(0, 6)
   if (!visible.length) return (
@@ -33,7 +34,7 @@ function SessionPreview({ sessionKey }) {
           fontSize: '12px', color: m.type === 'user' ? 'var(--fg)' : 'var(--muted)',
           lineHeight: '1.4', maxHeight: '52px', overflow: 'hidden',
         }}>
-          <span style={{ fontSize: '10px', marginRight: '4px' }}>{m.type === 'user' ? '👤' : '🤖'}</span>
+          <span style={{ fontSize: '10px', marginRight: '4px' }}>{m.type === 'user' ? <Icon name="user" /> : <Icon name="bot" />}</span>
           {(m.text || '').slice(0, 200)}
         </div>
       ))}
@@ -175,8 +176,8 @@ export default function SessionHistoryScreen({ active }) {
     <div className={'scr' + (active ? ' on' : '')} id="session_history">
       <div className="top">
         <button onClick={close}>‹ Voltar</button>
-        <div className="title">📚 {allProjects ? 'Todas as sessões' : `Sessões · ${projectName}`}</div>
-        <button onClick={load} style={{ background: 'var(--gray)' }}>🔄</button>
+        <div className="title"><Icon name="library" /> {allProjects ? 'Todas as sessões' : `Sessões · ${projectName}`}</div>
+        <button onClick={load} style={{ background: 'var(--gray)' }}><Icon name="refresh" /></button>
       </div>
 
       <div className="pad" style={{ flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -185,7 +186,7 @@ export default function SessionHistoryScreen({ active }) {
         <div style={{ background: 'var(--card)', padding: '12px 16px', borderRadius: '12px' }}>
           <div style={{ fontSize: '13px', color: 'var(--muted)' }}>
             {loading
-              ? '⏳ Carregando...'
+              ? <><Icon name="working" />{" Carregando..."}</>
               : error
                 ? <span style={{ color: '#ff8a80' }}>{error}</span>
                 : `${sessions.length} sessão${sessions.length !== 1 ? 'ões' : ''} encontrada${sessions.length !== 1 ? 's' : ''}`}
@@ -200,7 +201,7 @@ export default function SessionHistoryScreen({ active }) {
         {/* Campo de busca */}
         {!loading && sessions.length > 0 && (
           <input
-            placeholder="🔍 Buscar sessões..."
+            placeholder="Buscar sessões..."
             value={search}
             onChange={e => setSearch(e.target.value)}
             style={{ width: '100%', padding: '10px 14px', borderRadius: '10px', border: '1px solid var(--border)', background: 'var(--card)', color: 'var(--fg)', fontSize: '14px', boxSizing: 'border-box' }}
@@ -251,7 +252,7 @@ export default function SessionHistoryScreen({ active }) {
                 {/* Nome do projeto (só no modo "todos os projetos") */}
                 {allProjects && s.project_name && (
                   <div style={{ fontSize: '12px', fontWeight: 700, color: 'var(--purple)', marginBottom: '5px', letterSpacing: '0.02em' }}>
-                    📁 {s.project_name}
+                    <Icon name="folder" /> {s.project_name}
                   </div>
                 )}
 
@@ -271,7 +272,7 @@ export default function SessionHistoryScreen({ active }) {
                         background: s.has_claude_context ? 'rgba(139,92,246,0.2)' : 'rgba(var(--ov), 0.07)',
                         color: s.has_claude_context ? 'var(--purple)' : 'var(--muted)',
                       }}>
-                      {s.has_claude_context ? '✓ contexto' : '⚠ só histórico'}
+                      {s.has_claude_context ? <><Icon name="check" />{" contexto"}</> : <><Icon name="warn" />{" só histórico"}</>}
                     </span>
                   </div>
                   <div style={{ fontSize: '12px', color: 'var(--muted)', textAlign: 'right', whiteSpace: 'nowrap' }}>
@@ -293,7 +294,7 @@ export default function SessionHistoryScreen({ active }) {
                     marginBottom: '6px',
                   }}>
                     <span style={{ fontSize: '10px', color: 'var(--muted)', marginRight: '4px' }}>
-                      {s.last_type === 'user' ? '👤' : '🤖'}
+                      {s.last_type === 'user' ? <Icon name="user" /> : <Icon name="bot" />}
                     </span>
                     {s.last_msg.slice(0, 160)}
                   </div>
@@ -316,7 +317,7 @@ export default function SessionHistoryScreen({ active }) {
                     onClick={() => dispatch({ type: 'SET_SCREEN', screen: 'chat' })}
                     style={{ flex: 1, background: 'var(--green)', padding: '10px 8px', fontSize: '13px', fontWeight: 600 }}
                   >
-                    💬 Ir para aba aberta
+                    <Icon name="chat" /> Ir para aba aberta
                   </button>
                 ) : (
                   <button
@@ -324,7 +325,7 @@ export default function SessionHistoryScreen({ active }) {
                     disabled={openingKey === s.key}
                     style={{ flex: 1, background: 'var(--purple)', padding: '10px 8px', fontSize: '13px', fontWeight: 600 }}
                   >
-                    {openingKey === s.key ? '⏳ Abrindo...' : '↩ Reabrir'}
+                    {openingKey === s.key ? <><Icon name="working" />{" Abrindo..."}</> : <><Icon name="undo" />{" Reabrir"}</>}
                   </button>
                 )}
                 <button
@@ -340,14 +341,14 @@ export default function SessionHistoryScreen({ active }) {
                   style={{ background: previewKey === s.key ? 'var(--blue)' : 'var(--card2)', padding: '10px 0', minWidth: '44px', fontSize: '15px' }}
                   title="Ver preview das mensagens"
                 >
-                  👁
+                  <Icon name="eye" />
                 </button>
                 <button
                   onClick={() => window.open('/api/sessions/export?key=' + encodeURIComponent(s.key), '_blank')}
                   style={{ background: 'var(--card2)', padding: '10px 0', minWidth: '44px', fontSize: '15px' }}
                   title="Exportar transcrição como Markdown"
                 >
-                  ⬇
+                  <Icon name="download" />
                 </button>
                 {!isOpen && (
                   <button
@@ -356,7 +357,7 @@ export default function SessionHistoryScreen({ active }) {
                     style={{ background: 'var(--card2)', padding: '10px 0', minWidth: '44px', fontSize: '15px', color: 'var(--t-red)' }}
                     title="Apagar sessão"
                   >
-                    🗑
+                    <Icon name="trash" />
                   </button>
                 )}
               </div>

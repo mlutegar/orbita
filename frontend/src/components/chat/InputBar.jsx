@@ -6,6 +6,7 @@ import { withShortcut } from '../../hooks/shortcuts'
 import { uploadWithProgress, registerUpload, finishUpload } from '../../utils/uploads'
 import { Paperclip, ArrowUp, Terminal as TerminalIcon, Sparkles, ListPlus, Maximize2, Minimize2 } from 'lucide-react'
 import useTabActions from '../../hooks/useTabActions'
+import Icon from '../Icon'
 
 // Limites de anexos
 const MAX_FILES = 10
@@ -123,7 +124,7 @@ export default function InputBar() {
     if (pending) {
       try { localStorage.removeItem(`pending_send_${activeKey}`) } catch {}
       setText(pending)
-      dispatch({ type: 'SET_FLASH', flash: { text: '⚠ Mensagem anterior não foi enviada — restaurada', kind: 'err' } })
+      dispatch({ type: 'SET_FLASH', flash: { text: 'Mensagem anterior não foi enviada — restaurada', kind: 'err' } })
     } else {
       const localDraft = activeKey
         ? (() => { try { return localStorage.getItem(`draft_${activeKey}`) || '' } catch { return '' } })()
@@ -350,7 +351,7 @@ export default function InputBar() {
     if (sseDisconnected) {
       // Offline: guarda localmente; sobe ao reconectar (effect de migração).
       pushLocalQueue(activeKey, t)
-      dispatch({ type: 'SET_FLASH', flash: { text: '⏳ Sem conexão — item salvo localmente (sincroniza ao reconectar)', kind: 'err', duration: 3500 } })
+      dispatch({ type: 'SET_FLASH', flash: { text: 'Sem conexão — item salvo localmente (sincroniza ao reconectar)', kind: 'err', duration: 3500 } })
     } else {
       api('/api/queue/add', { key: activeKey, text: t, attachments: atts, device: navigator.userAgent.slice(0, 40) }).catch(() => {})
       if (atts.length) { stagedFiles.forEach(f => { if (f.previewUrl) URL.revokeObjectURL(f.previewUrl) }); dispatch({ type: 'CLEAR_STAGED_FILES' }) }
@@ -418,8 +419,8 @@ export default function InputBar() {
     // Flash de reconexão com contagem da fila
     const qLen = queue.length
     const msg = qLen > 0
-      ? `Reconectado ✓ — enviando ${qLen} ${qLen === 1 ? 'mensagem' : 'mensagens'} na fila`
-      : 'Reconectado ✓'
+      ? `Reconectado — enviando ${qLen} ${qLen === 1 ? 'mensagem' : 'mensagens'} na fila`
+      : 'Reconectado'
     dispatch({ type: 'SET_FLASH', flash: { text: msg, duration: 2500 } })
 
     // Drena a fila via envio ATÔMICO no servidor (evita envio duplo entre dispositivos).
@@ -442,7 +443,7 @@ export default function InputBar() {
         pushLocalQueue(activeKey, t)
         setText('')
         setTimeout(() => autoResize(), 0)
-        addMsg('sys', '⏳ Sem conexão — mensagem na fila (será enviada ao reconectar)')
+        addMsg('sys', 'Sem conexão — mensagem na fila (será enviada ao reconectar)')
       }
       return
     }
@@ -482,7 +483,7 @@ export default function InputBar() {
         setText(t)
         try { localStorage.setItem(`draft_${activeKey}`, t) } catch {}
         setTimeout(() => autoResize(), 0)
-        dispatch({ type: 'SET_FLASH', flash: { text: '⚠ Falha ao enviar — mensagem restaurada', kind: 'err' } })
+        dispatch({ type: 'SET_FLASH', flash: { text: 'Falha ao enviar — mensagem restaurada', kind: 'err' } })
       })
   }
 
@@ -606,7 +607,7 @@ export default function InputBar() {
           id: 'url_' + Date.now(), name: j.name, size: 0, type: 'text/plain',
           path: j.path, loading: false, progress: 100, previewUrl: null,
         } })
-        dispatch({ type: 'SET_FLASH', flash: { text: '🌐 URL anexada como texto', kind: 'ok' } })
+        dispatch({ type: 'SET_FLASH', flash: { text: 'URL anexada como texto', kind: 'ok' } })
       } else {
         flashErr(j.error || 'Erro ao buscar URL')
       }
@@ -627,7 +628,7 @@ export default function InputBar() {
     >
       {dragOver && (
         <div style={{ position: 'absolute', inset: 0, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'rgba(0,0,0,0.6)', borderRadius: 8, zIndex: 10, pointerEvents: 'none' }}>
-          <span style={{ fontSize: 28 }}>📎</span>
+          <span style={{ fontSize: 28 }}><Icon name="clip" /></span>
           <span style={{ color: 'white', marginLeft: 8, fontWeight: 600, fontSize: 15 }}>Solte para anexar</span>
         </div>
       )}
@@ -643,13 +644,13 @@ export default function InputBar() {
                 disabled={queuePaused}
                 title="Enviar todos os itens em ordem (respeita a resposta atual)"
                 style={{ fontSize: 10, padding: '0 6px' }}
-              >▶ enviar tudo</button>
+              ><Icon name="play" /> enviar tudo</button>
               <button
                 className="prompt-queue-use"
                 onClick={() => setQueuePaused(p => !p)}
                 title={queuePaused ? 'Retomar envio automático da fila' : 'Pausar envio automático da fila'}
                 style={{ fontSize: 10, padding: '0 6px' }}
-              >{queuePaused ? '▶ retomar' : '⏸ pausar'}</button>
+              >{queuePaused ? <><Icon name="play" />{" retomar"}</> : <><Icon name="pause" />{" pausar"}</>}</button>
             </>
           )}
           {queue.map((item, i) => (
@@ -663,14 +664,14 @@ export default function InputBar() {
                     disabled={i === 0}
                     title="Mover para cima"
                     style={{ fontSize: 9, padding: '0 2px', opacity: i === 0 ? 0.3 : 1, lineHeight: 1 }}
-                  >▲</button>
+                  ><Icon name="chevron-up" /></button>
                   <button
                     className="prompt-queue-remove"
                     onClick={() => moveQueue(i, i + 1)}
                     disabled={i === queue.length - 1}
                     title="Mover para baixo"
                     style={{ fontSize: 9, padding: '0 2px', opacity: i === queue.length - 1 ? 0.3 : 1, lineHeight: 1 }}
-                  >▼</button>
+                  ><Icon name="chevron-down" /></button>
                 </div>
               )}
               <button className="prompt-queue-use" onClick={() => dequeue(i)}>
@@ -739,7 +740,7 @@ export default function InputBar() {
             if (!showConflict) return null
             return (
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 4px 6px', fontSize: 12, color: 'var(--z400)' }}>
-                <span>✏️ Outro dispositivo tem um rascunho diferente</span>
+                <span><Icon name="edit" /> Outro dispositivo tem um rascunho diferente</span>
                 <button
                   onClick={() => {
                     setText(serverDraft)
@@ -748,7 +749,7 @@ export default function InputBar() {
                   }}
                   style={{ background: 'var(--z700)', color: 'var(--z200)', border: 'none', borderRadius: 6, padding: '2px 8px', cursor: 'pointer', fontWeight: 600, fontSize: 12 }}
                 >
-                  ↩ Carregar
+                  <Icon name="undo" /> Carregar
                 </button>
               </div>
             )
@@ -757,19 +758,19 @@ export default function InputBar() {
           {/* Banner: URL detectada — oferecer fetch */}
           {pendingUrl && (
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 4px 6px', fontSize: 12, color: 'var(--z400)' }}>
-              <span>🌐 URL detectada — anexar como texto?</span>
+              <span><Icon name="globe" /> URL detectada — anexar como texto?</span>
               <button
                 onClick={() => fetchUrl(pendingUrl)}
                 disabled={urlFetching}
                 style={{ background: 'var(--green, rgb(34 197 94))', color: '#000', border: 'none', borderRadius: 6, padding: '2px 8px', cursor: 'pointer', fontWeight: 600, fontSize: 12 }}
               >
-                {urlFetching ? '⏳' : '+ Anexar'}
+                {urlFetching ? <Icon name="working" /> : '+ Anexar'}
               </button>
               <button
                 onClick={() => setPendingUrl(null)}
                 style={{ background: 'transparent', border: 'none', color: 'var(--z500)', cursor: 'pointer', padding: '2px 4px' }}
               >
-                ✕
+                <Icon name="x" />
               </button>
             </div>
           )}
@@ -853,9 +854,9 @@ export default function InputBar() {
                 overflowY: 'auto',
               }}
               placeholder={
-                isPipelineKickoff ? '🏭 Descreva o que você quer implementar...'
-                  : voiceActive ? '🎤 gravando...'
-                  : voiceTranscribing ? '⏳ transcrevendo...'
+                isPipelineKickoff ? 'Descreva o que você quer implementar...'
+                  : voiceActive ? 'gravando...'
+                  : voiceTranscribing ? 'transcrevendo...'
                   : busy ? 'escreva para enfileirar...'
                   : 'Pergunte alguma coisa'
               }
@@ -866,17 +867,17 @@ export default function InputBar() {
           {activeContexts.length > 0 && (
             <div className="ctx-inputbar-chip-row">
               <span className="ctx-inputbar-chip" title={activeContexts.map(c => `[${c._scope}] ${c.name || 'sem nome'}`).join('\n')}>
-                📌 {activeContexts.length} contexto{activeContexts.length > 1 ? 's' : ''} ativo{activeContexts.length > 1 ? 's' : ''}
+                <Icon name="pin" /> {activeContexts.length} contexto{activeContexts.length > 1 ? 's' : ''} ativo{activeContexts.length > 1 ? 's' : ''}
               </span>
               {text.startsWith('//') && (
-                <span className="ctx-inputbar-bypass">⏭ bypass ativo</span>
+                <span className="ctx-inputbar-bypass"><Icon name="skip" /> bypass ativo</span>
               )}
             </div>
           )}
           {/* Dica de bypass quando começa com // mas sem contextos ativos */}
           {!activeContexts.length && text.startsWith('//') && (
             <div className="ctx-inputbar-chip-row">
-              <span className="ctx-inputbar-bypass">⏭ nenhum contexto ativo para ignorar</span>
+              <span className="ctx-inputbar-bypass"><Icon name="skip" /> nenhum contexto ativo para ignorar</span>
             </div>
           )}
 
@@ -889,7 +890,7 @@ export default function InputBar() {
               style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--z500)', padding: '3px', display: 'flex', alignItems: 'center' }}
               className="hover:text-zinc-300 transition-colors focus:outline-none"
             >
-              {stagedFiles.some(f => f.loading) ? <span style={{ fontSize: 15 }}>⏳</span> : <Paperclip size={16} />}
+              {stagedFiles.some(f => f.loading) ? <span style={{ fontSize: 15 }}><Icon name="working" /></span> : <Paperclip size={16} />}
             </button>
             <input
               ref={fileInputRef}
@@ -936,7 +937,7 @@ export default function InputBar() {
                   color: voiceActive ? 'rgb(52 211 153)' : 'var(--z500)',
                 }}
               >
-                {voiceTranscribing ? '⏳' : voiceActive ? '⏹' : '🎤'}
+                {voiceTranscribing ? <Icon name="working" /> : voiceActive ? <Icon name="stop-sq" /> : <Icon name="mic" />}
               </button>
             )}
 
@@ -950,7 +951,7 @@ export default function InputBar() {
                 className="hover:text-zinc-300 transition-colors focus:outline-none"
                 style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--z500)', padding: '3px', fontSize: 14 }}
               >
-                {improving ? '⏳' : <Sparkles size={16} />}
+                {improving ? <Icon name="working" /> : <Sparkles size={16} />}
               </button>
             )}
 
@@ -981,7 +982,7 @@ export default function InputBar() {
               title={!activeTab?.path
                 ? 'Aguardando aba carregar...'
                 : activeContexts.length > 0 && !text.startsWith('//')
-                  ? `${withShortcut('Enviar', 'send')}\n\n📌 Será injetado antes da mensagem:\n${activeContexts.map(c => `• [${c._scope}] ${c.name || 'sem nome'}`).join('\n')}`
+                  ? `${withShortcut('Enviar', 'send')}\n\nSerá injetado antes da mensagem:\n${activeContexts.map(c => `• [${c._scope}] ${c.name || 'sem nome'}`).join('\n')}`
                   : withShortcut('Enviar', 'send')
               }
               className="flex items-center justify-center rounded-lg transition-colors focus:outline-none focus-visible:ring-1 focus-visible:ring-zinc-400"
@@ -991,7 +992,7 @@ export default function InputBar() {
                 color: text.trim() ? 'white' : 'var(--z500)',
               }}
             >
-              {busy ? <span style={{ fontSize: 14 }}>…</span> : !activeTab?.path ? <span style={{ fontSize: 12 }}>⏳</span> : <ArrowUp size={15} />}
+              {busy ? <span style={{ fontSize: 14 }}>…</span> : !activeTab?.path ? <span style={{ fontSize: 12 }}><Icon name="working" /></span> : <ArrowUp size={15} />}
             </button>
           </div>
         </div>
@@ -1004,7 +1005,7 @@ export default function InputBar() {
           title="Clique para fechar"
         >
           {inputError}
-          <span className="voice-error-close">✕</span>
+          <span className="voice-error-close"><Icon name="x" /></span>
         </div>
       )}
     </div>

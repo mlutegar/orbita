@@ -5,6 +5,7 @@ import { useApp } from '../../context/AppContext'
 import { useUiActions } from '../../context/UiActionsContext'
 import { T } from '../../api'
 import { copyToClipboard } from '../../utils/clipboard'
+import Icon from '../Icon'
 
 const Highlighter = lazy(() => import('./Highlighter'))
 
@@ -111,7 +112,7 @@ export default function FilePreviewModal() {
         return (
           <a href="#" onClick={(e) => { e.preventDefault(); openWiki(target) }}
              style={{ color: 'var(--blue, #3b82f6)', textDecoration: 'none', fontWeight: 600 }}>
-            🔗 {children}
+            <Icon name="link" /> {children}
           </a>
         )
       }
@@ -123,27 +124,27 @@ export default function FilePreviewModal() {
     <div className="modal-overlay" onClick={close}>
       <div className="modal-sheet" onClick={e => e.stopPropagation()}>
         <div className="modal-header">
-          <span className="modal-title" title={filePath}>📄 {fileName}</span>
+          <span className="modal-title" title={filePath}><Icon name="file" /> {fileName}</span>
           <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
             {content && !isPdf && !isImage && (
               <button className="modal-dl-btn" onClick={copyContent} title="Copiar conteúdo">
-                {copied ? '✓ Copiado' : '📋 Copiar'}
+                {copied ? <><Icon name="check" />{" Copiado"}</> : <><Icon name="copy" />{" Copiar"}</>}
               </button>
             )}
             {downloadUrl && (
               <a href={downloadUrl} download={fileName} className="modal-dl-btn" title="Baixar">
-                ⬇️ Baixar
+                <Icon name="download" /> Baixar
               </a>
             )}
-            <button className="modal-close-btn" onClick={close} title="Fechar">✕</button>
+            <button className="modal-close-btn" onClick={close} title="Fechar"><Icon name="x" /></button>
           </div>
         </div>
         <div className="modal-body">
-          {loading && <div className="modal-loading">⏳ Carregando...</div>}
-          {error && <div className="modal-error">⚠️ {error}</div>}
+          {loading && <div className="modal-loading"><Icon name="working" /> Carregando...</div>}
+          {error && <div className="modal-error"><Icon name="warn" /> {error}</div>}
           {!loading && !error && extracted && !isPdf && !isImage && (
             <div className="modal-note" style={{ fontSize: 12, opacity: 0.7, marginBottom: 8 }}>
-              📝 Texto extraído do documento (formatação original não preservada). Use ⬇️ Baixar para o arquivo completo.
+              <Icon name="note" /> Texto extraído do documento (formatação original não preservada). Use Baixar para o arquivo completo.
             </div>
           )}
 

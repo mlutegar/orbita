@@ -17,12 +17,13 @@ import { useAuthContext } from '../../context/AuthContext'
 import { Card, Row, Toggle, Select, Field } from '../settings/ui'
 import useUpdate from '../../hooks/useUpdate'
 import { getWrapNames, setWrapNames } from '../../utils/names'
+import Icon from '../Icon'
 
 // ── Abas: perguntar o nome ao abrir aba nova (por dispositivo) ───────────
 function TabNamePrefPanel() {
   const [ask, setAsk] = useAskTabName()
   return (
-    <Card title="Nome da aba" desc="Vale só neste aparelho. Duplicar e renomear sempre mostram o modal de nome." id="settings-tabs">
+    <Card icon="tag" title="Nome da aba" desc="Vale só neste aparelho. Duplicar e renomear sempre mostram o modal de nome." id="settings-tabs">
       <Toggle checked={ask} onChange={setAsk} testId="ask-tab-name"
         label="Perguntar o nome ao abrir uma aba nova"
         desc="Se você tocou em “Não perguntar”, ligue aqui para voltar a ver o modal." />
@@ -91,18 +92,18 @@ const GEMINI_MODELS = [
 
 
 const SECTIONS = [
-  { id: 'geral', icon: '⚙️', label: 'Geral' },
-  { id: 'aparencia', icon: '🎨', label: 'Aparência' },
-  { id: 'modelos', icon: '🧠', label: 'Modelos' },
-  { id: 'abas', icon: '🗂', label: 'Abas' },
-  { id: 'projetos', icon: '📁', label: 'Projetos' },
-  { id: 'atualizacoes', icon: '🔄', label: 'Atualizações' },
-  { id: 'notificacoes', icon: '🔔', label: 'Notificações' },
-  { id: 'telegram', icon: '✈️', label: 'Telegram' },
-  { id: 'memoria', icon: '💾', label: 'Memória e processos' },
-  { id: 'diagnostico', icon: '🩺', label: 'Diagnóstico' },
-  { id: 'conta', icon: '👤', label: 'Conta', needsAuth: true },
-  { id: 'dispositivos', icon: '📱', label: 'Dispositivos', needsAuth: true },
+  { id: 'geral', icon: <Icon name="settings" />, label: 'Geral' },
+  { id: 'aparencia', icon: <Icon name="palette" />, label: 'Aparência' },
+  { id: 'modelos', icon: <Icon name="brain" />, label: 'Modelos' },
+  { id: 'abas', icon: <Icon name="layers" />, label: 'Abas' },
+  { id: 'projetos', icon: <Icon name="folder" />, label: 'Projetos' },
+  { id: 'atualizacoes', icon: <Icon name="refresh" />, label: 'Atualizações' },
+  { id: 'notificacoes', icon: <Icon name="bell" />, label: 'Notificações' },
+  { id: 'telegram', icon: <Icon name="send" />, label: 'Telegram' },
+  { id: 'memoria', icon: <Icon name="drive" />, label: 'Memória e processos' },
+  { id: 'diagnostico', icon: <Icon name="stethoscope" />, label: 'Diagnóstico' },
+  { id: 'conta', icon: <Icon name="user" />, label: 'Conta', needsAuth: true },
+  { id: 'dispositivos', icon: <Icon name="phone" />, label: 'Dispositivos', needsAuth: true },
 ]
 const CFG_SECTIONS = ['geral', 'abas', 'projetos', 'notificacoes', 'memoria']   // têm campos do /api/config
 
@@ -126,7 +127,7 @@ export default function SettingsScreen({ active }) {
   }, [])
 
   const [cfg, setCfg] = useState(defaultCfg)
-  const [saveLabel, setSaveLabel] = useState('💾 Salvar')
+  const [saveLabel, setSaveLabel] = useState('Salvar')
   const [fontSize, setFontSize] = useState(loadFontSize)
   const [wrapNames, setWrapNamesState] = useState(getWrapNames)
 
@@ -159,8 +160,8 @@ export default function SettingsScreen({ active }) {
   async function saveSettings() {
     setSaveLabel('Salvando...')
     await api('/api/config', cfg)
-    setSaveLabel('✓ Salvo!')
-    setTimeout(() => setSaveLabel('💾 Salvar'), 2000)
+    setSaveLabel('Salvo!')
+    setTimeout(() => setSaveLabel('Salvar'), 2000)
     apiFetch('/api/projects').then(r => r.json()).then(d => {
       dispatch({ type: 'SET_FOLDERS', folders: d.folders })
       dispatch({ type: 'SET_QUICK_PROMPTS', quickPrompts: d.quick || [] })
@@ -190,7 +191,7 @@ export default function SettingsScreen({ active }) {
     switch (current) {
       case 'geral': return (
         <>
-          <Card title="Inteligência Artificial" desc="Qual motor responde nas abas novas.">
+          <Card icon="brain" title="Inteligência Artificial" desc="Qual motor responde nas abas novas.">
             <Select testId="cfg-backend" label="Backend" value={cfg.backend} onChange={v => set('backend', v)} options={[
               { value: 'claude', label: 'Claude SDK (Claude Code local)' },
               { value: 'codex', label: 'Codex SDK (login do ChatGPT)' },
@@ -213,7 +214,7 @@ export default function SettingsScreen({ active }) {
               </Field>
             )}
           </Card>
-          <Card title="Segurança" desc="O que o Claude pode fazer sem perguntar.">
+          <Card icon="lock" title="Segurança" desc="O que o Claude pode fazer sem perguntar.">
             <Select label="Auto-aprovar (Claude e Codex)" value={cfg.auto_aprovar} onChange={v => set('auto_aprovar', v)} options={[
               { value: 'perguntar', label: 'Perguntar tudo (mais seguro)' },
               { value: 'edicoes', label: 'Apenas edições de arquivo' },
@@ -222,7 +223,7 @@ export default function SettingsScreen({ active }) {
           </Card>
           <ClaudeLoginPanel />
           <CodexLoginPanel />
-          <Card title="Anexos" desc="Só apaga dentro de .orbita/attachments; nunca remove arquivos que o Claude já copiou para o projeto.">
+          <Card icon="clip" title="Anexos" desc="Só apaga dentro de .orbita/attachments; nunca remove arquivos que o Claude já copiou para o projeto.">
             <Field label="Tamanho máximo por arquivo (MB)">
               <input className="txt" type="number" min="1" max="500" value={cfg.max_attachment_mb}
                 onChange={e => set('max_attachment_mb', Number(e.target.value) || 50)} />
@@ -236,29 +237,29 @@ export default function SettingsScreen({ active }) {
                 onChange={e => set('attachments_max_project_mb', Number(e.target.value) || 0)} />
             </Field>
           </Card>
-          <Card title="Histórico" desc="Ao exceder, mantém o pedido original, os marcadores de compactação e as últimas mensagens.">
+          <Card icon="scroll" title="Histórico" desc="Ao exceder, mantém o pedido original, os marcadores de compactação e as últimas mensagens.">
             <Field label="Máx. de mensagens guardadas por aba — 0 = ilimitado">
               <input className="txt" type="number" min="0" max="100000" value={cfg.history_max_items_per_tab}
                 onChange={e => set('history_max_items_per_tab', Number(e.target.value) || 0)} />
             </Field>
           </Card>
-          <Card title="Quick Prompts" desc="Atalhos de prompt na barra de entrada. Um por linha.">
+          <Card icon="zap" title="Quick Prompts" desc="Atalhos de prompt na barra de entrada. Um por linha.">
             <textarea className="txt" style={{ height: 140, padding: 10, fontSize: 14, resize: 'vertical', width: '100%', boxSizing: 'border-box' }}
               value={cfg.quick_prompts} onChange={e => set('quick_prompts', e.target.value)} />
           </Card>
-          <Card title="Gerar imagem" desc="Cria imagens com DALL-E / GPT Image.">
-            <button className="st-btn" onClick={() => dispatch({ type: 'SET_SCREEN', screen: 'image_gen' })}>🎨 Abrir gerador de imagens</button>
+          <Card icon="palette" title="Gerar imagem" desc="Cria imagens com DALL-E / GPT Image.">
+            <button className="st-btn" onClick={() => dispatch({ type: 'SET_SCREEN', screen: 'image_gen' })}><Icon name="palette" /> Abrir gerador de imagens</button>
           </Card>
           <Card danger title="Aplicação" desc="Ações que interrompem o servidor. Pedem confirmação, mas pense antes.">
             <div className="st-actions" style={{ marginTop: 0 }}>
-              <button className="st-btn st-btn--danger" onClick={() => appAction('restart')}>🔄 Reiniciar</button>
-              <button className="st-btn st-btn--danger" onClick={() => appAction('shutdown')}>⛔ Desligar</button>
+              <button className="st-btn st-btn--danger" onClick={() => appAction('restart')}><Icon name="refresh" /> Reiniciar</button>
+              <button className="st-btn st-btn--danger" onClick={() => appAction('shutdown')}><Icon name="blocked" /> Desligar</button>
             </div>
           </Card>
         </>
       )
       case 'aparencia': return (
-        <Card title="Mensagens e nomes" desc="Vale só neste aparelho.">
+        <Card icon="chat" title="Mensagens e nomes" desc="Vale só neste aparelho.">
           <Row label={<>Tamanho da fonte das mensagens: <strong>{fontSize}px</strong></>} stack>
             <input type="range" min={FONT_MIN} max={FONT_MAX} step={1} value={fontSize}
               onChange={e => onFontChange(Number(e.target.value))} style={{ width: '100%', accentColor: 'var(--blue)' }} />
@@ -281,7 +282,7 @@ export default function SettingsScreen({ active }) {
       case 'abas': return (
         <>
           <TabNamePrefPanel />
-          <Card title="Tarefas em segundo plano" desc="Cada aba pode mudar isso no menu ⋯. Vale para abas abertas a partir de agora.">
+          <Card icon="settings" title="Tarefas em segundo plano" desc="Cada aba pode mudar isso no menu ⋯. Vale para abas abertas a partir de agora.">
             <Toggle testId="avoid-bg-default" checked={!!cfg.avoid_bg_default} onChange={v => set('avoid_bg_default', v)}
               label="Evitar tarefas em segundo plano"
               desc="O Claude roda os comandos em primeiro plano e mostra a saída, a menos que você peça o contrário." />
@@ -291,7 +292,7 @@ export default function SettingsScreen({ active }) {
       case 'projetos': return (
         <>
           <ProjectRootsPanel />
-          <Card title="Projetos fixos" desc="Pastas específicas que sempre aparecem na tela Projetos. Uma por linha.">
+          <Card icon="folder" title="Projetos fixos" desc="Pastas específicas que sempre aparecem na tela Projetos. Uma por linha.">
             <textarea className="txt" style={{ height: 100, padding: 10, fontSize: 14, fontFamily: 'monospace', resize: 'vertical', width: '100%', boxSizing: 'border-box' }}
               value={cfg.project_folders} onChange={e => set('project_folders', e.target.value)} />
           </Card>
@@ -299,7 +300,7 @@ export default function SettingsScreen({ active }) {
       )
       case 'atualizacoes': return <UpdatePanel />
       case 'notificacoes': return (
-        <Card title="Notificações push (NTFY)" desc="Avisos no celular quando o Claude precisa de você ou termina.">
+        <Card icon="bell" title="Notificações push (NTFY)" desc="Avisos no celular quando o Claude precisa de você ou termina.">
           <Field label="Tópico NTFY"><input className="txt" value={cfg.ntfy_topic} onChange={e => set('ntfy_topic', e.target.value)} /></Field>
           <Field label="Servidor NTFY"><input className="txt" value={cfg.ntfy_server} onChange={e => set('ntfy_server', e.target.value)} /></Field>
           <div style={{ height: 6 }} />
@@ -308,7 +309,7 @@ export default function SettingsScreen({ active }) {
         </Card>
       )
       case 'memoria': return (
-        <Card title="Memória e processos" desc="Economize memória com muitas abas abertas.">
+        <Card icon="drive" title="Memória e processos" desc="Economize memória com muitas abas abertas.">
           <Toggle testId="lazy-start" checked={cfg.lazy_start !== false} onChange={v => set('lazy_start', v)}
             label="Iniciar o Claude só quando a aba for usada"
             desc="Ao reabrir o Órbita, as abas aparecem na hora, mas o processo do Claude Code só sobe quando você envia a primeira mensagem ou abre a aba." />

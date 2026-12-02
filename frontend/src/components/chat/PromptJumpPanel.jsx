@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from 'react'
+import Icon from '../Icon'
 
 // Destaca o termo buscado no texto (mesma lógica do PromptHistoryScreen)
 function highlight(text, term) {
@@ -45,13 +46,13 @@ export default function PromptJumpPanel({ prompts, onJump, onClose }) {
       >
         <div className="menu-handle" />
         <div className="menu-section-title" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <span>📝 Meus prompts nesta conversa</span>
+          <span><Icon name="note" /> Meus prompts nesta conversa</span>
         </div>
 
         <input
           ref={inputRef}
           className="txt"
-          placeholder="🔎 filtrar prompts..."
+          placeholder="filtrar prompts..."
           value={search}
           onChange={e => setSearch(e.target.value)}
           style={{ margin: '4px 12px 8px' }}

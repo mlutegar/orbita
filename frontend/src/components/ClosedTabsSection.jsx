@@ -82,7 +82,7 @@ export default function ClosedTabsSection({ onNavigate, pushDown = false }) {
               key={c.key}
               onClick={() => onReopen(c.key)}
               disabled={busyKey === c.key}
-              title={`Reabrir "${c.name}"\n${c.path}${c.path_exists === false ? '\n⚠ a pasta não existe mais' : ''}`}
+              title={`Reabrir "${c.name}"\n${c.path}${c.path_exists === false ? '\na pasta não existe mais' : ''}`}
               className="hover:bg-zinc-900"
               style={{
                 display: 'flex', alignItems: 'center', gap: 8, width: '100%', minHeight: rowMin,

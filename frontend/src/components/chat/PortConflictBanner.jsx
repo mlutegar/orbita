@@ -1,5 +1,6 @@
 import React from 'react'
 import { useApp } from '../../context/AppContext'
+import Icon from '../Icon'
 
 /**
  * Banner exibido quando o projeto da aba ativa tem portas que conflitam
@@ -25,7 +26,7 @@ export default function PortConflictBanner() {
       `• porta ${c.port} → também usada por "${c.other_name}"`
     )
     const prompt =
-      `⚠️ Conflito de porta detectado!\n\n` +
+      `Conflito de porta detectado!\n\n` +
       `As seguintes portas de "${projectName}" já estão em uso por outros projetos abertos:\n` +
       lines.join('\n') +
       `\n\nPor favor:\n` +
@@ -44,7 +45,7 @@ export default function PortConflictBanner() {
   return (
     <div className="port-conflict-banner">
       <div className="port-conflict-body">
-        <span className="port-conflict-icon">⚠️</span>
+        <span className="port-conflict-icon"><Icon name="warn" /></span>
         <div className="port-conflict-text">
           <strong>Conflito de porta!</strong>
           <span> Porta{conflict.conflicts.length > 1 ? 's' : ''} <code>{portList}</code> também {conflict.conflicts.length > 1 ? 'estão' : 'está'} em uso por{' '}
@@ -54,9 +55,9 @@ export default function PortConflictBanner() {
       </div>
       <div className="port-conflict-actions">
         <button className="port-conflict-fix-btn" onClick={generatePrompt}>
-          🔧 Gerar prompt de correção
+          <Icon name="wrench" /> Gerar prompt de correção
         </button>
-        <button className="port-conflict-dismiss-btn" onClick={dismiss}>✕</button>
+        <button className="port-conflict-dismiss-btn" onClick={dismiss}><Icon name="x" /></button>
       </div>
     </div>
   )

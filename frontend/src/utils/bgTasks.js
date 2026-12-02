@@ -62,7 +62,7 @@ export function finishNotice(tabName, t) {
   const code = t.exit_code != null ? ` (código ${t.exit_code})` : ''
   const result = taskOk(t) ? 'concluída' : (BG_STATUS[t.status] || t.status).toLowerCase()
   return {
-    title: `${taskOk(t) ? '✅' : t.status === 'stopped' ? '⏹️' : '❌'} ${tabName || 'Aba'}`,
+    title: `${taskOk(t) ? 'Concluída' : t.status === 'stopped' ? 'Parada' : 'Falhou'} · ${tabName || 'Aba'}`,
     body: `${short} — ${result}${code}`,
   }
 }
@@ -95,7 +95,7 @@ export function shortCommand(t, max = 40) {
 
 /** Texto de uma linha do aviso: "✓ Concluída · cmd · código 0". */
 export function toastText(t, max = 40) {
-  const mark = taskOk(t) ? '✓ Concluída' : t.status === 'stopped' ? '■ Parada' : '✗ Falhou'
+  const mark = taskOk(t) ? 'Concluída' : t.status === 'stopped' ? 'Parada' : 'Falhou'
   const code = t.exit_code != null ? ` · código ${t.exit_code}` : ''
   return `${mark} · ${shortCommand(t, max)}${code}`
 }

@@ -3,6 +3,7 @@ import { api } from '../api'
 import { useAuthContext } from '../context/AuthContext'
 import { useUiActions } from '../context/UiActionsContext'
 import { Card, Row, Field, Message } from './settings/ui'
+import Icon from './Icon'
 
 /**
  * AccountPanel — Configurações > Conta: só o usuário logado.
@@ -71,7 +72,7 @@ export default function AccountPanel() {
           </Field>
           <div className="st-actions">
             <button className="st-btn st-btn--primary" type="submit" disabled={pwBusy || !cur || !nw}>
-              {pwBusy ? 'Salvando…' : '🔑 Trocar senha'}
+              {pwBusy ? 'Salvando…' : <><Icon name="key" />{" Trocar senha"}</>}
             </button>
           </div>
           <Message msg={pwMsg} />
@@ -80,8 +81,8 @@ export default function AccountPanel() {
 
       <Card danger title="Sessão" desc="Sair encerra a sessão só neste aparelho; “todos” encerra em qualquer aparelho conectado.">
         <div className="st-actions" style={{ marginTop: 0 }}>
-          <button className="st-btn st-btn--danger" data-testid="account-logout" onClick={() => logout()}>🚪 Sair</button>
-          <button className="st-btn st-btn--danger" data-testid="account-logout-all" onClick={logoutAll}>📴 Sair de todos os dispositivos</button>
+          <button className="st-btn st-btn--danger" data-testid="account-logout" onClick={() => logout()}><Icon name="logout" /> Sair</button>
+          <button className="st-btn st-btn--danger" data-testid="account-logout-all" onClick={logoutAll}><Icon name="offline" /> Sair de todos os dispositivos</button>
         </div>
       </Card>
     </>

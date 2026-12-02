@@ -9,6 +9,8 @@ import { haptic } from '../../utils/haptics'
 import useIsMobile from '../../hooks/useIsMobile'
 
 import { FILTERS, STATE_LABEL, lastReply, tabState, selectTabs, projectLabel } from '../../utils/overview'
+import Icon from '../Icon'
+import TabTag, { tagRest } from '../TabTag'
 
 const STATE_COLOR = { waiting: 'amber', working: 'blue', done: 'green', error: 'red' }
 
@@ -93,7 +95,7 @@ export default function OverviewScreen({ active }) {
         <button className="ov-back" data-testid="ov-back" onClick={goBack} aria-label="Voltar" title="Voltar">‹</button>
         {isMobile && (
           <button className="ov-back" data-testid="ov-drawer" onClick={() => dispatch({ type: 'SIDEBAR_TOGGLE' })}
-                  aria-label="Abrir barra lateral (abas)" title="Abas">☰</button>
+                  aria-label="Abrir barra lateral (abas)" title="Abas"><Icon name="menu" /></button>
         )}
         <span className="ov-title">Visão Geral</span>
         <span className="ov-count">
@@ -168,7 +170,7 @@ export default function OverviewScreen({ active }) {
                 onMouseLeave={handlePressEnd}
               >
                 <div className="ov-card-header">
-                  <span className="ov-card-name">{tab.name}</span>
+                  <span className="ov-card-name"><TabTag name={tab.name} />{tagRest(tab.name)}</span>
                   <span className={`ov-status ov-status--${STATE_COLOR[st]}`} data-testid="ov-status">
                     <span className="ov-status-dot" />{STATE_LABEL[st]}
                   </span>
@@ -237,25 +239,25 @@ export default function OverviewScreen({ active }) {
               <div className="menu-handle" />
               <div className="menu-section-title">{tabs[k].name}</div>
               <button className="menu-item" onClick={() => { close(); setQuickSendTarget(k); setQuickSendText('') }}>
-                ✍️ Envio rápido
+                <Icon name="edit" /> Envio rápido
               </button>
               <button className="menu-item" onClick={() => { openTerminal(k); close() }}>
-                🖥 Abrir terminal {tabs[k].termRunning ? '●' : ''}
+                <Icon name="monitor" /> Abrir terminal {tabs[k].termRunning ? <Icon name="dot" /> : ''}
               </button>
               <button className="menu-item" onClick={() => { renameTab(k); close() }}>
-                ✏️ Renomear aba
+                <Icon name="edit" /> Renomear aba
               </button>
               <button className="menu-item" onClick={() => { duplicateTab(k); close() }}>
                 ⧉ Duplicar aba
               </button>
               <a className="menu-item" href={exportUrl(k)} download onClick={close}>
-                📤 Exportar (.md)
+                <Icon name="upload" /> Exportar (.md)
               </a>
               <button className="menu-item menu-item--warn" onClick={() => { close(); clearChat(k) }}>
-                🧹 Limpar mensagens
+                <Icon name="eraser" /> Limpar mensagens
               </button>
               <button className="menu-item menu-item--danger" onClick={() => { close(); closeTab(k) }}>
-                ✕ Fechar aba
+                <Icon name="x" /> Fechar aba
               </button>
             </div>
           </div>
@@ -302,7 +304,7 @@ export default function OverviewScreen({ active }) {
                 disabled={!quickSendText.trim()}
                 onClick={handleSend}
               >
-                Enviar ↑
+                Enviar <Icon name="arrow-up" />
               </button>
             </div>
           </div>

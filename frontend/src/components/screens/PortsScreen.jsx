@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { useApp } from '../../context/AppContext'
 import { api, apiFetch } from '../../api'
+import Icon from '../Icon'
 
 function shortCmd(cmdline) {
   if (!cmdline) return ''
@@ -116,7 +117,7 @@ export default function PortsScreen({ active }) {
       <div className="top">
         <button onClick={close}>‹ Voltar</button>
         <div className="title">Portas em uso</div>
-        <button onClick={load} style={{ background: 'var(--gray)' }}>🔄</button>
+        <button onClick={load} style={{ background: 'var(--gray)' }}><Icon name="refresh" /></button>
       </div>
       <div className="pad" style={{ flex: 1, overflow: 'auto', display: 'flex', flexDirection: 'column', gap: '12px' }}>
 
@@ -131,7 +132,7 @@ export default function PortsScreen({ active }) {
           </label>
           <input
             className="txt"
-            placeholder="🔎 filtrar por porta, processo ou comando..."
+            placeholder="filtrar por porta, processo ou comando..."
             value={search}
             onChange={e => setSearch(e.target.value)}
           />
@@ -143,14 +144,14 @@ export default function PortsScreen({ active }) {
             onClick={killAll}
             style={{ padding: '12px 16px', fontSize: '14px', fontWeight: '700', borderRadius: '12px' }}
           >
-            ✕ Fechar todos os processos (manter gerenciar_claude)
+            <Icon name="x" /> Fechar todos os processos (manter gerenciar_claude)
           </button>
         )}
 
         {orphans.length > 0 && (
           <div style={{ background: 'var(--card)', padding: '16px', borderRadius: '12px', border: '1px solid #ff9800' }}>
             <div style={{ fontWeight: '700', marginBottom: '6px' }}>
-              👻 {orphans.length} processo(s) Python/Node sem porta ativa
+              <Icon name="ghost" /> {orphans.length} processo(s) Python/Node sem porta ativa
             </div>
             <div style={{ fontSize: '13px', color: 'var(--muted)', marginBottom: '10px' }}>
               Provavelmente sobraram de um servidor que foi fechado sem encerrar o processo (`Ctrl+C` incompleto). Costumam ser a causa de &quot;porta já em uso&quot; mesmo sem nada visível rodando.
@@ -165,14 +166,14 @@ export default function PortsScreen({ active }) {
               onClick={killOrphans}
               style={{ marginTop: '10px', padding: '8px 12px', fontSize: '13px' }}
             >
-              ✕ Finalizar todos
+              <Icon name="x" /> Finalizar todos
             </button>
           </div>
         )}
 
         {loading && (
           <div style={{ color: 'var(--muted)', fontSize: '14px', padding: '10px 0' }}>
-            ⏳ Consultando portas...
+            <Icon name="working" /> Consultando portas...
           </div>
         )}
 
@@ -199,7 +200,7 @@ export default function PortsScreen({ active }) {
           >
             <div style={{ minWidth: 0 }}>
               <div style={{ fontSize: '18px', fontWeight: '700', display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                🔌 :{p.port}
+                <Icon name="plug" /> :{p.port}
                 {p.is_dev && (
                   <span style={{
                     fontSize: '12px', fontWeight: '600',
@@ -213,7 +214,7 @@ export default function PortsScreen({ active }) {
                     fontSize: '12px', fontWeight: '600',
                     color: '#2e7d32', border: '1px solid #2e7d32', borderRadius: '6px', padding: '1px 6px',
                   }}>
-                    👈 este servidor
+                    <Icon name="arrow-left" /> este servidor
                   </span>
                 )}
                 {p.conflict_group && (
@@ -221,7 +222,7 @@ export default function PortsScreen({ active }) {
                     fontSize: '12px', fontWeight: '600',
                     color: '#ff9800', border: '1px solid #ff9800', borderRadius: '6px', padding: '1px 6px',
                   }}>
-                    ⚠️ possível conflito
+                    <Icon name="warn" /> possível conflito
                   </span>
                 )}
               </div>
@@ -242,7 +243,7 @@ export default function PortsScreen({ active }) {
                 onClick={() => openInBrowser(p)}
                 style={{ background: 'var(--gray)', padding: '8px 12px', fontSize: '13px' }}
               >
-                🌐 Abrir
+                <Icon name="globe" /> Abrir
               </button>
               {!p.is_self && (
                 <button
@@ -250,7 +251,7 @@ export default function PortsScreen({ active }) {
                   onClick={() => killProcess(p)}
                   style={{ padding: '8px 12px', fontSize: '13px' }}
                 >
-                  ✕ Finalizar
+                  <Icon name="x" /> Finalizar
                 </button>
               )}
             </div>

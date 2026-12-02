@@ -1,10 +1,11 @@
 import React from 'react'
+import Icon from '../Icon'
 
 /** Cartão de Configurações: título, descrição curta e conteúdo. `danger` = bloco vermelho separado. */
-export function Card({ title, desc, danger, children, id, testId }) {
+export function Card({ title, desc, danger, children, id, testId, icon }) {
   return (
     <section className={'st-card' + (danger ? ' st-card--danger' : '')} id={id} data-testid={testId}>
-      {title && <h3 className="st-card-title">{title}</h3>}
+      {title && <h3 className="st-card-title">{icon && <Icon name={icon} className="st-card-ic" />}{title}</h3>}
       {desc && <p className="st-desc">{desc}</p>}
       {children}
     </section>

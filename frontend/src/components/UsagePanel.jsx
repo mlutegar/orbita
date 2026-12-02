@@ -2,6 +2,7 @@ import React, { useState, useRef } from 'react'
 import { useApp } from '../context/AppContext'
 import { useUiActions } from '../context/UiActionsContext'
 import { T } from '../api'
+import Icon from './Icon'
 
 function fmt(v) { return '$' + Number(v || 0).toFixed(4) }
 
@@ -34,10 +35,10 @@ function buildProjectionLine(item, prevSnapshot) {
   if (deltaPct > 0 && deltaMs > 5000) {
     const msTo100 = (100 - item.pct) / deltaPct * deltaMs
     const etaStr = fmtDuration(msTo100)
-    if (etaStr) projLine = `⚡ No ritmo atual: esgota em ~${etaStr}`
+    if (etaStr) projLine = `No ritmo atual: esgota em ~${etaStr}`
   }
 
-  const resetLine = resetMs != null ? `🔄 Reseta em ${fmtDuration(resetMs)}` : ''
+  const resetLine = resetMs != null ? `Reseta em ${fmtDuration(resetMs)}` : ''
 
   let alertLine = ''
   if (projLine && resetMs != null) {
@@ -46,7 +47,7 @@ function buildProjectionLine(item, prevSnapshot) {
     if (deltaPct2 > 0) {
       const msTo100real = (100 - item.pct) / deltaPct2 * deltaMs2
       if (msTo100real < resetMs) {
-        alertLine = `⚠️ Vai esgotar antes do reset!`
+        alertLine = `Vai esgotar antes do reset!`
       }
     }
   }
@@ -121,13 +122,13 @@ export default function UsagePanel() {
     >
       <div id="usagebox">
         <h2>
-          📊 Uso do plano
-          <button onClick={closeUsage}>✕ Fechar</button>
+          <Icon name="chart" /> Uso do plano
+          <button onClick={closeUsage}><Icon name="x" /> Fechar</button>
         </h2>
 
         {planLoading && (
           <div id="u_plan_loading" style={{ color: 'var(--muted)', fontSize: '14px', padding: '10px 0' }}>
-            ⏳ Consultando limites...
+            <Icon name="working" /> Consultando limites...
           </div>
         )}
 
@@ -149,7 +150,7 @@ export default function UsagePanel() {
                   <div className="planbar-track">
                     <div className={'planbar-fill ' + tier} style={{ width: p + '%' }}></div>
                   </div>
-                  <div className="planbar-reset">↺ reseta {item.resets}</div>
+                  <div className="planbar-reset"><Icon name="refresh" /> reseta {item.resets}</div>
                   {projText && <div className="planbar-proj">{projText}</div>}
                 </div>
               )
@@ -168,7 +169,7 @@ export default function UsagePanel() {
             onClick={loadPlanUsage}
             style={{ background: 'var(--gray)', padding: '8px 16px', fontSize: '14px', marginBottom: '4px' }}
           >
-            🔄 Atualizar
+            <Icon name="refresh" /> Atualizar
           </button>
         )}
 

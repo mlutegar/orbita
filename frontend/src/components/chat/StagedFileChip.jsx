@@ -1,17 +1,18 @@
 import React from 'react'
 import { useApp } from '../../context/AppContext'
 import { abortUpload } from '../../utils/uploads'
+import Icon from '../Icon'
 
 function fileIcon(name, type) {
-  if (!name) return '📎'
-  if (type?.startsWith('image/')) return '🖼️'
-  if (type === 'application/pdf' || name.endsWith('.pdf')) return '📄'
-  if (name.match(/\.(js|ts|jsx|tsx|py|rb|go|java|c|cpp|cs|rs|swift|kt|php|sh|bash|sql|r)$/i)) return '💻'
-  if (name.match(/\.(json|yaml|yml|toml|xml|env|ini|cfg)$/i)) return '⚙️'
-  if (name.match(/\.(md|txt|log|html|css)$/i)) return '📝'
-  if (name.match(/\.(zip|rar|7z|tar|gz|bz2)$/i)) return '🗜️'
-  if (name.match(/\.(docx?|xlsx?|pptx?|odt|ods)$/i)) return '📋'
-  return '📎'
+  if (!name) return 'clip'
+  if (type?.startsWith('image/')) return 'image'
+  if (type === 'application/pdf' || name.endsWith('.pdf')) return 'file'
+  if (name.match(/\.(js|ts|jsx|tsx|py|rb|go|java|c|cpp|cs|rs|swift|kt|php|sh|bash|sql|r)$/i)) return 'laptop'
+  if (name.match(/\.(json|yaml|yml|toml|xml|env|ini|cfg)$/i)) return 'settings'
+  if (name.match(/\.(md|txt|log|html|css)$/i)) return 'note'
+  if (name.match(/\.(zip|rar|7z|tar|gz|bz2)$/i)) return 'archive'
+  if (name.match(/\.(docx?|xlsx?|pptx?|odt|ods)$/i)) return 'copy'
+  return 'clip'
 }
 
 function fileTypeLabel(name, type) {
@@ -47,7 +48,7 @@ export default function StagedFileChip() {
 
   // Alterna entre os 3 modos: arquivo → arquivo+resumo → só texto → arquivo
   const MODE_CYCLE = { file: 'file_summary', file_summary: 'text', text: 'file' }
-  const MODE_LABEL = { file: '📎 arquivo', file_summary: '📎+📝 resumo', text: '📝 só texto' }
+  const MODE_LABEL = { file: 'arquivo', file_summary: '+resumo', text: 'só texto' }
   const MODE_HINT = {
     file: 'Arquivo (padrão — grava no projeto)',
     file_summary: 'Arquivo + resumo (grava e injeta uma prévia do conteúdo)',
@@ -70,7 +71,7 @@ export default function StagedFileChip() {
         const tooltip = [
           fileTypeLabel(f.name, f.type),
           size ? `${size}` : '',
-          tooBig ? '⚠️ arquivo grande' : '',
+          tooBig ? 'arquivo grande' : '',
         ].filter(Boolean).join(' · ')
         return (
           <div
@@ -91,7 +92,7 @@ export default function StagedFileChip() {
                   alt=""
                   onError={(e) => { e.currentTarget.style.display = 'none' }}
                 />
-              : <span className="chipicon">{f.failed ? '⚠️' : f.loading ? '⏳' : icon}</span>}
+              : <span className="chipicon">{f.failed ? <Icon name="warn" /> : f.loading ? <Icon name="working" /> : <Icon name={icon} />}</span>}
 
             <span className="chipname" title={f.name}>
               {f.name}
@@ -100,7 +101,7 @@ export default function StagedFileChip() {
                 : f.loading
                   ? <span className="chipsize"> · {pct}%</span>
                   : size && <span className="chipsize"> · {size}</span>}
-              {!f.loading && !f.failed && tooBig && <span className="chipwarn"> ⚠️ arquivo grande</span>}
+              {!f.loading && !f.failed && tooBig && <span className="chipwarn"> <Icon name="warn" /> arquivo grande</span>}
               {f.loading && (
                 <span className="chipprogress"><span className="chipprogress-bar" style={{ width: pct + '%' }} /></span>
               )}
@@ -117,7 +118,7 @@ export default function StagedFileChip() {
               </button>
             )}
             <button className="chipdel" onClick={() => removeFile(f)}>
-              {f.loading ? '✕ cancelar' : '✕ remover'}
+              {f.loading ? <><Icon name="x" />{" cancelar"}</> : <><Icon name="x" />{" remover"}</>}
             </button>
           </div>
         )

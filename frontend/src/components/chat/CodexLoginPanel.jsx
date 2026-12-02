@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { api, apiFetch } from '../../api'
+import Icon from '../Icon'
 
 /**
  * Painel de autenticação OpenAI/Codex.
@@ -95,13 +96,13 @@ export default function CodexLoginPanel() {
   const isRunning = status === 'waiting'
 
   return (
-    <div style={{ background: 'var(--surface2)', borderRadius: 12, padding: 16, marginBottom: 20 }}>
+    <div id="settings-codex-auth" className="st-card st-auth">
       {/* cabeçalho */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-        <span style={{ fontSize: 20 }}>🤖</span>
-        <span style={{ fontWeight: 700, fontSize: 15 }}>Autenticação OpenAI (Codex)</span>
-        {loggedIn === true  && <Badge green>✅ Logado</Badge>}
-        {loggedIn === false && <Badge red>⚠️ Não autenticado</Badge>}
+      <div className="st-auth-head">
+        <Icon name="bot" size="lg" />
+        <span className="st-card-title st-auth-title">Autenticação OpenAI (Codex)</span>
+        {loggedIn === true  && <Badge green><Icon name="done" /> Logado</Badge>}
+        {loggedIn === false && <Badge red><Icon name="warn" /> Não autenticado</Badge>}
         {loggedIn === null && status === 'checking' &&
           <span style={{ marginLeft: 'auto', color: 'var(--muted)', fontSize: 12 }}>verificando…</span>}
       </div>
@@ -112,40 +113,37 @@ export default function CodexLoginPanel() {
 
       {/* sucesso */}
       {status === 'success' && (
-        <div style={{ background: 'var(--green-dim)', border: '1px solid #166534',
-          borderRadius: 10, padding: 12, marginBottom: 12, color: 'var(--t-green2)', fontWeight: 600 }}>
-          ✅ Login realizado com sucesso!
+        <div className="st-note st-note--ok">
+          <Icon name="done" /> Login realizado com sucesso!
         </div>
       )}
 
       {/* erro */}
       {status === 'error' && errMsg && (
-        <div style={{ background: 'var(--red-dim)', border: '1px solid #991b1b',
-          borderRadius: 10, padding: 12, marginBottom: 12, color: 'var(--t-red2)', fontSize: 13 }}>
-          ❌ {errMsg}
+        <div className="st-note st-note--err">
+          <Icon name="error" /> {errMsg}
         </div>
       )}
 
       {/* seletor de modo */}
       {!isRunning && status !== 'success' && mode === null && !loggedIn && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <button onClick={() => { setMode('device'); handleDeviceStart() }} style={btn('#4f46e5')}>
-            🌐 Login com conta ChatGPT (Device Auth)
+          <button onClick={() => { setMode('device'); handleDeviceStart() }} className="st-btn st-btn--primary">
+            <Icon name="globe" /> Login com conta ChatGPT (Device Auth)
           </button>
-          <button onClick={() => { setMode('apikey'); setStatus('idle'); setErrMsg(null) }} style={btn('#1d4ed8')}>
-            🗝️ Usar API Key (platform.openai.com)
+          <button onClick={() => { setMode('apikey'); setStatus('idle'); setErrMsg(null) }} className="st-btn st-btn--primary">
+            <Icon name="key" /> Usar API Key (platform.openai.com)
           </button>
         </div>
       )}
 
       {/* ── Device Auth ─────────────────────────────────────────────── */}
       {mode === 'device' && status === 'waiting' && !deviceCode && (
-        <div style={{ color: 'var(--muted)', fontSize: 13 }}>⏳ Gerando código de autorização…</div>
+        <div style={{ color: 'var(--muted)', fontSize: 13 }}><Icon name="working" /> Gerando código de autorização…</div>
       )}
 
       {mode === 'device' && deviceCode && (
-        <div style={{ background: 'var(--purple-dim)', border: '1px solid #4f46e5',
-          borderRadius: 10, padding: 14, marginBottom: 12 }}>
+        <div className="st-note st-note--info">
 
           {/* URL */}
           {loginUrl && (
@@ -159,11 +157,11 @@ export default function CodexLoginPanel() {
                 {loginUrl}
               </div>
               <div style={{ display: 'flex', gap: 8, marginBottom: 16 }}>
-                <button onClick={() => window.open(loginUrl, '_blank')} style={btn('#4f46e5')}>
-                  🌐 Abrir
+                <button onClick={() => window.open(loginUrl, '_blank')} className="st-btn st-btn--primary">
+                  <Icon name="globe" /> Abrir
                 </button>
-                <button onClick={copyUrl} style={btn(copied ? '#166534' : '#374151')}>
-                  {copied ? '✓ Copiado' : '📋 Copiar link'}
+                <button onClick={copyUrl} className={'st-btn' + (copied ? ' st-btn--ok' : '')}>
+                  {copied ? <><Icon name="check" />{" Copiado"}</> : <><Icon name="copy" />{" Copiar link"}</>}
                 </button>
               </div>
             </>
@@ -181,12 +179,12 @@ export default function CodexLoginPanel() {
             }}>
               {deviceCode}
             </div>
-            <button onClick={copyCode} style={{ ...btn(codeCopied ? '#166534' : '#374151'), flex: 'none', padding: '10px 14px' }}>
-              {codeCopied ? '✓' : '📋'}
+            <button onClick={copyCode} className={'st-btn' + (codeCopied ? ' st-btn--ok' : '')}>
+              {codeCopied ? <Icon name="check" /> : <Icon name="copy" />}
             </button>
           </div>
           <div style={{ color: '#818cf8', fontSize: 12 }}>
-            ⏳ Aguardando autorização… (o app detecta automaticamente quando você confirmar)
+            <Icon name="working" /> Aguardando autorização… (o app detecta automaticamente quando você confirmar)
           </div>
         </div>
       )}
@@ -207,21 +205,19 @@ export default function CodexLoginPanel() {
               value={apiKey}
               onChange={e => setApiKey(e.target.value)}
               placeholder="sk-proj-..."
-              style={{ flex: 1, background: 'var(--card2)', color: '#fff', border: '1px solid #374151',
-                borderRadius: 8, padding: '10px 12px', fontSize: 13, fontFamily: 'monospace' }}
+              className="txt" style={{ flex: 1, fontFamily: 'monospace' }}
             />
             <button onClick={() => setApiKeyVisible(v => !v)}
-              style={{ background: 'var(--gray)', color: '#9ca3af', border: 'none',
-                borderRadius: 8, padding: '10px 12px', cursor: 'pointer', fontSize: 14 }}>
-              {apiKeyVisible ? '🙈' : '👁️'}
+              className="st-btn">
+              {apiKeyVisible ? <Icon name="eye-off" /> : <Icon name="eye" />}
             </button>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             <button onClick={handleSaveApiKey} disabled={saving || !apiKey.trim()}
               style={btn('#166534', saving || !apiKey.trim())}>
-              {saving ? 'Salvando…' : '💾 Salvar e Autenticar'}
+              {saving ? 'Salvando…' : <><Icon name="drive" />{" Salvar e Autenticar"}</>}
             </button>
-            <button onClick={() => { setMode(null); setApiKey(''); setErrMsg(null) }} style={btn('#374151')}>
+            <button onClick={() => { setMode(null); setApiKey(''); setErrMsg(null) }} className="st-btn">
               Cancelar
             </button>
           </div>
@@ -231,14 +227,14 @@ export default function CodexLoginPanel() {
       {/* botões de controle */}
       <div style={{ display: 'flex', gap: 8, marginTop: mode ? 10 : 0 }}>
         {isRunning && (
-          <button onClick={handleCancel} style={btn('#374151')}>Cancelar</button>
+          <button onClick={handleCancel} className="st-btn">Cancelar</button>
         )}
-        <button onClick={checkAuth} style={{ ...btn('#374151'), opacity: 0.7, fontSize: 12, flex: 'none', padding: '8px 14px' }}>
-          🔄 Verificar
+        <button onClick={checkAuth} className="st-btn st-btn--sm">
+          <Icon name="refresh" /> Verificar
         </button>
         {loggedIn && mode === null && (
           <button onClick={() => { setLoggedIn(false); setMode(null) }}
-            style={{ ...btn('#374151'), opacity: 0.7, fontSize: 12, flex: 'none', padding: '8px 14px' }}>
+            className="st-btn st-btn--sm">
             Trocar conta
           </button>
         )}
@@ -247,22 +243,7 @@ export default function CodexLoginPanel() {
   )
 }
 
-function Badge({ green, red, children }) {
-  return (
-    <span style={{
-      marginLeft: 'auto',
-      background: green ? '#166534' : 'var(--red-dim)',
-      color: green ? '#bbf7d0' : '#fca5a5',
-      borderRadius: 6, padding: '2px 10px', fontSize: 12, fontWeight: 600,
-    }}>{children}</span>
-  )
+function Badge({ green, children }) {
+  return <span className={'st-badge st-auth-badge ' + (green ? 'st-badge--ok' : 'st-badge--err')}>{children}</span>
 }
 
-function btn(bg, disabled = false) {
-  return {
-    flex: 1, background: bg, color: '#fff', border: 'none',
-    borderRadius: 8, padding: '11px 0', fontWeight: 700,
-    fontSize: 14, cursor: disabled ? 'not-allowed' : 'pointer',
-    opacity: disabled ? 0.45 : 1,
-  }
-}

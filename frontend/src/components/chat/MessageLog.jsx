@@ -4,6 +4,7 @@ import { apiFetch, T } from '../../api'
 import Message from './Message'
 import AgentBlock from './AgentBlock'
 import BgProcessBlock from './BgProcessBlock'
+import Icon from '../Icon'
 
 // "📌 Pedido original" — 1ª mensagem do usuário, sempre acessível no topo (BUG 1)
 function PinnedOriginal({ item }) {
@@ -17,8 +18,8 @@ function PinnedOriginal({ item }) {
         style={{ width: '100%', textAlign: 'left', background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--fg)', padding: '8px 12px', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}
         title="Pedido original desta conversa"
       >
-        <span>{open ? '▼' : '▶'}</span>
-        <span style={{ fontWeight: 600 }}>📌 Pedido original</span>
+        <span>{open ? <Icon name="chevron-down" /> : <Icon name="chevron-right" />}</span>
+        <span style={{ fontWeight: 600 }}><Icon name="pin" /> Pedido original</span>
         {!open && <span style={{ color: 'var(--muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>· {text.slice(0, 60)}</span>}
       </button>
       {open && (
@@ -42,8 +43,8 @@ function ToolGroup({ entries, tabKey }) {
   return (
     <div className="tool-group">
       <button className="tool-group-toggle" onClick={() => setOpen(o => !o)}>
-        <span className="tool-group-arrow">{open ? '▼' : '▶'}</span>
-        🔧 {label}{namesStr ? ` · ${namesStr}` : ''}
+        <span className="tool-group-arrow">{open ? <Icon name="chevron-down" /> : <Icon name="chevron-right" />}</span>
+        <Icon name="wrench" /> {label}{namesStr ? ` · ${namesStr}` : ''}
       </button>
       {open && (
         <div className="tool-group-body">
@@ -332,7 +333,7 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
         <div style={{ maxWidth: 768, margin: '0 auto', width: '100%', padding: '24px 24px 8px', display: 'flex', flexDirection: 'column', gap: 24 }}>
           {items.length === 0 && (
             <div className="log-empty">
-              <span className="log-empty-icon">💬</span>
+              <span className="log-empty-icon"><Icon name="chat" /></span>
               <span>Envie uma mensagem para começar</span>
             </div>
           )}
@@ -353,7 +354,7 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
                 fontSize: 12, padding: '5px 16px',
               }}
             >
-              {loadingOlder ? '⟳ Carregando…' : '↑ Carregar mensagens anteriores'}
+              {loadingOlder ? '⟳ Carregando…' : <><Icon name="arrow-up" />{" Carregar mensagens anteriores"}</>}
             </button>
           )}
 
@@ -368,7 +369,7 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
                 fontSize: 12, padding: '5px 16px',
               }}
             >
-              ↑ Carregar {Math.min(PAGE_SIZE, hiddenCount)} mensagens mais antigas ({hiddenCount} ocultas)
+              <Icon name="arrow-up" /> Carregar {Math.min(PAGE_SIZE, hiddenCount)} mensagens mais antigas ({hiddenCount} ocultas)
             </button>
           )}
 
@@ -412,7 +413,7 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
                 <span /><span /><span />
               </div>
               {activeTab.currentTool && (
-                <span className="typing-tool-label">🔧 {activeTab.currentTool}</span>
+                <span className="typing-tool-label"><Icon name="wrench" /> {activeTab.currentTool}</span>
               )}
             </div>
           )}
@@ -428,7 +429,7 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
             disabled={navIndex === 0 || userMsgIndices.length === 0}
             title="Mensagem anterior"
           >
-            ↑
+            <Icon name="arrow-up" />
           </button>
           <button
             className="scroll-to-bottom scroll-nav-down"
@@ -436,7 +437,7 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
             disabled={navIndex === -1 || userMsgIndices.length === 0}
             title="Próxima mensagem"
           >
-            ↓
+            <Icon name="arrow-down" />
           </button>
           <button
             className="scroll-to-bottom scroll-nav-end"

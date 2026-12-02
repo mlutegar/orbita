@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react'
 import { api } from '../api'
 import FolderBrowserModal from './FolderBrowserModal'
+import Icon from './Icon'
 
 /**
  * Primeira execução: "Onde ficam seus projetos?" — sugestões detectadas + escolher outra.
@@ -42,7 +43,7 @@ export default function RootsWizard({ suggestions = [], onDone, onLater }) {
          onClick={e => { if (e.target === e.currentTarget && onLater && !browsing) onLater() }}>
       <div className="confirm-box" role="dialog" aria-modal="true" aria-label="Onde ficam seus projetos?"
            style={{ maxWidth: 480, maxHeight: '90vh', overflowY: 'auto' }}>
-        <div className="confirm-title">📁 Onde ficam seus projetos?</div>
+        <div className="confirm-title"><Icon name="folder" /> Onde ficam seus projetos?</div>
         <div className="confirm-msg">
           O Órbita lista as subpastas dessas pastas na tela Projetos. Você pode mudar isso depois em Configurações.
         </div>

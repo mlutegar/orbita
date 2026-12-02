@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useRef } from 'react'
 import { useApp } from '../../context/AppContext'
 import { apiFetch } from '../../api'
+import Icon from '../Icon'
 
 // ── Utilitário de cópia ──────────────────────────────────────────────────────
 function copyText(text) {
@@ -19,8 +20,8 @@ function copyText(text) {
 // ── Ícone de status ──────────────────────────────────────────────────────────
 function StatusIcon({ status }) {
   if (status === 'running') return <span className="agent-spinner" aria-label="rodando" />
-  if (status === 'done')    return <span className="agent-status-icon done">✓</span>
-  if (status === 'error')   return <span className="agent-status-icon error">✗</span>
+  if (status === 'done')    return <span className="agent-status-icon done"><Icon name="check" /></span>
+  if (status === 'error')   return <span className="agent-status-icon error"><Icon name="fail" /></span>
   return null
 }
 
@@ -31,7 +32,7 @@ function AgentItem({ item }) {
   if (item.type === 'agent_tool') {
     return (
       <div className="agent-item tool">
-        <span className="agent-item-icon">🔧</span>
+        <span className="agent-item-icon"><Icon name="wrench" /></span>
         <span className="agent-item-name">{item.name}</span>
         {item.summary && <span className="agent-item-summary">{item.summary}</span>}
       </div>
@@ -44,13 +45,13 @@ function AgentItem({ item }) {
     const needsExpand = text.length > LIMIT && !expanded
     return (
       <div className="agent-item text">
-        <span className="agent-item-icon">💬</span>
+        <span className="agent-item-icon"><Icon name="chat" /></span>
         <span className="agent-item-text">
           {needsExpand ? text.slice(0, LIMIT) + '…' : text}
         </span>
         {text.length > LIMIT && (
           <button className="agent-expand-btn" onClick={() => setExpanded(e => !e)}>
-            {expanded ? '▲' : '▼'}
+            {expanded ? <Icon name="chevron-up" /> : <Icon name="chevron-down" />}
           </button>
         )}
       </div>
@@ -78,10 +79,10 @@ export default function AgentBlock({ agentId, tabKey, depth = 0 }) {
     const wasRunning = prevStatusRef.current === 'running'
     const justFinished = wasRunning && (status === 'done' || status === 'error')
     if (justFinished && tabKey !== state.activeKey) {
-      const icon = status === 'done' ? '✓' : '✗'
+      const icon = status === 'done' ? 'Concluído' : 'Falhou'
       const label = agentData.label || 'Agente'
       if ('Notification' in window && Notification.permission === 'granted') {
-        new Notification(`${icon} Agente concluído`, { body: label, silent: true })
+        new Notification(`Agente: ${icon.toLowerCase()}`, { body: label, silent: true })
       }
     }
     prevStatusRef.current = status
@@ -96,7 +97,7 @@ export default function AgentBlock({ agentId, tabKey, depth = 0 }) {
   const tc = tool_count ?? items.filter(i => i.type === 'agent_tool').length
   const fc = file_count ?? items.filter(i => i.type === 'agent_tool' && i.file_path).length
   if (tc > 0) summaryParts.push(`${tc} op.`)
-  if (fc > 0) summaryParts.push(`📄 ${fc} arq.`)
+  if (fc > 0) summaryParts.push(`${fc} arq.`)
   const summary = summaryParts.join(' · ')
 
   // Texto completo do agente para cópia
@@ -153,19 +154,19 @@ export default function AgentBlock({ agentId, tabKey, depth = 0 }) {
           {/* Botão copiar resultado */}
           {allText && status !== 'running' && (
             <button className="agent-action-btn" title="Copiar resultado" onClick={handleCopy}>
-              {copied ? '✓' : '📋'}
+              {copied ? <Icon name="check" /> : <Icon name="copy" />}
             </button>
           )}
           {/* Botão cancelar (só enquanto roda) */}
           {status === 'running' && (
             <button className="agent-action-btn cancel" title="Cancelar agente"
                     onClick={handleCancel} disabled={cancelling}>
-              {cancelling ? '…' : '✕'}
+              {cancelling ? '…' : <Icon name="x" />}
             </button>
           )}
         </div>
 
-        <span className="agent-block-chevron">{open ? '▼' : '▶'}</span>
+        <span className="agent-block-chevron">{open ? <Icon name="chevron-down" /> : <Icon name="chevron-right" />}</span>
       </div>
 
       {/* Corpo expandido */}
@@ -178,7 +179,7 @@ export default function AgentBlock({ agentId, tabKey, depth = 0 }) {
             <AgentItem key={i} item={item} />
           ))}
           {status === 'error' && error && (
-            <div className="agent-item error-msg">⚠️ {error}</div>
+            <div className="agent-item error-msg"><Icon name="warn" /> {error}</div>
           )}
           {/* Agentes aninhados */}
           {nestedAgentIds.map(nid => (

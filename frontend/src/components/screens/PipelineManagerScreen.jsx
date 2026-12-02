@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { useApp } from '../../context/AppContext'
 import { api, apiFetch } from '../../api'
+import Icon from '../Icon'
 
 // ── Prompts padrão da pipeline ────────────────────────────────────────────────
 const DEFAULT_PROMPTS = {
@@ -22,12 +23,12 @@ const PROMPT_LABELS = {
 }
 
 const STAGES = [
-  { key: 'criando_plano', label: 'Criar Plano',       icon: '📋', bg: 'var(--blue-dim)', color: 'var(--t-blue2)', border: '#3b82f6' },
-  { key: 'implementando', label: 'Implementar',        icon: '⚙️', bg: 'var(--amber-dim)', color: 'var(--t-orange)', border: '#ea580c' },
-  { key: 'testando',      label: 'Testar',             icon: '🧪', bg: 'var(--card2)', color: 'var(--t-purple)', border: '#7c3aed' },
-  { key: 'sugerindo',     label: 'Sugerir Melhorias',  icon: '💡', bg: 'var(--amber-dim)', color: 'var(--t-amber2)', border: '#d97706' },
-  { key: 'melhorias',     label: 'Impl. Melhorias',    icon: '✅', bg: 'var(--purple-dim)', color: 'var(--t-purple2)', border: '#7c3aed' },
-  { key: 'finalizado',    label: 'Finalizar',          icon: '🎉', bg: 'var(--green-dim)', color: 'var(--t-green2)', border: '#16a34a' },
+  { key: 'criando_plano', label: 'Criar Plano',       icon: <Icon name="copy" />, bg: 'var(--blue-dim)', color: 'var(--t-blue2)', border: '#3b82f6' },
+  { key: 'implementando', label: 'Implementar',        icon: <Icon name="settings" />, bg: 'var(--amber-dim)', color: 'var(--t-orange)', border: '#ea580c' },
+  { key: 'testando',      label: 'Testar',             icon: <Icon name="flask" />, bg: 'var(--card2)', color: 'var(--t-purple)', border: '#7c3aed' },
+  { key: 'sugerindo',     label: 'Sugerir Melhorias',  icon: <Icon name="idea" />, bg: 'var(--amber-dim)', color: 'var(--t-amber2)', border: '#d97706' },
+  { key: 'melhorias',     label: 'Impl. Melhorias',    icon: <Icon name="done" />, bg: 'var(--purple-dim)', color: 'var(--t-purple2)', border: '#7c3aed' },
+  { key: 'finalizado',    label: 'Finalizar',          icon: <Icon name="party" />, bg: 'var(--green-dim)', color: 'var(--t-green2)', border: '#16a34a' },
 ]
 
 function useElapsed(startedAt) {
@@ -167,7 +168,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
   if (!tab || !pipeline?.active) return null
 
   const stageIdx = STAGES.findIndex(s => s.key === pipeline.stage)
-  const stage = STAGES[stageIdx] || { label: pipeline.stage, icon: '▶', bg: 'var(--z900)', color: '#fff', border: '#444' }
+  const stage = STAGES[stageIdx] || { label: pipeline.stage, icon: <Icon name="play" />, bg: 'var(--z900)', color: '#fff', border: '#444' }
   const isBusy = tab.busy
   const { awaitingAdvance, suggestions = [] } = pipeline
   const selectedSuggestions = suggestions.filter(s => s.selected)
@@ -271,7 +272,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
             cursor: 'pointer', transition: 'all 0.12s',
             fontSize: '10px', color: '#fff', fontWeight: 700,
           }}
-        >{selected ? '✓' : ''}</div>
+        >{selected ? <Icon name="check" /> : ''}</div>
 
         {/* Stage icon */}
         <span style={{ fontSize: '15px', flexShrink: 0 }}>{stage.icon}</span>
@@ -320,8 +321,8 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
         )}
 
         {/* Busy / perm indicators */}
-        {isBusy && <span style={{ fontSize: '11px', flexShrink: 0 }}>⚙️</span>}
-        {tab.permId && !isBusy && <span style={{ fontSize: '11px', color: 'var(--t-red2)', flexShrink: 0 }}>⚠</span>}
+        {isBusy && <span style={{ fontSize: '11px', flexShrink: 0 }}><Icon name="settings" /></span>}
+        {tab.permId && !isBusy && <span style={{ fontSize: '11px', color: 'var(--t-red2)', flexShrink: 0 }}><Icon name="warn" /></span>}
 
         {/* Quick actions — não propagam o expand */}
         <div style={{ display: 'flex', gap: '4px', flexShrink: 0 }} onClick={e => e.stopPropagation()}>
@@ -330,7 +331,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
               fontSize: '11px', padding: '3px 8px', borderRadius: '6px',
               background: 'var(--red-dim)', color: 'var(--t-red2)',
               border: '1px solid #ef4444', cursor: 'pointer', fontWeight: 700,
-            }}>■</button>
+            }}><Icon name="stop-sq" /></button>
           )}
 
           {/* #1: Ações inline para testando — sem precisar expandir */}
@@ -343,7 +344,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                   fontSize: '11px', padding: '3px 9px', borderRadius: '6px',
                   background: 'var(--green-dim)', color: 'var(--t-green)',
                   border: '1px solid #16a34a', cursor: 'pointer', fontWeight: 700,
-                }}>✅</button>
+                }}><Icon name="done" /></button>
               <button
                 onClick={() => onToggleExpand(tabKey)}
                 title="Não funcionou — expandir para detalhar"
@@ -351,7 +352,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                   fontSize: '11px', padding: '3px 9px', borderRadius: '6px',
                   background: 'var(--purple-dim)', color: '#f472b6',
                   border: '1px solid #9d174d', cursor: 'pointer', fontWeight: 700,
-                }}>❌</button>
+                }}><Icon name="error" /></button>
             </>
           )}
 
@@ -364,7 +365,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                 fontSize: '11px', padding: '3px 9px', borderRadius: '6px',
                 background: 'var(--green-dim)', color: 'var(--t-green)',
                 border: '1px solid #16a34a', cursor: 'pointer', fontWeight: 700,
-              }}>⚙️ Impl.</button>
+              }}><Icon name="settings" /> Impl.</button>
           )}
 
           {/* #1: Ação inline para finalizado */}
@@ -376,7 +377,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                 fontSize: '11px', padding: '3px 9px', borderRadius: '6px',
                 background: 'var(--green-dim)', color: 'var(--t-green)',
                 border: '1px solid #16a34a', cursor: 'pointer', fontWeight: 600,
-              }}>Fechar ✓</button>
+              }}>Fechar <Icon name="check" /></button>
           )}
 
           <button onClick={goToChat} style={{
@@ -388,12 +389,12 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
             fontSize: '11px', padding: '3px 7px', borderRadius: '6px',
             background: 'transparent', color: 'rgba(var(--ov), 0.22)',
             border: '1px solid rgba(var(--ov), 0.07)', cursor: 'pointer',
-          }}>✕</button>
+          }}><Icon name="x" /></button>
         </div>
 
         {/* Expand chevron */}
         <span style={{ fontSize: '10px', color: 'var(--muted)', opacity: 0.5, flexShrink: 0 }}>
-          {expanded ? '▲' : '▼'}
+          {expanded ? <Icon name="chevron-up" /> : <Icon name="chevron-down" />}
         </span>
       </div>
 
@@ -487,7 +488,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                     color: promptText.trim() && !isBusy ? '#fff' : 'var(--muted)',
                     border: 'none', cursor: promptText.trim() && !isBusy ? 'pointer' : 'not-allowed',
                     fontWeight: 700, fontSize: '14px',
-                  }}>↑</button>
+                  }}><Icon name="arrow-up" /></button>
                 </div>
               )}
             </>
@@ -612,7 +613,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                     border: '1px solid rgba(var(--ov), 0.15)', cursor: 'pointer',
                     background: 'rgba(var(--ov), 0.06)', color: 'var(--muted)',
                     fontSize: '12px', fontWeight: 600,
-                  }}>↺ Tentar novamente</button>
+                  }}><Icon name="refresh" /> Tentar novamente</button>
                 </div>
               ) : (
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '1px', maxHeight: '200px', overflowY: 'auto' }}>
@@ -637,7 +638,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                           fontSize: '12px', lineHeight: 1.4, cursor: 'pointer',
                         }}>
                           <div style={{ display: 'flex', alignItems: 'flex-start', gap: '7px' }}>
-                            <span style={{ opacity: 0.6, flexShrink: 0, marginTop: '1px' }}>{s.selected ? '☑' : '☐'}</span>
+                            <span style={{ opacity: 0.6, flexShrink: 0, marginTop: '1px' }}>{s.selected ? <Icon name="checked" /> : <Icon name="unchecked" />}</span>
                             <div>
                               <div style={{ fontWeight: 600 }}>{s.title}</div>
                               {hasDesc && isExpanded && (
@@ -651,11 +652,11 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                         <div style={{ display: 'flex', flexDirection: 'column', paddingTop: '5px', paddingRight: '4px', gap: '1px' }}>
                           {hasDesc && (
                             <button onClick={() => setExpandedSuggIds(prev => { const n = new Set(prev); n.has(s.id) ? n.delete(s.id) : n.add(s.id); return n })} style={{ ...btnCtrl, color: isExpanded ? '#a78bfa' : 'var(--muted)' }} title="Ver descrição">
-                              {isExpanded ? '▴' : '▾'}
+                              {isExpanded ? <Icon name="chevron-up" /> : <Icon name="chevron-down" />}
                             </button>
                           )}
-                          <button onClick={() => dispatch({ type: 'PIPELINE_REORDER_SUGGESTION', key: tabKey, id: s.id, direction: 'up' })} disabled={idx === 0} style={{ ...btnCtrl, opacity: idx === 0 ? 0.3 : 1 }} title="Mover para cima">↑</button>
-                          <button onClick={() => dispatch({ type: 'PIPELINE_REORDER_SUGGESTION', key: tabKey, id: s.id, direction: 'down' })} disabled={idx === suggestions.length - 1} style={{ ...btnCtrl, opacity: idx === suggestions.length - 1 ? 0.3 : 1 }} title="Mover para baixo">↓</button>
+                          <button onClick={() => dispatch({ type: 'PIPELINE_REORDER_SUGGESTION', key: tabKey, id: s.id, direction: 'up' })} disabled={idx === 0} style={{ ...btnCtrl, opacity: idx === 0 ? 0.3 : 1 }} title="Mover para cima"><Icon name="arrow-up" /></button>
+                          <button onClick={() => dispatch({ type: 'PIPELINE_REORDER_SUGGESTION', key: tabKey, id: s.id, direction: 'down' })} disabled={idx === suggestions.length - 1} style={{ ...btnCtrl, opacity: idx === suggestions.length - 1 ? 0.3 : 1 }} title="Mover para baixo"><Icon name="arrow-down" /></button>
                         </div>
                       </div>
                     )
@@ -750,7 +751,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
               onMouseEnter={e => e.currentTarget.style.color = 'rgba(var(--ov), 0.6)'}
               onMouseLeave={e => e.currentTarget.style.color = showPromptEditor ? 'rgba(var(--ov), 0.6)' : 'rgba(var(--ov), 0.3)'}
             >
-              ✏️ {showPromptEditor ? 'Ocultar' : 'Editar'} prompts da pipeline
+              <Icon name="edit" /> {showPromptEditor ? 'Ocultar' : 'Editar'} prompts da pipeline
             </button>
 
             {showPromptEditor && (
@@ -772,7 +773,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                       <div style={{ display: 'flex', alignItems: 'center', gap: '6px' }}>
                         <span style={{ fontSize: '11px', fontWeight: 600, color: isCustom ? '#93c5fd' : 'rgba(var(--ov), 0.45)', flex: 1 }}>
                           {PROMPT_LABELS[key]}
-                          {isCustom && <span style={{ marginLeft: '6px', fontSize: '10px', opacity: 0.7 }}>✦ customizado</span>}
+                          {isCustom && <span style={{ marginLeft: '6px', fontSize: '10px', opacity: 0.7 }}><Icon name="sparkles" /> customizado</span>}
                         </span>
                         {isCustom && (
                           <button
@@ -786,7 +787,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                             }}
                             onMouseEnter={e => e.currentTarget.style.color = '#fca5a5'}
                             onMouseLeave={e => e.currentTarget.style.color = 'rgba(var(--ov), 0.35)'}
-                          >↩ padrão</button>
+                          ><Icon name="undo" /> padrão</button>
                         )}
                       </div>
                       <textarea
@@ -832,7 +833,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                 onMouseEnter={e => e.currentTarget.style.color = 'rgba(var(--ov), 0.55)'}
                 onMouseLeave={e => e.currentTarget.style.color = 'rgba(var(--ov), 0.3)'}
               >
-                ✏️ Alterar estágio manualmente
+                <Icon name="edit" /> Alterar estágio manualmente
               </button>
             ) : (
               <div style={{
@@ -854,7 +855,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                       background: 'none', border: 'none', cursor: 'pointer',
                       fontSize: '13px', color: 'rgba(var(--ov), 0.35)', lineHeight: 1, padding: '0 2px',
                     }}
-                  >✕</button>
+                  ><Icon name="x" /></button>
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                   {STAGES.map(s => {
@@ -879,7 +880,7 @@ function PipelineRow({ tabKey, selected, onToggleSelect, expanded, onToggleExpan
                       >
                         <span style={{ fontSize: '13px' }}>{s.icon}</span>
                         <span>{s.label}</span>
-                        {isCurrent && <span style={{ fontSize: '10px', opacity: 0.7 }}>✓</span>}
+                        {isCurrent && <span style={{ fontSize: '10px', opacity: 0.7 }}><Icon name="check" /></span>}
                       </button>
                     )
                   })}
@@ -935,12 +936,12 @@ function PipelineHistory() {
         padding: '11px 13px', background: 'var(--card)', color: 'var(--muted)',
         border: 'none', cursor: 'pointer', fontSize: '13px', fontWeight: 600, textAlign: 'left',
       }}>
-        <span style={{ fontSize: '15px' }}>📜</span>
+        <span style={{ fontSize: '15px' }}><Icon name="scroll" /></span>
         <span style={{ flex: 1 }}>Histórico de pipelines concluídos</span>
         {history !== null && (
           <span style={{ fontSize: '11px', opacity: 0.5 }}>{history.length} registros</span>
         )}
-        <span style={{ fontSize: '11px', opacity: 0.4 }}>{open ? '▲' : '▼'}</span>
+        <span style={{ fontSize: '11px', opacity: 0.4 }}>{open ? <Icon name="chevron-up" /> : <Icon name="chevron-down" />}</span>
       </button>
 
       {open && (
@@ -962,9 +963,9 @@ function PipelineHistory() {
                   }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                       <span style={{ fontSize: '13px', fontWeight: 700, color: 'var(--t-green2)', flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        🎉 {entry.project_name || entry.key || 'Projeto'}
+                        <Icon name="party" /> {entry.project_name || entry.key || 'Projeto'}
                       </span>
-                      {dur && <span style={{ fontSize: '11px', color: 'var(--muted)', flexShrink: 0 }}>⏱ {dur}</span>}
+                      {dur && <span style={{ fontSize: '11px', color: 'var(--muted)', flexShrink: 0 }}><Icon name="timer" /> {dur}</span>}
                       <span style={{ fontSize: '11px', color: 'var(--muted)', flexShrink: 0 }}>{formatDate(entry.finished_at)}</span>
                     </div>
                     {entry.task && (
@@ -1104,7 +1105,7 @@ export default function PipelineManagerScreen({ active }) {
                 textAlign: 'left',
               }}
             >
-              <span style={{ fontSize: '10px', opacity: 0.6 }}>{isCollapsed ? '▶' : '▼'}</span>
+              <span style={{ fontSize: '10px', opacity: 0.6 }}>{isCollapsed ? <Icon name="chevron-right" /> : <Icon name="chevron-down" />}</span>
               <span style={{ fontSize: '13px' }}>{stage.icon}</span>
               <span>{stage.label}</span>
               <span style={{
@@ -1159,7 +1160,7 @@ export default function PipelineManagerScreen({ active }) {
                 textAlign: 'left', color: 'var(--fg)',
               }}
             >
-              <span style={{ fontSize: '10px', opacity: 0.4 }}>{isCollapsed ? '▶' : '▼'}</span>
+              <span style={{ fontSize: '10px', opacity: 0.4 }}>{isCollapsed ? <Icon name="chevron-right" /> : <Icon name="chevron-down" />}</span>
               {/* Bolinha colorida do grupo */}
               <span style={{
                 width: 10, height: 10, borderRadius: '50%', flexShrink: 0,
@@ -1220,7 +1221,7 @@ export default function PipelineManagerScreen({ active }) {
       }}>
         {/* Título + botão novo */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-          <span style={{ fontSize: '20px' }}>🏭</span>
+          <span style={{ fontSize: '20px' }}><Icon name="factory" /></span>
           <div style={{ flex: 1 }}>
             <div style={{ fontSize: '15px', fontWeight: 800, color: 'var(--fg)' }}>Linha de Produção</div>
             <div style={{ fontSize: '11px', color: 'var(--muted)', marginTop: '1px' }}>
@@ -1247,7 +1248,7 @@ export default function PipelineManagerScreen({ active }) {
                 <span style={{
                   position: 'absolute', left: '9px', top: '50%', transform: 'translateY(-50%)',
                   fontSize: '12px', opacity: 0.35, pointerEvents: 'none',
-                }}>🔍</span>
+                }}><Icon name="search" /></span>
                 <input
                   value={search}
                   onChange={e => setSearch(e.target.value)}
@@ -1264,7 +1265,7 @@ export default function PipelineManagerScreen({ active }) {
                     position: 'absolute', right: '8px', top: '50%', transform: 'translateY(-50%)',
                     background: 'none', border: 'none', color: 'var(--muted)',
                     cursor: 'pointer', fontSize: '11px', padding: 0, lineHeight: 1,
-                  }}>✕</button>
+                  }}><Icon name="x" /></button>
                 )}
               </div>
               {/* Botões de agrupamento: nenhum / por etapa / por grupo */}
@@ -1307,8 +1308,8 @@ export default function PipelineManagerScreen({ active }) {
                   backgroundPosition: 'right 6px center',
                 }}
               >
-                <option value="oldest">↑ Mais antigo</option>
-                <option value="newest">↓ Mais recente</option>
+                <option value="oldest">Mais antigo</option>
+                <option value="newest">Mais recente</option>
                 <option value="stage">≡ Por etapa</option>
               </select>
             </div>
@@ -1333,12 +1334,12 @@ export default function PipelineManagerScreen({ active }) {
                   fontSize: '11px', padding: '3px 9px', borderRadius: '6px',
                   background: 'var(--red-dim)', color: 'var(--t-red2)',
                   border: '1px solid #ef4444', cursor: 'pointer', fontWeight: 600,
-                }}>✕ Fechar pipeline</button>
+                }}><Icon name="x" /> Fechar pipeline</button>
                 <button onClick={clearSelection} style={{
                   fontSize: '11px', padding: '3px 7px', borderRadius: '6px',
                   background: 'transparent', color: 'var(--muted)',
                   border: '1px solid var(--border)', cursor: 'pointer',
-                }}>✕</button>
+                }}><Icon name="x" /></button>
               </div>
             )}
           </>
@@ -1357,7 +1358,7 @@ export default function PipelineManagerScreen({ active }) {
             alignItems: 'center', justifyContent: 'center',
             gap: '12px', padding: '48px 20px', textAlign: 'center',
           }}>
-            <span style={{ fontSize: '36px', opacity: 0.25 }}>🏭</span>
+            <span style={{ fontSize: '36px', opacity: 0.25 }}><Icon name="factory" /></span>
             <div style={{ fontSize: '14px', fontWeight: 600, color: 'var(--muted)' }}>
               Nenhum projeto em linha de produção
             </div>

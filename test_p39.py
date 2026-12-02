@@ -72,14 +72,14 @@ def test_all_endpoint_lists_every_tab_with_tasks(env, monkeypatch):
 def test_finish_notifies_tray_with_tab_command_and_result(env):
     _start(env)
     _finish(env, code=0)
-    assert env.tray == [("✅ Minha aba", "pytest -q — concluída (código 0)")]
+    assert env.tray == [("Concluída · Minha aba", "pytest -q — concluída (código 0)")]
 
 
 def test_finish_failure_notice_is_red_and_has_code(env):
     _start(env)
     _finish(env, code=2)
     title, text = env.tray[0]
-    assert title.startswith("❌") and "falhou" in text and "código 2" in text
+    assert title.startswith("Falhou") and "falhou" in text and "código 2" in text
 
 
 def test_short_task_does_not_notify(env):
@@ -91,7 +91,7 @@ def test_short_task_does_not_notify(env):
 def test_notice_helper_stopped():
     t = {"status": "stopped", "exit_code": None, "command": "npm run dev", "description": "x"}
     title, text = cw.bg_finish_notice("Aba", t)
-    assert title == "⏹️ Aba" and text == "npm run dev — parada"
+    assert title == "Parada · Aba" and text == "npm run dev — parada"
 
 
 def test_versao_rc9():

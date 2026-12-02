@@ -23,11 +23,11 @@ export default function useAppLifecycle() {
     })
     if (!ok) return
     api('/api/restart', {}).catch(() => {})
-    document.body.innerHTML = '<div id="restartmsg" style="padding:40px;text-align:center;font-size:22px;color:#e8eaf0">🔄 Reiniciando...<br><br><span style="font-size:16px;color:#8bc34a">Reconectando automaticamente...</span></div>'
+    document.body.innerHTML = '<div id="restartmsg" style="padding:40px;text-align:center;font-size:22px;color:#e8eaf0">Reiniciando...<br><br><span style="font-size:16px;color:#8bc34a">Reconectando automaticamente...</span></div>'
     const deadline = Date.now() + 120_000
     function pollRestart() {
       if (Date.now() > deadline) {
-        document.body.innerHTML = '<div style="padding:40px;text-align:center;font-size:18px;color:#ef4444">❌ Não foi possível reconectar.<br><br><button onclick="location.reload()" style="margin-top:16px;padding:10px 24px;font-size:16px;background:#3b82f6;color:#fff;border:none;border-radius:10px;cursor:pointer">Tentar novamente</button></div>'
+        document.body.innerHTML = '<div style="padding:40px;text-align:center;font-size:18px;color:#ef4444">Não foi possível reconectar.<br><br><button onclick="location.reload()" style="margin-top:16px;padding:10px 24px;font-size:16px;background:#3b82f6;color:#fff;border:none;border-radius:10px;cursor:pointer">Tentar novamente</button></div>'
         return
       }
       fetch('/api/projects?t=' + encodeURIComponent(T))
@@ -46,6 +46,6 @@ export default function useAppLifecycle() {
     })
     if (!ok) return
     api('/api/shutdown', {}).catch(() => {})
-    document.body.innerHTML = '<div style="padding:40px;text-align:center;font-size:22px;color:#e8eaf0">⏻ Aplicação encerrada.<br><br>Você já pode fechar esta aba.</div>'
+    document.body.innerHTML = '<div style="padding:40px;text-align:center;font-size:22px;color:#e8eaf0">Aplicação encerrada.<br><br>Você já pode fechar esta aba.</div>'
   }), [register, invoke])
 }

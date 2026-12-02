@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react'
 import { useApp } from '../../context/AppContext'
 import { api, apiFetch } from '../../api'
+import Icon from '../Icon'
 
 /** Extrai o basename de um path (win ou unix). */
 function pathBasename(p) {
@@ -38,9 +39,9 @@ function PortOpenModal({ port, tsIp, lanIp, onClose }) {
   return (
     <div className="port-modal-overlay">
       <div className="port-modal" ref={ref}>
-        <div className="port-modal-title">🔌 Abrir :{port}</div>
+        <div className="port-modal-title"><Icon name="plug" /> Abrir :{port}</div>
         <button className="port-modal-btn" onClick={() => open(`http://localhost:${port}`)}>
-          <span className="port-modal-icon">💻</span>
+          <span className="port-modal-icon"><Icon name="laptop" /></span>
           <span>
             <div className="port-modal-label">Computador</div>
             <div className="port-modal-sub">localhost:{port}</div>
@@ -52,13 +53,13 @@ function PortOpenModal({ port, tsIp, lanIp, onClose }) {
           title={!mobileIp ? 'Tailscale / LAN não detectado' : ''}
           onClick={() => mobileIp && open(`http://${mobileIp}:${port}`)}
         >
-          <span className="port-modal-icon">📱</span>
+          <span className="port-modal-icon"><Icon name="phone" /></span>
           <span>
             <div className="port-modal-label">Mobile {tsIp ? '(Tailscale)' : lanIp ? '(LAN)' : ''}</div>
             <div className="port-modal-sub">{mobileIp ? `${mobileIp}:${port}` : 'Tailscale não detectado'}</div>
           </span>
         </button>
-        <button className="port-modal-close" onClick={onClose}>✕ Fechar</button>
+        <button className="port-modal-close" onClick={onClose}><Icon name="x" /> Fechar</button>
       </div>
     </div>
   )
@@ -71,11 +72,11 @@ function PortChip({ port, conflictPorts, tsIp, lanIp }) {
     <>
       <button
         className={'ppm-chip' + (isConflict ? ' ppm-chip--conflict' : '')}
-        title={isConflict ? `⚠️ Conflito: outra porta :${port} em outro projeto` : `Abrir :${port}`}
+        title={isConflict ? `Conflito: outra porta :${port} em outro projeto` : `Abrir :${port}`}
         onClick={() => setModal(true)}
       >
         :{port}
-        {isConflict && <span className="ppm-chip-warn">⚠️</span>}
+        {isConflict && <span className="ppm-chip-warn"><Icon name="warn" /></span>}
       </button>
       {modal && (
         <PortOpenModal port={port} tsIp={tsIp} lanIp={lanIp} onClose={() => setModal(false)} />
@@ -152,8 +153,8 @@ function ProjectRow({ proj, conflictPorts, tsIp, lanIp, onSaved }) {
               onKeyDown={onKeyDown}
               disabled={saving}
             />
-            <button className="ppm-btn-save" onClick={save} disabled={saving}>{saving ? '…' : '✓'}</button>
-            <button className="ppm-btn-cancel" onClick={() => setEditing(false)} disabled={saving}>✕</button>
+            <button className="ppm-btn-save" onClick={save} disabled={saving}>{saving ? '…' : <Icon name="check" />}</button>
+            <button className="ppm-btn-cancel" onClick={() => setEditing(false)} disabled={saving}><Icon name="x" /></button>
           </div>
         ) : (
           <div className="ppm-chips-row">
@@ -163,7 +164,7 @@ function ProjectRow({ proj, conflictPorts, tsIp, lanIp, onSaved }) {
                   <PortChip key={p} port={p} conflictPorts={conflictPorts} tsIp={tsIp} lanIp={lanIp} />
                 ))
             }
-            <button className="ppm-btn-edit" onClick={startEdit} title="Editar portas">✎</button>
+            <button className="ppm-btn-edit" onClick={startEdit} title="Editar portas"><Icon name="edit" /></button>
           </div>
         )}
       </div>
@@ -237,9 +238,9 @@ export default function ProjectPortsManagerScreen({ active }) {
             style={{ background: 'var(--gray)', fontSize: '13px' }}
             title="Remover projetos inexistentes no disco sem porta manual"
           >
-            {cleaning ? '…' : '🧹'}
+            {cleaning ? '…' : <Icon name="eraser" />}
           </button>
-          <button onClick={load} style={{ background: 'var(--gray)' }} title="Recarregar">🔄</button>
+          <button onClick={load} style={{ background: 'var(--gray)' }} title="Recarregar"><Icon name="refresh" /></button>
         </div>
       </div>
 
@@ -259,7 +260,7 @@ export default function ProjectPortsManagerScreen({ active }) {
         {/* Avisos de conflito */}
         {conflicts.length > 0 && (
           <div className="ppm-conflict-banner">
-            <div style={{ fontWeight: 700, marginBottom: 4 }}>⚠️ {conflicts.length} conflito(s) de porta</div>
+            <div style={{ fontWeight: 700, marginBottom: 4 }}><Icon name="warn" /> {conflicts.length} conflito(s) de porta</div>
             {conflicts.map(c => (
               <div key={c.port} style={{ fontSize: '13px' }}>
                 :{c.port} → {c.keys.map(k => projects.find(p => p.key === k)?.name || pathBasename(k) || k).join(', ')}
@@ -271,13 +272,13 @@ export default function ProjectPortsManagerScreen({ active }) {
         {/* Busca */}
         <input
           className="txt"
-          placeholder="🔎 filtrar por projeto ou porta..."
+          placeholder="filtrar por projeto ou porta..."
           value={search}
           onChange={e => setSearch(e.target.value)}
           style={{ borderRadius: '10px' }}
         />
 
-        {loading && <div style={{ color: 'var(--muted)', fontSize: '14px' }}>⏳ Carregando...</div>}
+        {loading && <div style={{ color: 'var(--muted)', fontSize: '14px' }}><Icon name="working" /> Carregando...</div>}
 
         {!loading && shown.length === 0 && (
           <div style={{ color: 'var(--muted)', fontSize: '14px' }}>Nenhum projeto encontrado.</div>

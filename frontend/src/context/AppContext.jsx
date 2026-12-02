@@ -998,7 +998,7 @@ function _reducer(state, action) {
         const newState = { ...state, tabs: newTabs }
         if (shouldNotify) {
           const slotLabel = slot === 'main' ? '' : ` (${slot})`
-          newState.flash = { text: `⏹ Terminal${slotLabel} de "${notifyName}" terminou`, kind: 'info', duration: 6000 }
+          newState.flash = { text: `Terminal${slotLabel} de "${notifyName}" terminou`, kind: 'info', duration: 6000 }
         }
         return newState
       }
@@ -1182,10 +1182,10 @@ function _reducer(state, action) {
             const files = [...new Set(toolItems.filter(it => it.file_path).map(it => it.file_path.replace(/\\/g, '/').split('/').pop()))]
             const parts = []
             if (toolItems.length > 0) parts.push(`${toolItems.length} op.`)
-            if (files.length > 0) parts.push(`📄 ${files.slice(0, 3).join(', ')}${files.length > 3 ? ` +${files.length - 3}` : ''}`)
+            if (files.length > 0) parts.push(`${files.slice(0, 3).join(', ')}${files.length > 3 ? ` +${files.length - 3}` : ''}`)
             // '~' marca custo ESTIMADO (SDK não retornou total_cost_usd). (#2)
             if (m.cost) parts.push((m.cost_estimated ? '~$' : '$') + Number(m.cost).toFixed(4))
-            const summaryText = parts.length > 0 ? `🏁 ${parts.join(' · ')}` : null
+            const summaryText = parts.length > 0 ? `${parts.join(' · ')}` : null
             if (summaryText) items = [...items, { type: MSG_TYPE.SYS, text: summaryText }]
           }
           let pipeline = existingTab.pipeline || defaultPipeline()

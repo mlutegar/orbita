@@ -264,7 +264,7 @@ def main(b):
         check("toast: no máximo 3 visíveis", ts.count() == 3, str(ts.count()))
         check("toast: sobra vira '+2'", pg.locator("[data-testid=bg-toast-more]").inner_text().strip() == "+2")
         txts = [ts.nth(i).inner_text() for i in range(ts.count())]
-        check("toast: formato '✓ Concluída · cmd · código 0'", txts[0].startswith("✓ Concluída · Check public DNS for the new subdomain"[:34]) and txts[0].endswith("código 0"), str(txts))
+        check("toast: formato 'Concluída · cmd · código 0' (com ícone)", txts[0].startswith("Concluída · Check public DNS for the new subdomain"[:32]) and txts[0].endswith("código 0"), str(txts))
         check("toast: nunca mostra heredoc", not any("<<" in t or "EOF" in t for t in txts), str(txts))
         check("toast: uma linha só", all(ts.nth(i).bounding_box()["height"] <= 44 for i in range(3)), str([ts.nth(i).bounding_box() for i in range(3)]))
         check("toast: comando até 40 caracteres", all(len(t.split(" · ")[1]) <= 40 for t in txts), str(txts))

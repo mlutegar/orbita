@@ -3175,11 +3175,12 @@ def _bg_state_event(key):
 def bg_finish_notice(tab_name, t):
     """(título, texto) do aviso de fim de tarefa: nome da aba, comando resumido e resultado."""
     ok = t.get("status") == "completed" and t.get("exit_code") in (None, 0)
-    icon = "✅" if ok else ("⏹️" if t.get("status") == "stopped" else "❌")
+    # P41: aviso do sistema/bandeja sem emoji (texto: Concluída / Parada / Falhou)
+    mark = "Concluída" if ok else ("Parada" if t.get("status") == "stopped" else "Falhou")
     result = "concluída" if ok else _bg.STATUS_LABEL.get(t.get("status"), str(t.get("status"))).lower()
     code = f" (código {t['exit_code']})" if t.get("exit_code") is not None else ""
     cmd = _bg.summarize_command(t.get("command") or t.get("description") or "", 80)
-    return f"{icon} {tab_name}", f"{cmd} — {result}{code}"
+    return f"{mark} · {tab_name}", f"{cmd} — {result}{code}"
 
 
 def _handle_bg_system(key, msg):

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { api, apiFetch } from '../api'
 import { useUiActions } from '../context/UiActionsContext'
+import Icon from './Icon'
 import { Card, Row, Toggle, Field, Message } from './settings/ui'
 
 function fmt(ts) {
@@ -77,7 +78,7 @@ export default function TelegramPanel() {
 
   return (
     <>
-      <Card title="Telegram" desc="Controle o Órbita pelo Telegram, por texto ou áudio, e receba avisos quando uma aba termina.">
+      <Card icon="send" title="Telegram" desc="Controle o Órbita pelo Telegram, por texto ou áudio, e receba avisos quando uma aba termina.">
         <Row label="Status" desc={st.token_set ? `Bot @${st.bot_username || '?'} · último contato ${fmt(st.last_contact)}` : 'Nenhum bot conectado.'}>
           <span className={'st-badge' + (status[1] ? ' st-badge--ok' : '')} data-testid="tg-status">{status[0]}</span>
         </Row>
@@ -90,7 +91,7 @@ export default function TelegramPanel() {
       </Card>
 
       {!st.token_set && (
-        <Card title="1. Criar e conectar o bot" desc="Leva 1 minuto e é grátis.">
+        <Card icon="bot" title="1. Criar e conectar o bot" desc="Leva 1 minuto e é grátis.">
           <ol className="st-row-desc" style={{ paddingLeft: 18, lineHeight: 1.6 }}>
             <li>No Telegram, abra <a href="https://t.me/BotFather" target="_blank" rel="noreferrer">@BotFather</a>.</li>
             <li>Envie <code>/newbot</code>, escolha um nome e um usuário que termine em <code>bot</code>.</li>
@@ -100,12 +101,12 @@ export default function TelegramPanel() {
             <input className="txt" data-testid="tg-token" type="password" autoComplete="off" spellCheck="false"
               placeholder="123456789:AAH…" value={token} onChange={e => setToken(e.target.value)} />
           </Field>
-          <button className="st-btn" data-testid="tg-connect" disabled={busy || !token.trim()} onClick={connect}>Conectar</button>
+          <button className="st-btn" data-testid="tg-connect" disabled={busy || !token.trim()} onClick={connect}><Icon name="plug" /> Conectar</button>
         </Card>
       )}
 
       {st.token_set && !st.linked && (
-        <Card title="2. Vincular o seu chat" desc="Só o chat vinculado consegue mandar comandos. Qualquer outro é ignorado.">
+        <Card icon="link" title="2. Vincular o seu chat" desc="Só o chat vinculado consegue mandar comandos. Qualquer outro é ignorado.">
           {st.pairing ? (
             <>
               <div style={{ fontSize: 34, letterSpacing: 6, fontWeight: 700, margin: '8px 0' }} data-testid="tg-code">{st.pairing.code}</div>
@@ -115,22 +116,22 @@ export default function TelegramPanel() {
               </div>
             </>
           ) : (
-            <button className="st-btn" data-testid="tg-pair" disabled={busy || !st.enabled} onClick={() => call('/api/telegram/pair')}>Gerar código de vinculação</button>
+            <button className="st-btn" data-testid="tg-pair" disabled={busy || !st.enabled} onClick={() => call('/api/telegram/pair')}><Icon name="link" /> Gerar código de vinculação</button>
           )}
         </Card>
       )}
 
       {st.token_set && st.linked && (
-        <Card title="Chat vinculado" desc={`Vinculado em ${fmt(st.linked_at)}. Mande /ajuda ao bot para ver o que dá para pedir.`}>
+        <Card icon="chat" title="Chat vinculado" desc={`Vinculado em ${fmt(st.linked_at)}. Mande /ajuda ao bot para ver o que dá para pedir.`}>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <button className="st-btn st-btn--sm" data-testid="tg-test" disabled={busy} onClick={() => call('/api/telegram/test', {}, 'Mensagem de teste enviada.')}>Enviar teste</button>
-            <button className="st-btn st-btn--sm st-btn--danger" data-testid="tg-unlink" disabled={busy} onClick={unlink}>Desvincular</button>
+            <button className="st-btn st-btn--sm" data-testid="tg-test" disabled={busy} onClick={() => call('/api/telegram/test', {}, 'Mensagem de teste enviada.')}><Icon name="send" /> Enviar teste</button>
+            <button className="st-btn st-btn--sm st-btn--danger" data-testid="tg-unlink" disabled={busy} onClick={unlink}><Icon name="x" /> Desvincular</button>
           </div>
         </Card>
       )}
 
       {st.token_set && (
-        <Card title="Avisos automáticos" desc="O que o bot manda sozinho para o seu chat.">
+        <Card icon="bell" title="Avisos automáticos" desc="O que o bot manda sozinho para o seu chat.">
           <Toggle testId="tg-on" checked={st.enabled} onChange={v => { setSt(s => ({ ...s, enabled: v })); call('/api/telegram/enable', { enabled: v }) }}
             label="Bot ligado" desc="Desligado, o Órbita para de ler o Telegram." />
           <Toggle testId="tg-n-done" checked={st.notify.done} onChange={v => setNotify('done', v)} label="Aba terminou" desc="Com resumo de 2 linhas e o botão “Ver resposta”." />
@@ -151,7 +152,7 @@ export default function TelegramPanel() {
       )}
 
       {st.token_set && st.audit && st.audit.length > 0 && (
-        <Card title="Atividade recente" desc="Registro de auditoria: o que foi feito, sem o conteúdo das mensagens.">
+        <Card icon="clock" title="Atividade recente" desc="Registro de auditoria: o que foi feito, sem o conteúdo das mensagens.">
           {st.audit.slice().reverse().map((a, i) => (
             <div key={i} className="st-row-desc" data-testid="tg-audit-row">
               {fmt(a.ts)} · {AUDIT_LABEL[a.action] || a.action}{a.chat_id ? ` (id ${a.chat_id})` : ''}{a.tab ? ` · ${a.tab}` : ''}
@@ -162,7 +163,7 @@ export default function TelegramPanel() {
 
       {st.token_set && (
         <Card danger title="Remover o bot" desc="Apaga o token deste computador e desvincula o chat.">
-          <button className="st-btn st-btn--danger" data-testid="tg-disconnect" disabled={busy} onClick={disconnect}>Remover bot</button>
+          <button className="st-btn st-btn--danger" data-testid="tg-disconnect" disabled={busy} onClick={disconnect}><Icon name="trash" /> Remover bot</button>
         </Card>
       )}
     </>

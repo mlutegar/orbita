@@ -9,6 +9,8 @@ import useSwipeClose from '../hooks/useSwipeClose'
 import useTabActions from '../hooks/useTabActions'
 import { PanelLeft, Plus, X, Search } from 'lucide-react'
 import ContextModal from './ContextModal'
+import Icon from './Icon'
+import TabTag, { tagRest } from './TabTag'
 
 // Mapeia tag/busy → cor do dot de status no novo design
 function resolveTabDot(tb, tag, isActive, hasDraft) {
@@ -79,7 +81,7 @@ function ThemeToggle() {
       onClick={() => dispatch({ type: 'SET_THEME', theme: state.theme === 'dark' ? 'light' : 'dark' })}
       style={{ fontSize: '16px', padding: '9px 12px' }}
     >
-      {state.theme === 'dark' ? '☀️' : '🌙'}
+      {state.theme === 'dark' ? <Icon name="sun" /> : <Icon name="moon" />}
     </button>
   )
 }
@@ -136,7 +138,7 @@ export default function TabBar() {
     if (!p) return
     const ok = await copyToClipboard(p)
     if (ok) haptic(8)
-    dispatch({ type: 'SET_FLASH', flash: { text: ok ? 'Caminho copiado ✓' : 'Falha ao copiar', kind: ok ? 'ok' : 'err' } })
+    dispatch({ type: 'SET_FLASH', flash: { text: ok ? 'Caminho copiado' : 'Falha ao copiar', kind: ok ? 'ok' : 'err' } })
   }
 
   // Lista única de ações de aba, reutilizada pelo menu de contexto (desktop)
@@ -144,14 +146,14 @@ export default function TabBar() {
   function tabActionItems(k, close) {
     const tb = tabs[k]
     return [
-      { icon: '🖥', label: `Abrir terminal${tb?.termRunning ? ' ●' : ''}`, onClick: () => { openTerminal(k); close() } },
-      { icon: '✏️', label: 'Renomear aba', onClick: () => { startRename(k); close() } },
-      { icon: '🏷️', label: 'Renomear projeto', onClick: () => { renameProject(k); close() } },
+      { icon: <Icon name="monitor" />, label: `Abrir terminal${tb?.termRunning ? ' (rodando)' : ''}`, onClick: () => { openTerminal(k); close() } },
+      { icon: <Icon name="edit" />, label: 'Renomear aba', onClick: () => { startRename(k); close() } },
+      { icon: <Icon name="tag" />, label: 'Renomear projeto', onClick: () => { renameProject(k); close() } },
       { icon: '⧉', label: 'Duplicar aba', onClick: () => { duplicateTab(k); close() } },
-      { icon: '📤', label: 'Exportar (.md)', href: exportUrl(k) },
-      { icon: '📌', label: 'Gerenciar contextos', sepBefore: true, onClick: () => { close(); setContextModalKey(k) } },
-      { icon: '🧹', label: 'Limpar mensagens', warn: true, onClick: () => { close(); clearTab(k) } },
-      { icon: '✕', label: 'Fechar aba', danger: true, onClick: () => { close(); closeTab(k) } },
+      { icon: <Icon name="upload" />, label: 'Exportar (.md)', href: exportUrl(k) },
+      { icon: <Icon name="pin" />, label: 'Gerenciar contextos', sepBefore: true, onClick: () => { close(); setContextModalKey(k) } },
+      { icon: <Icon name="eraser" />, label: 'Limpar mensagens', warn: true, onClick: () => { close(); clearTab(k) } },
+      { icon: <Icon name="x" />, label: 'Fechar aba', danger: true, onClick: () => { close(); closeTab(k) } },
     ]
   }
 
@@ -612,12 +614,12 @@ export default function TabBar() {
     const hasActiveContexts = hasGlobalCtx || hasProjectCtx || hasSessionCtx
 
     // Prefixo de emoji para badges de estado (manter para a lógica de exibição)
-    let pre = ''
-    if (tb.busy) pre = '⏳ '
-    else if (tb.unread && !isActive) pre = '🟢 '
-    else if (tb.permId && !isActive) pre = '⚠ '
-    else if (hasRemoteDraft) pre = '✏️ '  // outro dispositivo está digitando nesta aba
-    else if (hasDraft) pre = '✏️ '
+    let pre = null
+    if (tb.busy) pre = <Icon name="working" size="sm" />
+    else if (tb.unread && !isActive) pre = <Icon name="dot-ok" size="sm" />
+    else if (tb.permId && !isActive) pre = <Icon name="warn" size="sm" />
+    else if (hasRemoteDraft) pre = <Icon name="edit" size="sm" />  // outro dispositivo está digitando nesta aba
+    else if (hasDraft) pre = <Icon name="edit" size="sm" />
 
     const dotColor = resolveTabDot(tb, tabTags[k], isActive, hasDraft || hasRemoteDraft)
 
@@ -634,9 +636,9 @@ export default function TabBar() {
 
     // Tooltip: nome + primeira mensagem + custo
     const tooltipParts = [tb.name]
-    if (tb.firstMessage) tooltipParts.push(`💬 "${tb.firstMessage.slice(0, 80)}${tb.firstMessage.length > 80 ? '…' : ''}"`)
-    if (tabCost > 0) tooltipParts.push(`💰 gasto: ${formatCost(tabCost)}`)
-    if (isOld) tooltipParts.push('🕰 conversa antiga (>7 dias)')
+    if (tb.firstMessage) tooltipParts.push(`"${tb.firstMessage.slice(0, 80)}${tb.firstMessage.length > 80 ? '…' : ''}"`)
+    if (tabCost > 0) tooltipParts.push(`gasto: ${formatCost(tabCost)}`)
+    if (isOld) tooltipParts.push('conversa antiga (>7 dias)')
     const tabTitle = tooltipParts.join('\n')
 
     return (
@@ -683,15 +685,15 @@ export default function TabBar() {
               onDoubleClick={e => { e.stopPropagation(); startRename(k) }}
               title="Duplo clique para renomear"
             >
-              {pre + displayName(k)}
+              {pre}{pre && ' '}<TabTag name={displayName(k)} />{tagRest(displayName(k))}
               {tb.ports && tb.ports.length > 0 && (
-                <span className="tab-port-dot" title={tb.ports.map(p => ':' + p).join(', ')}>🔌</span>
+                <span className="tab-port-dot" title={tb.ports.map(p => ':' + p).join(', ')}><Icon name="plug" /></span>
               )}
               {tb.termRunning && (
-                <span className="tab-term-dot" title="Terminal rodando"> ●</span>
+                <span className="tab-term-dot" title="Terminal rodando"> <Icon name="dot" /></span>
               )}
               {hasActiveContexts && (
-                <span className="tab-ctx-dot" title="Contextos fixos ativos"> 📌</span>
+                <span className="tab-ctx-dot" title="Contextos fixos ativos"> <Icon name="pin" /></span>
               )}
             </span>
             {/* Referência do projeto — sempre visível quando a aba foi renomeada */}
@@ -716,7 +718,7 @@ export default function TabBar() {
             )}
             {/* Badge de sessão antiga (>7 dias sem atividade) */}
             {isOld && (
-              <span className="tab-old-badge" title="Sem atividade há mais de 7 dias">🕰</span>
+              <span className="tab-old-badge" title="Sem atividade há mais de 7 dias"><Icon name="clock" /></span>
             )}
           </>
         )}
@@ -824,10 +826,10 @@ export default function TabBar() {
             className="tgchip-filter"
             title={`${hiddenCount} aba(s) oculta(s) por filtro de tag — clique com o botão direito para ajustar`}
           >
-            👁️{hiddenCount}
+            <Icon name="eye" />{hiddenCount}
           </span>
         )}
-        <span className="tgchip-arrow">{collapsed ? '▸' : '▾'}</span>
+        <span className="tgchip-arrow">{collapsed ? <Icon name="chevron-right" /> : <Icon name="chevron-down" />}</span>
       </div>
     )
   }
@@ -856,7 +858,7 @@ export default function TabBar() {
               <div className="ctx-tabinfo">
                 <div className="ctx-tabinfo-name">{tb?.name || displayName(k)}</div>
                 {folderName(k) && folderName(k) !== tb?.name && (
-                  <div className="ctx-proj-folder">📁 {folderName(k)}</div>
+                  <div className="ctx-proj-folder"><Icon name="folder" /> {folderName(k)}</div>
                 )}
                 {tb?.path && (
                   <div className="ctx-proj-path" title="Clique para copiar" onClick={() => copyPath(k)}>
@@ -879,7 +881,7 @@ export default function TabBar() {
                 >
                   <span className="ctx-dot" style={{ background: TAG_META[t].color }} />
                   {TAG_META[t].label}
-                  {tabTags[k] === t && <span className="ctx-check">✓</span>}
+                  {tabTags[k] === t && <span className="ctx-check"><Icon name="check" /></span>}
                 </button>
               ))}
               {tabTags[k] && (
@@ -936,14 +938,14 @@ export default function TabBar() {
                 ＋ Nova aba neste grupo
               </button>
               <button className="ctx-item" onClick={() => { startGroupRename(gid); setCtxMenu(null) }}>
-                ✏️ Renomear grupo
+                <Icon name="edit" /> Renomear grupo
               </button>
               {(() => {
                 const ks = tabOrder.filter(k => tabGroupAssign[k] === gid && tabs[k]?.path)
                 const same = ks.length > 0 && ks.every(k => String(tabs[k].path).toLowerCase() === String(tabs[ks[0]].path).toLowerCase())
                 return same ? (
                   <button className="ctx-item" onClick={() => { renameProject(ks[0]); setCtxMenu(null) }}>
-                    🏷️ Renomear projeto
+                    <Icon name="tag" /> Renomear projeto
                   </button>
                 ) : null
               })()}
@@ -959,7 +961,7 @@ export default function TabBar() {
                   >
                     <span className="ctx-dot" style={{ background: TAG_META[t].color }} />
                     {hidden ? 'Mostrar' : 'Ocultar'} {TAG_META[t].label}
-                    {hidden && <span className="ctx-check">✓</span>}
+                    {hidden && <span className="ctx-check"><Icon name="check" /></span>}
                   </button>
                 )
               })}
@@ -975,7 +977,7 @@ export default function TabBar() {
                 }
                 setCtxMenu(null)
               }}>
-                🗑 Excluir grupo
+                <Icon name="trash" /> Excluir grupo
               </button>
             </>
           )
@@ -998,7 +1000,7 @@ export default function TabBar() {
           <div className="menu-tabinfo">
             <div className="menu-section-title">{tb.name}</div>
             {folderName(k) && folderName(k) !== tb.name && (
-              <div className="menu-proj-folder">📁 {folderName(k)}</div>
+              <div className="menu-proj-folder"><Icon name="folder" /> {folderName(k)}</div>
             )}
             {tb.path && (
               <div className="menu-proj-path" title="Tocar para copiar" onClick={() => copyPath(k)}>
@@ -1074,7 +1076,7 @@ export default function TabBar() {
           title="Agora não"
           onClick={() => dispatch({ type: 'TAG_SUGGEST_DISMISS' })}
         >
-          ✕
+          <Icon name="x" />
         </button>
       </div>
     )
@@ -1325,11 +1327,11 @@ export default function TabBar() {
         {recentlyClosed.length > 0 && (
           <button
             onClick={reopenLastClosed}
-            title={'↩ Reabrir: ' + (recentlyClosed[0]?.name || 'aba fechada')}
+            title={'Reabrir: ' + (recentlyClosed[0]?.name || 'aba fechada')}
             className="shrink-0 rounded-md border border-zinc-800 px-2 py-1 text-xs text-zinc-500 hover:border-zinc-700 hover:text-zinc-300 transition-colors focus:outline-none"
             style={{ background: 'transparent', cursor: 'pointer', whiteSpace: 'nowrap', flexShrink: 0 }}
           >
-            ↩ {(recentlyClosed[0]?.name || 'aba').slice(0, 14)}
+            <Icon name="undo" /> {(recentlyClosed[0]?.name || 'aba').slice(0, 14)}
           </button>
         )}
 
@@ -1351,10 +1353,10 @@ export default function TabBar() {
             <div className="menu-handle" />
             <div className="menu-section-title">Abrir novo projeto como…</div>
             <button className="menu-item" onClick={() => newTab(false)}>
-              🗨️ Modo Normal
+              <Icon name="chat" /> Modo Normal
             </button>
             <button className="menu-item" onClick={() => newTab(true)} style={{ color: 'var(--t-purple2)' }}>
-              🏭 Linha de Produção
+              <Icon name="factory" /> Linha de Produção
             </button>
           </div>
         </div>

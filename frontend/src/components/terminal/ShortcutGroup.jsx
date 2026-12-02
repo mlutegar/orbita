@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import Icon from '../Icon'
 
 /**
  * Lista editável de atalhos de terminal (add / editar / remover / reordenar).
@@ -57,11 +58,11 @@ export default function ShortcutGroup({ label, shortcuts, running, onRun, onChan
               onClick={() => onRun(s)}
               title={s.cmd}
             >
-              ▶ {s.name}{s.confirm ? ' ⚠' : ''}
+              <Icon name="play" /> {s.name}{s.confirm ? <>{" "}<Icon name="warn" /></> : ''}
             </button>
-            <button className="term-chip-mv" onClick={() => move(i, -1)} disabled={i === 0} title="Mover ↑">↑</button>
-            <button className="term-chip-mv" onClick={() => move(i, 1)} disabled={i === shortcuts.length - 1} title="Mover ↓">↓</button>
-            <button className="term-chip-ed" onClick={() => openEdit(i)} title="Editar">✎</button>
+            <button className="term-chip-mv" onClick={() => move(i, -1)} disabled={i === 0} title="Mover"><Icon name="arrow-up" /></button>
+            <button className="term-chip-mv" onClick={() => move(i, 1)} disabled={i === shortcuts.length - 1} title="Mover"><Icon name="arrow-down" /></button>
+            <button className="term-chip-ed" onClick={() => openEdit(i)} title="Editar"><Icon name="edit" /></button>
             <button className="term-chip-x" onClick={() => remove(i)} title="Remover">×</button>
           </span>
         ))}

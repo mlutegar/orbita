@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { api, apiFetch } from '../api'
 import { useUiActions } from '../context/UiActionsContext'
 import { BadgeList } from './ProjectBadges'
+import Icon from './Icon'
 
 const CSS = `
 .fb-box{max-width:520px;width:100%;max-height:88vh;display:flex;flex-direction:column;padding:16px}
@@ -93,7 +94,7 @@ export default function FolderBrowserModal({ mode = 'open', initialPath = '', on
       <style>{CSS}</style>
       <div className="confirm-box fb-box" ref={boxRef} tabIndex={-1} role="dialog" aria-modal="true"
            aria-label="Escolher pasta" onClick={e => e.stopPropagation()}>
-        <div className="confirm-title">📂 {mode === 'root' ? 'Escolher pasta de projetos' : 'Abrir pasta'}</div>
+        <div className="confirm-title"><Icon name="folder-open" /> {mode === 'root' ? 'Escolher pasta de projetos' : 'Abrir pasta'}</div>
 
         {data && (
           <div className="fb-crumbs" aria-label="Caminho">
@@ -109,16 +110,16 @@ export default function FolderBrowserModal({ mode = 'open', initialPath = '', on
 
         <div className="fb-tools">
           {data && !data.is_root && (
-            <button className="confirm-btn" onClick={() => go(data.parent)}>↑ Subir</button>
+            <button className="confirm-btn" onClick={() => go(data.parent)}><Icon name="arrow-up" /> Subir</button>
           )}
           <button className={'confirm-btn' + (showHidden ? ' confirm-btn--primary' : '')}
                   aria-pressed={showHidden} onClick={toggleHidden}>
-            {showHidden ? 'Mostrar ocultas ✓' : 'Mostrar ocultas'}
+            {showHidden ? <>{"Mostrar ocultas "}<Icon name="check" /></> : 'Mostrar ocultas'}
           </button>
           {data?.native && (
             <button className="confirm-btn" onClick={nativePick} disabled={picking}
                     title="Abre o seletor de pastas do Windows/Mac">
-              {picking ? 'Aguardando…' : '🖥 Seletor do sistema'}
+              {picking ? 'Aguardando…' : <><Icon name="monitor" />{" Seletor do sistema"}</>}
             </button>
           )}
         </div>
@@ -132,7 +133,7 @@ export default function FolderBrowserModal({ mode = 'open', initialPath = '', on
           )}
           {data && data.entries.map(e => (
             <button key={e.path} className="fb-row" onClick={() => go(e.path)}>
-              <span aria-hidden>📁</span>
+              <span aria-hidden><Icon name="folder" /></span>
               <span className="fb-name">{e.name}</span>
               <BadgeList badges={e.badges} />
               <span aria-hidden style={{ color: 'var(--muted)' }}>›</span>

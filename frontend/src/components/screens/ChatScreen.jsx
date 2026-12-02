@@ -50,6 +50,7 @@ import { parseSuggestions } from '../../utils/parseSuggestions'
 import { uploadWithProgress, registerUpload, finishUpload } from '../../utils/uploads'
 import useChatActions from '../../hooks/useChatActions'
 import { useUiActions } from '../../context/UiActionsContext'
+import Icon from '../Icon'
 
 const GEMINI_MODELS = [
   { value: 'gemini-2.0-flash',          label: 'Gemini 2.0 Flash',         sub: 'rápido · $0,075/M' },
@@ -171,7 +172,7 @@ export default function ChatScreen({ active }) {
     const lastUser = [...items].reverse().find(it => it.type === 'user')
     if (!lastUser || !activeKey) return
     try { localStorage.setItem(`tab_template_${activeKey}`, lastUser.text) } catch {}
-    dispatch({ type: 'SET_FLASH', flash: { text: '⭐ Template salvo para esta aba', kind: 'ok' } })
+    dispatch({ type: 'SET_FLASH', flash: { text: 'Template salvo para esta aba', kind: 'ok' } })
   }
   function clearTemplate() {
     if (!activeKey) return
@@ -441,7 +442,7 @@ export default function ChatScreen({ active }) {
       dispatch({ type: 'SET_GEMINI_MODEL', model })
     } catch (e) {
       console.error('Erro ao trocar modelo', e)
-      dispatch({ type: 'SET_FLASH', flash: { text: '❌ Erro ao trocar modelo. Tente novamente.', kind: 'err', duration: 4000 } })
+      dispatch({ type: 'SET_FLASH', flash: { text: 'Erro ao trocar modelo. Tente novamente.', kind: 'err', duration: 4000 } })
     } finally {
       setSwitchingModel(false)
     }
@@ -455,9 +456,9 @@ export default function ChatScreen({ active }) {
       const res = await api('/api/provider', { key: activeKey, provider }, { timeout: 30000, noRetry: true })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || 'Não foi possível trocar o agente')
-      dispatch({ type: 'SET_FLASH', flash: { text: `✓ Agora usando ${provider === 'codex' ? 'Codex' : 'Claude'}`, kind: 'ok', duration: 3000 } })
+      dispatch({ type: 'SET_FLASH', flash: { text: `Agora usando ${provider === 'codex' ? 'Codex' : 'Claude'}`, kind: 'ok', duration: 3000 } })
     } catch (e) {
-      dispatch({ type: 'SET_FLASH', flash: { text: `❌ ${e.message || 'Erro ao trocar o agente'}`, kind: 'err', duration: 5000 } })
+      dispatch({ type: 'SET_FLASH', flash: { text: `${e.message || 'Erro ao trocar o agente'}`, kind: 'err', duration: 5000 } })
     } finally {
       setSwitchingProvider(false)
     }
@@ -470,8 +471,8 @@ export default function ChatScreen({ active }) {
   async function setAsDefaultModel(id, name) {
     const r = await saveDefaultModel(id)
     dispatch({ type: 'SET_FLASH', flash: r.ok
-      ? { text: `✓ ${name || id} é o modelo padrão das abas novas`, kind: 'ok', duration: 3500 }
-      : { text: `❌ ${r.error}`, kind: 'err', duration: 5000 } })
+      ? { text: `${name || id} é o modelo padrão das abas novas`, kind: 'ok', duration: 3500 }
+      : { text: `${r.error}`, kind: 'err', duration: 5000 } })
   }
   // Lógica pura centralizada em utils/model.js (testável sem React). (#4/#9)
   const modelNameFor = (id) => modelNameForUtil(id, claudeModelList)
@@ -480,7 +481,7 @@ export default function ChatScreen({ active }) {
   const modelTooltip = (tabProvider === 'claude')
     ? `Claude${isAutoModel ? ' (Auto)' : ''}\nEm uso: ${actualModelId || selectedModelId || '—'}`
       + (actualModelId && !actualConfirmed ? ' (último conhecido — confirma na próxima mensagem)' : '')
-      + (modelMismatch ? `\n⚠ Selecionado: ${activeTab.model}` : '')
+      + (modelMismatch ? `\nSelecionado: ${activeTab.model}` : '')
       + `\n(toque para alternar provedor)`
     : ''
 
@@ -491,9 +492,9 @@ export default function ChatScreen({ active }) {
       const res = await api('/api/tab_avoid_bg', { key: activeKey, value: next }, { timeout: 30000, noRetry: true })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || 'Não foi possível alterar')
-      dispatch({ type: 'SET_FLASH', flash: { text: next ? '✓ O Claude vai rodar comandos em primeiro plano' : '✓ O Claude pode usar tarefas em segundo plano', kind: 'ok', duration: 3500 } })
+      dispatch({ type: 'SET_FLASH', flash: { text: next ? 'O Claude vai rodar comandos em primeiro plano' : 'O Claude pode usar tarefas em segundo plano', kind: 'ok', duration: 3500 } })
     } catch (e) {
-      dispatch({ type: 'SET_FLASH', flash: { text: `❌ ${e.message}`, kind: 'err', duration: 5000 } })
+      dispatch({ type: 'SET_FLASH', flash: { text: `${e.message}`, kind: 'err', duration: 5000 } })
     }
   }
 
@@ -518,13 +519,13 @@ export default function ChatScreen({ active }) {
       dispatch({ type: 'SET_TAB_MODEL', key: activeKey, model })
       const extra = data.deferred ? ' — será usado a partir da próxima mensagem' : (data.resent ? ' — última mensagem reenviada' : '')
       if (data.unknown) {
-        dispatch({ type: 'SET_FLASH', flash: { text: `⚠ ${niceName} não está na lista da sua conta — se não houver acesso, a sessão usará outro modelo`, kind: 'warn', duration: 6000 } })
+        dispatch({ type: 'SET_FLASH', flash: { text: `${niceName} não está na lista da sua conta — se não houver acesso, a sessão usará outro modelo`, kind: 'warn', duration: 6000 } })
       } else {
-        dispatch({ type: 'SET_FLASH', flash: { text: `✓ Modelo alterado para ${niceName}${extra}`, kind: 'ok', duration: data.deferred ? 4500 : 3000 } })
+        dispatch({ type: 'SET_FLASH', flash: { text: `Modelo alterado para ${niceName}${extra}`, kind: 'ok', duration: data.deferred ? 4500 : 3000 } })
       }
       setMoreOpen(false); setMoreView('main')
     } catch (e) {
-      dispatch({ type: 'SET_FLASH', flash: { text: `❌ ${e.message || 'Erro ao trocar o modelo'}`, kind: 'err', duration: 5000 } })
+      dispatch({ type: 'SET_FLASH', flash: { text: `${e.message || 'Erro ao trocar o modelo'}`, kind: 'err', duration: 5000 } })
     } finally {
       setSwitchingTabModel(false)
     }
@@ -596,8 +597,8 @@ export default function ChatScreen({ active }) {
               onKeyDown={e => { if (e.key === 'Enter') saveUrl(); if (e.key === 'Escape') setEditingUrl(false) }}
               style={{ flex: 1 }}
             />
-            <button onClick={saveUrl} style={{ background: 'var(--green)', padding: '2px 8px', borderRadius: 6, fontSize: 13 }}>✓</button>
-            <button onClick={() => setEditingUrl(false)} style={{ background: 'var(--gray)', padding: '2px 8px', borderRadius: 6, fontSize: 13 }}>✕</button>
+            <button onClick={saveUrl} style={{ background: 'var(--green)', padding: '2px 8px', borderRadius: 6, fontSize: 13 }}><Icon name="check" /></button>
+            <button onClick={() => setEditingUrl(false)} style={{ background: 'var(--gray)', padding: '2px 8px', borderRadius: 6, fontSize: 13 }}><Icon name="x" /></button>
           </div>
         ) : (
           <>
@@ -714,8 +715,8 @@ export default function ChatScreen({ active }) {
                           >
                             <span style={{ width: 7, height: 7, borderRadius: '50%', background: activeDotColor(tb, tabTags[k]), flexShrink: 0 }} />
                             <span className="truncate" style={{ flex: 1 }}>{tb.name}</span>
-                            {tb.permId && <span>⚠</span>}
-                            {!isAct && tb.unread && <span>🟢</span>}
+                            {tb.permId && <span><Icon name="warn" /></span>}
+                            {!isAct && tb.unread && <span><Icon name="dot-ok" /></span>}
                           </button>
                         )
                       })}
@@ -810,8 +811,8 @@ export default function ChatScreen({ active }) {
               title="Modelo e modo de permissão"
               style={{ fontSize: 11 }}
             >
-              {tabProvider === 'antigravity' ? '✦' : tabProvider === 'codex' ? '◉' : '◆'}{' '}
-              {planOn ? 'Plan' : autoLevel === 'tudo' ? 'Auto' : autoLevel === 'edicoes' ? 'Edições' : 'Seguro'} ⌄
+              {tabProvider === 'antigravity' ? <Icon name="sparkles" /> : tabProvider === 'codex' ? <Icon name="circle-dot" /> : <Icon name="diamond" />}{' '}
+              {planOn ? 'Plan' : autoLevel === 'tudo' ? 'Auto' : autoLevel === 'edicoes' ? 'Edições' : 'Seguro'} <Icon name="chevron-down" />
             </button>}
 
             {/* Badge do modo (Plan/Auto) — desktop */}
@@ -821,17 +822,17 @@ export default function ChatScreen({ active }) {
               title={withShortcut('Modo de permissão / Plan', 'togglePlan')}
               style={{ fontSize: 11 }}
             >
-              {planOn ? '📋 Plan' : autoLevel === 'tudo' ? '⚡ Auto' : autoLevel === 'edicoes' ? '✏️ Edições' : '🔒'}
+              {planOn ? <><Icon name="copy" />{" Plan"}</> : autoLevel === 'tudo' ? <><Icon name="zap" />{" Auto"}</> : autoLevel === 'edicoes' ? <><Icon name="edit" />{" Edições"}</> : <Icon name="lock" />}
             </button>}
 
             {/* Indicadores de conexão SSE */}
             {sseDisconnected && (
               <span className="sse-offline-badge shrink-0" title="Sem conexão com o servidor" style={{ fontSize: 11 }}>
-                ⚠ offline
+                <Icon name="warn" /> offline
               </span>
             )}
             {networkSlow && !sseDisconnected && (
-              <span className="sse-slow-badge shrink-0" style={{ fontSize: 11 }}>🐌</span>
+              <span className="sse-slow-badge shrink-0" style={{ fontSize: 11 }}><Icon name="snail" /></span>
             )}
 
             {/* Stop */}
@@ -854,7 +855,7 @@ export default function ChatScreen({ active }) {
                 className="hdr-desktop-only shrink-0 rounded-md border border-zinc-800 text-xs text-zinc-400 hover:border-zinc-700 hover:text-zinc-200 transition-colors focus:outline-none"
                 style={{ background: 'transparent', cursor: 'pointer', padding: '2px 8px', whiteSpace: 'nowrap', opacity: switchingModel ? 0.6 : 1 }}
               >
-                {switchingModel ? '⟳' : '✦'} {geminiModel?.replace('gemini-', 'G').replace(/-/g, ' ')}
+                {switchingModel ? '⟳' : <Icon name="sparkles" />} {geminiModel?.replace('gemini-', 'G').replace(/-/g, ' ')}
               </button>
             ) : (
               <button
@@ -864,7 +865,7 @@ export default function ChatScreen({ active }) {
                 className="hdr-desktop-only shrink-0 rounded-md border border-zinc-800 text-xs text-zinc-400 hover:border-zinc-700 hover:text-zinc-200 transition-colors focus:outline-none"
                 style={{ background: 'transparent', cursor: activeTab?.busy ? 'not-allowed' : 'pointer', padding: '2px 8px', whiteSpace: 'nowrap', opacity: switchingProvider ? 0.6 : 1 }}
               >
-                {switchingProvider ? '⟳ Trocando' : tabProvider === 'codex' ? '◉ Codex' : `◆ ${currentModelName}`}
+                {switchingProvider ? '⟳ Trocando' : tabProvider === 'codex' ? <><Icon name="circle-dot" />{" Codex"}</> : <><Icon name="diamond" />{" "}{currentModelName}</>}
               </button>
             )}
             {/* Aviso discreto: selecionado ≠ em uso (modo manual) */}
@@ -876,7 +877,7 @@ export default function ChatScreen({ active }) {
                 className="hdr-desktop-only shrink-0 rounded-md text-xs focus:outline-none"
                 style={{ background: 'rgba(234,179,8,0.12)', color: 'var(--t-amber)', border: '1px solid rgba(234,179,8,0.35)', cursor: activeTab?.busy ? 'not-allowed' : 'pointer', padding: '2px 8px', whiteSpace: 'nowrap', opacity: switchingTabModel ? 0.6 : 1 }}
               >
-                ⚠ Selecionado: {modelNameFor(activeTab.model).replace(/^Claude\s+/i, '')} · em uso: {modelNameFor(actualModelId).replace(/^Claude\s+/i, '')} — Aplicar
+                <Icon name="warn" /> Selecionado: {modelNameFor(activeTab.model).replace(/^Claude\s+/i, '')} · em uso: {modelNameFor(actualModelId).replace(/^Claude\s+/i, '')} — Aplicar
               </button>
             )}
 
@@ -892,7 +893,7 @@ export default function ChatScreen({ active }) {
                 color: activeTab?.browserOpen ? 'rgb(52 211 153)' : undefined,
               }}
             >
-              🌐
+              <Icon name="globe" />
             </button>}
 
             {/* Nova aba — só quando a barra de abas de cima está oculta (desktop) */}
@@ -944,23 +945,23 @@ export default function ChatScreen({ active }) {
               onClick={() => { togglePlan(); setModeOpen(false) }}
               title={withShortcut('Plan mode', 'togglePlan')}
             >
-              📋 {planOn ? 'Desligar Plan mode' : 'Ligar Plan mode (só ler/planejar)'}
+              <Icon name="copy" /> {planOn ? 'Desligar Plan mode' : 'Ligar Plan mode (só ler/planejar)'}
             </button>
 
             {!planOn && (
               <>
                 <div className="menu-section-title">Aprovação automática</div>
                 {[
-                  { level: 'perguntar', icon: '🔒', label: 'Pedir permissão para tudo' },
-                  { level: 'edicoes',   icon: '✏️', label: 'Auto-aprovar edições de arquivo' },
-                  { level: 'tudo',      icon: '⚡', label: 'Auto-aprovar tudo' },
+                  { level: 'perguntar', icon: <Icon name="lock" />, label: 'Pedir permissão para tudo' },
+                  { level: 'edicoes',   icon: <Icon name="edit" />, label: 'Auto-aprovar edições de arquivo' },
+                  { level: 'tudo',      icon: <Icon name="zap" />, label: 'Auto-aprovar tudo' },
                 ].map(({ level, icon, label }) => (
                   <button
                     key={level}
                     className={'menu-item' + (autoLevel === level ? ' menu-item--active' : '')}
                     onClick={() => { setAutoLevel(level); setModeOpen(false) }}
                   >
-                    {icon} {label} {autoLevel === level ? '✓' : ''}
+                    {icon} {label} {autoLevel === level ? <Icon name="check" /> : ''}
                   </button>
                 ))}
               </>
@@ -976,7 +977,7 @@ export default function ChatScreen({ active }) {
                     className={'menu-item' + (geminiModel === m.value ? ' menu-item--active' : '')}
                     onClick={() => { switchModel(m.value); setModeOpen(false) }}
                   >
-                    ✦ {m.label} {geminiModel === m.value ? '✓' : ''}
+                    <Icon name="sparkles" /> {m.label} {geminiModel === m.value ? <Icon name="check" /> : ''}
                   </button>
                 ))
               ) : (
@@ -985,7 +986,7 @@ export default function ChatScreen({ active }) {
                   disabled={switchingProvider || !!activeTab?.busy}
                   onClick={() => { switchProvider(); setModeOpen(false) }}
                 >
-                  {tabProvider === 'codex' ? '◉ Codex — trocar para Claude' : '◆ Claude — trocar para Codex'}
+                  {tabProvider === 'codex' ? <><Icon name="circle-dot" />{" Codex — trocar para Claude"}</> : <><Icon name="diamond" />{" Claude — trocar para Codex"}</>}
                 </button>
               )}
             </div>
@@ -1228,7 +1229,7 @@ export default function ChatScreen({ active }) {
                         try {
                           const r = await apiFetch(`/api/attachments_usage?key=${encodeURIComponent(activeKey)}`)
                           const d = await r.json()
-                          dispatch({ type: 'SET_FLASH', flash: { text: `📎 Anexos deste projeto: ${d.human || '0 B'}`, kind: 'ok', duration: 4000 } })
+                          dispatch({ type: 'SET_FLASH', flash: { text: `Anexos deste projeto: ${d.human || '0 B'}`, kind: 'ok', duration: 4000 } })
                         } catch { /* ignore */ }
                       }}
                     >
@@ -1241,7 +1242,7 @@ export default function ChatScreen({ active }) {
                       onClick={async () => {
                         try {
                           const r = await api('/api/attachments_clear', { key: activeKey })
-                          dispatch({ type: 'SET_FLASH', flash: { text: `🧹 Anexos apagados (${r.human || '0 B'} liberados)`, kind: 'ok', duration: 4000 } })
+                          dispatch({ type: 'SET_FLASH', flash: { text: `Anexos apagados (${r.human || '0 B'} liberados)`, kind: 'ok', duration: 4000 } })
                           closeSheet()
                         } catch { dispatch({ type: 'SET_FLASH', flash: { text: 'Erro ao limpar anexos', kind: 'err' } }) }
                       }}
@@ -1282,7 +1283,7 @@ export default function ChatScreen({ active }) {
           <div className="menu-sheet" onClick={e => e.stopPropagation()}>
             <div className="menu-handle" />
             <div className="menu-section-title" style={{ textAlign: 'center', fontSize: '14px' }}>
-              ⚙️ Confirmar implementação
+              <Icon name="settings" /> Confirmar implementação
             </div>
             {planPoints.length > 0 ? (
               <div style={{ padding: '8px 16px 4px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -1310,7 +1311,7 @@ export default function ChatScreen({ active }) {
                 className="menu-item"
                 onClick={() => setPlanConfirmOpen(false)}
                 style={{ flex: 1, textAlign: 'center', justifyContent: 'center' }}
-              >← Revisar plano</button>
+              ><Icon name="arrow-left" /> Revisar plano</button>
               <button
                 onClick={advanceToPipeline}
                 style={{
@@ -1319,7 +1320,7 @@ export default function ChatScreen({ active }) {
                   border: '1px solid #16a34a', cursor: 'pointer',
                   fontWeight: 700, fontSize: '13px', textAlign: 'center',
                 }}
-              >✅ Implementar agora</button>
+              ><Icon name="done" /> Implementar agora</button>
             </div>
           </div>
         </div>
@@ -1331,7 +1332,7 @@ export default function ChatScreen({ active }) {
           <div className="menu-sheet" onClick={e => e.stopPropagation()}>
             <div className="menu-handle" />
             <div className="menu-section-title" style={{ textAlign: 'center', fontSize: '14px', marginBottom: '4px' }}>
-              ✦ Trocar modelo Gemini
+              <Icon name="sparkles" /> Trocar modelo Gemini
             </div>
             {GEMINI_MODELS.map(m => (
               <button
@@ -1346,7 +1347,7 @@ export default function ChatScreen({ active }) {
                 }}
               >
                 <span style={{ fontWeight: geminiModel === m.value ? 700 : 400 }}>
-                  {geminiModel === m.value ? '✓ ' : ''}{m.label}
+                  {geminiModel === m.value ? <><Icon name="check" />{" "}</> : ''}{m.label}
                 </span>
                 <span style={{ fontSize: '12px', color: 'var(--muted)', fontWeight: 400 }}>{m.sub}</span>
               </button>
@@ -1365,7 +1366,7 @@ export default function ChatScreen({ active }) {
           padding: '10px 16px', display: 'flex', alignItems: 'center', gap: '10px',
           flexShrink: 0,
         }}>
-          <span style={{ fontSize: '16px' }}>🔄</span>
+          <span style={{ fontSize: '16px' }}><Icon name="refresh" /></span>
           <div style={{ flex: 1, fontSize: '12px', color: 'var(--t-violet)', lineHeight: 1.4 }}>
             <strong>Pipeline ativo restaurado</strong> — etapa: <em>{pipeline.stage?.replace('_', ' ')}</em>
             {pipeline.task ? ` · "${pipeline.task.slice(0, 50)}${pipeline.task.length > 50 ? '…' : ''}"` : ''}
@@ -1374,12 +1375,12 @@ export default function ChatScreen({ active }) {
             fontSize: '11px', padding: '4px 10px', borderRadius: '6px',
             background: 'var(--purple-dim)', color: 'var(--t-violet)',
             border: '1px solid #6d28d9', cursor: 'pointer', whiteSpace: 'nowrap',
-          }}>✓ Ok, continuar</button>
+          }}><Icon name="check" /> Ok, continuar</button>
           <button onClick={exitPipeline} style={{
             fontSize: '11px', padding: '4px 10px', borderRadius: '6px',
             background: 'rgba(var(--ov), 0.06)', color: 'rgba(var(--ov), 0.4)',
             border: '1px solid rgba(var(--ov), 0.12)', cursor: 'pointer',
-          }}>✕</button>
+          }}><Icon name="x" /></button>
         </div>
       )}
 
@@ -1394,7 +1395,7 @@ export default function ChatScreen({ active }) {
             onKeyDown={e => e.key === 'Enter' && dispatch({ type: 'SET_SCREEN', screen: 'prompt_history' })}
             title="Ver histórico de prompts desta conversa"
           >
-            <span>💬 Esta conversa começou com:</span>
+            <span><Icon name="chat" /> Esta conversa começou com:</span>
             <em>&quot;{_hint}&quot;</em>
             <span style={{ fontSize: '0.7rem', opacity: 0.5, marginTop: 2 }}>toque para ver histórico →</span>
           </div>

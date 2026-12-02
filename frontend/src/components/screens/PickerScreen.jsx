@@ -16,6 +16,7 @@ import FolderBrowserModal from '../FolderBrowserModal'
 import RootsWizard from '../RootsWizard'
 import MiddleEllipsis from '../MiddleEllipsis'
 import { BadgeList } from '../ProjectBadges'
+import Icon from '../Icon'
 
 /* ── ícones ───────────────────────────────────────────────────────────────── */
 const IcoChevLeft = () => (
@@ -635,7 +636,7 @@ export default function PickerScreen({ active }) {
       const d = await r.json()
       if (d.saved_at) {
         setLastSaved(d.saved_at)
-        dispatch({ type: 'SET_FLASH', flash: { text: '💾 Estado salvo ' + formatSavedTime(d.saved_at), kind: 'ok' } })
+        dispatch({ type: 'SET_FLASH', flash: { text: 'Estado salvo ' + formatSavedTime(d.saved_at), kind: 'ok' } })
       }
     } catch {
       dispatch({ type: 'SET_FLASH', flash: { text: 'Erro ao salvar estado.', kind: 'err', duration: 4000 } })
@@ -726,7 +727,7 @@ export default function PickerScreen({ active }) {
         dispatch({ type: 'SET_FLASH', flash: { text: d.error || 'Não foi possível adicionar a pasta.', kind: 'err', duration: 4000 } })
         return
       }
-      dispatch({ type: 'SET_FLASH', flash: { text: 'Pasta de projetos adicionada ✓', kind: 'ok' } })
+      dispatch({ type: 'SET_FLASH', flash: { text: 'Pasta de projetos adicionada', kind: 'ok' } })
       await loadProjects()
       if (opts && opts.thenOpen) openPath(path)
     } catch {}
@@ -770,7 +771,7 @@ export default function PickerScreen({ active }) {
     setCustomPath('')
     await loadProjects().catch(() => {})
     const go = await invoke('confirm', {
-      title: '📁 Pasta criada',
+      title: 'Pasta criada',
       message: d.path,
       confirmLabel: 'Abrir aba nessa pasta',
       cancelLabel: 'Agora não',
@@ -933,7 +934,7 @@ export default function PickerScreen({ active }) {
           title={askName ? 'Perguntando o nome ao abrir — clique para desativar' : 'Não perguntando o nome — clique para ativar'}
           aria-pressed={askName}
         >
-          🏷
+          <Icon name="tag" />
         </button>
         <button
           className={'pk-sort-btn' + (showHidden ? ' pk-sort-active' : '')}
@@ -941,7 +942,7 @@ export default function PickerScreen({ active }) {
           title={showHidden ? 'Mostrando pastas ocultas — clique para esconder' : `Ocultas escondidas${hiddenCount ? ` (${hiddenCount})` : ''} — clique para mostrar`}
           aria-pressed={showHidden}
         >
-          {showHidden ? 'Mostrar ocultas ✓' : 'Mostrar ocultas'}
+          {showHidden ? <>{"Mostrar ocultas "}<Icon name="check" /></> : 'Mostrar ocultas'}
         </button>
       </div>
 
@@ -1006,7 +1007,7 @@ export default function PickerScreen({ active }) {
       {/* ── Dock ── */}
       <div className="pk-dock">
         <button className="pk-dock-open" onClick={() => setBrowser('open')} title="Navegar pelas pastas do computador">
-          📂 Abrir pasta
+          <Icon name="folder-open" /> Abrir pasta
         </button>
         <input
           className="pk-dock-input"
@@ -1046,17 +1047,17 @@ export default function PickerScreen({ active }) {
           <div className="pk-ctx-menu" style={{ left: ctxMenu.x, top: ctxMenu.y }}>
             <div className="pk-ctx-title">{ctxMenu.folder.name}</div>
             <button className="pk-ctx-item" onClick={ctxOpen}>
-              ▶ Abrir projeto
+              <Icon name="play" /> Abrir projeto
             </button>
             <button className="pk-ctx-item pk-ctx-accent" onClick={ctxPipeline}>
-              🏭 Abrir em Linha de Produção
+              <Icon name="factory" /> Abrir em Linha de Produção
             </button>
             <button className="pk-ctx-item" onClick={ctxRenameProject} data-testid="pk-rename-project">
-              ✏️ Renomear projeto
+              <Icon name="edit" /> Renomear projeto
             </button>
             {ctxMenu.folder.renamed && (
               <button className="pk-ctx-item" onClick={ctxRestoreProjectName}>
-                ↩ Restaurar nome original
+                <Icon name="undo" /> Restaurar nome original
               </button>
             )}
           </div>

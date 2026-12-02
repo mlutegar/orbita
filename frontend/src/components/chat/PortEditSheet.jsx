@@ -2,6 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react'
 import { useApp } from '../../context/AppContext'
 import usePorts, { SERVICE_NAMES } from '../../hooks/usePorts'
 import useSwipeClose from '../../hooks/useSwipeClose'
+import Icon from '../Icon'
 
 /**
  * Bottom-sheet (mobile) / modal (desktop) para EDITAR o número de uma porta
@@ -103,10 +104,10 @@ export default function PortEditSheet({ port, onClose, onOpenUrl }) {
   }
 
   async function runHealth(p) {
-    setChecking('⏳ Aguardando o serviço subir…')
+    setChecking('Aguardando o serviço subir…')
     const ok = await checkPortHealth(
       p, [0, 1500, 3000],
-      (i, n) => setChecking(`⏳ Verificando conexão… (${i}/${n})`)
+      (i, n) => setChecking(`Verificando conexão… (${i}/${n})`)
     )
     setChecking('')
     setHealth(ok)
@@ -171,7 +172,7 @@ export default function PortEditSheet({ port, onClose, onOpenUrl }) {
       >
         <div className="menu-handle" />
         <div className="menu-section-title">
-          🔌 Editar porta :{port}
+          <Icon name="plug" /> Editar porta :{port}
           {serviceName && <span className="port-edit-service"> · {serviceName}</span>}
         </div>
 
@@ -198,7 +199,7 @@ export default function PortEditSheet({ port, onClose, onOpenUrl }) {
               disabled={detecting || saving}
               title="Detectar porta em execução"
             >
-              {detecting ? '⏳' : '🔍 Detectar'}
+              {detecting ? <Icon name="working" /> : <><Icon name="search" />{" Detectar"}</>}
             </button>
           </div>
 
@@ -208,7 +209,7 @@ export default function PortEditSheet({ port, onClose, onOpenUrl }) {
           {error && <div className="port-edit-error" role="alert" aria-live="assertive">{error}</div>}
           {conflict && (
             <div className="port-edit-warn" role="status" aria-live="polite">
-              ⚠ :{parsed} já é usada pelo projeto <b>{conflict.name}</b>.
+              <Icon name="warn" /> :{parsed} já é usada pelo projeto <b>{conflict.name}</b>.
             </div>
           )}
 
@@ -251,13 +252,13 @@ export default function PortEditSheet({ port, onClose, onOpenUrl }) {
               {checking
                 ? checking
                 : health === true
-                  ? `🟢 Conectado — algo respondendo em :${parsed}`
+                  ? <><Icon name="dot-ok" />{" Conectado — algo respondendo em :"}{parsed}</>
                   : health === false
-                    ? `🔴 Sem resposta em :${parsed}`
-                    : '⚪ Não foi possível verificar a porta.'}
+                    ? <><Icon name="dot-err" />{" Sem resposta em :"}{parsed}</>
+                    : <><Icon name="dot-idle" />{" Não foi possível verificar a porta."}</>}
               {!checking && health === false && (
                 <button type="button" className="port-edit-revert-btn" onClick={handleRevert} disabled={saving}>
-                  ↩ Voltar para :{revertTo}
+                  <Icon name="undo" /> Voltar para :{revertTo}
                 </button>
               )}
             </div>
@@ -267,7 +268,7 @@ export default function PortEditSheet({ port, onClose, onOpenUrl }) {
         <div className="port-edit-actions">
           {onOpenUrl && (
             <button type="button" className="port-edit-link-btn" onClick={() => onOpenUrl(valid ? parsed : port)}>
-              🌐 Abrir URL
+              <Icon name="globe" /> Abrir URL
             </button>
           )}
           <div style={{ flex: 1 }} />

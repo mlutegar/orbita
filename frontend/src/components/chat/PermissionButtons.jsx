@@ -1,5 +1,6 @@
 import React, { useRef, useState } from 'react'
 import { haptic } from '../../utils/haptics'
+import Icon from '../Icon'
 
 const SWIPE_THRESHOLD = 55   // px mínimos para confirmar o swipe
 
@@ -79,11 +80,11 @@ export default function PermissionButtons({ permId, permName, permSummary, onAns
     >
       {/* Hint de swipe direito (aprovar) */}
       <div className="perm-swipe-hint perm-swipe-hint--approve" style={{ opacity: showApproveHint ? Math.min(1, swipeDelta / SWIPE_THRESHOLD) : 0 }}>
-        ✓ Aprovar
+        <Icon name="check" /> Aprovar
       </div>
       {/* Hint de swipe esquerdo (negar) */}
       <div className="perm-swipe-hint perm-swipe-hint--deny" style={{ opacity: showDenyHint ? Math.min(1, -swipeDelta / SWIPE_THRESHOLD) : 0 }}>
-        ✗ Negar
+        <Icon name="fail" /> Negar
       </div>
 
       {/* Conteúdo que se move com o swipe */}
@@ -91,14 +92,14 @@ export default function PermissionButtons({ permId, permName, permSummary, onAns
         <div className="q">{'O Claude quer usar: ' + permName}</div>
         <div className="d">{permSummary || ''}</div>
         <div className="d perm-swipe-tip" style={{ fontSize: '11px', opacity: 0.5 }}>
-          ← Negar &nbsp;&nbsp; Deslize &nbsp;&nbsp; Aprovar →
+          <Icon name="arrow-left" /> Negar &nbsp;&nbsp; Deslize &nbsp;&nbsp; Aprovar →
         </div>
         <div className="btns">
           <button className="ok" onClick={() => answer(true)}  disabled={loading}>
-            {loading ? '…' : '✓ APROVAR'}
+            {loading ? '…' : <><Icon name="check" />{" APROVAR"}</>}
           </button>
           <button className="no" onClick={() => answer(false)} disabled={loading}>
-            {loading ? '…' : '✗ NEGAR'}
+            {loading ? '…' : <><Icon name="fail" />{" NEGAR"}</>}
           </button>
         </div>
       </div>

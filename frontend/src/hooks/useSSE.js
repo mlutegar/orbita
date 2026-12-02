@@ -34,7 +34,7 @@ export default function useSSE() {
         dispatch({ type: 'SET_DISCONNECTED', value: false })
         if (wasReconnecting) {
           // Flash de reconexão bem-sucedida (auto-dismiss em 3s)
-          dispatch({ type: 'SET_FLASH', flash: { text: '✓ Reconectado', kind: 'ok', duration: 3000 } })
+          dispatch({ type: 'SET_FLASH', flash: { text: 'Reconectado', kind: 'ok', duration: 3000 } })
         }
       }
 
@@ -78,7 +78,7 @@ export default function useSSE() {
         dispatch({ type: 'SET_DISCONNECTED', value: true })
         if (newStatus === 'reconnecting') {
           // Flash de perda de conexão
-          dispatch({ type: 'SET_FLASH', flash: { text: '⚠ Conexão perdida — reconectando…', kind: 'err', duration: 0 } })
+          dispatch({ type: 'SET_FLASH', flash: { text: 'Conexão perdida — reconectando…', kind: 'err', duration: 0 } })
         }
         // Retry com backoff exponencial até 30s
         retryTimer.current = setTimeout(() => {

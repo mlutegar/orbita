@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react'
 import PairQr from '../PairQr'
 import OrbitaIcon from '../OrbitaIcon'
+import Icon from '../Icon'
 
 const labelStyle = {
   display: 'block',
@@ -274,7 +275,7 @@ export default function LoginScreen({ onAuth }) {
                 }}
                 title={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
               >
-                {showPassword ? '👁️' : '👁️‍🗨️'}
+                {showPassword ? <Icon name="eye" /> : <><Icon name="eye" />{"‍"}<Icon name="chat" /></>}
               </button>
             </div>
           )}
@@ -308,7 +309,7 @@ export default function LoginScreen({ onAuth }) {
                 }}
                 title={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
               >
-                {showPassword ? '👁️' : '👁️‍🗨️'}
+                {showPassword ? <Icon name="eye" /> : <><Icon name="eye" />{"‍"}<Icon name="chat" /></>}
               </button>
             </div>
           )}
@@ -372,7 +373,7 @@ export default function LoginScreen({ onAuth }) {
           <div style={{ marginTop: '16px', textAlign: 'center' }}>
             {!showQr ? (
               <button type="button" className="confirm-btn" onClick={() => setShowQr(true)}>
-                📱 Criar pelo celular (QR Code)
+                <Icon name="phone" /> Criar pelo celular (QR Code)
               </button>
             ) : (
               <PairQr qrSize={200} />

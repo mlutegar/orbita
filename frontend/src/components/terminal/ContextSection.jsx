@@ -1,4 +1,5 @@
 import React, { useState } from 'react'
+import Icon from '../Icon'
 
 const MAX_CHARS = 20000
 
@@ -45,10 +46,10 @@ export default function ContextSection({
       <div className="term-ctx-label">
         {icon} {title}
         {has && enabled && (
-          <span className="term-ctx-badge" title={badgeTitle}>✓ ativo</span>
+          <span className="term-ctx-badge" title={badgeTitle}><Icon name="check" /> ativo</span>
         )}
         {has && !enabled && (
-          <span className="term-ctx-badge" style={{ opacity: 0.55 }} title="Desligado — não é injetado">⏸ desligado</span>
+          <span className="term-ctx-badge" style={{ opacity: 0.55 }} title="Desligado — não é injetado"><Icon name="pause" /> desligado</span>
         )}
         {has && onToggleEnabled && (
           <label className="term-ctx-toggle" title="Ligar/desligar sem apagar o texto">

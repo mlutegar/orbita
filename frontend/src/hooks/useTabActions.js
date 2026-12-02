@@ -61,7 +61,7 @@ export default function useTabActions() {
     const tb = tabs[key]
     if (!tb) return
     if (!confirm('Limpar a conversa desta aba? O Claude vai esquecer o histórico deste projeto.')) return
-    dispatch({ type: 'UPSERT_TAB', tab: { ...tb, permId: null, busy: false, items: [{ type: 'sys', text: '🧹 limpando...' }] } })
+    dispatch({ type: 'UPSERT_TAB', tab: { ...tb, permId: null, busy: false, items: [{ type: 'sys', text: 'limpando...' }] } })
     api('/api/clear', { key }).catch(() => flashErr('Erro ao limpar conversa. Tente novamente.'))
   }
 
@@ -69,7 +69,7 @@ export default function useTabActions() {
     const tb = tabs[key]
     if (!tb) return
     const base = tb.permId ? { ...tb, permId: null } : tb
-    dispatch({ type: 'UPSERT_TAB', tab: { ...base, items: [...(tb.items || []), { type: 'sys', text: '⏹ parando...' }] } })
+    dispatch({ type: 'UPSERT_TAB', tab: { ...base, items: [...(tb.items || []), { type: 'sys', text: 'parando...' }] } })
     api('/api/interrupt', { key }).catch(() => flashErr('Erro ao interromper o Claude. Tente novamente.'))
   }
 
