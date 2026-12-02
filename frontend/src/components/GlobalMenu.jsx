@@ -9,6 +9,7 @@ import useInstallPrompt from '../hooks/useInstallPrompt'
 import useChatActions from '../hooks/useChatActions'
 import { useMobileLinkAvailable } from './MobileLinkModal'
 import Icon from './Icon'
+import useGroupByProject from '../hooks/useGroupByProject'
 
 /**
  * Menu único do app (☰) — vale para todas as telas (desktop e mobile).
@@ -34,6 +35,7 @@ export default function GlobalMenu() {
   const { user, dbEnabled, logout } = useAuthContext()
 
   const mobileLinkOk = useMobileLinkAvailable()
+  const byProject = useGroupByProject()   // P44: atalho da opção de Configurações > Abas
   const close = () => dispatch({ type: 'SET_MENU', open: false })
   const swipe = useSwipeClose(close)
   const sheetRef = useRef(null)
@@ -171,6 +173,10 @@ export default function GlobalMenu() {
         <button {...nav('file_download')} onClick={() => go('file_download')}><Icon name="download" /> Baixar arquivo do PC</button>
         <button {...nav('image_gen')} onClick={() => go('image_gen')}><Icon name="palette" /> Gerar Imagem (DALL-E)</button>
         <button {...nav('settings')} onClick={() => go('settings')}><Icon name="settings" /> Configurações</button>
+        <button className="menu-item" role="menuitem" data-testid="menu-group-by-project" aria-pressed={byProject.on}
+          onClick={() => byProject.setOn(!byProject.on)}>
+          <Icon name="menu" /> Agrupar abas por projeto: {byProject.on ? 'ligado' : 'desligado'}
+        </button>
         <button className="menu-item" role="menuitem" onClick={() => dispatch({ type: 'SET_TABBAR_MODE' })}>
           {tabBarMode === 'hidden'
             ? <><Icon name="layers" />{" Barra de abas: oculta (tocar: só no PC)"}</>

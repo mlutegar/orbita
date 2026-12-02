@@ -5,12 +5,14 @@ import ClaudeLoginPanel from '../chat/ClaudeLoginPanel'
 import CodexLoginPanel from '../chat/CodexLoginPanel'
 import ModelsPanel from '../chat/ModelsPanel'
 import useAskTabName from '../../hooks/useAskTabName'
+import useGroupByProject from '../../hooks/useGroupByProject'
 import ProjectRootsPanel from '../ProjectRootsPanel'
 import AccountPanel from '../AccountPanel'
 import UpdatePanel from '../UpdatePanel'
 import DevicesPanel from '../DevicesPanel'
 import TelegramPanel from '../TelegramPanel'
 import DiagnosticsPanel from '../DiagnosticsPanel'
+import QuickPromptsPanel from '../QuickPromptsPanel'
 import useIsMobile from '../../hooks/useIsMobile'
 import { useUiActions } from '../../context/UiActionsContext'
 import { useAuthContext } from '../../context/AuthContext'
@@ -57,7 +59,6 @@ const defaultCfg = {
   idle_suspend_minutes: 30,
   project_folders: '',
   scan_roots: '',
-  quick_prompts: '',
   gemini_api_key: '',
   gemini_model: 'gemini-2.0-flash',
   codex_model: '',
@@ -96,6 +97,7 @@ const SECTIONS = [
   { id: 'aparencia', icon: <Icon name="palette" />, label: 'Aparência' },
   { id: 'modelos', icon: <Icon name="brain" />, label: 'Modelos' },
   { id: 'abas', icon: <Icon name="layers" />, label: 'Abas' },
+  { id: 'quickprompts', icon: <Icon name="zap" />, label: 'Quick Prompts' },
   { id: 'projetos', icon: <Icon name="folder" />, label: 'Projetos' },
   { id: 'atualizacoes', icon: <Icon name="refresh" />, label: 'Atualizações' },
   { id: 'notificacoes', icon: <Icon name="bell" />, label: 'Notificações' },
@@ -111,6 +113,7 @@ export default function SettingsScreen({ active }) {
   const { state, dispatch } = useApp()
   const { activeKey, tabs } = state
   const isMobile = useIsMobile()
+  const byProject = useGroupByProject()
   const { invoke } = useUiActions()
   const { user, dbEnabled } = useAuthContext()
   const { st: upd } = useUpdate({ poll: true })
@@ -243,10 +246,6 @@ export default function SettingsScreen({ active }) {
                 onChange={e => set('history_max_items_per_tab', Number(e.target.value) || 0)} />
             </Field>
           </Card>
-          <Card icon="zap" title="Quick Prompts" desc="Atalhos de prompt na barra de entrada. Um por linha.">
-            <textarea className="txt" style={{ height: 140, padding: 10, fontSize: 14, resize: 'vertical', width: '100%', boxSizing: 'border-box' }}
-              value={cfg.quick_prompts} onChange={e => set('quick_prompts', e.target.value)} />
-          </Card>
           <Card icon="palette" title="Gerar imagem" desc="Cria imagens com DALL-E / GPT Image.">
             <button className="st-btn" onClick={() => dispatch({ type: 'SET_SCREEN', screen: 'image_gen' })}><Icon name="palette" /> Abrir gerador de imagens</button>
           </Card>
@@ -279,8 +278,14 @@ export default function SettingsScreen({ active }) {
         </Card>
       )
       case 'modelos': return <ModelsPanel />
+      case 'quickprompts': return <QuickPromptsPanel />
       case 'abas': return (
         <>
+          <Card icon="layers" title="Agrupamento" desc="Vale só neste aparelho." id="settings-group-by-project">
+            <Toggle testId="group-by-project" checked={byProject.on} onChange={byProject.setOn}
+              label="Agrupar abas do mesmo projeto automaticamente"
+              desc="A sidebar, o menu do celular e a Visão Geral mostram uma seção por projeto, com contagem, abas trabalhando, segundo plano e custo somado. As abas que estão num grupo criado por você continuam nesse grupo." />
+          </Card>
           <TabNamePrefPanel />
           <Card icon="settings" title="Tarefas em segundo plano" desc="Cada aba pode mudar isso no menu ⋯. Vale para abas abertas a partir de agora.">
             <Toggle testId="avoid-bg-default" checked={!!cfg.avoid_bg_default} onChange={v => set('avoid_bg_default', v)}

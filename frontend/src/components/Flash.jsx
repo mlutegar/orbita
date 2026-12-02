@@ -1,5 +1,6 @@
 import React, { useEffect } from 'react'
 import { useApp } from '../context/AppContext'
+import { IconText } from './Icon'
 
 // Aviso transitório central (ex.: "Copiado ✓"). Some sozinho após delay customizável.
 // kind: 'ok' (padrão, verde) | 'err' (vermelho) | 'info' (azul)
@@ -23,7 +24,7 @@ export default function Flash() {
   return (
     <div className={'flash on' + cls} onClick={flash.action ? undefined : dismiss}
       style={{ display: 'flex', alignItems: 'center', gap: 10, cursor: flash.action ? 'default' : 'pointer' }}>
-      <span style={{ flex: 1 }}>{flash.text}</span>
+      <span style={{ flex: 1 }}><IconText text={flash.text} /></span>
       {flash.action && (
         <button
           onClick={e => { e.stopPropagation(); flash.action.fn(); dismiss() }}

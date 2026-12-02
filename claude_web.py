@@ -172,6 +172,7 @@ QUICK_PROMPTS = [
 # Prompts rapidos por projeto: {"<caminho_do_projeto>": ["prompt1", "prompt2", ...]}
 # Ex: {"C:\\proj\\meu_app": ["rode os testes", "faca o build"]}
 PROJECT_QUICK_PROMPTS = {}
+QUICK_CARDS = []       # P44: Quick Prompts em cards (ver cw/quickprompts.py)
 
 AUTO_ALLOW_TOOLS = {"Read", "Glob", "Grep", "TodoWrite", "NotebookRead",
                     "BashOutput", "WebFetch", "WebSearch"}
@@ -867,6 +868,7 @@ def _hello_history_meta(key):
     return {
         "history_has_more": total > HELLO_ITEMS,
         "history_total": total,
+        "edits": _edits_payload(key),
         "first_user": first_user,
     }
 TRANSCRIPT_ARCHIVE_DAYS = 30 # sessoes sem atividade ha N dias sao arquivadas (fora da memoria)
@@ -874,7 +876,7 @@ TRANSCRIPT_ARCHIVE_DAYS = 30 # sessoes sem atividade ha N dias sao arquivadas (f
 def load_config():
     global BACKEND, AUTO_APROVAR, NTFY_TOPIC, NTFY_SERVER
     global NOTIFY_ON_PERMISSION, NOTIFY_ON_DONE, AVOID_BG_DEFAULT, LAZY_START, IDLE_SUSPEND_MINUTES
-    global PROJECT_FOLDERS, SCAN_ROOTS, QUICK_PROMPTS, PROJECT_QUICK_PROMPTS
+    global PROJECT_FOLDERS, SCAN_ROOTS, QUICK_PROMPTS, PROJECT_QUICK_PROMPTS, QUICK_CARDS
     global USER_SCAN_ROOTS, USER_PROJECT_FOLDERS, ROOTS_PROMPTED
     global GEMINI_API_KEY, GEMINI_MODEL, GEMINI_PRICES
     global TOKEN, CLAUDE_MODEL, CODEX_MODEL, CONTEXT_REPLAY_TURNS
@@ -908,6 +910,17 @@ def load_config():
         ROOTS_PROMPTED = bool(cfg.get("scan_roots_prompted"))
         if "quick_prompts" in cfg: QUICK_PROMPTS = cfg["quick_prompts"]
         if "project_quick_prompts" in cfg: PROJECT_QUICK_PROMPTS = cfg["project_quick_prompts"]
+        from cw import quickprompts as _qp
+        if "quick_prompt_cards" in cfg:
+            QUICK_CARDS = _qp.normalize_cards(cfg["quick_prompt_cards"])
+        else:
+            # P44: migracao unica dos prompts antigos (a lista antiga continua no arquivo, como copia)
+            QUICK_CARDS = _qp.migrate(QUICK_PROMPTS, PROJECT_QUICK_PROMPTS)
+            cfg["quick_prompt_cards"] = QUICK_CARDS
+            try:
+                _atomic_write_json(cfg_path, cfg)
+            except Exception:
+                pass
         if "gemini_api_key" in cfg: GEMINI_API_KEY = cfg["gemini_api_key"]
         if "gemini_model" in cfg: GEMINI_MODEL = cfg["gemini_model"]
         if "claude_model" in cfg: CLAUDE_MODEL = cfg["claude_model"]
@@ -931,6 +944,9 @@ def load_config():
         SCAN_ROOTS = [os.path.expanduser("~")]
     if not PROJECT_FOLDERS:
         PROJECT_FOLDERS = [_HERE]
+    if not QUICK_CARDS and not os.path.exists(cfg_path):
+        from cw import quickprompts as _qp      # sem arquivo de config: cards a partir dos padroes
+        QUICK_CARDS = _qp.migrate(QUICK_PROMPTS, PROJECT_QUICK_PROMPTS)
 
 def _atomic_write_json(path, data):
     """Grava JSON de forma atomica: escreve em .tmp e faz os.replace().
@@ -1182,8 +1198,30 @@ def _history_path(key):
     return os.path.join(HISTORY_DIR, h + ".jsonl")
 
 
-def _history_iter(key):
-    """Itera os itens persistidos + os ainda bufferizados (leitura consistente)."""
+def _edit_hidden_segs(key):
+    """P44: faixas de seq que pertencem a versoes NAO ativas de mensagens editadas."""
+    groups = (S.session_meta.get(key) or {}).get("edits") or []
+    segs = []
+    for g in groups:
+        for i, v in enumerate(g.get("versions") or []):
+            if i != g.get("active"):
+                segs.extend(v.get("segs") or [])
+    return segs
+
+
+def _history_iter(key, raw=False):
+    """Itera os itens persistidos + os ainda bufferizados (leitura consistente).
+    P44: `raw=False` esconde o conteudo de versoes inativas de mensagens editadas."""
+    hidden = [] if raw else _edit_hidden_segs(key)
+    for rec in _history_iter_raw(key):
+        if hidden:
+            sq = rec.get("seq")
+            if isinstance(sq, int) and any(a <= sq <= b for a, b in hidden):
+                continue
+        yield rec
+
+
+def _history_iter_raw(key):
     path = _history_path(key)
     if os.path.exists(path):
         try:
@@ -1209,7 +1247,7 @@ def _history_next_seq(key):
     with _history_seq_lock:
         if key not in _history_seq:
             last = 0
-            for it in _history_iter(key):
+            for it in _history_iter(key, raw=True):
                 s = it.get("seq")
                 if isinstance(s, int) and s > last:
                     last = s
@@ -1262,7 +1300,7 @@ def _vacuum_history(key, keep_last):
     """Reescreve o JSONL mantendo SEMPRE o pedido original + todos os marcadores de
     compactação + os últimos `keep_last` itens. Controla o disco sem reintroduzir o
     BUG 1 (a 1ª mensagem nunca é descartada). (#5)"""
-    items = list(_history_iter(key))
+    items = list(_history_iter(key, raw=True))
     if len(items) <= keep_last:
         return
     first_user = next((x for x in items if x.get("type") == "user"), None)
@@ -2686,11 +2724,7 @@ def _provider_label(provider):
 
 
 def project_quick_prompts_for(cwd):
-    """Retorna prompts rapidos especificos deste projeto (ou lista vazia)."""
-    nc = norm(cwd)
-    for path, prompts in PROJECT_QUICK_PROMPTS.items():
-        if norm(path) == nc:
-            return prompts
+    """P44: os prompts por projeto viraram cards (escopo "projects"); mantido p/ compatibilidade."""
     return []
 
 
@@ -3392,12 +3426,13 @@ async def api_tab_activate(request):
     return JSONResponse({"ok": True, "woke": woke, "suspended": isinstance(S.clients.get(key), SuspendedClaude)})
 
 
-async def run_send(text, key, display_text=None, file_names=None, attachments=None, resend=False):
+async def run_send(text, key, display_text=None, file_names=None, attachments=None, resend=False, extra_emit=None):
     lock = S.send_locks.setdefault(key, asyncio.Lock())
     async with lock:
         await _cancel_idle_listener(key)
         await _run_send_locked(text, key, display_text=display_text,
-                               file_names=file_names, attachments=attachments, resend=resend)
+                               file_names=file_names, attachments=attachments, resend=resend,
+                               extra_emit=extra_emit)
 
 
 def _build_context_prefix(key: str) -> str:
@@ -3428,7 +3463,8 @@ def _build_context_prefix(key: str) -> str:
     return "\n".join(lines)
 
 
-async def _run_send_locked(text, key, display_text=None, file_names=None, attachments=None, resend=False):
+async def _run_send_locked(text, key, display_text=None, file_names=None, attachments=None, resend=False,
+                           extra_emit=None):
     path = S.paths.get(key, "")
     client = S.clients.get(key)
     if isinstance(client, SuspendedClaude):
@@ -3470,6 +3506,8 @@ async def _run_send_locked(text, key, display_text=None, file_names=None, attach
         emit(key, {"type": "sys", "text": "⏭️ Contextos fixos ignorados para esta mensagem (// bypass)."})
     # Salva sempre o texto original (sem o prefixo) no transcript visual.
     user_emit = {"type": "user", "text": original_text}
+    if extra_emit:
+        user_emit.update(extra_emit)
     if file_names:
         user_emit["file_names"] = file_names
     if attachments:
@@ -4792,8 +4830,8 @@ async def api_projects(request):
                          "recents": recents, "scan": scan,
                          "scan_roots": list(USER_SCAN_ROOTS),
                          "roots_setup": _roots_setup_info(),
-                         "quick": QUICK_PROMPTS,
-                         "project_quick_prompts": PROJECT_QUICK_PROMPTS,
+                         "quick": QUICK_CARDS,
+                         "project_quick_prompts": {},
                          "default_parent": default_parent})
 
 
@@ -6115,6 +6153,205 @@ def _deny_pending(key=None):
     return acted
 
 
+# ── P44: editar mensagem enviada (fork real da sessao do Claude + versoes 1/2) ──
+# O Claude Agent SDK tem `fork_session(session_id, up_to_message_id=...)`, que copia o
+# transcript ate uma mensagem para uma sessao nova. A edicao forka a sessao logo ANTES da
+# mensagem editada, retoma a copia e envia o texto novo. A sessao original fica intacta
+# (versao anterior). Cada versao guarda a sessao do Claude e as faixas de `seq` do historico
+# duravel que lhe pertencem; o que e de versao inativa fica oculto em _history_iter.
+def _edits_payload(key):
+    out = []
+    for g in (S.session_meta.get(key) or {}).get("edits") or []:
+        if g.get("stale"):
+            continue
+        vs = g.get("versions") or []
+        a = g.get("active", 0)
+        if not vs or a >= len(vs):
+            continue
+        out.append({"gid": g.get("gid"), "active": a, "total": len(vs), "anchor": vs[a].get("uid")})
+    return out
+
+
+def _edit_rebuild_transcript(key):
+    """Recarrega o cache em memoria so com o conteudo visivel (versao ativa)."""
+    vis = [x for x in _history_iter(key) if x.get("type") in _HISTORY_PERSIST_TYPES]
+    S.transcripts[key] = _smart_truncate(vis, MAX_TRANSCRIPT_ITEMS)
+    mark_transcripts_dirty()
+
+
+def _edit_broadcast_load(key):
+    cwd = S.paths.get(key, "")
+    broadcast({"type": "load", "key": key, "path": cwd, "name": S.session_meta.get(key, {}).get("name"),
+               "busy": S.busy.get(key, False), "items": _hello_items(key), **_hello_history_meta(key),
+               "project_quick_prompts": project_quick_prompts_for(cwd)})
+
+
+def _edit_user_text(msg):
+    """Texto de um SessionMessage 'user' que e prompt de verdade (nao tool_result)."""
+    m = getattr(msg, "message", None) or {}
+    c = m.get("content") if isinstance(m, dict) else None
+    if isinstance(c, str):
+        return c
+    if isinstance(c, list):
+        parts = [b.get("text", "") for b in c if isinstance(b, dict) and b.get("type") == "text"]
+        if parts and not any(isinstance(b, dict) and b.get("type") == "tool_result" for b in c):
+            return "\n".join(parts)
+    return None
+
+
+def _edit_locate_prev_uuid(sid, cwd, text, n_after):
+    """(ok, prev_uuid|None, motivo). prev_uuid None = era a primeira mensagem da sessao."""
+    from claude_agent_sdk import get_session_messages
+    msgs = get_session_messages(sid, directory=cwd)
+    if not msgs:
+        return False, None, "transcript do Claude nao encontrado"
+    t = (text or "").strip()
+    prompts = []
+    for i, m in enumerate(msgs):
+        if m.type != "user":
+            continue
+        tx = _edit_user_text(m)
+        if tx is not None:
+            prompts.append((i, tx.strip()))
+    cands = [i for i, tx in prompts if tx.endswith(t)] or [i for i, tx in prompts if t[:200] in tx]
+    if len(cands) <= n_after:
+        return False, None, "nao achei essa mensagem na sessao do Claude"
+    idx = cands[-1 - n_after]
+    return True, (msgs[idx - 1].uuid if idx > 0 else None), ""
+
+
+def _edit_find_item(key, item_id):
+    for it in _history_iter(key):
+        if it.get("id") == item_id:
+            return it
+    return None
+
+
+async def _edit_apply_session(key, new_sid):
+    """Aponta a aba para a sessao `new_sid` do Claude (None = sessao nova) e reconecta."""
+    meta = S.session_meta.setdefault(key, {})
+    if new_sid:
+        meta["claude_session_id"] = new_sid
+    else:
+        meta.pop("claude_session_id", None)
+    save_session_meta(S.session_meta)
+    client = await _reconnect_client(key)
+    if client is None:
+        raise RuntimeError("nao foi possivel reabrir a sessao do Claude")
+
+
+def _edit_close_active(g, key, boundary):
+    v = g["versions"][g["active"]]
+    cur = (S.session_meta.get(key) or {}).get("claude_session_id")
+    v["sid"] = cur
+    if v.get("open_from") is not None:
+        v.setdefault("segs", []).append([v["open_from"], boundary - 1])
+        v["open_from"] = None
+
+
+async def api_edit_message(request):
+    """POST {key, id, text}: edita a mensagem `id` criando uma nova versao (fork da sessao)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    item_id = (body.get("id") or "").strip()
+    text = (body.get("text") or "").strip()
+    if not key or key not in S.paths or not item_id or not text:
+        return JSONResponse({"error": "pedido invalido"}, status_code=400)
+    if provider_for_key(key) != "claude":
+        return JSONResponse({"error": "Editar mensagem so funciona em abas do Claude."}, status_code=400)
+    if S.busy.get(key) or BG.active(key):
+        return JSONResponse({"error": "O Claude esta trabalhando nesta aba. Aguarde ou interrompa antes de editar."},
+                            status_code=409)
+    cwd = S.paths[key]
+    lock = S.send_locks.setdefault(key, asyncio.Lock())
+    async with lock:
+        item = _edit_find_item(key, item_id)
+        if not item or item.get("type") != "user" or not isinstance(item.get("seq"), int):
+            return JSONResponse({"error": "mensagem nao encontrada"}, status_code=404)
+        meta = S.session_meta.setdefault(key, {})
+        sid = meta.get("claude_session_id")
+        if not sid:
+            return JSONResponse({"error": "Esta aba ainda nao tem sessao do Claude para ramificar."}, status_code=409)
+        groups = meta.setdefault("edits", [])
+        g = next((x for x in groups if not x.get("stale") and x["versions"][x["active"]].get("uid") == item_id), None)
+        orig_text = (item.get("text") or "").strip()
+        n_after = sum(1 for x in _history_iter(key) if x.get("type") == "user"
+                      and isinstance(x.get("seq"), int) and x["seq"] > item["seq"]
+                      and (x.get("text") or "").strip() == orig_text)
+        try:
+            ok, prev, why = await asyncio.to_thread(_edit_locate_prev_uuid, sid, cwd, orig_text, n_after)
+            if not ok:
+                return JSONResponse({"error": f"Nao deu para ramificar: {why}."}, status_code=409)
+            new_sid = None
+            if prev:
+                from claude_agent_sdk import fork_session
+                res = await asyncio.to_thread(fork_session, sid, cwd, prev)
+                new_sid = res.session_id
+        except Exception as e:
+            log.exception("edit_message: fork falhou")
+            return JSONResponse({"error": f"Fork da sessao falhou: {e}"}, status_code=500)
+        boundary = _history_next_seq(key)
+        if g is None:
+            g = {"gid": item_id, "active": 0,
+                 "versions": [{"uid": item_id, "sid": sid, "segs": [], "open_from": item["seq"]}]}
+            groups.append(g)
+        _edit_close_active(g, key, boundary)
+        new_id = secrets.token_hex(8)
+        g["versions"].append({"uid": new_id, "sid": new_sid, "segs": [], "open_from": boundary})
+        g["active"] = len(g["versions"]) - 1
+        mark_session_meta_dirty()
+        try:
+            await _edit_apply_session(key, new_sid)
+        except Exception as e:
+            log.exception("edit_message: reconexao falhou")
+            return JSONResponse({"error": str(e)}, status_code=500)
+        _edit_rebuild_transcript(key)
+        _edit_broadcast_load(key)
+    record_prompt(norm(cwd), cwd, text, session_key=key)
+    asyncio.create_task(run_send(text, key, extra_emit={"id": new_id}))
+    return JSONResponse({"ok": True, "id": new_id})
+
+
+async def api_edit_switch(request):
+    """POST {key, gid, version}: alterna a versao ativa de uma mensagem editada."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    gid = (body.get("gid") or "").strip()
+    try:
+        target = int(body.get("version"))
+    except (TypeError, ValueError):
+        return JSONResponse({"error": "versao invalida"}, status_code=400)
+    if not key or key not in S.paths:
+        return JSONResponse({"error": "aba nao encontrada"}, status_code=400)
+    if S.busy.get(key) or BG.active(key):
+        return JSONResponse({"error": "O Claude esta trabalhando nesta aba."}, status_code=409)
+    lock = S.send_locks.setdefault(key, asyncio.Lock())
+    async with lock:
+        meta = S.session_meta.get(key) or {}
+        g = next((x for x in meta.get("edits") or [] if x.get("gid") == gid and not x.get("stale")), None)
+        if g is None or not (0 <= target < len(g["versions"])):
+            return JSONResponse({"error": "versao nao encontrada"}, status_code=404)
+        if target != g["active"]:
+            boundary = _history_next_seq(key)
+            _edit_close_active(g, key, boundary)
+            g["active"] = target
+            v = g["versions"][target]
+            v["open_from"] = boundary
+            mark_session_meta_dirty()
+            try:
+                await _edit_apply_session(key, v.get("sid"))
+            except Exception as e:
+                log.exception("edit_switch: reconexao falhou")
+                return JSONResponse({"error": str(e)}, status_code=500)
+            _edit_rebuild_transcript(key)
+            _edit_broadcast_load(key)
+    return JSONResponse({"ok": True})
+
+
 async def api_clear(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
@@ -6137,6 +6374,8 @@ async def api_clear(request):
         meta.pop("codex_thread_id", None)
     elif provider == "claude":
         meta.pop("claude_session_id", None)
+        for _g in meta.get("edits") or []:
+            _g["stale"] = True      # P44: sessoes das versoes nao existem mais; sem navegacao
     mark_session_meta_dirty()
     # 3) Zera o historico salvo deste projeto.
     S.transcripts[key] = [{"type": "sys",
@@ -7132,6 +7371,31 @@ async def api_pipeline_history(request):
     return JSONResponse({"history": history})
 
 
+async def api_quick_prompts_get(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    return JSONResponse({"cards": QUICK_CARDS})
+
+
+async def api_quick_prompts_save(request):
+    """POST {cards: [...]}: grava a lista inteira de cards (ordem = ordem dos chips)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    global QUICK_CARDS
+    from cw import quickprompts as _qp
+    body = await request.json()
+    cards = _qp.normalize_cards(body.get("cards"))
+    cfg = _read_cfg()
+    cfg["quick_prompt_cards"] = cards
+    try:
+        _atomic_write_json(os.path.join(DATA_DIR, "claude_web_config.json"), cfg)
+    except Exception as e:
+        return JSONResponse({"error": f"falha ao gravar: {e}"}, status_code=500)
+    QUICK_CARDS = cards
+    broadcast({"type": "quick_prompts", "cards": cards})
+    return JSONResponse({"ok": True, "cards": cards})
+
+
 async def api_config_get(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
@@ -7149,7 +7413,7 @@ async def api_config_get(request):
         "lazy_start": LAZY_START,
         "idle_suspend_minutes": IDLE_SUSPEND_MINUTES,
         "project_folders": "\n".join(USER_PROJECT_FOLDERS),
-        "quick_prompts": "\n".join(QUICK_PROMPTS),
+        "quick_prompt_cards": QUICK_CARDS,
         "gemini_api_key_set": bool(GEMINI_API_KEY),
         "gemini_model": GEMINI_MODEL,
         "max_attachment_mb": ATTACHMENT_MAX_MB,
@@ -7861,7 +8125,9 @@ async def api_config_post(request):
         # raízes de projeto são geridas por /api/add_scan_root e /api/remove_scan_root
         "scan_roots": list(_read_cfg().get("scan_roots") or USER_SCAN_ROOTS),
         "scan_roots_prompted": bool(_read_cfg().get("scan_roots_prompted")),
-        "quick_prompts": [p.strip() for p in body.get("quick_prompts", "").split("\n") if p.strip()],
+        "quick_prompts": list(QUICK_PROMPTS),               # copia da lista antiga (P44 migrou para cards)
+        "project_quick_prompts": dict(PROJECT_QUICK_PROMPTS),
+        "quick_prompt_cards": list(QUICK_CARDS),
         "gemini_api_key": body.get("gemini_api_key", GEMINI_API_KEY),
         "gemini_model": body.get("gemini_model", GEMINI_MODEL),
         "codex_model": body.get("codex_model", CODEX_MODEL),
@@ -11148,6 +11414,8 @@ routes = [
     Route("/api/queue/send", api_queue_send, methods=["POST"]),
     Route("/api/theme", api_theme, methods=["POST"]),
     Route("/api/clear", api_clear, methods=["POST"]),
+    Route("/api/edit_message", api_edit_message, methods=["POST"]),
+    Route("/api/edit_switch", api_edit_switch, methods=["POST"]),
     Route("/api/close", api_close, methods=["POST"]),
     Route("/api/interrupt", api_interrupt, methods=["POST"]),
     Route("/api/usage", api_usage),
@@ -11159,6 +11427,8 @@ routes = [
     Route("/api/ask-image",      api_ask_image,      methods=["POST"]),
     Route("/api/restart", api_restart, methods=["POST"]),
     Route("/api/events", api_events),
+    Route("/api/quick_prompts", api_quick_prompts_get, methods=["GET"]),
+    Route("/api/quick_prompts", api_quick_prompts_save, methods=["POST"]),
     Route("/api/config", api_config_get, methods=["GET"]),
     Route("/api/config", api_config_post, methods=["POST"]),
     Route("/api/switch_model", api_switch_model, methods=["POST"]),

@@ -8,7 +8,7 @@ import {
   Image as ImageIcon, FileArchive, Package, Bookmark, Target, Bot, Coins, BarChart3, Zap, Sparkles, Lock, Snail,
   OctagonX, Flag, PartyPopper, Lightbulb, Wrench, Ghost, ChevronUp, Database, Circle, Loader2, Bug, Rocket,
   FlaskConical, Flame, Scale, Send, Info, ChevronDown, ChevronRight, Diamond, CircleDot, Pause, SkipForward,
-  Timer, Power, Code, CornerDownLeft,
+  Timer, Power, Code, CornerDownLeft, ChevronLeft,
 } from 'lucide-react'
 import { iconNameFor } from '../utils/iconMap'
 
@@ -45,7 +45,7 @@ const REG = {
   working: [Loader2, 'ic-spin'], bug: [Bug], rocket: [Rocket], flask: [FlaskConical], flame: [Flame], scale: [Scale],
   send: [Send], info: [Info], 'chevron-down': [ChevronDown], 'chevron-right': [ChevronRight], diamond: [Diamond],
   'circle-dot': [CircleDot], 'stop-sq': [Square, '', true], pause: [Pause], skip: [SkipForward], timer: [Timer],
-  power: [Power], code: [Code], enter: [CornerDownLeft],
+  power: [Power], code: [Code], enter: [CornerDownLeft], 'chevron-left': [ChevronLeft],
 }
 
 export function resolveIconName(name) {
@@ -54,13 +54,30 @@ export function resolveIconName(name) {
   return iconNameFor(name)
 }
 
-/** Texto vindo do servidor que começa com emoji (ex.: mensagens do sistema): o emoji inicial vira ícone. */
+// Qualquer emoji (com variação, ZWJ e cor de pele).
+const EMOJI_SEQ = /(\p{Extended_Pictographic}(?:\uFE0F|[\u{1F3FB}-\u{1F3FF}])*(?:\u200D\p{Extended_Pictographic}(?:\uFE0F|[\u{1F3FB}-\u{1F3FF}])*)*)/u
+
+/**
+ * Texto de sistema/servidor (mensagens do chat, avisos, toasts): todo emoji vira o ícone equivalente;
+ * emoji sem ícone no mapa é removido (a interface nunca mostra emoji). O texto digitado pelo usuário
+ * NÃO passa por aqui — emoji que você escreve numa mensagem ou prompt continua como está. (P41/P44)
+ */
 export function IconText({ text }) {
   const s = String(text ?? '')
-  const m = s.match(/^(\p{Extended_Pictographic}\uFE0F?)\s*/u)
-  const key = m && resolveIconName(m[1])
-  if (!key) return <>{s}</>
-  return <><Icon name={key} />{' '}{s.slice(m[0].length)}</>
+  const parts = s.split(EMOJI_SEQ)         // índices ímpares = emoji
+  if (parts.length === 1) return <>{s}</>
+  const out = []
+  parts.forEach((p, i) => {
+    if (i % 2 === 0) {
+      const prevDropped = i > 0 && !resolveIconName(parts[i - 1])
+      const t = prevDropped ? p.replace(/^\s+/, '') : p     // sem espaço sobrando depois de emoji removido
+      if (t) out.push(t)
+    } else {
+      const key = resolveIconName(p)
+      if (key) out.push(<React.Fragment key={i}><Icon name={key} />{/^\s/.test(parts[i + 1] || '') ? '' : ' '}</React.Fragment>)
+    }
+  })
+  return <>{out}</>
 }
 
 export default function Icon({ name, size = 'md', spin, className = '', title, style }) {

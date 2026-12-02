@@ -189,7 +189,7 @@ export default function LoginScreen({ onAuth }) {
             color: 'var(--t-blue2)',
             lineHeight: '1.5',
           }}>
-            <strong>ℹ️ Importante:</strong> A redefinição de senha só funciona acessando de{' '}
+            <strong><Icon name="info" /> Importante:</strong> A redefinição de senha só funciona acessando de{' '}
             <code style={{ background: 'var(--card2)', padding: '2px 6px', borderRadius: '4px' }}>
               localhost
             </code>. Se estiver acessando remotamente (Tailscale/IP externo), use o comando CLI no computador:{' '}

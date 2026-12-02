@@ -1,7 +1,7 @@
 // Testes puros da lógica de modelo (sem React, sem rede).
 // Rode com:  node src/utils/model.test.mjs
 import assert from 'node:assert'
-import { normModel, modelNameFor, deriveModelHeader, modelRowInfo } from './model.js'
+import { normModel, modelNameFor, deriveModelHeader, modelRowInfo, prettyModelId } from './model.js'
 
 const LIST = [
   { id: 'claude-haiku-4-5', name: 'Claude Haiku 4.5', input_mtok: 1, output_mtok: 5 },
@@ -66,3 +66,13 @@ t('modelRowInfo separa descrição, contexto e preço', () => {
 })
 
 console.log(`\n${n} TESTES PASSARAM [OK]`)
+
+t('nome do modelo sem lista usa ponto na versão (P44: "Sonnet 5.5", não "Sonnet 5 5")', () => {
+  assert.equal(prettyModelId('claude-sonnet-5-5'), 'Sonnet 5.5')
+  assert.equal(prettyModelId('claude-opus-4-8'), 'Opus 4.8')
+  assert.equal(prettyModelId('claude-haiku-4-5-20251001'), 'Haiku 4.5')
+  assert.equal(prettyModelId('claude-sonnet-5'), 'Sonnet 5')
+  assert.equal(prettyModelId('claude-3-5-sonnet-20241022'), 'Sonnet 3.5')
+  assert.equal(prettyModelId('us.anthropic.claude-opus-4-6-v1:0'), 'Opus 4.6')
+  assert.equal(modelNameFor('claude-sonnet-5-5', []), 'Sonnet 5.5')
+})

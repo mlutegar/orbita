@@ -5949,3 +5949,127 @@ input.st-switch:focus-visible { outline: 2px solid var(--blue); outline-offset: 
 #settings-updates .st-row { padding: 8px 0; justify-content: flex-start; gap: 8px; }
 #settings-updates .st-row input[type=checkbox] { flex: none; }
 .st-card-title .st-card-ic { margin-right: 8px; vertical-align: -3px; }
+
+/* ── P44: Quick Prompts em chips (nome + ícone), rolagem horizontal e lista com busca ───────── */
+.qp-wrap { max-width: 768px; margin: 0 auto; width: 100%; padding: 0 12px; position: relative; }
+.qp-chips {
+  display: flex; align-items: center; gap: 8px; padding: 2px 0 10px; overflow-x: auto;
+  scrollbar-width: none; -webkit-overflow-scrolling: touch; scroll-snap-type: x proximity;
+}
+.qp-chips::-webkit-scrollbar { display: none; }
+.qp-chip {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 12px;
+  border-radius: 999px; border: 1px solid var(--z800); background: transparent; color: var(--z400);
+  font-size: 12px; cursor: pointer; white-space: nowrap; scroll-snap-align: start;
+  transition: background .15s, color .15s, border-color .15s;
+}
+.qp-chip:hover { border-color: var(--z700); color: var(--z200); }
+.qp-chip-sent { background: rgb(22 101 52); color: #4ade80; border-color: rgb(22 101 52); }
+.qp-all {
+  flex: 0 0 auto; height: 30px; padding: 0 10px; border: none; background: var(--z950); color: var(--z500);
+  font-size: 12px; cursor: pointer; white-space: nowrap; position: sticky; right: 0;
+}
+.qp-all:hover { color: var(--z300); }
+.qp-panel {
+  margin-bottom: 8px; border: 1px solid var(--z800); background: var(--z900); border-radius: 12px; overflow: hidden;
+  max-height: min(50vh, 380px); display: flex; flex-direction: column;
+}
+.qp-panel-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--z800); color: var(--z500); }
+.qp-search { flex: 1; background: transparent; border: none; outline: none; color: var(--z200); font-size: 14px; min-width: 0; }
+.qp-icon-btn { background: transparent; border: none; color: var(--z500); cursor: pointer; padding: 4px; display: inline-flex; }
+.qp-panel-list { overflow-y: auto; }
+.qp-row {
+  display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; padding: 9px 12px; border: none;
+  background: transparent; color: var(--z300); cursor: pointer;
+}
+.qp-row:hover { background: var(--z800); }
+.qp-row-main { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.qp-row-name { font-size: 13px; color: var(--z200); }
+.qp-row-text { font-size: 11px; color: var(--z500); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.qp-row-act { font-size: 10px; color: var(--z500); border: 1px solid var(--z800); border-radius: 999px; padding: 1px 7px; }
+.qp-empty { padding: 16px; text-align: center; color: var(--z500); font-size: 13px; }
+
+/* ── P44: editor de Quick Prompts (Configurações) ─────────────────────────────────────────── */
+.qpe-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 12px; }
+.qpe-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px;
+  border: 1px solid var(--z700); background: transparent; color: var(--z300); font-size: 13px; cursor: pointer;
+}
+.qpe-btn:hover { background: var(--z800); }
+.qpe-btn.primary { background: var(--z200); color: var(--z950); border-color: var(--z200); }
+.qpe-btn.danger { color: #f87171; }
+.qpe-card { border: 1px solid var(--z800); background: var(--z900); border-radius: 12px; margin-bottom: 10px; overflow: hidden; }
+.qpe-card.dragging { opacity: .45; }
+.qpe-card.dragover { border-color: var(--z400); }
+.qpe-card.off .qpe-head-name { opacity: .5; text-decoration: line-through; }
+.qpe-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px; }
+.qpe-grip { cursor: grab; color: var(--z500); display: inline-flex; padding: 4px; touch-action: none; }
+.qpe-head-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; color: var(--z200); background: transparent; border: none; text-align: left; cursor: pointer; }
+.qpe-body { padding: 4px 12px 12px; display: grid; gap: 10px; border-top: 1px solid var(--z800); }
+.qpe-field label { display: block; font-size: 11px; color: var(--z500); margin: 8px 0 4px; }
+.qpe-input, .qpe-select, .qpe-text {
+  width: 100%; background: var(--z950); border: 1px solid var(--z700); border-radius: 8px; color: var(--z200);
+  padding: 8px 10px; font-size: 14px; font-family: inherit; outline: none;
+}
+.qpe-text { min-height: 150px; resize: vertical; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 13px; line-height: 1.5; }
+.qpe-row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+@media (max-width: 520px) { .qpe-row2 { grid-template-columns: 1fr; } }
+.qpe-icons { display: grid; grid-template-columns: repeat(auto-fill, minmax(36px, 1fr)); gap: 4px; max-height: 132px; overflow-y: auto; padding: 6px; border: 1px solid var(--z800); border-radius: 8px; }
+.qpe-icon { height: 34px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--z400); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
+.qpe-icon:hover { background: var(--z800); }
+.qpe-icon.sel { border-color: var(--z300); background: var(--z800); color: var(--z100); }
+.qpe-projects { display: grid; gap: 4px; max-height: 150px; overflow-y: auto; border: 1px solid var(--z800); border-radius: 8px; padding: 6px 8px; }
+.qpe-check { display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--z300); }
+.qpe-preview { border: 1px solid var(--z800); border-radius: 8px; padding: 8px 12px; font-size: 13px; max-height: 220px; overflow-y: auto; }
+.qpe-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.qpe-undo { position: sticky; bottom: 8px; display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 12px; border-radius: 10px; background: var(--z800); border: 1px solid var(--z700); color: var(--z200); font-size: 13px; }
+
+/* ── P44: caixa de texto — respiro superior e distância dos chips de Quick Prompt ───────────── */
+.composer-box { padding: 12px 12px 8px; }
+.composer-box textarea::placeholder { opacity: .7; }
+@media (max-width: 899px) { .composer-box { padding: 11px 12px 8px; } }
+
+/* ── P44: editar mensagem enviada no próprio lugar + navegação de versões ─────────────────── */
+.edit-box { display: flex; flex-direction: column; gap: 10px; min-width: min(560px, 78vw); }
+.edit-ta {
+  width: 100%; resize: vertical; background: var(--z950); color: var(--z100); border: 1px solid var(--z700);
+  border-radius: 8px; padding: 10px 12px; font: inherit; font-size: 14px; line-height: 1.55; outline: none;
+}
+.edit-ta:focus { border-color: var(--z400); }
+.edit-warn { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; line-height: 1.45; color: var(--t-amber, #f59e0b); }
+.edit-warn .ic { flex: 0 0 auto; margin-top: 2px; }
+.edit-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.edit-btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 32px; padding: 0 14px; border-radius: 8px;
+  border: 1px solid var(--z700); background: transparent; color: var(--z300); font-size: 13px; cursor: pointer;
+}
+.edit-btn:hover:not(:disabled) { background: var(--z700); }
+.edit-btn:disabled { opacity: .5; cursor: not-allowed; }
+.edit-btn-primary { background: var(--z200); color: var(--z950); border-color: var(--z200); }
+.edit-btn-primary:hover:not(:disabled) { background: var(--z100); }
+.edit-nav { display: flex; align-items: center; justify-content: flex-end; gap: 4px; margin-top: 6px; font-size: 12px; color: var(--z500); }
+.edit-nav button { background: transparent; border: none; color: var(--z400); cursor: pointer; display: inline-flex; padding: 2px; border-radius: 6px; }
+.edit-nav button:hover:not(:disabled) { background: var(--z700); color: var(--z100); }
+.edit-nav button:disabled { opacity: .3; cursor: default; }
+@media (hover: none) { .edit-pencil { opacity: .6 !important; } }
+
+/* ── P44: abas agrupadas por projeto (Sidebar/drawer e Visão Geral) ───────────────────────── */
+.pg-head {
+  display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 6px 6px 4px; border: none; border-radius: 7px;
+  background: transparent; color: var(--z400); font-size: 12px; font-weight: 600; cursor: pointer; text-align: left; min-width: 0;
+}
+.pg-head:hover { background: var(--z900); color: var(--z200); }
+.pg-folder { color: var(--z500); flex: 0 0 auto; }
+.pg-name { flex: 1; min-width: 0; overflow: hidden; }
+.pg-ind { display: inline-flex; align-items: center; gap: 6px; flex: 0 0 auto; }
+.pg-badge { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; padding: 1px 6px; border-radius: 999px; background: var(--z900); color: var(--z400); }
+.pg-working { color: #34d399; }
+.pg-bg { color: var(--t-amber, #f59e0b); }
+.pg-cost { font-variant-numeric: tabular-nums; }
+.pg-count { font-size: 11px; color: var(--z500); min-width: 16px; text-align: right; }
+.ov-pg { grid-column: 1 / -1; min-width: 0; }
+.ov-pg-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 10px; padding-top: 6px; }
+@media (max-width: 899px) { .ov-pg-cards { grid-template-columns: minmax(0, 1fr); } }
+.pg-head--ov { border: 1px solid var(--border); background: var(--card); color: var(--fg); padding: 8px 10px; }
+.pg-head--ov:hover { background: var(--card2); }
+.qp-all { box-shadow: -14px 0 10px 2px var(--z950); }

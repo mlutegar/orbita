@@ -18,7 +18,19 @@ export function modelNameFor(id, modelList = []) {
   const found = modelList.find(m => m.id === id)
     || modelList.find(m => normModel(m.id) === normModel(id))
   if (found) return found.name
-  return id.replace(/^claude-/, '').replace(/-/g, ' ').replace(/\b\w/g, c => c.toUpperCase())
+  return prettyModelId(id)
+}
+
+// Nome legível a partir do id quando a lista de modelos não o tem: "claude-sonnet-5-5" → "Sonnet 5.5".
+// Versão com ponto ("5.5", "4.6"); sufixos de data/região/versão do provider são ignorados. (P44)
+export function prettyModelId(id) {
+  const s = normModel(id).replace(/^claude-/, '').replace(/-latest$/, '')
+  const cap = w => w.charAt(0).toUpperCase() + w.slice(1)
+  const m = s.match(/^(opus|sonnet|haiku)-(\d+)(?:-(\d+))?$/)
+  if (m) return `${cap(m[1])} ${m[2]}${m[3] ? '.' + m[3] : ''}`
+  const l = s.match(/^(\d+)(?:-(\d+))?-(opus|sonnet|haiku)$/)
+  if (l) return `${cap(l[3])} ${l[1]}${l[2] ? '.' + l[2] : ''}`
+  return s.replace(/(\d)-(\d)/g, '$1.$2').replace(/-/g, ' ').replace(/\b[a-z]/g, c => c.toUpperCase())
 }
 
 // Deriva o estado de exibição do modelo no header de uma aba Claude.

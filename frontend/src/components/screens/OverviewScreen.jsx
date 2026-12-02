@@ -11,6 +11,9 @@ import useIsMobile from '../../hooks/useIsMobile'
 import { FILTERS, STATE_LABEL, lastReply, tabState, selectTabs, projectLabel } from '../../utils/overview'
 import Icon from '../Icon'
 import TabTag, { tagRest } from '../TabTag'
+import ProjectGroupHeader from '../ProjectGroupHeader'
+import useGroupByProject from '../../hooks/useGroupByProject'
+import { groupKeysByProject } from '../../utils/projectGroups'
 
 const STATE_COLOR = { waiting: 'amber', working: 'blue', done: 'green', error: 'red' }
 
@@ -19,6 +22,7 @@ export default function OverviewScreen({ active }) {
   const { tabs, tabOrder, usageData, tabGroups = {}, tabGroupAssign = {}, tabGroupOrder = [] } = state
 
   const isMobile = useIsMobile()
+  const byProject = useGroupByProject()   // P44: mesma opção da sidebar
   // Voltar: para o chat da aba ativa; sem aba ativa, para Projetos
   function goBack() {
     const k = state.activeKey
@@ -206,7 +210,16 @@ export default function OverviewScreen({ active }) {
 
           return (
             <>
-              {ungroupedKeys.length > 0 && (
+              {ungroupedKeys.length > 0 && byProject.on && groupKeysByProject(ungroupedKeys, tabs, { tabUsd: usageData.tab_usd || {} }).projects.map(pg => {
+                const isCol = byProject.collapsed.includes(pg.id) && !query.trim()
+                return (
+                  <div key={pg.id} className="ov-pg" data-testid="pg-section">
+                    <ProjectGroupHeader group={pg} collapsed={isCol} onToggle={() => byProject.toggleCollapsed(pg.id)} className="pg-head--ov" />
+                    {!isCol && <div className="ov-pg-cards">{pg.keys.map(k => renderCard(k))}</div>}
+                  </div>
+                )
+              })}
+              {ungroupedKeys.length > 0 && !byProject.on && (
                 <>
                   {hasGroups && (
                     <div className="ov-ungrouped-header">Sem grupo</div>

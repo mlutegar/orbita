@@ -17,6 +17,9 @@ import OrbitaIcon from './OrbitaIcon'
 import MiddleEllipsis from './MiddleEllipsis'
 import Icon from './Icon'
 import TabTag, { tagRest } from './TabTag'
+import ProjectGroupHeader from './ProjectGroupHeader'
+import useGroupByProject from '../hooks/useGroupByProject'
+import { groupKeysByProject } from '../utils/projectGroups'
 
 /**
  * Sidebar vertical — desktop (≥900px) sempre visível (colapsável),
@@ -30,6 +33,7 @@ export default function Sidebar() {
     tabGroups = {}, tabGroupAssign = {}, tabGroupOrder = [], collapsedGroups = [],
   } = state
   const { screen, badge, goChat, goOverview, newTab, openMenu } = useNav()
+  const byProject = useGroupByProject()   // P44: agrupar abas do mesmo projeto (por aparelho)
   const { closeTab, duplicateTab, renameTab, renameProject } = useTabActions()
   const { invoke } = useUiActions()
   // Versao nova disponivel: bolinha discreta no icone de Configuracoes (a secao Atualizacoes fica la)
@@ -569,6 +573,7 @@ export default function Sidebar() {
     return (
       <div
         key={key}
+        data-tab-key={key}
         draggable
         onDragStart={e => onTabDragStart(e, key)}
         onDragOver={e => onTabDragOver(e, key)}
@@ -984,6 +989,7 @@ export default function Sidebar() {
   const content = (
     <div
       ref={sidebarRef}
+      data-testid="sidebar"
       style={{
         display: 'flex',
         flexDirection: 'column',
@@ -1565,6 +1571,26 @@ export default function Sidebar() {
               return true
             })
             if (ungroupedKeys.length === 0) return null
+            if (byProject.on) {
+              // P44: o que não está em grupo manual se agrupa por projeto (grupos manuais ficam como estão)
+              const { projects } = groupKeysByProject(ungroupedKeys, tabs, { tabUsd: usageData?.tab_usd || {} })
+              return (
+                <>
+                  <div style={{ fontSize: 11, color: 'var(--z700)', fontWeight: 600, padding: '6px 6px 4px', textTransform: 'uppercase', letterSpacing: '0.05em', flexShrink: 0 }}>
+                    {hasGroups ? 'Por projeto' : 'Abas por projeto'}
+                  </div>
+                  {projects.map(pg => {
+                    const isCol = byProject.collapsed.includes(pg.id) && !query
+                    return (
+                      <div key={pg.id} data-testid="pg-section" style={{ marginBottom: 2 }}>
+                        <ProjectGroupHeader group={pg} collapsed={isCol} onToggle={() => byProject.toggleCollapsed(pg.id)} />
+                        {!isCol && pg.keys.map(key => renderTab(key, { indented: true }))}
+                      </div>
+                    )
+                  })}
+                </>
+              )
+            }
             return (
               <>
                 <div style={{ fontSize: 11, color: 'var(--z700)', fontWeight: 600, padding: '6px 6px 4px', textTransform: 'uppercase', letterSpacing: '0.05em', flexShrink: 0 }}>

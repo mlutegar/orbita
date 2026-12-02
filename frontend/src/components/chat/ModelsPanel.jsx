@@ -100,7 +100,7 @@ export default function ModelsPanel() {
             <>
               {models.source === 'fallback' && (
                 <div style={{ fontSize: 11, color: 'var(--muted)', marginBottom: 10, textAlign: 'center' }}>
-                  ℹ️ Lista padrão — adicione uma API Key para ver os modelos reais da sua conta
+                  <Icon name="info" /> Lista padrão — adicione uma API Key para ver os modelos reais da sua conta
                 </div>
               )}
               <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>

@@ -855,7 +855,7 @@ export default function ChatScreen({ active }) {
                 className="hdr-desktop-only shrink-0 rounded-md border border-zinc-800 text-xs text-zinc-400 hover:border-zinc-700 hover:text-zinc-200 transition-colors focus:outline-none"
                 style={{ background: 'transparent', cursor: 'pointer', padding: '2px 8px', whiteSpace: 'nowrap', opacity: switchingModel ? 0.6 : 1 }}
               >
-                {switchingModel ? '⟳' : <Icon name="sparkles" />} {geminiModel?.replace('gemini-', 'G').replace(/-/g, ' ')}
+                {switchingModel ? <Icon name="working" /> : <Icon name="sparkles" />} {geminiModel?.replace('gemini-', 'G').replace(/-/g, ' ')}
               </button>
             ) : (
               <button

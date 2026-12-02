@@ -63,6 +63,15 @@ function AppInner() {
     syncStatusBar(state.theme)
   }, [state.theme])
 
+  // P44: Quick Prompts (cards) valem em qualquer tela, não só depois de abrir Projetos/Configurações.
+  useEffect(() => {
+    import('./api').then(({ apiFetch }) => {
+      apiFetch('/api/quick_prompts').then(r => r.json()).then(d => {
+        if (Array.isArray(d?.cards)) dispatch({ type: 'SET_QUICK_PROMPTS', quickPrompts: d.cards })
+      }).catch(() => {})
+    })
+  }, [])  // eslint-disable-line react-hooks/exhaustive-deps
+
   // Relatório da migração de histórico legado → store durável (uma vez). (#2)
   useEffect(() => {
     let done = false

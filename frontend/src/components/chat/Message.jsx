@@ -8,6 +8,7 @@ import { T, apiFetch, api } from '../../api'
 import { copyToClipboard } from '../../utils/clipboard'
 import { Sparkles, Copy, Check, FileText, Paperclip, User } from 'lucide-react'
 import Icon, { IconText } from '../Icon'
+import { prettyModelId } from '../../utils/model'
 
 function formatTs(ts) {
   if (!ts) return ''
@@ -738,7 +739,59 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
   const [longPressMenu, setLongPressMenu] = useState(false)
   const longPressTimer = useRef(null)
   const touchStartY = useRef(null)
-  const { dispatch } = useApp()
+  const { state: appState, dispatch } = useApp()
+  // P44: editar mensagem enviada no próprio lugar (fork da sessão) + versões "‹ 1/2 ›"
+  const [editing, setEditing] = useState(false)
+  const [draft, setDraft] = useState('')
+  const [sendingEdit, setSendingEdit] = useState(false)
+  const editTab = tabKey ? appState.tabs[tabKey] : null
+  const editGroup = (editTab?.edits || []).find(g => g.anchor === item.id) || null
+  const canEdit = item.type === MSG_TYPE.USER && !!item.id && typeof item.seq === 'number' && !!editTab
+    && (editTab.backend || 'claude') === 'claude'
+  const editBlocked = !!editTab?.busy
+
+  function startEdit() {
+    if (editBlocked) {
+      dispatch({ type: 'SET_FLASH', flash: { text: 'O Claude está trabalhando nesta aba. Espere terminar (ou interrompa) para editar a mensagem.', kind: 'err', duration: 3800 } })
+      return
+    }
+    setDraft(item.text || '')
+    setEditing(true)
+  }
+
+  async function submitEdit() {
+    const t = draft.trim()
+    if (!t || sendingEdit) return
+    if (t === (item.text || '').trim()) { setEditing(false); return }
+    setSendingEdit(true)
+    try {
+      const res = await api('/api/edit_message', { key: tabKey, id: item.id, text: t }, { noRetry: true, timeout: 45000 })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok || d.error) throw new Error(d.error || `Erro ${res.status}`)
+      setEditing(false)
+    } catch (e) {
+      dispatch({ type: 'SET_FLASH', flash: { text: e.message || 'Falha ao editar', kind: 'err', duration: 5000 } })
+    } finally {
+      setSendingEdit(false)
+    }
+  }
+
+  async function switchVersion(delta) {
+    if (!editGroup) return
+    const v = editGroup.active + delta
+    if (v < 0 || v >= editGroup.total) return
+    if (editBlocked) {
+      dispatch({ type: 'SET_FLASH', flash: { text: 'Espere o Claude terminar para trocar de versão.', kind: 'err', duration: 3000 } })
+      return
+    }
+    try {
+      const res = await api('/api/edit_switch', { key: tabKey, gid: editGroup.gid, version: v }, { noRetry: true, timeout: 30000 })
+      const d = await res.json().catch(() => ({}))
+      if (!res.ok || d.error) throw new Error(d.error || `Erro ${res.status}`)
+    } catch (e) {
+      dispatch({ type: 'SET_FLASH', flash: { text: e.message || 'Falha ao trocar de versão', kind: 'err', duration: 4000 } })
+    }
+  }
 
   async function copyText() {
     const ok = await copyToClipboard(item.text)
@@ -786,9 +839,9 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
           <button className="lp-item" onClick={async () => { await copyText(); setLongPressMenu(false) }}>
             <Icon name="copy" /> Copiar
           </button>
-          {item.type === MSG_TYPE.USER && item.text && (
-            <button className="lp-item" onClick={() => { editAndResend(); setLongPressMenu(false) }}>
-              <Icon name="edit" /> Editar e reenviar
+          {canEdit && item.text && (
+            <button className="lp-item" onClick={() => { startEdit(); setLongPressMenu(false) }}>
+              <Icon name="edit" /> Editar mensagem
             </button>
           )}
           {item.type !== MSG_TYPE.USER && item.text && (
@@ -846,12 +899,41 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
           title={item.ts ? formatTs(item.ts) : undefined}
         >
           <div
-            className="relative max-w-lg rounded-xl px-4 py-2.5 group"
+            className={`relative rounded-xl px-4 py-2.5 group ${editing ? 'w-full max-w-2xl' : 'max-w-lg'}`}
             style={{ background: 'var(--z800)' }}
+            data-testid={editing ? 'edit-box' : 'user-msg'}
           >
+            {editing ? (
+              <div className="edit-box">
+                <textarea
+                  className="edit-ta" autoFocus rows={Math.min(10, Math.max(3, draft.split('\n').length))} value={draft}
+                  onChange={e => setDraft(e.target.value)} data-testid="edit-textarea" aria-label="Editar mensagem"
+                  onKeyDown={e => {
+                    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') { e.preventDefault(); submitEdit() }
+                    if (e.key === 'Escape') setEditing(false)
+                  }}
+                />
+                <div className="edit-warn" data-testid="edit-warn" role="note">
+                  <Icon name="warn" size="sm" />
+                  <span>
+                    A conversa continua a partir desta mensagem e as respostas seguintes saem do ramo atual (a versão anterior fica em “‹ 1/2 ›”).
+                    {' '}<strong>Arquivos que o Claude já alterou no disco não voltam ao estado anterior.</strong>
+                    {(Array.isArray(item.attachments) && item.attachments.length > 0) || (item.file_names && item.file_names.length > 0)
+                      ? ' Os anexos desta mensagem não são reenviados.' : ''}
+                  </span>
+                </div>
+                <div className="edit-actions">
+                  <button className="edit-btn" onClick={() => setEditing(false)} data-testid="edit-cancel" disabled={sendingEdit}>Cancelar</button>
+                  <button className="edit-btn edit-btn-primary" onClick={submitEdit} data-testid="edit-send" disabled={sendingEdit || !draft.trim()}>
+                    {sendingEdit ? <Icon name="working" size="sm" /> : <Icon name="send" size="sm" />} Enviar
+                  </button>
+                </div>
+              </div>
+            ) : (
             <p className="text-sm leading-relaxed" style={{ color: 'var(--z200)', margin: 0, whiteSpace: 'pre-wrap' }}>
               {item.text}
             </p>
+            )}
             {/* Anexos reais gravados no projeto (<projeto>/.orbita/attachments) */}
             {Array.isArray(item.attachments) && item.attachments.length > 0 && tabKey && (
               <div className="mt-1.5 flex flex-col gap-1.5">
@@ -935,14 +1017,24 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
                 {item.file_path.split(/[\\/]/).pop()}
               </span>
             )}
-            <button
-              className="absolute -bottom-5 right-0 opacity-0 group-hover:opacity-100 transition-opacity text-xs"
-              onClick={editAndResend}
-              title="Editar e reenviar"
-              style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'var(--z500)', padding: '2px 4px' }}
-            >
-              <Icon name="edit" />
-            </button>
+            {editGroup && editGroup.total > 1 && !editing && (
+              <div className="edit-nav" data-testid="edit-nav">
+                <button onClick={() => switchVersion(-1)} disabled={editGroup.active === 0} aria-label="Versão anterior" title="Versão anterior"><Icon name="chevron-left" size="sm" /></button>
+                <span data-testid="edit-nav-label">{editGroup.active + 1}/{editGroup.total}</span>
+                <button onClick={() => switchVersion(1)} disabled={editGroup.active >= editGroup.total - 1} aria-label="Próxima versão" title="Próxima versão"><Icon name="chevron-right" size="sm" /></button>
+              </div>
+            )}
+            {canEdit && !editing && (
+              <button
+                className="absolute -bottom-5 right-0 opacity-0 group-hover:opacity-100 transition-opacity text-xs edit-pencil"
+                onClick={startEdit}
+                title={editBlocked ? 'O Claude está trabalhando — espere terminar para editar' : 'Editar mensagem'}
+                aria-label="Editar mensagem" data-testid="edit-btn" aria-disabled={editBlocked}
+                style={{ background: 'transparent', border: 'none', cursor: editBlocked ? 'not-allowed' : 'pointer', color: 'var(--z500)', padding: '2px 4px', opacity: editBlocked ? 0.4 : undefined }}
+              >
+                <Icon name="edit" />
+              </button>
+            )}
           </div>
           {/* Avatar do usuário */}
           <div
@@ -985,7 +1077,7 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
                 <>
                   <span style={{ color: 'var(--z700)' }}>·</span>
                   <span title={item.model} style={{ color: 'var(--z500)' }}>
-                    {String(item.model).replace(/^claude-/, '').replace(/-\d{8}$/, '').replace(/-/g, ' ')}
+                    {prettyModelId(item.model)}
                   </span>
                 </>
               )}

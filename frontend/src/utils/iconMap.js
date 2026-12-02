@@ -23,7 +23,7 @@ export const EMOJI_ICON = {
   '▲': 'chevron-up', '▴': 'chevron-up', '▼': 'chevron-down', '▾': 'chevron-down', '⌄': 'chevron-down', '▸': 'chevron-right',
   '■': 'stop-sq', '⏹️': 'stop-sq', '⏹': 'stop-sq', '⏸': 'pause', '⏭': 'skip', '⏱': 'timer', '⏻': 'power', '⎘': 'copy', '⎈': 'code',
   '◆': 'diamond', '◉': 'circle-dot', '✈️': 'send', '🆕': 'sparkles', '↵': 'enter',
-  '🐛': 'bug', '✨': 'sparkles', '🚀': 'rocket', '🧪': 'flask', '🔥': 'flame', '⚖️': 'scale',
+  'ℹ️': 'info', 'ℹ': 'info', '🐛': 'bug', '✨': 'sparkles', '🚀': 'rocket', '🧪': 'flask', '🔥': 'flame', '⚖️': 'scale',
 }
 
 // Glifos que são texto comum em muitas frases: só viram ícone no início/sozinhos.

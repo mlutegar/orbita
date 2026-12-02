@@ -7,6 +7,9 @@ import { uploadWithProgress, registerUpload, finishUpload } from '../../utils/up
 import { Paperclip, ArrowUp, Terminal as TerminalIcon, Sparkles, ListPlus, Maximize2, Minimize2 } from 'lucide-react'
 import useTabActions from '../../hooks/useTabActions'
 import Icon from '../Icon'
+import QpIcon from '../QpIcon'
+import useIsMobile from '../../hooks/useIsMobile'
+import { visibleCards, filterCards } from '../../utils/quickPrompts'
 
 // Limites de anexos
 const MAX_FILES = 10
@@ -37,6 +40,7 @@ const MEDIA_RECORDER_SUPPORTED = !!(navigator.mediaDevices && navigator.mediaDev
 
 export default function InputBar() {
   const { state, dispatch } = useApp()
+  const isMobile = useIsMobile()
   const { activeKey, tabs, stagedFiles, prefillInput, sseDisconnected, quickPrompts, focusMode, tabServerDrafts, contexts = { global: [], projects: {}, sessions: {} }, backend } = state
   const activeTab = activeKey ? tabs[activeKey] : null
   const { openTerminal } = useTabActions()
@@ -179,6 +183,22 @@ export default function InputBar() {
       textareaRef.current?.scrollIntoView({ block: 'end', behavior: 'smooth' })
     }, 300)
   }, [])
+
+  // P44: Quick Prompt com ação "inserir na caixa": acrescenta ao texto atual (ou preenche se vazio)
+  useEffect(() => {
+    function onInsert(e) {
+      const add = e.detail?.text || ''
+      if (!add) return
+      setText(prev => (prev.trim() ? prev.replace(/\s+$/, '') + '\n\n' + add : add))
+      setTimeout(() => {
+        autoResize()
+        const el = textareaRef.current
+        if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length) }
+      }, 50)
+    }
+    window.addEventListener('orbita:insert-text', onInsert)
+    return () => window.removeEventListener('orbita:insert-text', onInsert)
+  }, [autoResize])
 
   // Preenche o campo quando algo manda um texto pra reusar
   // useLayoutEffect garante que o resize roda após o DOM atualizar (importante no mobile)
@@ -686,8 +706,7 @@ export default function InputBar() {
       {/* ── Slash commands dropdown ── */}
       {slashOpen && (() => {
         const query = text.slice(1).toLowerCase()
-        const allPrompts = (activeTab?.projectQuickPrompts?.length ? activeTab.projectQuickPrompts : quickPrompts) || []
-        const filtered = allPrompts.filter(p => !query || p.toLowerCase().includes(query)).slice(0, 8)
+        const filtered = filterCards(visibleCards(quickPrompts, { isMobile: isMobile, path: activeTab?.path }), query).slice(0, 8)
         if (!filtered.length) return null
         return (
           <div className="px-3" style={{ maxWidth: 768, margin: '0 auto', width: '100%' }}>
@@ -701,7 +720,7 @@ export default function InputBar() {
                   data-slash-idx={i}
                   onMouseDown={e => {
                     e.preventDefault() // não perde foco do textarea
-                    setText(p)
+                    setText(p.text || '')
                     setSlashOpen(false)
                     setSlashIndex(-1)
                     setTimeout(() => { autoResize && autoResize() }, 0)
@@ -714,7 +733,7 @@ export default function InputBar() {
                   }}
                   className="transition-colors focus:outline-none"
                 >
-                  {p.length > 60 ? p.slice(0, 59) + '…' : p}
+                  <QpIcon name={p.icon} size="sm" /> {p.name}<span style={{ color: 'var(--z600)', marginLeft: 8, fontSize: 11 }}>{(p.text || '').replace(/\s+/g, ' ').slice(0, 50)}</span>
                 </button>
               ))}
             </div>
@@ -725,7 +744,7 @@ export default function InputBar() {
       {/* ── Compositor novo design ── */}
       <div className="px-3 pb-3" style={{ maxWidth: 768, margin: '0 auto', width: '100%' }}>
         <div
-          className="rounded-xl px-3 py-2 transition-colors"
+          className="rounded-xl px-3 transition-colors composer-box"
           style={{
             border: '1px solid var(--z700)',
             background: 'var(--z900)',
@@ -806,9 +825,8 @@ export default function InputBar() {
               onKeyDown={e => {
                 // Navegação no dropdown de slash commands
                 if (slashOpen) {
-                  const allPrompts = (activeTab?.projectQuickPrompts?.length ? activeTab.projectQuickPrompts : quickPrompts) || []
                   const query = text.slice(1).toLowerCase()
-                  const filtered = allPrompts.filter(p => !query || p.toLowerCase().includes(query)).slice(0, 8)
+                  const filtered = filterCards(visibleCards(quickPrompts, { isMobile: isMobile, path: activeTab?.path }), query).slice(0, 8)
                   if (e.key === 'ArrowDown') {
                     e.preventDefault()
                     setSlashIndex(i => Math.min(i + 1, filtered.length - 1))
@@ -821,7 +839,7 @@ export default function InputBar() {
                   }
                   if (e.key === 'Enter' && slashIndex >= 0 && filtered[slashIndex]) {
                     e.preventDefault()
-                    setText(filtered[slashIndex])
+                    setText(filtered[slashIndex].text || '')
                     setSlashOpen(false)
                     setSlashIndex(-1)
                     setTimeout(() => autoResize(), 0)
@@ -849,7 +867,7 @@ export default function InputBar() {
                 lineHeight: 1.6,
                 color: 'var(--z200)',
                 fontFamily: 'inherit',
-                padding: 0,
+                padding: '2px 0 4px',
                 maxHeight: 160,
                 overflowY: 'auto',
               }}
