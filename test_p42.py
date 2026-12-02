@@ -602,7 +602,8 @@ def test_versao_rc10_e_changelog():
     import os
     import re
     root = os.path.dirname(__file__)
-    assert open(root + "/VERSION", encoding="utf-8").read().strip() == "0.2.0-rc10"
+    # a VERSION avança a cada release (rc11, rc12...): aqui só importa que a seção rc10 do CHANGELOG exista
+    assert re.match(r"^0\.2\.0-rc\d+$", open(root + "/VERSION", encoding="utf-8").read().strip())
     cl = open(root + "/CHANGELOG.md", encoding="utf-8").read()
     assert len(re.findall(r"^## 0\.2\.0-rc10\s*$", cl, re.M)) == 1
     sec = cl.split("## 0.2.0-rc10")[1]

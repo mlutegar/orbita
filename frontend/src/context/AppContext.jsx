@@ -104,6 +104,14 @@ function initSidebarWidth() {
   } catch { return 230 }
 }
 
+// P45: abas "Arquivos · <projeto>" (uma por projeto). Só no aparelho; não vão para o servidor.
+function initFileTabs() {
+  try {
+    const v = JSON.parse(localStorage.getItem('fileTabs') || '{}')
+    return v && typeof v === 'object' && !Array.isArray(v) ? v : {}
+  } catch { return {} }
+}
+
 function initRecentlyClosed() {
   try { return JSON.parse(localStorage.getItem('recentlyClosed') || '[]') } catch { return [] }
 }
@@ -121,6 +129,9 @@ const initialState = {
   closedTabs: [],  // P08: abas fechadas recuperáveis (do servidor; últimas 50) — [{ key, name, project_name, path, group_*, model, closed_at, ... }]
   tabOrder: initTabOrder(),
   activeKey: initActiveKey(),
+  fileTabs: initFileTabs(),        // P45: { [caminhoDoProjeto]: { path, name } }
+  activeFilesProject: null,        // P45: projeto cuja aba Arquivos está em foco (screen === 'files')
+  filesOpenReq: null,              // P45: { project, rel, n } pedido para abrir um arquivo na aba Arquivos
   openingNew: false,
   projectRenameRequest: null,  // { path, name, folderName, renamed } — modal global "Renomear projeto" (P34)
   tabNameRequest: null,   // { mode: 'duplicate' | 'rename', key } — modal global de nome de aba
@@ -232,6 +243,35 @@ function _reducer(state, action) {
 
     case 'SET_TAB_ORDER':
       return { ...state, tabOrder: action.tabOrder }
+
+    // ── P45: aba Arquivos por projeto ────────────────────────────────────
+    case 'FILES_OPEN': {
+      const project = String(action.project || '')
+      if (!project) return state
+      const prev = state.fileTabs[project]
+      const fileTabs = prev && prev.name === (action.name || prev.name)
+        ? state.fileTabs
+        : { ...state.fileTabs, [project]: { path: project, name: action.name || prev?.name || project.split(/[\\/]/).filter(Boolean).pop() || project } }
+      return {
+        ...state, fileTabs, screen: 'files', menuOpen: false, sidebarOpen: false, activeFilesProject: project,
+        filesOpenReq: action.rel ? { project, rel: action.rel, n: Date.now() + Math.random() } : state.filesOpenReq,
+      }
+    }
+
+    case 'FILES_CLOSE': {
+      if (!state.fileTabs[action.project]) return state
+      const fileTabs = { ...state.fileTabs }
+      delete fileTabs[action.project]
+      const wasActive = state.activeFilesProject === action.project
+      const keys = Object.keys(fileTabs)
+      const next = { ...state, fileTabs }
+      if (!wasActive) return next
+      if (keys.length && state.screen === 'files') return { ...next, activeFilesProject: keys[keys.length - 1] }
+      return {
+        ...next, activeFilesProject: null,
+        screen: state.screen === 'files' ? (state.activeKey && state.tabs[state.activeKey] ? 'chat' : 'home') : state.screen,
+      }
+    }
 
     case 'SET_ACTIVE_KEY':
       return { ...state, activeKey: action.key }
@@ -1366,6 +1406,10 @@ export function AppProvider({ children }) {
   useEffect(() => {
     try { localStorage.setItem('tabOrder', JSON.stringify(state.tabOrder)) } catch {}
   }, [state.tabOrder])
+
+  useEffect(() => {
+    try { localStorage.setItem('fileTabs', JSON.stringify(state.fileTabs || {})) } catch {}
+  }, [state.fileTabs])
 
   useEffect(() => {
     try { localStorage.setItem('tabGroups', JSON.stringify(state.tabGroups)) } catch {}

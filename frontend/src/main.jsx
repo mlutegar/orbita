@@ -1,6 +1,7 @@
 import React, { useEffect } from 'react'
 import ReactDOM from 'react-dom/client'
 import './index.css'
+import './files.css'
 import App from './App'
 
 // Haptic universal: vibração sutil em qualquer botão habilitado tocado.

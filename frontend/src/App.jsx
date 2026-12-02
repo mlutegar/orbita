@@ -16,6 +16,7 @@ import UsersScreen from './components/screens/UsersScreen'
 import SettingsScreen from './components/screens/SettingsScreen'
 import ChatScreen from './components/screens/ChatScreen'
 import TerminalScreen from './components/screens/TerminalScreen'
+import FilesScreen from './components/screens/FilesScreen'
 import LoginScreen from './components/screens/LoginScreen'
 import GlobalMenu from './components/GlobalMenu'
 import ConfirmDialog from './components/ConfirmDialog'
@@ -159,6 +160,23 @@ function AppInner() {
     }
   }, [state.tabs, dispatch])
 
+  // P45: link do Telegram (/arquivo) -> ?orbita_file=<caminho absoluto>: abre o arquivo na aba Arquivos do projeto.
+  useEffect(() => {
+    let p
+    try { p = new URLSearchParams(location.search).get('orbita_file') } catch { p = null }
+    if (!p) return
+    try {
+      const url = new URL(location.href)
+      url.searchParams.delete('orbita_file')
+      window.history.replaceState({}, '', url.toString())
+    } catch {}
+    import('./components/files/filesApi').then(async ({ pfGet }) => {
+      const r = await pfGet('locate', '', { path: p })
+      if (r.ok) dispatch({ type: 'FILES_OPEN', project: r.data.project, name: r.data.project.replace(/[\\/]+$/, '').split(/[\\/]/).pop(), rel: r.data.rel })
+      else dispatch({ type: 'SET_FLASH', flash: { text: 'Arquivo fora das pastas permitidas', kind: 'err' } })
+    })
+  }, [dispatch])
+
   // Título dinâmico da aba do browser (inclui custo da sessão)
   useEffect(() => {
     const { activeKey, tabs, usageData } = state
@@ -208,6 +226,7 @@ function AppInner() {
         <UsersScreen active={state.screen === 'users'} />
         <ChatScreen active={state.screen === 'chat'} />
         <TerminalScreen active={state.screen === 'terminal'} />
+        <FilesScreen active={state.screen === 'files'} />
         <Suspense fallback={null}>
           <PortsScreen active={state.screen === 'ports'} />
           <ProjectPortsManagerScreen active={state.screen === 'project_ports'} />

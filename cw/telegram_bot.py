@@ -60,6 +60,7 @@ TOOLS = {
     "list_bg": {"target": (False, 200)},
     "stop_bg": {"target": (False, 200)},
     "mobile_link": {},
+    "file_link": {"path": (True, 500)},
     "help": {},
     "ask": {"question": (True, 500)},
 }
@@ -76,7 +77,7 @@ HELP_TEXT = (
     "Comandos diretos:\n"
     "/abas  /projetos  /status <aba>  /ultima <aba>\n"
     "/nova <projeto> <prompt>  /enviar <aba> <prompt>  /parar <aba>\n"
-    "/tarefas [aba]  /pararbg [aba]  /celular\n\n"
+    "/tarefas [aba]  /pararbg [aba]  /celular  /arquivo <caminho>\n\n"
     "Eu também aviso quando uma aba termina, pede permissão ou dá erro."
 )
 
@@ -379,6 +380,7 @@ Ferramentas permitidas (use exatamente estes nomes e argumentos):
 - list_bg: {"target"?: texto} — listar tarefas em segundo plano.
 - stop_bg: {"target"?: texto} — parar tarefas em segundo plano de uma aba.
 - mobile_link: {} — link/QR para abrir o Órbita no celular.
+- file_link: {"path": texto} — link para abrir um arquivo do projeto no Órbita ("me manda o link do relatório.pdf"); copie o caminho LITERALMENTE.
 - help: {} — o que você sabe fazer.
 - ask: {"question": texto} — se o pedido for ambíguo, faltar informação, ou não corresponder a nenhuma ferramenta, pergunte (curto, em português).
 
@@ -673,6 +675,10 @@ class TelegramBot:
             return await self.run_tool("stop_bg", {"target": rest} if rest else {})
         if cmd in ("celular", "link"):
             return await self.run_tool("mobile_link", {})
+        if cmd in ("arquivo", "file"):
+            if not rest:
+                return await self.say("Uso: /arquivo <caminho do arquivo>  (ex.: /arquivo docs/relatorio.pdf)")
+            return await self.run_tool("file_link", {"path": rest})
         if cmd == "nova":
             projs = [p["name"] for p in await self.backend.projects()]
             proj, prompt = split_target(rest, projs)
@@ -935,6 +941,13 @@ class TelegramBot:
             tok = self.reg({"stopbg": (t["key"], b["id"]), "name": b["label"]})
             rows.append([{"text": f"⏹ {t['name']}: {b['label']}"[:60], "callback_data": f"c:{tok}"}])
         await self.say("Qual tarefa parar?", rows)
+
+    async def t_file_link(self, args, target, pick, via):
+        info = await self.backend.file_link(args.get("path", ""))
+        self.store.audit("file_link", name=os.path.basename(str(args.get("path", "")))[:80])
+        if not info or not info.get("url"):
+            return await self.say("Não consegui gerar o link (" + (info or {}).get("error", "erro") + ").")
+        await self.say(f"📄 {info['name']}" + chr(10) + info["url"] + chr(10) + chr(10) + "Abre na aba Arquivos do Órbita (o aparelho precisa estar conectado ao Órbita).")
 
     async def t_mobile_link(self, args, target, pick, via):
         info = await self.backend.pair_link()

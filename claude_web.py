@@ -8604,6 +8604,139 @@ async def api_file_content(request):
                          "size": full_len})
 
 
+# ── P45: arquivos do projeto (aba "Arquivos") ────────────────────────────────
+from cw import projectfiles as _pf
+
+
+def _pf_known_projects():
+    return list(dict.fromkeys(S.paths.values()))
+
+
+def _pf_root(request, src=None):
+    """Pasta do projeto do pedido (?project= ou ?key=). Levanta PathDenied se nao for permitida."""
+    q = src if src is not None else request.query_params
+    proj = (q.get("project") or "").strip()
+    key = (q.get("key") or "").strip()
+    if not proj and key:
+        proj = S.paths.get(key, "")
+    return _pf.validate_project(proj, _pf_known_projects(), list(PROJECT_FOLDERS) + list(SCAN_ROOTS))
+
+
+def _pf_err(e):
+    return JSONResponse({"error": str(e)}, status_code=getattr(e, "status", 403))
+
+
+async def api_pf_tree(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    try:
+        root = _pf_root(request)
+        hidden = request.query_params.get("hidden") in ("1", "true")
+        d = await asyncio.to_thread(_pf.list_dir, root, request.query_params.get("dir", ""), hidden)
+        d["project"] = root
+        return JSONResponse(d, headers={"Cache-Control": "no-store"})
+    except _pf.PathDenied as e:
+        return _pf_err(e)
+
+
+async def api_pf_search(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    try:
+        root = _pf_root(request)
+        hidden = request.query_params.get("hidden") in ("1", "true")
+        d = await asyncio.to_thread(_pf.search, root, request.query_params.get("q", ""), hidden)
+        return JSONResponse(d, headers={"Cache-Control": "no-store"})
+    except _pf.PathDenied as e:
+        return _pf_err(e)
+
+
+async def api_pf_info(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    try:
+        root = _pf_root(request)
+        d = await asyncio.to_thread(_pf.file_info, root, request.query_params.get("path", ""))
+        d["desktop"] = _is_local_request(request)
+        return JSONResponse(d, headers={"Cache-Control": "no-store"})
+    except _pf.PathDenied as e:
+        return _pf_err(e)
+
+
+async def api_pf_text(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    try:
+        root = _pf_root(request)
+        qp = request.query_params
+        d = await asyncio.to_thread(
+            _pf.read_text, root, qp.get("path", ""), qp.get("offset", "0") or 0,
+            qp.get("length") or None)
+        return JSONResponse(d, headers={"Cache-Control": "no-store"})
+    except _pf.PathDenied as e:
+        return _pf_err(e)
+    except ValueError:
+        return JSONResponse({"error": "parametros invalidos"}, status_code=400)
+
+
+async def api_pf_raw(request):
+    """Serve o arquivo cru (imagem, pdf, video...) com cabecalhos que impedem script (SVG/HTML)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    try:
+        root = _pf_root(request)
+        real = _pf.safe_join(root, request.query_params.get("path", ""))
+    except _pf.PathDenied as e:
+        return _pf_err(e)
+    if not os.path.isfile(real):
+        return JSONResponse({"error": "arquivo nao encontrado"}, status_code=404)
+    dl = request.query_params.get("dl") in ("1", "true")
+    headers = _pf.raw_headers(real, download=dl)
+    return FileResponse(path=real, media_type=_pf.mime_of(real), headers=headers)
+
+
+async def api_pf_locate(request):
+    """Caminho absoluto -> {project, rel}. Usado por links de caminho e pelo Telegram."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    path = (request.query_params.get("path") or "").strip()
+    hit = _pf.locate(path, _pf_known_projects(), list(PROJECT_FOLDERS) + list(SCAN_ROOTS))
+    if not hit:
+        return JSONResponse({"error": "fora das pastas permitidas"}, status_code=403)
+    return JSONResponse({"project": hit[0], "rel": hit[1], "name": os.path.basename(hit[1])})
+
+
+async def api_pf_desktop(request):
+    """POST {project, path, action: 'open'|'vscode'} - so no proprio computador (app desktop)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    if not _is_local_request(request):
+        return JSONResponse({"error": "so no computador onde o Orbita roda"}, status_code=403)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    try:
+        root = _pf_root(request, {"project": (body.get("project") or ""), "key": (body.get("key") or "")})
+        real = _pf.safe_join(root, body.get("path", ""))
+    except _pf.PathDenied as e:
+        return _pf_err(e)
+    if not os.path.exists(real):
+        return JSONResponse({"error": "arquivo nao encontrado"}, status_code=404)
+    try:
+        if body.get("action") == "vscode":
+            subprocess.Popen(["code", real], **NOWIN)
+        elif sys.platform.startswith("win"):
+            os.startfile(real)  # noqa: S606 - arquivo ja validado dentro do projeto
+        elif sys.platform == "darwin":
+            subprocess.Popen(["open", real])
+        else:
+            subprocess.Popen(["xdg-open", real])
+        return JSONResponse({"ok": True})
+    except Exception as e:
+        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+
+
 async def api_export(request):
     """Exporta a conversa ativa como arquivo Markdown para download."""
     if not authed(request):
@@ -11248,6 +11381,45 @@ class OrbitaTgBackend:
             return {"error": "nenhum endereço de rede disponível (Tailscale/rede de casa)"}
         return {"url": urls[0], "others": urls[1:], "single_use": single_use}
 
+    async def file_link(self, path):
+        """P45: link para abrir um arquivo na aba Arquivos (sem token: o aparelho ja precisa estar pareado).
+        `path` absoluto ou relativo a algum projeto com aba aberta. So arquivos dentro de pastas permitidas."""
+        path = (path or "").strip().strip('"').strip("'")
+        if not path:
+            return {"error": "informe o caminho do arquivo"}
+        known = _pf_known_projects()
+        allowed = list(PROJECT_FOLDERS) + list(SCAN_ROOTS)
+        cand = None
+        if os.path.isabs(path):
+            cand = path
+        else:
+            for proj in known:
+                try:
+                    real = _pf.safe_join(proj, path)
+                except _pf.PathDenied:
+                    continue
+                if os.path.isfile(real):
+                    cand = real
+                    break
+        hit = _pf.locate(cand, known, allowed) if cand else None
+        if not hit:
+            return {"error": "esse arquivo não está em nenhum projeto liberado"}
+        try:
+            real = _pf.safe_join(hit[0], hit[1])
+        except _pf.PathDenied:
+            return {"error": "caminho não permitido"}
+        if not os.path.isfile(real):
+            return {"error": "arquivo não encontrado"}
+        st, links = await self._http("GET", "/api/mobile-link")
+        from urllib.parse import urlsplit, quote
+        for k in ("tailscale", "public", "lan"):
+            u = (links or {}).get(k) if st == 200 else None
+            if u:
+                sp = urlsplit(u)
+                return {"url": f"{sp.scheme}://{sp.netloc}/?orbita_file={quote(real, safe='')}",
+                        "name": os.path.basename(real)}
+        return {"error": "nenhum endereço de rede disponível (Tailscale/rede de casa)"}
+
     async def permission_decide(self, rid, allow):
         if rid not in S.pending:
             return False
@@ -11464,6 +11636,13 @@ routes = [
     Route("/proxy/{port:int}", api_proxy, methods=["GET", "POST", "PUT", "DELETE", "PATCH", "OPTIONS"]),
     Route("/api/file_content", api_file_content),
     Route("/api/file_exists", api_file_exists),
+    Route("/api/pf/tree", api_pf_tree),
+    Route("/api/pf/search", api_pf_search),
+    Route("/api/pf/info", api_pf_info),
+    Route("/api/pf/text", api_pf_text),
+    Route("/api/pf/raw", api_pf_raw),
+    Route("/api/pf/locate", api_pf_locate),
+    Route("/api/pf/desktop", api_pf_desktop, methods=["POST"]),
     Route("/api/export", api_export),
     Route("/api/download", api_download),
     Route("/api/download_path", api_download_path),

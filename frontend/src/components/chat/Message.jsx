@@ -3,12 +3,14 @@ import { createPortal } from 'react-dom'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useApp, MSG_TYPE } from '../../context/AppContext'
-import { useUiActions } from '../../context/UiActionsContext'
 import { T, apiFetch, api } from '../../api'
 import { copyToClipboard } from '../../utils/clipboard'
 import { Sparkles, Copy, Check, FileText, Paperclip, User } from 'lucide-react'
 import Icon, { IconText } from '../Icon'
 import { prettyModelId } from '../../utils/model'
+import GeneratedFiles from './GeneratedFiles'
+import PathCode, { PathLink } from './PathCode'
+import useOpenInFiles from '../files/useOpenInFiles'
 
 function formatTs(ts) {
   if (!ts) return ''
@@ -73,13 +75,13 @@ function CodeBlock({ lang, code }) {
 
 // ── Componentes customizados para o markdown do Claude ──────────────────────
 // Factory: precisa do tabKey para resolver src de imagens relativas ao projeto.
-function makeMdComponents(tabKey) {
+export function makeMdComponents(tabKey) {
   return {
     // react-markdown v10 removeu o prop `inline`. Código inline chega como <code>
     // (sem <pre> ao redor); blocos cercados chegam como <pre><code>. Por isso
     // separamos: `code` = sempre inline; `pre` = bloco (CodeBlock).
     code({ node, className, children, ...props }) {
-      return <code className="md-code-inline" {...props}>{String(children).replace(/\n$/, '')}</code>
+      return <PathCode text={String(children).replace(/\n$/, '')} tabKey={tabKey} codeProps={props} />
     },
     pre({ children }) {
       const codeEl = Array.isArray(children) ? children[0] : children
@@ -90,7 +92,7 @@ function makeMdComponents(tabKey) {
     },
     // Links abrem em nova aba
     a({ href, children }) {
-      return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
+      return <PathLink href={href} tabKey={tabKey}>{children}</PathLink>
     },
     // Parágrafos sem margin-bottom excessiva
     p({ children }) {
@@ -179,7 +181,7 @@ function InlineImage({ src, alt, images, index = 0 }) {
 }
 
 function FileActions({ filePath, tabKey, toolName }) {
-  const { invoke } = useUiActions()
+  const openInFiles = useOpenInFiles()
   const [imgExpanded, setImgExpanded] = useState(() => IMAGE_EXT.test((filePath || '').replace(/\\/g, '/').split('/').pop() || ''))
   const [lightboxOpen, setLightboxOpen] = useState(false)
   const [sharing, setSharing]         = useState(false)
@@ -257,7 +259,7 @@ function FileActions({ filePath, tabKey, toolName }) {
       )}
       <button
         className="file-action-btn preview-btn"
-        onClick={() => invoke('openFilePreview', filePath, tabKey, fileName)}
+        onClick={() => openInFiles(tabKey, filePath, fileName)}
         title="Visualizar arquivo"
       >
         <Icon name="eye" />
@@ -505,7 +507,7 @@ function ImageLightbox({ images, startIndex = 0, onClose }) {
 }
 
 // ── Detecta caminhos de arquivo mencionados em texto livre ───────────────────
-const KNOWN_EXT = 'pdf|docx|xlsx|xls|pptx|png|jpg|jpeg|gif|webp|csv|zip|txt|md'
+const KNOWN_EXT = 'pdf|docx|xlsx|xls|pptx|png|jpg|jpeg|gif|webp|svg|csv|zip|txt|md|html|mp4|webm|mp3|wav'
 const FULL_PATH_RE = new RegExp(
   `((?:[\\w\\-\\.]+\\/)+[\\w\\-\\. ]+\\.(?:${KNOWN_EXT}))`,
   'gi'
@@ -536,7 +538,8 @@ function extractMentionedFiles(text) {
     if (dirMatch) { dirContext = dirMatch[1]; continue }
     const fileMatch = line.match(FILE_NAME_RE)
     if (fileMatch) {
-      const name = fileMatch[1].trim()
+      // P45: tira o marcador de lista ("- n3.png" virava a pasta + "- n3.png", e a miniatura quebrava)
+      const name = fileMatch[1].trim().replace(/^(?:[-*•]|\d+[.)])\s+/, '')
       const fullPath = dirContext ? dirContext + name : name
       // só adiciona bare filename (sem slash) se tiver contexto de dir
       if (!seen.has(fullPath) && (fullPath.includes('/') || dirContext)) {
@@ -593,7 +596,7 @@ function extractAbsolutePaths(text) {
 // ── Botões de ação para caminhos absolutos detectados no chat ────────────────
 function AbsPathDownloadBtn({ filePath, tabKey }) {
   const { dispatch } = useApp()
-  const { invoke } = useUiActions()
+  const openInFiles = useOpenInFiles()
   const [openingVsc, setOpeningVsc] = useState(false)
 
   const fileName = filePath.replace(/\\/g, '/').split('/').pop()
@@ -631,7 +634,7 @@ function AbsPathDownloadBtn({ filePath, tabKey }) {
 
   function handlePreview(e) {
     e.stopPropagation()
-    invoke('openFilePreview', filePath, tabKey || '', fileName)
+    openInFiles(tabKey || '', filePath, fileName)
   }
 
   async function handleOpenFolder(e) {
@@ -1107,14 +1110,7 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
             </button>
           )}
 
-          {mentionedFiles.length > 0 && (
-            <div className="msg-mentioned-files">
-              <span className="msg-mentioned-files-label"><Icon name="folder" /> Arquivos gerados:</span>
-              {mentionedFiles.map(path => (
-                <FileActions key={path} filePath={path} tabKey={tabKey} toolName="Write" />
-              ))}
-            </div>
-          )}
+          {mentionedFiles.length > 0 && <GeneratedFiles paths={mentionedFiles} tabKey={tabKey} />}
 
           {absPaths.length > 0 && (
             <div style={{ marginTop: 8, display: 'flex', flexDirection: 'column', gap: 4 }}>

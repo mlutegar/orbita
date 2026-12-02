@@ -10,6 +10,8 @@ import useMediaQuery from '../hooks/useMediaQuery'
 import useAutoHideScrollbar from '../hooks/useAutoHideScrollbar'
 import { haptic } from '../utils/haptics'
 import ClosedTabsSection from './ClosedTabsSection'
+import { SidebarFileTabs } from './files/FileTabsList'
+import { projectLabel as fileProjectLabel } from '../utils/overview'
 import { useMobileLinkAvailable } from './MobileLinkModal'
 import { useUiActions } from '../context/UiActionsContext'
 import useUpdate from '../hooks/useUpdate'
@@ -563,7 +565,7 @@ export default function Sidebar() {
   function renderTab(key, { indented = false, groupColor = null } = {}) {
     const tb = tabs[key]
     if (!tb) return null
-    const isActive = key === activeKey
+    const isActive = key === activeKey && screen !== 'files'
     const cost = (usageData.tab_usd || {})[key]
     const { cls: dotCls, color: dotColor } = tabDotStyle(tb, isActive)
     const isHov = hoveredTabKey === key
@@ -745,6 +747,11 @@ export default function Sidebar() {
     hardCloseSheet()
   }
   const actDuplicate = () => { duplicateTab(ctxTabKey); closeCtxMenu(); closeMobile() }
+  // P45: "Abrir arquivos" -> aba Arquivos do projeto desta aba (uma por projeto; se já existir, foca nela)
+  const actOpenFiles = () => {
+    if (ctxTab?.path) dispatch({ type: 'FILES_OPEN', project: ctxTab.path, name: fileProjectLabel(ctxTab) })
+    hardCloseSheet(); closeCtxMenu(); closeMobile()
+  }
   // Menu/sheet: modal global de nome (bottom sheet no celular). O inline fica no duplo clique (PC).
   const actRename = () => { renameTab(ctxTabKey); closeCtxMenu(); closeMobile() }
   const actRenameProject = () => { renameProject(ctxTabKey); closeCtxMenu(); closeMobile() }
@@ -823,6 +830,7 @@ export default function Sidebar() {
       )}
       <button role="menuitem" onClick={actCreateGroupPrompt} style={menuBtnStyle()} className="hover:bg-zinc-800"><Plus size={12} />Criar novo grupo</button>
       <button role="menuitem" onClick={actDuplicate} style={menuBtnStyle()} className="hover:bg-zinc-800"><Plus size={12} />Duplicar aba</button>
+      <button role="menuitem" onClick={actOpenFiles} style={menuBtnStyle()} className="hover:bg-zinc-800" data-testid="ctx-open-files"><Icon name="folder-open" />Abrir arquivos</button>
       <button role="menuitem" onClick={actRename} style={menuBtnStyle()} className="hover:bg-zinc-800"><Pencil size={12} />Renomear aba</button>
       <button role="menuitem" onClick={actRenameProject} style={menuBtnStyle()} className="hover:bg-zinc-800" data-testid="ctx-rename-project"><Pencil size={12} />Renomear projeto</button>
       <div style={{ height: 1, background: 'var(--z800)', margin: '3px 0' }} />
@@ -960,6 +968,7 @@ export default function Sidebar() {
         {sheetAction(<Pencil size={18} />, 'Renomear aba', actRename)}
         {sheetAction(<Pencil size={18} />, 'Renomear projeto', actRenameProject)}
         {sheetAction(<Plus size={18} />, 'Duplicar aba', actDuplicate)}
+        {sheetAction(<Icon name="folder-open" size="lg" />, 'Abrir arquivos', actOpenFiles)}
         {sheetAction(<LayoutGrid size={18} />, 'Mover para grupo', () => setSheetView(hasGroups ? 'groups' : 'newgroup'))}
         <div style={{ height: 1, background: 'var(--z800)', margin: '8px 0 4px' }} />
         {sheetAction(<X size={18} />, 'Fechar aba', actCloseTab, true)}
@@ -1603,6 +1612,7 @@ export default function Sidebar() {
         </>)}
         </div>
       )}
+      {!collapsed && <SidebarFileTabs onNavigate={closeMobile} />}
       {!collapsed && <ClosedTabsSection pushDown={tabOrder.length === 0} onNavigate={closeMobile} />}
       {collapsed && <div style={{ flex: 1 }} />}
 

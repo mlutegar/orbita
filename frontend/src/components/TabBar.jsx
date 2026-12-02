@@ -1,3 +1,4 @@
+import { BarFileTabs } from './files/FileTabsList'
 import React, { useRef, useState, useEffect, useCallback } from 'react'
 import useClosedTabs from '../hooks/useClosedTabs'
 import { useApp } from '../context/AppContext'
@@ -597,7 +598,7 @@ export default function TabBar() {
   function renderTab(k, groupColor) {
     const tb = tabs[k]
     if (!tb) return null
-    const isActive = k === activeKey
+    const isActive = k === activeKey && state.screen !== 'files'   // P45: com a aba Arquivos em foco, nenhuma aba de chat fica ativa
     const isDragging = k === dragKey.current
     const hasDraft = !isActive && tabDrafts?.[k]
     const hasRemoteDraft = !isActive && !!tabServerDrafts?.[k]
@@ -1298,6 +1299,7 @@ export default function TabBar() {
             const groupColor = (gid && tabGroups[gid]) ? tabGroups[gid].color : null
             return renderTab(k, groupColor)
           })}
+          <BarFileTabs />
         </div>
 
         {/* Botão +N — fora do container overflow:hidden para dropdown não ser cortado */}
