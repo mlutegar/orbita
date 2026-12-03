@@ -12,6 +12,8 @@ import { FILTERS, STATE_LABEL, lastReply, tabState, selectTabs, projectLabel } f
 import Icon from '../Icon'
 import TabTag, { tagRest } from '../TabTag'
 import ProjectGroupHeader from '../ProjectGroupHeader'
+import useHideEmptyGroups from '../../hooks/useHideEmptyGroups'
+import { visibleGroupIds } from '../../utils/emptyGroups'
 import useGroupByProject from '../../hooks/useGroupByProject'
 import { groupKeysByProject } from '../../utils/projectGroups'
 
@@ -23,6 +25,7 @@ export default function OverviewScreen({ active }) {
 
   const isMobile = useIsMobile()
   const byProject = useGroupByProject()   // P44: mesma opção da sidebar
+  const hideEmpty = useHideEmptyGroups()  // P57
   // Voltar: para o chat da aba ativa; sem aba ativa, para Projetos
   function goBack() {
     const k = state.activeKey
@@ -138,8 +141,7 @@ export default function OverviewScreen({ active }) {
             const gid = tabGroupAssign[k]
             return !gid || !tabGroups[gid]
           })
-          const groupedSegments = tabGroupOrder
-            .filter(gid => tabGroups[gid])
+          const groupedSegments = visibleGroupIds(tabGroupOrder, { groups: tabGroups, assign: tabGroupAssign, tabs, hide: hideEmpty.on, keep: state.pendingNewGroupId })
             .map(gid => ({
               gid,
               group: tabGroups[gid],

@@ -1551,9 +1551,58 @@ def save_weburls(weburls):
         pass
 
 
+# P57 — registro de grupos apagados (gid -> epoch). Impede que um aparelho com estado antigo
+# (ex.: localStorage de versões velhas) ressuscite um grupo que o usuário já apagou.
+GROUPS_TOMBSTONE_TTL = 30 * 24 * 3600
+
+
 def _default_groups():
     return {"groups": {}, "assign": {}, "order": [], "collapsed": [],
-            "tab_order": [], "active_key": None}
+            "tab_order": [], "active_key": None, "deleted": {}}
+
+
+def merge_groups(current, body, now=None):
+    """P57 — mescla o estado de grupos enviado por um aparelho (`body`) no do servidor
+    (`current`). O SERVIDOR VENCE sobre a existência dos grupos:
+      - nunca cria grupo automaticamente (só o que o aparelho criou de fato);
+      - grupo apagado (registro `deleted`, 30 dias) não volta, mesmo que um aparelho antigo o reenvie;
+      - grupo que o servidor tem e o aparelho não mandou continua (aparelho desatualizado
+        não apaga nada); só some se vier em `removed` (apagado de propósito);
+      - grupo que ainda tem aba atribuída nunca é apagado.
+    Vínculos, ordem das abas, recolhidos e aba ativa seguem o aparelho que enviou."""
+    now = time.time() if now is None else now
+    cur_groups = dict((current or {}).get("groups") or {})
+    tomb = {g: t for g, t in ((current or {}).get("deleted") or {}).items()
+            if isinstance(t, (int, float)) and now - t < GROUPS_TOMBSTONE_TTL}
+    in_groups = body.get("groups") if isinstance(body.get("groups"), dict) else {}
+    in_assign = body.get("assign") if isinstance(body.get("assign"), dict) else {}
+    removed = [g for g in (body.get("removed") if isinstance(body.get("removed"), list) else [])
+               if isinstance(g, str)][:500]
+
+    groups = dict(cur_groups)
+    for gid, g in in_groups.items():
+        if gid in tomb or not isinstance(g, dict):
+            continue
+        groups[gid] = g                     # novo (criado no aparelho) ou renomeado/recolorido
+    assigned = {v for v in in_assign.values() if isinstance(v, str)}
+    for gid in removed:
+        if gid in assigned and gid in groups:
+            continue                        # ainda tem aba: nao apaga
+        groups.pop(gid, None)
+        tomb[gid] = now
+
+    assign = {k: v for k, v in in_assign.items() if isinstance(k, str) and v in groups}
+    order = [g for g in (body.get("order") if isinstance(body.get("order"), list) else [])
+             if g in groups]
+    order += [g for g in groups if g not in order]
+    collapsed = [g for g in (body.get("collapsed") if isinstance(body.get("collapsed"), list) else [])
+                 if g in groups]
+    return {
+        "groups": groups, "assign": assign, "order": order, "collapsed": collapsed,
+        "tab_order": body.get("tab_order") if isinstance(body.get("tab_order"), list) else [],
+        "active_key": body.get("active_key") if isinstance(body.get("active_key"), str) else None,
+        "deleted": tomb,
+    }
 
 
 def load_groups():
@@ -7378,21 +7427,16 @@ async def api_groups_set(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     body = await request.json()
-    groups = {
-        "groups": body.get("groups") if isinstance(body.get("groups"), dict) else {},
-        "assign": body.get("assign") if isinstance(body.get("assign"), dict) else {},
-        "order": body.get("order") if isinstance(body.get("order"), list) else [],
-        "collapsed": body.get("collapsed") if isinstance(body.get("collapsed"), list) else [],
-        "tab_order": body.get("tab_order") if isinstance(body.get("tab_order"), list) else [],
-        "active_key": body.get("active_key") if isinstance(body.get("active_key"), str) else None,
-    }
+    if not isinstance(body, dict):
+        return JSONResponse({"error": "payload invalido"}, status_code=400)
     # Limite de tamanho defensivo (evita payload absurdo).
-    if (len(groups["groups"]) > 500 or len(groups["assign"]) > 2000
-            or len(groups["tab_order"]) > 2000):
+    if (len(body.get("groups") or {}) > 500 or len(body.get("assign") or {}) > 2000
+            or len(body.get("tab_order") or []) > 2000):
         return JSONResponse({"error": "payload de grupos grande demais"}, status_code=413)
+    groups = merge_groups(S.groups, body)    # P57: servidor vence; apagados nao voltam
     S.groups = groups
     save_groups(groups)
-    broadcast({"type": "groups", "groups": groups})
+    broadcast({"type": "groups", "groups": groups})   # corrige tambem o aparelho desatualizado
     return JSONResponse({"ok": True})
 
 

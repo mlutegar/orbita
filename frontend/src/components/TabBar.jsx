@@ -1,4 +1,6 @@
 import { BarFileTabs } from './files/FileTabsList'
+import useHideEmptyGroups from '../hooks/useHideEmptyGroups'
+import { visibleGroupIds } from '../utils/emptyGroups'
 import React, { useRef, useState, useEffect, useCallback } from 'react'
 import useClosedTabs from '../hooks/useClosedTabs'
 import { useApp } from '../context/AppContext'
@@ -89,6 +91,7 @@ function ThemeToggle() {
 
 export default function TabBar() {
   const { state, dispatch } = useApp()
+  const hideEmptyGroups = useHideEmptyGroups().on   // P57
   const {
     tabs, tabOrder, activeKey, usageData, tabDrafts, tabServerDrafts = {},
     tabGroups = {}, tabGroupAssign = {}, tabGroupOrder = [],
@@ -1112,8 +1115,7 @@ export default function TabBar() {
       const gid = tabGroupAssign[k]
       return !gid || !tabGroups[gid]
     })
-    const groupedFiltered = tabGroupOrder
-      .filter(gid => tabGroups[gid])
+    const groupedFiltered = visibleGroupIds(tabGroupOrder, { groups: tabGroups, assign: tabGroupAssign, tabs, hide: hideEmptyGroups, keep: state.pendingNewGroupId })
       .map(gid => ({
         gid,
         group: tabGroups[gid],

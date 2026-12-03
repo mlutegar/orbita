@@ -20,6 +20,8 @@ import MiddleEllipsis from './MiddleEllipsis'
 import Icon from './Icon'
 import TabTag, { tagRest } from './TabTag'
 import ProjectGroupHeader from './ProjectGroupHeader'
+import useHideEmptyGroups from '../hooks/useHideEmptyGroups'
+import { visibleGroupIds } from '../utils/emptyGroups'
 import useGroupByProject from '../hooks/useGroupByProject'
 import { groupKeysByProject } from '../utils/projectGroups'
 
@@ -36,6 +38,8 @@ export default function Sidebar() {
   } = state
   const { screen, badge, goChat, goOverview, newTab, openMenu } = useNav()
   const byProject = useGroupByProject()   // P44: agrupar abas do mesmo projeto (por aparelho)
+  const hideEmpty = useHideEmptyGroups()  // P57: ocultar grupos vazios (por aparelho)
+  const shownGroupIds = visibleGroupIds(tabGroupOrder, { groups: tabGroups, assign: tabGroupAssign, tabs, hide: hideEmpty.on, keep: state.pendingNewGroupId })
   const { closeTab, duplicateTab, renameTab, renameProject } = useTabActions()
   const { invoke } = useUiActions()
   // Versao nova disponivel: bolinha discreta no icone de Configuracoes (a secao Atualizacoes fica la)
@@ -1408,7 +1412,7 @@ export default function Sidebar() {
                   typeof item.text === 'string' && item.text.toLowerCase().includes(query)
                 )
               }
-              return tabGroupOrder.filter(gid => tabGroups[gid]).map(gid => {
+              return shownGroupIds.map(gid => {
               const group = tabGroups[gid]
               const groupKeys = tabOrder.filter(k => tabGroupAssign[k] === gid)
               const query = search.toLowerCase()
@@ -1678,7 +1682,7 @@ export default function Sidebar() {
     )
   }
 
-  const railGroups = tabGroupOrder.filter(gid => tabGroups[gid])
+  const railGroups = shownGroupIds
 
   const rail = (
     <div className="rail-inner">

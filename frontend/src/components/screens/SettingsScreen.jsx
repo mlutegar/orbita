@@ -5,6 +5,7 @@ import ClaudeLoginPanel from '../chat/ClaudeLoginPanel'
 import CodexLoginPanel from '../chat/CodexLoginPanel'
 import ModelsPanel from '../chat/ModelsPanel'
 import useAskTabName from '../../hooks/useAskTabName'
+import useHideEmptyGroups from '../../hooks/useHideEmptyGroups'
 import useGroupByProject from '../../hooks/useGroupByProject'
 import ProjectRootsPanel from '../ProjectRootsPanel'
 import AccountPanel from '../AccountPanel'
@@ -119,6 +120,7 @@ export default function SettingsScreen({ active }) {
   const { activeKey, tabs } = state
   const isMobile = useIsMobile()
   const byProject = useGroupByProject()
+  const hideEmpty = useHideEmptyGroups()
   const { invoke } = useUiActions()
   const { user, dbEnabled } = useAuthContext()
   const { st: upd } = useUpdate({ poll: true })
@@ -291,6 +293,9 @@ export default function SettingsScreen({ active }) {
             <Toggle testId="group-by-project" checked={byProject.on} onChange={byProject.setOn}
               label="Agrupar abas do mesmo projeto automaticamente"
               desc="A sidebar, o menu do celular e a Visão Geral mostram uma seção por projeto, com contagem, abas trabalhando, segundo plano e custo somado. As abas que estão num grupo criado por você continuam nesse grupo." />
+            <Toggle testId="hide-empty-groups" checked={hideEmpty.on} onChange={hideEmpty.setOn}
+              label="Ocultar grupos vazios"
+              desc="Esconde da lista os grupos sem nenhuma aba aberta. Eles não são apagados: continuam nos menus de mover aba e voltam a aparecer quando ganharem uma aba. Desligado por padrão." />
           </Card>
           <TabNamePrefPanel />
           <Card icon="settings" title="Tarefas em segundo plano" desc="Cada aba pode mudar isso no menu ⋯. Vale para abas abertas a partir de agora.">

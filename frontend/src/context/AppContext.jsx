@@ -57,21 +57,12 @@ function initActiveKey() {
   try { return localStorage.getItem('activeKey') || null } catch { return null }
 }
 
-function initTabGroups() {
-  try { return JSON.parse(localStorage.getItem('tabGroups') || '{}') } catch { return {} }
+// P57 — grupos vêm SÓ do servidor. O localStorage de versões antigas (tabGroups etc.) era
+// reenviado ao servidor quando ele estava vazio e ressuscitava grupos apagados: descartamos.
+function dropLegacyGroupStorage() {
+  try { ['tabGroups', 'tabGroupAssign', 'tabGroupOrder', 'collapsedGroups'].forEach(k => localStorage.removeItem(k)) } catch {}
 }
-
-function initTabGroupAssign() {
-  try { return JSON.parse(localStorage.getItem('tabGroupAssign') || '{}') } catch { return {} }
-}
-
-function initTabGroupOrder() {
-  try { return JSON.parse(localStorage.getItem('tabGroupOrder') || '[]') } catch { return [] }
-}
-
-function initCollapsedGroups() {
-  try { return JSON.parse(localStorage.getItem('collapsedGroups') || '[]') } catch { return [] }
-}
+dropLegacyGroupStorage()
 
 function initTagFilters() {
   // { [groupId]: ['implementando', ...] } — tags ocultas por grupo (pref local).
@@ -173,10 +164,11 @@ const initialState = {
   pipelinePending: false,      // true quando usuário escolheu "Linha de Produção" antes de abrir projeto
   pipelineSummaryFirst: false, // true quando usuário quer resumo do projeto antes de planejar
   // ── Grupos de abas (client-side, persistidos no localStorage) ──────────
-  tabGroups: initTabGroups(),         // { [groupId]: { id, name, color } }
-  tabGroupAssign: initTabGroupAssign(), // { [tabKey]: groupId }
-  tabGroupOrder: initTabGroupOrder(),   // [groupId, ...]
-  collapsedGroups: initCollapsedGroups(), // [groupId, ...]
+  tabGroups: {},         // { [groupId]: { id, name, color } } — vem do servidor
+  tabGroupAssign: {}, // { [tabKey]: groupId }
+  tabGroupOrder: [],   // [groupId, ...]
+  collapsedGroups: [], // [groupId, ...]
+  removedGroups: [],    // P57: ids apagados neste aparelho (o servidor registra e não deixa voltar)
   tagFilters: initTagFilters(),           // { [groupId]: ['tag oculta', ...] } — pref local por dispositivo
   pendingNewGroupId: null,
   // ── Tags de status por aba (sincronizadas via servidor) ────────────────
@@ -541,7 +533,8 @@ function _reducer(state, action) {
         if (tabGroupAssign[k] === action.groupId) delete tabGroupAssign[k]
       })
       const collapsedGroups = (state.collapsedGroups || []).filter(g => g !== action.groupId)
-      return { ...state, tabGroups, tabGroupOrder, tabGroupAssign, collapsedGroups }
+      const removedGroups = [...new Set([...(state.removedGroups || []), action.groupId])].slice(-200)
+      return { ...state, tabGroups, tabGroupOrder, tabGroupAssign, collapsedGroups, removedGroups }
     }
 
     case 'SET_PENDING_NEW_GROUP':
@@ -648,15 +641,13 @@ function _reducer(state, action) {
         by_day: m.by_day || {},
       }
 
-      // Grupos: o servidor é a fonte de verdade. Se ele mandar grupos não-vazios,
-      // usa os do servidor. Se vier vazio (primeira migração), mantém o que está
-      // no localStorage e marca 'local' para ser empurrado ao servidor.
+      // Grupos: o servidor é SEMPRE a fonte de verdade (P57), inclusive quando está vazio:
+      // nunca se reaproveita estado local nem se cria grupo sozinho.
       const srv = m.groups || {}
-      const srvHasGroups = srv.groups && Object.keys(srv.groups).length > 0
-      const baseGroups = srvHasGroups ? srv.groups : (state.tabGroups || {})
-      const baseAssign = srvHasGroups ? (srv.assign || {}) : (state.tabGroupAssign || {})
-      const baseOrder = srvHasGroups ? (srv.order || []) : (state.tabGroupOrder || [])
-      const baseCollapsed = srvHasGroups ? (srv.collapsed || []) : (state.collapsedGroups || [])
+      const baseGroups = srv.groups || {}
+      const baseAssign = srv.assign || {}
+      const baseOrder = srv.order || []
+      const baseCollapsed = srv.collapsed || []
 
       // Limpar assigns de tabs removidas E de grupos que não existem mais.
       const validKeys = new Set(Object.keys(newTabs))
@@ -669,7 +660,7 @@ function _reducer(state, action) {
 
       // Ordem das abas: aplica a ordem do servidor (se houver), mantendo só abas
       // válidas e anexando as que faltarem no fim.
-      const srvTabOrder = srvHasGroups ? (srv.tab_order || []) : []
+      const srvTabOrder = srv.tab_order || []
       let orderedTabOrder = newTabOrder
       if (srvTabOrder.length) {
         const inSrv = srvTabOrder.filter(k => validKeys.has(k))
@@ -682,7 +673,7 @@ function _reducer(state, action) {
       // restaurando o contexto ao abrir num dispositivo novo.
       const srvActive = validKeys.has(state.activeKey)
         ? state.activeKey
-        : (srvHasGroups && srv.active_key && validKeys.has(srv.active_key)
+        : (srv.active_key && validKeys.has(srv.active_key)
             ? srv.active_key
             : state.activeKey)
 
@@ -715,7 +706,7 @@ function _reducer(state, action) {
         tabGroupOrder: cleanGroupOrder,
         collapsedGroups: baseCollapsed,
         tabGroupAssign: cleanAssign,
-        _groupsSource: srvHasGroups ? 'server' : 'local',
+        _groupsSource: 'server',
         tabTags: cleanTags,
         tabServerDrafts,
         tsIp: m.ts_ip || state.tsIp || null,
@@ -1480,9 +1471,10 @@ export function AppProvider({ children }) {
     assign: state.tabGroupAssign || {},
     order: state.tabGroupOrder || [],
     collapsed: state.collapsedGroups || [],
+    removed: state.removedGroups || [],        // P57: apagados de propósito (idempotente no servidor)
     tab_order: tabOrderRef.current || [],      // lido via ref — não recria o callback
     active_key: activeKeyRef.current || null,  // lido via ref — não recria o callback
-  }), [state.tabGroups, state.tabGroupAssign, state.tabGroupOrder, state.collapsedGroups])
+  }), [state.tabGroups, state.tabGroupAssign, state.tabGroupOrder, state.collapsedGroups, state.removedGroups])
 
   // Mantém o ref de payload sempre atualizado com o estado mais recente.
   useEffect(() => {
