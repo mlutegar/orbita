@@ -11,6 +11,7 @@
  *   const { user, loading, dbEnabled, login, logout } = useAuth()
  */
 import { useState, useEffect, useCallback, useRef } from 'react'
+import { onUnauthorized, resetUnauthorized } from '../utils/authEvents'
 
 export default function useAuth() {
   const [user, setUser]           = useState(null)
@@ -19,6 +20,7 @@ export default function useAuth() {
   const [offline, setOffline]     = useState(false)   // servidor não respondeu
   const [expired, setExpired]     = useState(false)   // tinha sessão e o servidor a recusou
   const hadUser = useRef(false)
+  const dbRef = useRef(false)
 
   const checkAuth = useCallback(async () => {
     try {
@@ -30,11 +32,13 @@ export default function useAuth() {
         setExpired(false)
         setUser(data)
         setDbEnabled(data.db_enabled ?? false)
+        dbRef.current = data.db_enabled ?? false
       } else {
         if (hadUser.current && res.status === 401) setExpired(true)
         hadUser.current = false
         setUser(null)
         setDbEnabled(data.db_enabled ?? false)
+        dbRef.current = data.db_enabled ?? false
       }
     } catch {
       // Sem resposta do servidor: com sessão já aberta, ignora (falha passageira); no 1º carregamento, mostra "sem conexão".
@@ -60,7 +64,14 @@ export default function useAuth() {
     return () => document.removeEventListener('visibilitychange', onVis)
   }, [checkAuth])
 
+  // P54: qualquer rota que devolver 401 com sessão aberta confere /api/auth/me UMA vez;
+  // se a sessão acabou, cai na tela de login ("sessão expirada") em vez de quebrar a tela.
+  useEffect(() => onUnauthorized(() => {
+    if (hadUser.current && dbRef.current) checkAuth()
+  }), [checkAuth])
+
   const login = useCallback((userData) => {
+    resetUnauthorized()
     hadUser.current = true
     setExpired(false)
     setUser(userData)

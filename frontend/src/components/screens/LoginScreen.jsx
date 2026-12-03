@@ -10,6 +10,14 @@ const SUBTITLE = 'Controle suas sessões do Claude Code'
 const fmtWait = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 const cap = t => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t)
 
+/** Login aceito mas cookie recusado/perdido: diz o motivo provável em vez de voltar ao login calado. */
+export function sessionNotSavedMessage(loc) {
+  const insecureRemote = loc.protocol === 'http:' && !/^(localhost|127\.|\[::1\])/.test(loc.hostname)
+  return insecureRemote
+    ? 'Sessão não pôde ser salva: o navegador recusou o cookie neste endereço. Acesse por https.'
+    : 'Sessão não pôde ser salva: o navegador recusou o cookie. Ative os cookies para este site e tente de novo.'
+}
+
 /** Mensagem de erro em português; nunca diz se o e-mail existe. */
 function friendlyError(status, data) {
   if (status === 401) return 'E-mail ou senha incorretos.'
@@ -132,6 +140,14 @@ export default function LoginScreen({ onAuth, reason }) {
           setError(friendlyError(res.status, data))
         }
         return
+      }
+      if (mode === 'login') {
+        // P54: o servidor aceitou, mas o navegador precisa ter GUARDADO o cookie. Confere antes de entrar.
+        const me = await fetch('/api/auth/me', { credentials: 'same-origin' }).catch(() => null)
+        if (me && me.status === 401) {
+          setError(sessionNotSavedMessage(location))
+          return
+        }
       }
       onAuth(data.user)
     } catch {

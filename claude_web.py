@@ -1030,6 +1030,7 @@ URL_RE = re.compile(
 
 from cw import folders as _folders
 from cw import pairing as _pairing
+from cw import client_ip as _ci   # P54: IP real atras do tunel + regra do cookie Secure
 from cw.netutils import lan_ip, tailscale_ip, build_mobile_links, is_server_instance
 
 LAN_IP = lan_ip()
@@ -4110,7 +4111,7 @@ async def home(request):
             return FileResponse(os.path.join(_HERE, "static", "index.html"))
         resp = FileResponse(os.path.join(_HERE, "static", "index.html"))
         if request.query_params.get("t") == TOKEN:
-            resp.set_cookie("sid", TOKEN, httponly=True, samesite="strict")
+            resp.set_cookie("sid", TOKEN, httponly=True, samesite="strict", secure=_cookie_secure(request))
         return resp
     # Modo legado (sem DB)
     if not authed(request):
@@ -4118,7 +4119,7 @@ async def home(request):
                             "(?t=...) mostrado no PC.</p>", status_code=403)
     resp = FileResponse(os.path.join(_HERE, "static", "index.html"))
     if request.query_params.get("t") == TOKEN:
-        resp.set_cookie("sid", TOKEN, httponly=True, samesite="strict")
+        resp.set_cookie("sid", TOKEN, httponly=True, samesite="strict", secure=_cookie_secure(request))
     return resp
 
 
@@ -4134,7 +4135,7 @@ _LOGIN_LOCKOUT   = 300.0       # 5 min de bloqueio
 
 
 def _login_key(request, email: str) -> str:
-    ip = request.client.host if request.client else "?"
+    ip = _ci.client_ip(request) or "?"
     return f"{ip}|{(email or '').lower().strip()}"
 
 
@@ -4161,8 +4162,10 @@ def _login_reset(key: str):
 
 
 def _cookie_secure(request) -> bool:
-    return bool(COOKIE_SECURE or request.url.scheme == "https"
-                or request.headers.get("x-forwarded-proto", "") == "https")
+    """Secure so quando a requisicao chegou por https (esquema, X-Forwarded-Proto ou CF-Visitor).
+    Em http (Tailscale, IP, localhost) o cookie sai normal; senao o navegador o descarta e o
+    login 'funciona' no servidor mas volta para a tela de entrada. COOKIE_SECURE=true forca."""
+    return bool(COOKIE_SECURE or _ci.request_is_https(request))
 
 
 def _set_auth_cookie(resp, request, session_id: str, persistent: bool = True):
@@ -4173,9 +4176,7 @@ def _set_auth_cookie(resp, request, session_id: str, persistent: bool = True):
     O navegador envia o cookie em navegações top-level (links, favoritos, acesso direto),
     mas bloqueia em requests cross-origin de terceiros (CSRF ainda protegido).
     """
-    secure = (COOKIE_SECURE
-              or request.url.scheme == "https"
-              or request.headers.get("x-forwarded-proto", "") == "https")
+    secure = _cookie_secure(request)
     resp.set_cookie(
         "auth_sid", session_id,
         httponly=True, samesite="lax", secure=secure,
@@ -4187,7 +4188,7 @@ def _set_auth_cookie(resp, request, session_id: str, persistent: bool = True):
 # ── Endpoints de autenticação (login / logout / me / register) ───────────────
 
 # ── Primeiro acesso: criar administrador (somente neste computador) ─────────
-# "Local" = SOMENTE o IP de origem da conexao TCP (request.client.host) ser
+# "Local" = SOMENTE o IP de origem real (cw/client_ip.py: par TCP, ou CF-Connecting-IP vindo de proxy confiavel) ser
 # loopback. X-Forwarded-For, Host e qualquer outro header sao IGNORADOS de
 # proposito: sao controlados por quem faz a requisicao. Acesso pelo IP da rede
 # de casa ou do Tailscale chega com client.host diferente de 127.0.0.1/::1.
@@ -4195,8 +4196,7 @@ _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1"})
 
 
 def _is_local_request(request) -> bool:
-    client = getattr(request, "client", None)
-    return bool(client) and client.host in _LOOPBACK_HOSTS
+    return _ci.client_ip(request) in _LOOPBACK_HOSTS
 
 
 async def _pair_cookie_valid(request):
@@ -4273,7 +4273,7 @@ async def api_setup_admin(request):
             await _db.delete_user(user["id"])
             return JSONResponse({"error": "este QR expirou — gere um novo no computador"}, status_code=403)
     session_id = await _db.create_user_session(
-        user["id"], request.headers.get("user-agent", ""), request.client.host,
+        user["id"], request.headers.get("user-agent", ""), _ci.client_ip(request),
         kind="device" if paired else "web")
     await _db.touch_last_login(user["id"])
     resp = JSONResponse({"ok": True, "user": {
@@ -4321,7 +4321,7 @@ async def api_pair_code(request):
                 and _pairing.host_is_local(request.headers.get("host", "")))
     if not (user or local_ok):
         return JSONResponse({"error": "forbidden"}, status_code=403)
-    ip = request.client.host if request.client else "?"
+    ip = _ci.client_ip(request) or "?"
     if not _PAIR_GEN_LIMITER.hit(ip):
         return JSONResponse({"error": "muitos códigos gerados — aguarde alguns minutos"}, status_code=429)
     uid = (user or {}).get("id") or None        # token legado (id 0) / sem login -> o admin, no resgate
@@ -4347,7 +4347,7 @@ async def pair_page(request):
     Com admin: consome o codigo, cria a sessao de dispositivo (cookie 30 dias) e redireciona
     para / (o code sai da URL). Sem admin: NAO consome; guarda o codigo num cookie HttpOnly
     e redireciona para /, onde a tela 'Criar administrador' fica liberada."""
-    ip = request.client.host if request.client else "?"
+    ip = _ci.client_ip(request) or "?"
     if not _PAIR_LIMITER.hit(ip):
         return _pair_html("Muitas tentativas", "Aguarde alguns minutos e tente de novo.", 429)
     code = request.query_params.get("code", "")
@@ -4472,7 +4472,7 @@ async def api_auth_login(request):
 
     _login_reset(key)
     user_agent = request.headers.get("user-agent", "")
-    ip = request.client.host if request.client else ""
+    ip = _ci.client_ip(request)
     session_id = await _db.create_user_session(user["id"], user_agent, ip)
     if not session_id:
         return JSONResponse({"error": "erro ao criar sessão"}, status_code=500)
@@ -4552,7 +4552,7 @@ async def api_auth_register(request):
         return JSONResponse({"error": "erro ao criar usuário"}, status_code=500)
 
     user_agent = request.headers.get("user-agent", "")
-    ip = request.client.host if request.client else ""
+    ip = _ci.client_ip(request)
     session_id = await _db.create_user_session(user["id"], user_agent, ip)
     await _db.touch_last_login(user["id"])
 
@@ -4621,7 +4621,7 @@ async def api_auth_reset_password(request):
             status_code=403
         )
     # Restrição: apenas localhost
-    client_host = request.client.host if request.client else ""
+    client_host = _ci.client_ip(request)
     if client_host not in ["127.0.0.1", "::1", "localhost"]:
         return JSONResponse(
             {"error": "redefinição de senha só permitida via localhost ou comando CLI"},

@@ -23,6 +23,8 @@ function resolveToken() {
   }
 }
 
+import { isAuthPath, notifyUnauthorized } from './utils/authEvents'
+
 const T = resolveToken()
 
 export { T }
@@ -66,6 +68,7 @@ export function api(path, body, opts = {}) {
         body:    JSON.stringify(body || {}),
         signal:  ac.signal,
       })
+      if (res.status === 401 && !isAuthPath(path)) notifyUnauthorized()   // P54: sessão perdida -> login 1x
       return res
     } catch (err) {
       // Não retenta se foi o caller que cancelou
@@ -100,6 +103,10 @@ export function apiFetch(path, opts = {}) {
 
   const sep = path.includes('?') ? '&' : '?'
   return fetch(path + sep + 't=' + encodeURIComponent(T), { signal: ac.signal })
+    .then(res => {
+      if (res.status === 401 && !isAuthPath(path)) notifyUnauthorized()   // P54
+      return res
+    })
     .finally(() => {
       if (tid) clearTimeout(tid)
       signal?.removeEventListener('abort', onExternal)

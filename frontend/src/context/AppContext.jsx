@@ -233,7 +233,8 @@ function _reducer(state, action) {
     }
 
     case 'SET_FOLDERS':
-      return { ...state, folders: action.folders }
+      // P54: resposta de erro (401) não traz 'folders'; nunca deixa undefined (quebrava .filter)
+      return { ...state, folders: Array.isArray(action.folders) ? action.folders : [] }
 
     case 'SET_QUICK_PROMPTS':
       return { ...state, quickPrompts: action.quickPrompts }

@@ -1,3 +1,4 @@
+import { asList } from '../../utils/authEvents'
 import React, { useState, useEffect, useRef, useCallback } from 'react'
 import { PanelLeft } from 'lucide-react'
 import useIsMobile from '../../hooks/useIsMobile'
@@ -550,7 +551,8 @@ function ProjectRow({ f, isOpening, tabs, onOpen, onContextMenu, onRemove }) {
 export default function PickerScreen({ active }) {
   const { state, dispatch } = useApp()
   const { register, invoke } = useUiActions()
-  const { folders, activeKey, tabs, usage } = state
+  const { activeKey, tabs, usage } = state
+  const folders = asList(state.folders)   // P54: nunca undefined (resposta 401 quebrava o .filter)
 
   // 11 — busca persistida em sessionStorage
   const [search, setSearch] = useState(() => {
@@ -663,7 +665,8 @@ export default function PickerScreen({ active }) {
     loadingRef.current = true
     try {
       const r = await apiFetch('/api/projects', { signal: abortRef.current.signal })
-      const d = await r.json()
+      const d = await r.json().catch(() => ({}))
+      if (!r.ok) return   // 401 etc.: o aviso de sessão expirada já foi disparado pelo apiFetch
       dispatch({ type: 'SET_FOLDERS', folders: d.folders })
       dispatch({ type: 'SET_QUICK_PROMPTS', quickPrompts: d.quick || [] })
       if (d.default_parent) setDefaultParent(d.default_parent)
