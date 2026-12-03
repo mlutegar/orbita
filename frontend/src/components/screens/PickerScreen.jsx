@@ -825,13 +825,6 @@ export default function PickerScreen({ active }) {
     api('/api/project/rename', { path: f.path, name: '' }).then(loadProjects).catch(() => {})
   }
 
-  function ctxPipeline() {
-    if (!ctxMenu) return
-    dispatch({ type: 'SET_PIPELINE_PENDING', value: true })
-    openPath(ctxMenu.folder.path)
-    closeCtx()
-  }
-
   // ── filtro + ordenação ────────────────────────────────────────────────────
   const q = search.trim().toLowerCase()
   // 7 — filtra por nome E path
@@ -1051,9 +1044,6 @@ export default function PickerScreen({ active }) {
             <div className="pk-ctx-title">{ctxMenu.folder.name}</div>
             <button className="pk-ctx-item" onClick={ctxOpen}>
               <Icon name="play" /> Abrir projeto
-            </button>
-            <button className="pk-ctx-item pk-ctx-accent" onClick={ctxPipeline}>
-              <Icon name="factory" /> Abrir em Linha de Produção
             </button>
             <button className="pk-ctx-item" onClick={ctxRenameProject} data-testid="pk-rename-project">
               <Icon name="edit" /> Renomear projeto

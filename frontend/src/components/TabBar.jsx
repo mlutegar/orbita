@@ -97,7 +97,6 @@ export default function TabBar() {
     tabTags = {}, tagFilters = {}, closedTabs: recentlyClosed = [], focusMode = false,
     contexts = { global: [], projects: {} },
   } = state
-  const [newTabSheetOpen, setNewTabSheetOpen] = useState(false)
   const [contextModalKey, setContextModalKey] = useState(null) // abre ContextModal para esta aba
   const [overflowOpen, setOverflowOpen] = useState(false)
   const [overflowSearch, setOverflowSearch] = useState('')
@@ -397,11 +396,9 @@ export default function TabBar() {
     dispatch({ type: 'SWITCH_TAB', key })
   }
 
-  function newTab(pipeline = false) {
-    if (pipeline) dispatch({ type: 'SET_PIPELINE_PENDING', value: true })
+  function newTab() {
     dispatch({ type: 'SET_OPENING_NEW', value: true })
     dispatch({ type: 'SET_SCREEN', screen: 'picker' })
-    setNewTabSheetOpen(false)
   }
 
   // ── Sufixo "(2)" para abas do mesmo projeto ─────────────────────────────
@@ -1339,7 +1336,7 @@ export default function TabBar() {
 
         {/* Nova aba */}
         <button
-          onClick={() => setNewTabSheetOpen(true)}
+          onClick={newTab}
           title="Nova aba"
           className="shrink-0 rounded-md p-1.5 text-zinc-500 transition-colors hover:bg-zinc-800 hover:text-zinc-300 focus:outline-none"
           style={{ background: 'transparent', border: 'none', cursor: 'pointer', display: 'flex', alignItems: 'center' }}
@@ -1347,22 +1344,6 @@ export default function TabBar() {
           <Plus size={16} />
         </button>
       </div>
-
-      {/* Sheet nova aba */}
-      {newTabSheetOpen && (
-        <div className="menu-overlay" onClick={() => setNewTabSheetOpen(false)}>
-          <div className="menu-sheet" onClick={e => e.stopPropagation()}>
-            <div className="menu-handle" />
-            <div className="menu-section-title">Abrir novo projeto como…</div>
-            <button className="menu-item" onClick={() => newTab(false)}>
-              <Icon name="chat" /> Modo Normal
-            </button>
-            <button className="menu-item" onClick={() => newTab(true)} style={{ color: 'var(--t-purple2)' }}>
-              <Icon name="factory" /> Linha de Produção
-            </button>
-          </div>
-        </div>
-      )}
 
       {renderCtxMenu()}
       {renderActionSheet()}

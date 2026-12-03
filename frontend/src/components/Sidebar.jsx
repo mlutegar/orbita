@@ -4,7 +4,7 @@ import { useApp } from '../context/AppContext'
 import useNav from '../hooks/useNav'
 import useTabActions from '../hooks/useTabActions'
 import { withShortcut } from '../hooks/shortcuts'
-import { MessageSquare, LayoutGrid, Plus, Terminal, Factory, Settings, Sun, Moon, Menu, Search, X, ChevronDown, ChevronRight, ChevronLeft, GripVertical, Pencil, Trash2, CheckSquare, Square, AlignLeft, User, Bot, MoreHorizontal, PanelLeft, Smartphone } from 'lucide-react'
+import { MessageSquare, LayoutGrid, Plus, Terminal, Settings, Sun, Moon, Menu, Search, X, ChevronDown, ChevronRight, ChevronLeft, GripVertical, Pencil, Trash2, CheckSquare, Square, AlignLeft, User, Bot, MoreHorizontal, PanelLeft, Smartphone } from 'lucide-react'
 import { formatCost, api } from '../api'
 import useMediaQuery from '../hooks/useMediaQuery'
 import useAutoHideScrollbar from '../hooks/useAutoHideScrollbar'
@@ -52,7 +52,6 @@ export default function Sidebar() {
   )
   const mobileLinkOk = useMobileLinkAvailable()
   const openMobileLink = () => invoke('openMobileLink')
-  const activePipelineCount = Object.values(tabs || {}).filter(t => t?.pipeline?.active).length
   const dragging = useRef(false)
   const sidebarRef = useRef(null)
   const listScrollRef = useAutoHideScrollbar()   // auto-hide da scrollbar da lista
@@ -1057,7 +1056,6 @@ export default function Sidebar() {
           { icon: <LayoutGrid size={16} />, label: 'Abas', action: () => { goOverview(); closeMobile() }, active: screen === 'overview', badge, tip: 'Todas as abas' },
           { icon: <Plus size={16} />, label: 'Nova', action: () => { newTab(); closeMobile() }, active: false, tip: withShortcut('Nova aba', 'newTab') },
           { icon: <Terminal size={16} />, label: 'Terminal', action: () => { dispatch({ type: 'SET_SCREEN', screen: 'terminal' }); closeMobile() }, active: screen === 'terminal', disabled: !activeKey, tip: 'Terminal do projeto', badgeCount: 0 },
-          { icon: <Factory size={16} />, label: 'Produção', action: () => { dispatch({ type: 'SET_SCREEN', screen: 'pipeline_manager' }); closeMobile() }, active: screen === 'pipeline_manager', badgeCount: activePipelineCount, tip: 'Linha de Produção' },
         ].map(({ icon, label, action, active: isActive, disabled, badge: hasBadge, badgeCount, tip }) => (
           <button
             key={label}
@@ -1709,7 +1707,6 @@ export default function Sidebar() {
           { k: 'abas', icon: <LayoutGrid size={20} />, tip: 'Abas', onClick: goOverview, active: screen === 'overview', dot: badge },
           { k: 'nova', icon: <Plus size={20} />, tip: withShortcut('Nova aba', 'newTab'), onClick: newTab, active: false },
           { k: 'term', icon: <Terminal size={20} />, tip: 'Terminal', onClick: () => dispatch({ type: 'SET_SCREEN', screen: 'terminal' }), active: screen === 'terminal', disabled: !activeKey },
-          { k: 'prod', icon: <Factory size={20} />, tip: 'Produção', onClick: () => dispatch({ type: 'SET_SCREEN', screen: 'pipeline_manager' }), active: screen === 'pipeline_manager', count: activePipelineCount },
         ].map(railButton)}
       </div>
 

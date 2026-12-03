@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useReducer, useEffect, useRef, useCallback } from 'react'
 import { api, T } from '../api'
 import { mergeDone, doneKind } from '../utils/bgTasks'
+import { PIPELINE_ENABLED } from '../config/flags'
 
 // ── Enum de tipos de mensagem (use em vez de strings literais) ────────────────
 export const MSG_TYPE = {
@@ -206,7 +207,7 @@ function reducer(state, action) {
 function _reducer(state, action) {
   switch (action.type) {
     case 'SET_SCREEN':
-      return { ...state, screen: action.screen, menuOpen: false }
+      return { ...state, screen: action.screen === 'pipeline_manager' && !PIPELINE_ENABLED ? 'picker' : action.screen, menuOpen: false }
 
     case 'SET_MENU':
       return { ...state, menuOpen: action.open }
@@ -270,7 +271,7 @@ function _reducer(state, action) {
       if (keys.length && state.screen === 'files') return { ...next, activeFilesProject: keys[keys.length - 1] }
       return {
         ...next, activeFilesProject: null,
-        screen: state.screen === 'files' ? (state.activeKey && state.tabs[state.activeKey] ? 'chat' : 'home') : state.screen,
+        screen: state.screen === 'files' ? (state.activeKey && state.tabs[state.activeKey] ? 'chat' : 'picker') : state.screen,
       }
     }
 
@@ -615,8 +616,9 @@ function _reducer(state, action) {
             ? (m.codex_model || state.codexModel || 'Codex')
             : (t.claude_model || m.claude_model || state.claudeModel))
         // Restaura pipeline: usa o do servidor se o local estiver inativo
-        const localPipeline = newTabs[t.key].pipeline || defaultPipeline()
-        const serverPipeline = t.pipeline && t.pipeline.active
+        // P55: com a Linha de Produção desligada, aba antiga em pipeline abre como chat normal
+        const localPipeline = (PIPELINE_ENABLED && newTabs[t.key].pipeline) || defaultPipeline()
+        const serverPipeline = PIPELINE_ENABLED && t.pipeline && t.pipeline.active
           ? { ...t.pipeline, _source: 'server', _restored: true }
           : null
         const restoredPipeline = localPipeline.active ? localPipeline : (serverPipeline || localPipeline)
@@ -766,6 +768,7 @@ function _reducer(state, action) {
     }
 
     case 'SET_PIPELINE_PENDING':
+      if (!PIPELINE_ENABLED) return state
       return { ...state, pipelinePending: action.value }
 
     case 'SET_PIPELINE_SUMMARY_FIRST':
@@ -848,6 +851,7 @@ function _reducer(state, action) {
     }
 
     case 'PIPELINE_ACTIVATE': {
+      if (!PIPELINE_ENABLED) return state
       const tab = state.tabs[action.key]
       if (!tab) return state
       const pipeline = {
@@ -883,7 +887,7 @@ function _reducer(state, action) {
       // Recebido via broadcast do servidor (outro dispositivo alterou o pipeline)
       const tab = state.tabs[action.key]
       if (!tab) return state
-      const incoming = action.pipeline
+      const incoming = PIPELINE_ENABLED ? action.pipeline : null
       const localSuggestions = tab.pipeline?.suggestions || []
       // Se o outro dispositivo já fez kickoff, não perguntar de novo neste dispositivo
       // Preserva sugestões locais se o servidor ainda não as persistiu

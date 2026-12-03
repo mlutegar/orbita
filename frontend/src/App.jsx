@@ -8,7 +8,6 @@ import TabBar from './components/TabBar'
 import Toast from './components/Toast'
 import Flash from './components/Flash'
 import UsagePanel from './components/UsagePanel'
-import HomeScreen from './components/screens/HomeScreen'
 import PickerScreen from './components/screens/PickerScreen'
 import TabNameHost from './components/TabNameHost'
 import BgTasksHost from './components/BgTasksHost'
@@ -42,7 +41,6 @@ const OverviewScreen         = lazy(() => import('./components/screens/OverviewS
 const SessionHistoryScreen   = lazy(() => import('./components/screens/SessionHistoryScreen'))
 const TabHistoryScreen       = lazy(() => import('./components/screens/TabHistoryScreen'))
 const FileDownloadScreen     = lazy(() => import('./components/screens/FileDownloadScreen'))
-const PipelineManagerScreen  = lazy(() => import('./components/screens/PipelineManagerScreen'))
 const ImageGenScreen         = lazy(() => import('./components/screens/ImageGenScreen'))
 
 function SSEListener() {
@@ -137,13 +135,6 @@ function AppInner() {
     } catch {}
   }, [])
 
-  // Primeira abertura sem abas → mostrar HomeScreen
-  useEffect(() => {
-    if (state.tabOrder.length === 0) {
-      dispatch({ type: 'SET_SCREEN', screen: 'home' })
-    }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
-
   // Deep-link externo (ex.: botão "Abrir no Claude" do TaskFlow): a URL traz
   // ?key=<tabKey>. Quando a aba correspondente já estiver carregada (via HELLO),
   // focamos nela e limpamos o parâmetro da URL para não reativar em recargas.
@@ -235,7 +226,6 @@ function AppInner() {
         </div>
       )}
       <div id="screens" style={state.sseDisconnected ? { paddingTop: '37px' } : {}}>
-        <HomeScreen active={state.screen === 'home'} />
         <PickerScreen active={state.screen === 'picker'} />
         <SettingsScreen active={state.screen === 'settings'} />
         <UsersScreen active={state.screen === 'users'} />
@@ -250,7 +240,6 @@ function AppInner() {
           <SessionHistoryScreen active={state.screen === 'session_history'} />
           <TabHistoryScreen active={state.screen === 'tab_history'} />
           <FileDownloadScreen active={state.screen === 'file_download'} />
-          <PipelineManagerScreen active={state.screen === 'pipeline_manager'} />
           <ImageGenScreen        active={state.screen === 'image_gen'} />
         </Suspense>
       </div>

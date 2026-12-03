@@ -197,7 +197,7 @@ def run_checks(b):
     check("sem 'Ativar Linha de Produção' no topo do chat", "Ativar Linha de Produção" not in pg.inner_text("#chat"))
     pg.get_by_title("Mais opções").click()
     pg.wait_for_timeout(300)
-    check("menu ⋯ tem 'Ativar Linha de Produção'", pg.locator("[data-testid=more-pipeline]").count() == 1)
+    check("menu ⋯ sem 'Ativar Linha de Produção' (P55 removeu)", pg.locator("[data-testid=more-pipeline]").count() == 0)
     ctx.close()
     # --- safe-area (simulada): header abaixo da status bar e botões tocáveis ---
     for theme in ("dark", "light"):

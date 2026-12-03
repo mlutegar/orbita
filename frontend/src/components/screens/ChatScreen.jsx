@@ -4,7 +4,7 @@ import { headerLevel } from '../../utils/headerLevel'
 import {
   Zap, Square, PanelLeft, Plus, ChevronDown,
   ChevronRight, ChevronLeft, Check, Trash2, History, FileText,
-  Star, Download, Globe, Telescope, Cpu, Factory,
+  Star, Download, Globe, Telescope, Cpu,
 } from 'lucide-react'
 import useNav from '../../hooks/useNav'
 import useTabActions from '../../hooks/useTabActions'
@@ -38,6 +38,7 @@ import ProjectPortsBar from '../chat/ProjectPortsBar'
 import PortEditSheet from '../chat/PortEditSheet'
 import { Pencil, Paperclip } from 'lucide-react'
 import PromptHistoryPanel from '../chat/PromptHistoryPanel'
+import { PIPELINE_ENABLED } from '../../config/flags'
 import FilePreviewModal from '../chat/FilePreviewModal'
 
 import PipelineStatusBar from '../chat/PipelineStatusBar'
@@ -285,20 +286,6 @@ export default function ChatScreen({ active }) {
     dispatch({ type: 'PIPELINE_EXIT', key: activeKey })
   }
 
-  function activatePipeline() {
-    if (!activeKey) return
-    const newPipeline = {
-      active: true, stage: 'criando_plano',
-      suggestions: [], awaitingAdvance: false,
-      summaryFirst: false, kickoffDone: false,
-      startedAt: Date.now(), stagesCompleted: [], task: '',
-    }
-    dispatch({ type: 'PIPELINE_ACTIVATE', key: activeKey })
-    dispatch({ type: 'SET_PLAN', key: activeKey, on: true })
-    api('/api/plan', { key: activeKey, on: true })
-    api('/api/pipeline', { key: activeKey, pipeline: newPipeline }).catch(() => {})
-  }
-
   function pipelineImplementSelected() {
     if (!pipeline || !activeKey) return
     const selected = pipeline.suggestions.filter(s => s.selected)
@@ -424,6 +411,11 @@ export default function ChatScreen({ active }) {
   // global unificado, via registro explícito (useUiActions).
   useEffect(() => register('openFrontUrlEdit', openUrlEdit), [register, weburl]) // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => register('openModelPicker', () => setModelPickerOpen(true)), [register])
+  // P55: o modelo no estado vazio abre o seletor certo do provider da aba
+  useEffect(() => register('openModelMenu', () => {
+    if (tabProvider === 'antigravity') setModelPickerOpen(true)
+    else if (tabProvider === 'claude') { setMoreOpen(true); setMoreView('model'); loadClaudeModels() }
+  }), [register, tabProvider]) // eslint-disable-line react-hooks/exhaustive-deps
 
   async function saveUrl() {
     const url = urlDraft.trim()
@@ -573,7 +565,7 @@ export default function ChatScreen({ active }) {
       onTouchStart={onSwipeTouchStart}
       onTouchEnd={onSwipeTouchEnd}
     >
-      <PipelineKickoffPanel />
+      {PIPELINE_ENABLED && <PipelineKickoffPanel />}
       <PromptHistoryPanel />
       {/* ── Barra de contexto (nova) ───────────────────────────────────── */}
       {!focusMode && <div
@@ -1114,17 +1106,6 @@ export default function ChatScreen({ active }) {
                     </>
                   )}
 
-                  {/* Linha de Produção: só aqui (a barra "Ativar" saiu do topo do chat) */}
-                  {!activeTab?.pipeline?.active && (
-                    <button
-                      className="menu-item"
-                      data-testid="more-pipeline"
-                      onClick={() => { closeSheet(); activatePipeline() }}
-                    >
-                      <Factory {...IC} /> Ativar Linha de Produção
-                    </button>
-                  )}
-
                   {/* Custo da aba (info) */}
                   {cost > 0 && (
                     <div style={{ padding: '4px 16px 8px', display: 'flex', alignItems: 'center', gap: 6 }}>
@@ -1360,7 +1341,7 @@ export default function ChatScreen({ active }) {
       )}
 
       {/* Feature 3: banner de retomada de pipeline restaurado */}
-      {pipeline?.active && pipeline._restored && (
+      {PIPELINE_ENABLED && pipeline?.active && pipeline._restored && (
         <div style={{
           background: 'var(--purple-dim)', borderBottom: '2px solid #6d28d9',
           padding: '10px 16px', display: 'flex', alignItems: 'center', gap: '10px',
@@ -1384,7 +1365,7 @@ export default function ChatScreen({ active }) {
         </div>
       )}
 
-      <PipelineStatusBar onAdvance={advanceToPipeline} onAdvanceRequest={requestAdvanceToPipeline} onExit={exitPipeline} />
+      {PIPELINE_ENABLED && <PipelineStatusBar onAdvance={advanceToPipeline} onAdvanceRequest={requestAdvanceToPipeline} onExit={exitPipeline} />}
       {(() => {
         const _items = activeTab?.items || []
         const _hasUser = _items.some(it => it.type === 'user')
@@ -1414,8 +1395,8 @@ export default function ChatScreen({ active }) {
       />
       <BgTasksBar />
       <PermissionPanel />
-      <TestModePanel onSuccess={pipelineTestSuccess} onFailure={pipelineTestFailure} />
-      {!focusMode && <SuggestionsPanel
+      {PIPELINE_ENABLED && <TestModePanel onSuccess={pipelineTestSuccess} onFailure={pipelineTestFailure} />}
+      {PIPELINE_ENABLED && !focusMode && <SuggestionsPanel
         onImplement={pipelineImplementSelected}
         onNextRound={pipelineNextRound}
         onFinalize={pipelineFinalize}

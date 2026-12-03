@@ -176,6 +176,14 @@ export default function InputBar() {
     }
   }, [tabServerDrafts, activeKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // P55: aba nova (sem mensagens) no PC: caixa de texto já focada. No celular não abre o teclado sozinho.
+  const emptyTab = !!activeTab && (activeTab.items || []).length === 0
+  useEffect(() => {
+    if (!emptyTab || isMobile || state.screen !== 'chat') return
+    const id = setTimeout(() => textareaRef.current?.focus({ preventScroll: true }), 80)
+    return () => clearTimeout(id)
+  }, [emptyTab, isMobile, activeKey, state.screen])
+
   // Ao focar (teclado abrindo no celular), garante que o campo suba pra logo
   // acima do teclado depois da animação do teclado.
   const onInputFocus = useCallback(() => {

@@ -42,7 +42,7 @@ export default function FileDownloadScreen({ active }) {
   }, [active, state.downloadPath]) // eslint-disable-line react-hooks/exhaustive-deps
 
   function close() {
-    dispatch({ type: 'SET_SCREEN', screen: 'home' })
+    dispatch({ type: 'SET_SCREEN', screen: 'picker' })
   }
 
   function buildUrl(p) {

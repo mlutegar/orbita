@@ -37,9 +37,9 @@ export function useBusyNotification(busy, tabName) {
 
     const name = tabName || 'Claude'
     try {
-      const n = new Notification('Claude terminou', {
-        body: name,
-        icon: '/favicon.ico',
+      const n = new Notification('Órbita', {
+        body: `Claude terminou · ${name}`,
+        icon: '/icon-192.png',
         tag:  'claude-done',   // substitui notificação anterior (evita spam)
         renotify: false,
       })

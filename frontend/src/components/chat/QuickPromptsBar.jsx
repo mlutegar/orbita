@@ -37,7 +37,8 @@ export default function QuickPromptsBar() {
     [quickPrompts, isMobile, activeTab?.path],
   )
 
-  if (state.focusMode || !activeTab || !cards.length) return null
+  // P55: aba sem mensagens mostra os cards no estado vazio (EmptyChat); a barra volta depois da 1ª mensagem
+  if (state.focusMode || !activeTab || !cards.length || (activeTab.items || []).length === 0) return null
 
   function pick(card) {
     runQuickCard(card, { activeKey, busy: !!activeTab.busy, dispatch })

@@ -7,7 +7,7 @@ import { useApp } from '../context/AppContext'
  * histórico; o popstate desempilha e mostra a tela anterior. Voltar ao chat/início
  * descarta as entradas empilhadas.
  */
-const BASE = new Set(['chat', 'home'])
+const BASE = new Set(['chat', 'picker'])
 
 export default function useBrowserBack() {
   const { state, dispatch } = useApp()

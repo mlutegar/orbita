@@ -831,6 +831,8 @@ PROJECT_NOTES_FILE = os.path.join(DATA_DIR, "claude_web_project_notes.json")
 SESSION_META_FILE = os.path.join(DATA_DIR, "claude_web_session_meta.json")
 TERM_OUTPUT_FILE  = os.path.join(DATA_DIR, "claude_web_term_output.json")
 TERM_HIST_FILE    = os.path.join(DATA_DIR, "claude_web_term_history.json")
+# P55: Linha de Produção (pipeline) desligada. O código fica; a flag reativa (PIPELINE_ENABLED=1).
+PIPELINE_ENABLED = os.environ.get("PIPELINE_ENABLED", "0").strip().lower() in ("1", "true", "yes", "on")
 PIPELINE_FILE         = os.path.join(DATA_DIR, "claude_web_pipeline.json")
 PIPELINE_HISTORY_FILE = os.path.join(DATA_DIR, "claude_web_pipeline_history.json")
 DRAFTS_FILE           = os.path.join(DATA_DIR, "claude_web_drafts.json")
@@ -7211,7 +7213,7 @@ async def api_events(request):
                         "plan": key in S.plan_tabs,
                         "term": S.term_output.get(_tkey(key, "main"), []),
                         "term_running": _tkey(key, "main") in S.term_procs,
-                        "pipeline": S.pipelines.get(key),
+                        "pipeline": S.pipelines.get(key) if PIPELINE_ENABLED else None,
                         "draft": S.drafts.get(key, ""),
                         "queue": S.queues.get(key, []),
                         "queue_version": S.queue_versions.get(key, 0),
@@ -7359,6 +7361,8 @@ async def api_pipeline_set(request):
     """Persiste e sincroniza o estado do pipeline entre dispositivos."""
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
+    if not PIPELINE_ENABLED:
+        return JSONResponse({"error": "pipeline desativado"}, status_code=404)
     body = await request.json()
     key = (body.get("key") or "").strip()
     if not key:
@@ -7411,6 +7415,8 @@ async def api_pipeline_history(request):
     """Retorna o histórico de pipelines concluídos."""
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
+    if not PIPELINE_ENABLED:
+        return JSONResponse({"error": "pipeline desativado"}, status_code=404)
     history = await asyncio.to_thread(load_pipeline_history)
     return JSONResponse({"history": history})
 
@@ -9698,7 +9704,7 @@ async def api_swagger_ui(request):
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Claude Web — API Docs</title>
+  <title>Órbita — API Docs</title>
   <link rel="stylesheet" href="https://unpkg.com/swagger-ui-dist@5.17.14/swagger-ui.css">
   <style>
     /* ── Reset & base ── */
@@ -9751,7 +9757,7 @@ async def api_swagger_ui(request):
     .swagger-ui .topbar .download-url-wrapper,
     .swagger-ui .topbar .topbar-wrapper img {{ display: none; }}
     .swagger-ui .topbar .topbar-wrapper::before {{
-      content: "Claude Web  API";
+      content: "Órbita  API";
       color: #e6edf3;
       font-size: 18px;
       font-weight: 600;

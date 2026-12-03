@@ -5,6 +5,7 @@ import Message from './Message'
 import AgentBlock from './AgentBlock'
 import BgProcessBlock from './BgProcessBlock'
 import Icon from '../Icon'
+import EmptyChat from './EmptyChat'
 
 // "📌 Pedido original" — 1ª mensagem do usuário, sempre acessível no topo (BUG 1)
 function PinnedOriginal({ item }) {
@@ -331,12 +332,7 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
       >
         {/* Wrapper centralizado max-w-3xl */}
         <div style={{ maxWidth: 768, margin: '0 auto', width: '100%', padding: '24px 24px 8px', display: 'flex', flexDirection: 'column', gap: 24 }}>
-          {items.length === 0 && (
-            <div className="log-empty">
-              <span className="log-empty-icon"><Icon name="chat" /></span>
-              <span>Envie uma mensagem para começar</span>
-            </div>
-          )}
+          {items.length === 0 && <EmptyChat />}
 
           {/* Pedido original fixado (sempre acessível, mesmo em conversas longas) */}
           {activeTab?.firstUser && <PinnedOriginal item={activeTab.firstUser} />}

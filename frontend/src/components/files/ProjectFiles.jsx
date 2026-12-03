@@ -63,7 +63,7 @@ export default function ProjectFiles({ project, name, active }) {
 
   function back() {
     if (isMobile && view === 'viewer') setView('tree')
-    else dispatch({ type: 'SET_SCREEN', screen: state.activeKey && state.tabs[state.activeKey] ? 'chat' : 'home' })
+    else dispatch({ type: 'SET_SCREEN', screen: state.activeKey && state.tabs[state.activeKey] ? 'chat' : 'picker' })
   }
 
   const cur = files.cur
