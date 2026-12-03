@@ -44,3 +44,8 @@ services:
       - ${ORBITA_DIR:-.}/claude-home:/home/orbita/.claude
       # Projetos: MESMO caminho absoluto do kvm2 (resume das sessões)
       - ${ORBITA_DIR:-.}/workspace:/root/plataforma
+      # P60: credenciais e config de desenvolvimento sobrevivem a rebuild.
+      # Pastas criadas no servidor com dono 1000:1000 (ssh com modo 700).
+      - ${ORBITA_DIR:-.}/dev-home/ssh:/home/orbita/.ssh
+      - ${ORBITA_DIR:-.}/dev-home/gh:/home/orbita/.config/gh
+      - ${ORBITA_DIR:-.}/dev-home/git:/home/orbita/.config/git

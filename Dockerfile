@@ -16,12 +16,20 @@ WORKDIR /app
 # Para atualizar: docker compose build --build-arg CLAUDE_CODE_VERSION=<versão> ou "latest".
 ARG CLAUDE_CODE_VERSION=2.1.270
 
-# Node.js 20 + Claude CLI (necessário para `claude /login` e sessões)
-RUN apt-get update && apt-get install -y curl ca-certificates --no-install-recommends \
-    && curl -fsSL https://deb.nodesource.com/setup_20.x | bash - \
-    && apt-get install -y nodejs --no-install-recommends \
-    && npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION} \
-    && apt-get clean && rm -rf /var/lib/apt/lists/*
+# P60 · Ferramentas de desenvolvimento NA IMAGEM (o usuário do container não é
+# root e não há sudo: o que faltar tem de entrar aqui, no build).
+# git, ssh, gh, curl, wget, unzip, jq, ripgrep, build-essential, python3-venv.
+# Node 24 (LTS; o 20 saiu de suporte em 04/2026) + Claude CLI (`claude /login`, sessões).
+ARG NODE_MAJOR=24
+RUN apt-get update && apt-get install -y --no-install-recommends         ca-certificates curl gnupg git openssh-client wget unzip jq ripgrep         build-essential python3-venv     # GitHub CLI pelo repositório oficial (cli.github.com)
+    && mkdir -p -m 755 /etc/apt/keyrings     && curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg         -o /etc/apt/keyrings/githubcli-archive-keyring.gpg     && chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg     && echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main"         > /etc/apt/sources.list.d/github-cli.list     && curl -fsSL https://deb.nodesource.com/setup_${NODE_MAJOR}.x | bash -     && apt-get install -y --no-install-recommends gh nodejs     && npm install -g @anthropic-ai/claude-code@${CLAUDE_CODE_VERSION}     && apt-get clean && rm -rf /var/lib/apt/lists/* /root/.npm /tmp/*
+
+# known_hosts do github.com (global, não depende do volume do ~/.ssh). As chaves
+# vêm do ssh-keyscan e só são aceitas se baterem com as impressões digitais
+# publicadas pelo GitHub (docs.github.com > "GitHub's SSH key fingerprints");
+# se não baterem, o build falha.
+RUN ssh-keyscan -t ed25519,rsa,ecdsa github.com > /tmp/gh_hosts 2>/dev/null     && ssh-keygen -lf /tmp/gh_hosts | awk '{print $2}' | sort > /tmp/got     && printf '%s
+'         'SHA256:+DiY3wvvV6TuJJhbpZisF/zLDA0zPMSvHdkr4UvCOqU'         'SHA256:p2QAMXNIC1TJYWeIOttrVc98/R1BUFWu3/LiyKgUfQM'         'SHA256:uNiVztksCsDhcc0u9e8BujQXVUpKZIDTMczCvj3tD2s' | sort > /tmp/want     && diff /tmp/got /tmp/want     && install -m 644 /tmp/gh_hosts /etc/ssh/ssh_known_hosts     && rm -f /tmp/gh_hosts /tmp/got /tmp/want
 
 # Dependências Python
 COPY requirements.txt .
@@ -43,7 +51,9 @@ COPY --from=frontend-builder --chown=orbita:orbita /app/static ./static
 
 ENV PYTHONUNBUFFERED=1 \
     HOME=/home/orbita \
-    CLAUDE_CONFIG_DIR=/home/orbita/.claude
+    CLAUDE_CONFIG_DIR=/home/orbita/.claude     GIT_CONFIG_GLOBAL=/home/orbita/.config/git/config     ORBITA_TOOLS_HINT=1
+# P60: ~/.ssh, ~/.config/gh e ~/.config/git são volumes (docker-compose.yml);
+# o "~/.gitconfig" global fica em ~/.config/git/config (GIT_CONFIG_GLOBAL).
 USER orbita
 EXPOSE 8765
 

@@ -2677,10 +2677,28 @@ def avoid_bg_for_key(key):
     return AVOID_BG_DEFAULT if v is None else bool(v)
 
 
+TOOLS_HINT_PROMPT = (
+    "Instrução do Órbita: você roda num container sem root e sem sudo; apt/apt-get não funcionam. "
+    "Se faltar uma ferramenta de sistema (git, gh, ssh, curl, jq, compilador etc.), NÃO ofereça instalar com apt "
+    "nem tente sudo: responda que ela precisa entrar na imagem do Órbita (P60). "
+    "Pacotes do projeto sim: npm install local e pip dentro de um venv (python3 -m venv .venv).")
+
+
+def _tools_hint_on():
+    """P60: só no container do servidor (Dockerfile define ORBITA_TOOLS_HINT=1)."""
+    return os.environ.get("ORBITA_TOOLS_HINT", "") == "1"
+
+
 def _prompt_kwargs(key):
     """system_prompt da sessão. Hoje o Órbita roda com prompt vazio (SDK: --system-prompt ""),
-    então só passamos a instrução quando a opção está ligada — sem mudar nada no caso normal."""
-    return {"system_prompt": AVOID_BG_PROMPT} if avoid_bg_for_key(key) else {}
+    então só passamos instrução quando há o que dizer (evitar segundo plano; dica de ferramentas
+    do container, P60) — sem mudar nada no caso normal."""
+    parts = []
+    if avoid_bg_for_key(key):
+        parts.append(AVOID_BG_PROMPT)
+    if _tools_hint_on():
+        parts.append(TOOLS_HINT_PROMPT)
+    return {"system_prompt": "\n\n".join(parts)} if parts else {}
 
 
 def _model_display_name(model_id):
