@@ -3,6 +3,7 @@ import { api, apiFetch } from '../api'
 import { useUiActions } from '../context/UiActionsContext'
 import Icon from './Icon'
 import { Card, Row, Toggle, Field, Message } from './settings/ui'
+import TelegramMemory from './TelegramMemory'
 
 function fmt(ts) {
   if (!ts) return '—'
@@ -28,6 +29,9 @@ export default function TelegramPanel() {
   const [ai, setAi] = useState(null)        // { provider, url, model } em edição
   const [aiToken, setAiToken] = useState('')
   const [aiTest, setAiTest] = useState(null)
+  // P47: desvincular / remover o bot pergunta se a memória vai junto (padrão: apagar)
+  const [ask, setAsk] = useState(null)       // null | 'unlink' | 'disconnect'
+  const [delMem, setDelMem] = useState(true)
   const timer = useRef(null)
 
   const load = useCallback(async () => {
@@ -60,15 +64,12 @@ export default function TelegramPanel() {
   async function connect() {
     if (await call('/api/telegram/connect', { token }, 'Bot conectado. Agora vincule o seu chat.')) setToken('')
   }
-  async function unlink() {
-    const ok = await invoke('confirm', { title: 'Desvincular chat', danger: true, confirmLabel: 'Desvincular',
-      message: 'O bot deixa de obedecer a este chat. Para voltar, é preciso vincular de novo com um código.' })
-    if (ok) call('/api/telegram/unlink', {}, 'Chat desvinculado.')
-  }
-  async function disconnect() {
-    const ok = await invoke('confirm', { title: 'Remover o bot', danger: true, confirmLabel: 'Remover',
-      message: 'O token é apagado deste computador e o chat é desvinculado.' })
-    if (ok) call('/api/telegram/disconnect', {}, 'Bot removido.')
+  function openAsk(kind) { setDelMem(true); setAsk(kind) }
+  async function confirmAsk() {
+    const kind = ask
+    setAsk(null)
+    if (kind === 'unlink') await call('/api/telegram/unlink', { delete_memory: delMem }, delMem ? 'Chat desvinculado e memória apagada.' : 'Chat desvinculado. A memória foi mantida.')
+    else await call('/api/telegram/disconnect', { delete_memory: delMem }, delMem ? 'Bot removido e memória apagada.' : 'Bot removido. A memória foi mantida.')
   }
   // atualização otimista: o toggle responde na hora; o servidor confirma (ou corrige) em seguida
   const setNotify = (k, v) => { setSt(s => ({ ...s, notify: { ...s.notify, [k]: v } })); return call('/api/telegram/settings', { notify: { [k]: v } }) }
@@ -188,7 +189,7 @@ export default function TelegramPanel() {
         <Card icon="chat" title="Chat vinculado" desc={`Vinculado em ${fmt(st.linked_at)}. Mande /ajuda ao bot para ver o que dá para pedir.`}>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <button className="st-btn st-btn--sm" data-testid="tg-test" disabled={busy} onClick={() => call('/api/telegram/test', {}, 'Mensagem de teste enviada.')}><Icon name="send" /> Enviar teste</button>
-            <button className="st-btn st-btn--sm st-btn--danger" data-testid="tg-unlink" disabled={busy} onClick={unlink}><Icon name="x" /> Desvincular</button>
+            <button className="st-btn st-btn--sm st-btn--danger" data-testid="tg-unlink" disabled={busy} onClick={() => openAsk('unlink')}><Icon name="x" /> Desvincular</button>
           </div>
         </Card>
       )}
@@ -224,9 +225,29 @@ export default function TelegramPanel() {
         </Card>
       )}
 
+      {st.token_set && <TelegramMemory />}
+
+      {ask && (
+        <Card danger testId="tg-ask" title={ask === 'unlink' ? 'Desvincular o chat?' : 'Remover o bot?'}
+          desc={ask === 'unlink' ? 'O bot deixa de obedecer a este chat. Para voltar, é preciso vincular de novo com um código.'
+            : 'O token é apagado deste computador e o chat é desvinculado.'}>
+          <label className="st-row st-row--click">
+            <div className="st-row-text">
+              <div className="st-row-label">Apagar também a memória e o histórico do bot</div>
+              <div className="st-row-desc">Recomendado. Se mantiver, o que o bot aprendeu volta a valer ao vincular o mesmo chat de novo.</div>
+            </div>
+            <input type="checkbox" role="switch" className="st-switch" data-testid="tg-ask-delmem" checked={delMem} onChange={e => setDelMem(e.target.checked)} />
+          </label>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+            <button className="st-btn st-btn--danger" data-testid="tg-ask-ok" disabled={busy} onClick={confirmAsk}><Icon name="check" /> {ask === 'unlink' ? 'Desvincular' : 'Remover'}</button>
+            <button className="st-btn" data-testid="tg-ask-cancel" onClick={() => setAsk(null)}><Icon name="x" /> Cancelar</button>
+          </div>
+        </Card>
+      )}
+
       {st.token_set && (
         <Card danger title="Remover o bot" desc="Apaga o token deste computador e desvincula o chat.">
-          <button className="st-btn st-btn--danger" data-testid="tg-disconnect" disabled={busy} onClick={disconnect}><Icon name="trash" /> Remover bot</button>
+          <button className="st-btn st-btn--danger" data-testid="tg-disconnect" disabled={busy} onClick={() => openAsk('disconnect')}><Icon name="trash" /> Remover bot</button>
         </Card>
       )}
     </>

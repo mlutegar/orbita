@@ -87,3 +87,9 @@ frontend/e2e/mobile-nav/shots/
 
 # Estado local do app (nao versionar)
 orbita_claude.json
+# Órbita — anexos do chat
+.orbita/
+# Telegram: configuração, auditoria e memória do bot (conversa privada; nunca versionar)
+orbita_telegram.json
+orbita_telegram_audit.log
+orbita_telegram_memory.json*

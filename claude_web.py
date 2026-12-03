@@ -11491,7 +11491,8 @@ _TG_INTERPRETER = _tg.ClaudeInterpreter(_tg_cli_path)
 
 def _tg_agent_factory(bot):
     """P46: agente com memória; usa o gateway Orbita e cai no Claude Code local se ele falhar."""
-    return _tg_agent.TelegramAgent(bot, _tg_agent.AgentLLM(TG.ai_config, _TG_INTERPRETER.raw))
+    # P47: resumo da conversa em segundo plano (o usuário nunca espera por ele); a memória é a do TG (a mesma da interface)
+    return _tg_agent.TelegramAgent(bot, _tg_agent.AgentLLM(TG.ai_config, _TG_INTERPRETER.raw), memory=TG.memory, background=True)
 
 
 TG = _tg.TelegramService(DATA_DIR, OrbitaTgBackend(), _TG_INTERPRETER, agent_factory=_tg_agent_factory)
@@ -11539,7 +11540,8 @@ async def api_telegram_connect(request):
 
 
 async def api_telegram_disconnect(request):
-    return await _tg_action(request, lambda b: TG.disconnect())
+    # P47: a interface pergunta se apaga a memória junto (padrão: apagar)
+    return await _tg_action(request, lambda b: TG.disconnect(delete_memory=b.get("delete_memory", True) is not False))
 
 
 async def api_telegram_enable(request):
@@ -11551,7 +11553,7 @@ async def api_telegram_pair(request):
 
 
 async def api_telegram_unlink(request):
-    return await _tg_action(request, lambda b: TG.unlink())
+    return await _tg_action(request, lambda b: TG.unlink(delete_memory=b.get("delete_memory", True) is not False))
 
 
 async def api_telegram_settings(request):
@@ -11564,6 +11566,54 @@ async def api_telegram_ai_test(request):
 
 async def api_telegram_test(request):
     return await _tg_action(request, lambda b: TG.send_test())
+
+
+# ── P47: memória do bot (Configurações > Telegram > Memória). Nunca loga o conteúdo. ──────────
+async def api_telegram_memory(request):
+    denied = _tg_admin(request)
+    if denied:
+        return denied
+    return JSONResponse(TG.memory_view(), headers={"Cache-Control": "no-store"})
+
+
+async def api_telegram_memory_export(request):
+    denied = _tg_admin(request)
+    if denied:
+        return denied
+    try:
+        data = TG.memory_export()
+    except _tg.TgError as e:
+        return JSONResponse({"error": str(e)}, status_code=400)
+    return JSONResponse(data, headers={"Cache-Control": "no-store",
+                                       "Content-Disposition": 'attachment; filename="orbita-memoria.json"'})
+
+
+async def api_telegram_memory_add(request):
+    return await _tg_action(request, lambda b: TG.memory_add(str(b.get("text", ""))))
+
+
+async def api_telegram_memory_update(request):
+    return await _tg_action(request, lambda b: TG.memory_update(b.get("id"), str(b.get("text", ""))))
+
+
+async def api_telegram_memory_delete(request):
+    return await _tg_action(request, lambda b: TG.memory_delete(b.get("id")))
+
+
+async def api_telegram_memory_clear_history(request):
+    return await _tg_action(request, lambda b: TG.memory_clear_history())
+
+
+async def api_telegram_memory_clear_all(request):
+    return await _tg_action(request, lambda b: TG.memory_clear_all())
+
+
+async def api_telegram_memory_settings(request):
+    return await _tg_action(request, lambda b: TG.memory_settings(b))
+
+
+async def api_telegram_memory_import(request):
+    return await _tg_action(request, lambda b: TG.memory_import(b.get("data"), b.get("mode") == "replace"))
 
 
 routes = [
@@ -11586,6 +11636,15 @@ routes = [
     Route("/api/telegram/settings", api_telegram_settings, methods=["POST"]),
     Route("/api/telegram/test", api_telegram_test, methods=["POST"]),
     Route("/api/telegram/ai-test", api_telegram_ai_test, methods=["POST"]),
+    Route("/api/telegram/memory", api_telegram_memory, methods=["GET"]),
+    Route("/api/telegram/memory/export", api_telegram_memory_export, methods=["GET"]),
+    Route("/api/telegram/memory/add", api_telegram_memory_add, methods=["POST"]),
+    Route("/api/telegram/memory/update", api_telegram_memory_update, methods=["POST"]),
+    Route("/api/telegram/memory/delete", api_telegram_memory_delete, methods=["POST"]),
+    Route("/api/telegram/memory/clear-history", api_telegram_memory_clear_history, methods=["POST"]),
+    Route("/api/telegram/memory/clear-all", api_telegram_memory_clear_all, methods=["POST"]),
+    Route("/api/telegram/memory/settings", api_telegram_memory_settings, methods=["POST"]),
+    Route("/api/telegram/memory/import", api_telegram_memory_import, methods=["POST"]),
     Route("/api/devices",       api_devices),
     Route("/api/devices/revoke", api_devices_revoke, methods=["POST"]),
     Route("/api/devices/revoke-all", api_devices_revoke_all, methods=["POST"]),

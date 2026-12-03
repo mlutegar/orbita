@@ -30,6 +30,8 @@ import urllib.request
 import uuid
 from collections import OrderedDict
 
+from cw import telegram_memory as tmem
+
 API_BASE = os.environ.get("ORBITA_TELEGRAM_API_BASE", "https://api.telegram.org").rstrip("/")   # só os testes mudam
 TOKEN_RE = re.compile(r"^\d{5,15}:[A-Za-z0-9_-]{20,}$")
 PAIR_TTL = 600            # 10 min
@@ -81,6 +83,8 @@ HELP_TEXT = (
     "/tarefas [aba]  /pararbg [aba]  /celular  /arquivo <caminho>\n\n"
     "Também entendo: fecha a maia 126 / fecha todas as abas da maia / fecha as finalizadas / reabre a última "
     "fechada / renomeia a aba X para Y / me manda os arquivos do projeto Z. Ações em lote pedem confirmação.\n\n"
+    "Memória: \"lembra que maia é a PLATAFORMA-MAIA\", \"o que você lembra?\", \"esquece que ...\".\n"
+    "/memoria  /esquecer <n>  /esquecer_tudo  /resumo\n\n"
     "Eu também aviso quando uma aba termina, pede permissão ou dá erro."
 )
 
@@ -713,6 +717,8 @@ class TelegramBot:
             if not tab or not prompt:
                 return await self.say("Uso: /enviar <aba> <prompt>")
             return await self.run_tool("send_prompt", {"target": tab, "prompt": prompt})
+        if cmd in ("memoria", "memória", "esquecer", "esquecer_tudo", "resumo") and self.agent is not None:
+            return await self.agent.command(cmd, rest)      # P47: memória do bot
         await self.say("Não conheço esse comando. /ajuda mostra o que dá para fazer.")
 
     # -- resolução de alvos ----------------------------------------------------------------
@@ -1014,8 +1020,9 @@ class TelegramBot:
                 return await self.say("Esse botão expirou. Peça de novo.")
             if "agent" in payload and self.agent is not None:
                 try:
-                    await self.api.edit_message(cid, mid, (msg.get("text") or "") + "\n\n"
-                                                + ("Confirmado." if payload["agent"] == "confirm" else "Cancelado."))
+                    label = ("Resposta: " + payload["label"]) if payload.get("label") else (
+                        "Confirmado." if payload["agent"] == "confirm" else "Cancelado.")
+                    await self.api.edit_message(cid, mid, (msg.get("text") or "") + "\n\n" + label)
                 except TgError:
                     pass
                 return await self.agent.on_button(payload)
@@ -1171,6 +1178,7 @@ class TelegramBot:
 class TelegramService:
     def __init__(self, data_dir, backend, interpreter, api_factory=None, now=time.time, agent_factory=None):
         self.store = TgStore(data_dir, now)
+        self.memory = tmem.MemoryStore(data_dir, now)      # P47: histórico, resumo e memória de longo prazo
         self.backend, self.interpreter = backend, interpreter
         self.agent_factory = agent_factory      # P46: callable(bot) -> TelegramAgent
         self.api_factory = api_factory or TelegramApi
@@ -1187,6 +1195,8 @@ class TelegramService:
         self.bot = TelegramBot(self.store, self.api_factory(tok), self.backend, self.interpreter, self.now)
         if self.agent_factory:
             self.bot.agent = self.agent_factory(self.bot)
+            if self.bot.agent is not None and hasattr(self.bot.agent, "mem"):
+                self.bot.agent.mem = self.memory          # a interface e o bot enxergam a mesma memória
         self.task = asyncio.create_task(self.bot.run())
 
     async def stop(self):
@@ -1215,8 +1225,11 @@ class TelegramService:
         await self.start()
         return {"username": me.get("username", "")}
 
-    async def disconnect(self):
+    async def disconnect(self, delete_memory=True):
         await self.stop()
+        if delete_memory:
+            self.memory.delete_all()
+            self.store.audit("memory_clear_all", via="disconnect")
         self.store.d.update(token="", enabled=False, chat_id=None, linked_at=None, bot_username="")
         self.store.save()
         self.store.audit("disconnected")
@@ -1232,8 +1245,15 @@ class TelegramService:
             raise TgError("Conecte o bot (token) primeiro.")
         return self.bot.start_pairing()
 
-    def unlink(self):
+    def unlink(self, delete_memory=True):
+        """Desvincula o chat. Por padrão apaga junto a memória e o histórico dele (a interface pergunta)."""
+        cid = self.store.get("chat_id")
+        if delete_memory and cid is not None:
+            self.memory.forget_chat(cid)
+            self.store.audit("memory_clear_all", via="unlink")
         if self.bot:
+            if getattr(self.bot, "agent", None) is not None and hasattr(self.bot.agent, "reset_runtime"):
+                self.bot.agent.reset_runtime()
             self.bot.unlink()
         else:
             self.store.d.update(chat_id=None, linked_at=None)
@@ -1305,6 +1325,110 @@ class TelegramService:
         except og.OrbitaError as e:
             return {"test": {"ok": False, "ms": int((time.time() - t0) * 1000), "error": str(e)}}
 
+    # -- P47: memória (Configurações > Telegram > Memória) ---------------------------------------
+    def memory_chat(self):
+        """Chat dono da memória mostrada: o vinculado; sem vínculo, o último que teve memória."""
+        cid = self.store.get("chat_id")
+        return str(cid) if cid is not None else self.memory.last_chat()
+
+    def memory_view(self):
+        cid = self.memory_chat()
+        m = self.memory
+        base = {"linked": self.store.get("chat_id") is not None, "has_chat": cid is not None,
+                "settings": dict(m.settings), "prompt_limit": tmem.MEMORY_PROMPT_MAX, "summary_max": tmem.SUMMARY_MAX,
+                "fact_max": tmem.FACT_MAX}
+        if cid is None:
+            return {**base, "facts": [], "summary": "", "stats": {"facts": 0, "history": 0, "folded": 0, "summary_chars": 0}}
+        omitted = m.omitted_ids(cid)
+        facts = [{"id": f["id"], "text": f["text"], "source": f["source"], "created": f["created"],
+                  "last_used": f.get("last_used", 0), "uses": f.get("uses", 0), "in_prompt": f["id"] not in omitted}
+                 for f in m.list_facts(cid)]
+        return {**base, "facts": facts, "summary": m.summary(cid), "stats": m.stats(cid)}
+
+    def _mem_cid(self):
+        cid = self.memory_chat()
+        if cid is None:
+            raise TgError("Vincule um chat primeiro: a memória é guardada por chat.")
+        return cid
+
+    def _mem_guard(self, fn, *a):
+        try:
+            return fn(*a)
+        except tmem.MemoryRefused as e:
+            raise TgError(str(e)) from None
+        except tmem.MemoryFull:
+            raise TgError(f"A memória está cheia ({tmem.FACTS_LIMIT} itens). Apague alguns antes.") from None
+
+    def memory_add(self, text):
+        fact, created = self._mem_guard(self.memory.add_fact, self._mem_cid(), text, "manual")
+        self.store.audit("memory_add", source="manual", new=created)
+        return {"created": created, "memory": self.memory_view()}
+
+    def memory_update(self, fid, text):
+        try:
+            fid = int(fid)
+        except (TypeError, ValueError):
+            raise TgError("Item inválido.") from None
+        if self._mem_guard(self.memory.update_fact, self._mem_cid(), fid, text) is None:
+            raise TgError("Esse item não existe mais.")
+        self.store.audit("memory_edit", source="manual")
+        return {"memory": self.memory_view()}
+
+    def memory_delete(self, fid):
+        try:
+            fid = int(fid)
+        except (TypeError, ValueError):
+            raise TgError("Item inválido.") from None
+        if self.memory.delete_fact(self._mem_cid(), fid):
+            self.store.audit("memory_forget", via="ui")
+        return {"memory": self.memory_view()}
+
+    def memory_clear_history(self):
+        self.memory.clear_history(self._mem_cid())
+        if self.bot and getattr(self.bot, "agent", None) is not None:
+            self.bot.agent.hist.clear()
+        self.store.audit("memory_clear_history", via="ui")
+        return {"memory": self.memory_view()}
+
+    def memory_clear_all(self):
+        self.memory.clear_all(self._mem_cid())
+        if self.bot and getattr(self.bot, "agent", None) is not None:
+            self.bot.agent.reset_runtime()
+        self.store.audit("memory_clear_all", via="ui")
+        return {"memory": self.memory_view()}
+
+    def memory_settings(self, d):
+        keep, days = d.get("keep_history"), d.get("retention_days")
+        if days is not None:
+            try:
+                if not 1 <= int(days) <= 3650:
+                    raise ValueError
+            except (TypeError, ValueError):
+                raise TgError("A retenção deve ser de 1 a 3650 dias.") from None
+        self.memory.set_settings(keep if keep is None else bool(keep), days)
+        cid = self.memory_chat()
+        if cid is not None:
+            self.memory.purge(cid)
+        return {"memory": self.memory_view()}
+
+    def memory_export(self):
+        return self.memory.export(self._mem_cid())
+
+    def memory_import(self, data, replace=False):
+        if isinstance(data, str):
+            if len(data.encode("utf-8")) > tmem.IMPORT_MAX_BYTES:
+                raise TgError("Arquivo grande demais.")
+            try:
+                data = json.loads(data)
+            except Exception:   # noqa: BLE001
+                raise TgError("Esse arquivo não é um JSON válido.") from None
+        try:
+            res = self.memory.import_data(self._mem_cid(), data, bool(replace))
+        except ValueError:
+            raise TgError("Esse arquivo não é uma exportação de memória do Órbita.") from None
+        self.store.audit("memory_import", added=res["added"], skipped=res["skipped"])
+        return {"imported": res, "memory": self.memory_view()}
+
     async def send_test(self):
         if not (self.bot and self.store.get("chat_id")):
             raise TgError("Vincule o chat primeiro.")
@@ -1328,4 +1452,6 @@ class TelegramService:
             "quiet": self.store.get("quiet"),
             "audit": self.store.read_audit(15),
             "ai": self.ai_status(),
+            "memory": {"keep_history": bool(self.memory.settings["keep_history"]),
+                       "facts": (self.memory.stats(self.memory_chat())["facts"] if self.memory_chat() else 0)},
         }

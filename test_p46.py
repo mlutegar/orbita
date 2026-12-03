@@ -22,6 +22,7 @@ from cw.telegram_bot import norm_name
 from test_p42 import ME, TOKEN, FakeApi, FakeBackend, msg, run, texts   # noqa: F401
 
 SECRET = "tok-SEGREDO-123456789"
+NL = chr(10)
 
 
 # ═════════════════════════ 1. cliente do gateway ═════════════════════════════════════════
@@ -288,6 +289,8 @@ class MockModel:
 
     def __init__(self):
         self.calls = []                 # (history, new_message)
+        self.summaries = []             # P47: mensagens de pedido de resumo
+        self.last_system = ""
         self.script = None              # lista de respostas fixas (testes de formato)
         self.fallback_notice = False
 
@@ -295,7 +298,14 @@ class MockModel:
         return False
 
     async def chat(self, history, new_message, system):
+        if system.startswith("Você mantém o resumo"):           # P47: pedidos de resumo não contam como conversa
+            self.summaries.append(new_message)
+            users = re.findall(r"Usuário: (.*)", new_message)
+            old = new_message.split("RESUMO ATUAL:" + NL, 1)[1].split(NL + NL + "TROCAS NOVAS", 1)[0]
+            body = old.split("Resumo da conversa: ", 1)[1] + "; " if old.startswith("Resumo da conversa: ") else ""
+            return "Resumo da conversa: " + (body + "; ".join(users))[-1200:]
         self.calls.append((list(history), new_message))
+        self.last_system = system
         if self.script is not None:
             return self.script.pop(0) if len(self.script) > 1 else self.script[0]
         user, key = _user_of(new_message), norm_name(_user_of(new_message))
@@ -485,6 +495,10 @@ def test_avaliacao_com_modelo_simulado_todas_as_frases(tmp_path):
 
 
 # ═════════════════════════ 5. agente: comportamento ═════════════════════════════════════════
+def tg_ME():
+    return ME
+
+
 def mk(tmp_path, llm=None):
     return Setup(llm or MockModel(), tmp_path)
 
@@ -501,15 +515,31 @@ def test_prompt_leva_historico_estado_e_ultima_acao(tmp_path):
     assert "<<<\nquais abas estão abertas?\n>>>" in nm
 
 
-def test_memoria_guarda_12_trocas_e_expira_em_30_min(tmp_path):
+def test_memoria_guarda_12_trocas_e_avisa_o_intervalo_depois_de_30_min(tmp_path):
+    # P47: com a memória persistente a conversa NÃO é mais esquecida em 30 min; o modelo só recebe um aviso
     s = mk(tmp_path)
     for i in range(15):
         s.say(f"conversa {i}")
     assert len(s.agent.hist) == 12 and s.agent.hist[0][0] == "conversa 3"
+    s.say("tira a aba blog")
     s.clock["t"] += 31 * 60
     s.say("de novo")
-    assert s.llm.calls[-1][0] == []                         # esqueceu tudo
-    assert "ÚLTIMA AÇÃO" not in s.llm.calls[-1][1]
+    hist, nm = s.llm.calls[-1]
+    assert len(hist) == 24 and hist[0] == ("user", "conversa 4")          # as 12 últimas trocas continuam
+    assert "AVISO: a última troca do histórico foi há 31 min" in nm
+    assert "ÚLTIMA AÇÃO" not in nm                                         # a última ação envelhece e some
+
+
+def test_sem_guardar_historico_a_conversa_expira_em_30_min(tmp_path):
+    s = mk(tmp_path)
+    s.agent.mem.set_settings(keep_history=False)
+    for i in range(15):
+        s.say(f"conversa {i}")
+    assert len(s.agent.hist) == 12 and s.agent.hist[0][0] == "conversa 3"
+    assert s.agent.mem.history_count(str(tg_ME())) == 0                     # nada foi para o disco
+    s.clock["t"] += 31 * 60
+    s.say("de novo")
+    assert s.llm.calls[-1][0] == []
 
 
 def test_pendencia_expira_em_5_minutos(tmp_path):
