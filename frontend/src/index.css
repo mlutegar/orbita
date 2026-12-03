@@ -5865,6 +5865,11 @@ html, body, #root { max-width: 100%; overflow-x: hidden; }
 .st-wrap { flex: 1; display: flex; min-height: 0; min-width: 0; }
 .st-nav { flex: 0 0 220px; overflow-y: auto; border-right: 1px solid var(--border); background: var(--card); padding: 10px 8px; display: flex; flex-direction: column; gap: 2px; }
 .st-nav-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 8px 12px; border-radius: 8px; border: 0; background: transparent; color: var(--fg); font-size: 14px; text-align: left; cursor: pointer; }
+.st-summary { margin-top: 12px; padding: 12px; border: 1px solid var(--green); border-radius: 10px; background: var(--green-dim); color: var(--fg); font-size: 14px; line-height: 1.5; }
+.st-note { margin-top: 10px; padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 1.45; color: var(--fg); }
+.st-note--warn { border: 1px solid var(--amber); background: var(--amber-dim); }
+.st-nav-group { margin: 10px 4px 4px; padding: 10px 8px 2px; border-top: 1px solid var(--border); font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.st-wrap.mobile .st-nav-group { margin: 14px 2px 2px; padding: 14px 4px 0; }
 .st-nav-item:hover { background: rgba(var(--ov), .06); }
 .st-nav-item.on { background: var(--blue-dim); color: var(--blue); font-weight: 600; }
 .st-nav-item .st-nav-ico { width: 22px; text-align: center; flex: 0 0 auto; }

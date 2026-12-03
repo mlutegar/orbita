@@ -10,6 +10,7 @@ import ProjectRootsPanel from '../ProjectRootsPanel'
 import AccountPanel from '../AccountPanel'
 import UpdatePanel from '../UpdatePanel'
 import DevicesPanel from '../DevicesPanel'
+import { AdminUsersPanel, AdminSignupPanel, AdminGatewayPanel } from '../AdminPanels'
 import TelegramPanel from '../TelegramPanel'
 import DiagnosticsPanel from '../DiagnosticsPanel'
 import QuickPromptsPanel from '../QuickPromptsPanel'
@@ -106,6 +107,10 @@ const SECTIONS = [
   { id: 'diagnostico', icon: <Icon name="stethoscope" />, label: 'Diagnóstico' },
   { id: 'conta', icon: <Icon name="user" />, label: 'Conta', needsAuth: true },
   { id: 'dispositivos', icon: <Icon name="phone" />, label: 'Dispositivos', needsAuth: true },
+  // P56: grupo "Administração" (só admin; o backend continua respondendo 403 aos demais)
+  { id: 'admin-usuarios', icon: <Icon name="users" />, label: 'Usuários', needsAdmin: true },
+  { id: 'admin-cadastro', icon: <Icon name="user" />, label: 'Cadastro', needsAdmin: true },
+  { id: 'admin-gateway', icon: <Icon name="lock" />, label: 'Acesso do gateway', needsAdmin: true },
 ]
 const CFG_SECTIONS = ['geral', 'abas', 'projetos', 'notificacoes', 'memoria']   // têm campos do /api/config
 
@@ -118,10 +123,11 @@ export default function SettingsScreen({ active }) {
   const { user, dbEnabled } = useAuthContext()
   const { st: upd } = useUpdate({ poll: true })
   const novo = !!(upd && upd.supported && upd.local !== false && upd.available)
-  const sections = SECTIONS.filter(x => !x.needsAuth || (dbEnabled && user))
+  const isAdmin = !!(dbEnabled && user?.is_admin)
+  const sections = SECTIONS.filter(x => (!x.needsAuth || (dbEnabled && user)) && (!x.needsAdmin || isAdmin))
   // celular: null = lista de seções; PC: sempre uma seção aberta
   const [section, setSection] = useState(null)
-  const current = section || (isMobile ? null : 'geral')
+  const current = (section && sections.some(x => x.id === section)) ? section : (isMobile ? null : 'geral')
   // Atalhos externos (ex.: bandeja > nova versão) abrem uma seção direto.
   useEffect(() => {
     const h = e => setSection(e.detail)
@@ -331,20 +337,28 @@ export default function SettingsScreen({ active }) {
       case 'diagnostico': return <DiagnosticsPanel />
       case 'conta': return <AccountPanel />
       case 'dispositivos': return <DevicesPanel />
+      case 'admin-usuarios': return isAdmin ? <AdminUsersPanel /> : null
+      case 'admin-cadastro': return isAdmin ? <AdminSignupPanel /> : null
+      case 'admin-gateway': return isAdmin ? <AdminGatewayPanel /> : null
       default: return null
     }
   }
 
   const nav = (
     <nav className="st-nav" aria-label="Seções das Configurações" data-testid="settings-nav">
-      {sections.map(x => (
-        <button key={x.id} className={'st-nav-item' + (current === x.id ? ' on' : '')} data-testid={`settings-nav-${x.id}`}
+      {sections.map((x, i) => (
+        <React.Fragment key={x.id}>
+        {x.needsAdmin && !sections[i - 1]?.needsAdmin && (
+          <div className="st-nav-group" data-testid="settings-nav-admin-group" role="separator" aria-label="Administração">Administração</div>
+        )}
+        <button className={'st-nav-item' + (current === x.id ? ' on' : '')} data-testid={`settings-nav-${x.id}`}
           aria-current={current === x.id ? 'page' : undefined} onClick={() => setSection(x.id)}>
           <span className="st-nav-ico">{x.icon}</span>
           <span>{x.label}</span>
           {x.id === 'atualizacoes' && novo && <span style={{ width: 8, height: 8, borderRadius: '50%', background: '#3b82f6' }} />}
           {isMobile && <span className="st-nav-chev">›</span>}
         </button>
+        </React.Fragment>
       ))}
     </nav>
   )

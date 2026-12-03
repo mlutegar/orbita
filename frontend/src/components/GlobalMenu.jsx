@@ -76,6 +76,11 @@ export default function GlobalMenu() {
   }
 
   const go = target => { close(); dispatch({ type: 'SET_SCREEN', screen: target }) }
+  const openAdmin = () => {
+    close()
+    dispatch({ type: 'SET_SCREEN', screen: 'settings' })
+    window.dispatchEvent(new CustomEvent('orbita-settings-section', { detail: 'admin-usuarios' }))
+  }
   const openUsage = () => { close(); invoke('openUsage') }
   const toggleTheme = () => dispatch({ type: 'SET_THEME', theme: theme === 'light' ? 'dark' : 'light' })
   const install = () => { close(); promptInstall() }
@@ -168,6 +173,10 @@ export default function GlobalMenu() {
         <button {...nav('file_download')} onClick={() => go('file_download')}><Icon name="download" /> Baixar arquivo do PC</button>
         <button {...nav('image_gen')} onClick={() => go('image_gen')}><Icon name="palette" /> Gerar Imagem (DALL-E)</button>
         <button {...nav('settings')} onClick={() => go('settings')}><Icon name="settings" /> Configurações</button>
+        {/* P56: abre a seção Administração das Configurações (uma tela só) */}
+        {dbEnabled && user?.is_admin && (
+          <button {...nav('admin')} data-testid="menu-admin-users" onClick={openAdmin}><Icon name="users" /> Administração</button>
+        )}
         <button className="menu-item" role="menuitem" data-testid="menu-group-by-project" aria-pressed={byProject.on}
           onClick={() => byProject.setOn(!byProject.on)}>
           <Icon name="menu" /> Agrupar abas por projeto: {byProject.on ? 'ligado' : 'desligado'}
@@ -205,14 +214,6 @@ export default function GlobalMenu() {
         <button className="menu-item menu-item--danger" role="menuitem" onClick={() => { close(); invoke('shutdownApp') }}>
           <Icon name="power" /> Encerrar aplicação
         </button>
-
-        {/* ── Administração (só admin) ────────────────────────── */}
-        {dbEnabled && user?.is_admin && (
-          <>
-            <div className="menu-section-title">Administração</div>
-            <button {...nav('users')} data-testid="menu-admin-users" onClick={() => go('users')}><Icon name="users" /> Administração › Usuários</button>
-          </>
-        )}
 
         {/* ── Conta ───────────────────────────────────────────── */}
         {dbEnabled && user && (

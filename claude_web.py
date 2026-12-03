@@ -4735,6 +4735,11 @@ async def api_users_delete(request):
     # Não deixa remover o último usuário (travaria o acesso por login).
     if await _db.count_users() <= 1:
         return JSONResponse({"error": "não é possível remover o último usuário"}, status_code=400)
+    # Nem o último administrador (ninguém mais conseguiria gerir os usuários).
+    users = await _db.list_users()
+    target = next((u for u in users if u.get("id") == uid), None)
+    if target and target.get("is_admin") and sum(1 for u in users if u.get("is_admin")) <= 1:
+        return JSONResponse({"error": "precisa existir pelo menos um administrador"}, status_code=400)
 
     if not await _db.delete_user(uid):
         return JSONResponse({"error": "usuário não encontrado"}, status_code=404)
@@ -4780,6 +4785,63 @@ async def api_users_set_admin(request):
     if not await _db.set_user_admin(uid, make):
         return JSONResponse({"error": "usuário não encontrado"}, status_code=404)
     return JSONResponse({"ok": True})
+
+
+async def _admin_target(request):
+    """Lê {id} do corpo. Retorna (admin, uid, erro_response)."""
+    admin = _require_admin(request)
+    if not admin:
+        return None, None, JSONResponse({"error": "acesso restrito a administradores"}, status_code=403)
+    try:
+        body = await request.json()
+        uid = int(body.get("id"))
+    except Exception:
+        return None, None, JSONResponse({"error": "id inválido"}, status_code=400)
+    return admin, uid, body
+
+
+async def api_users_reset_password(request):
+    """POST /api/users/reset-password {id, password} — redefine a senha de OUTRO usuário (apenas admin).
+
+    Encerra as sessões dele (precisa entrar de novo com a senha nova)."""
+    admin, uid, body = await _admin_target(request)
+    if not admin:
+        return body
+    if uid == admin.get("id"):
+        return JSONResponse({"error": "para trocar a sua senha use Configurações > Conta"}, status_code=400)
+    pw_err = _db.validate_password(body.get("password") or "")
+    if pw_err:
+        return JSONResponse({"error": pw_err}, status_code=400)
+    if not any(u.get("id") == uid for u in await _db.list_users()):
+        return JSONResponse({"error": "usuário não encontrado"}, status_code=404)
+    if not await _db.update_user_password(uid, body["password"]):
+        return JSONResponse({"error": "não foi possível redefinir a senha"}, status_code=500)
+    n = await _db.delete_all_user_sessions(uid)
+    return JSONResponse({"ok": True, "sessions_ended": n})
+
+
+async def api_users_end_sessions(request):
+    """POST /api/users/end-sessions {id} — encerra todas as sessões de outro usuário (apenas admin)."""
+    admin, uid, body = await _admin_target(request)
+    if not admin:
+        return body
+    if uid == admin.get("id"):
+        return JSONResponse({"error": "para sair daqui use Configurações > Conta"}, status_code=400)
+    if not any(u.get("id") == uid for u in await _db.list_users()):
+        return JSONResponse({"error": "usuário não encontrado"}, status_code=404)
+    n = await _db.delete_all_user_sessions(uid)
+    return JSONResponse({"ok": True, "sessions_ended": n})
+
+
+async def api_admin_gateway(request):
+    """GET /api/admin/gateway — estado do acesso do gateway (só leitura; apenas admin).
+
+    Só os 4 últimos caracteres do token legado; tokens por consumidor virão no P52."""
+    if not _require_admin(request):
+        return JSONResponse({"error": "acesso restrito a administradores"}, status_code=403)
+    tok = TOKEN or ""
+    return JSONResponse({"legacy_active": bool(tok), "legacy_last4": tok[-4:] if tok else "",
+                         "per_consumer": False})
 
 
 # ── PWA: manifest, service worker e ícones (servidos SEM token) ────────────
@@ -11718,6 +11780,9 @@ routes = [
     Route("/api/users/delete",  api_users_delete,  methods=["POST"]),
     Route("/api/users/set-admin", api_users_set_admin, methods=["POST"]),
     Route("/api/users/allow-signup", api_users_allow_signup, methods=["POST"]),
+    Route("/api/users/reset-password", api_users_reset_password, methods=["POST"]),
+    Route("/api/users/end-sessions", api_users_end_sessions, methods=["POST"]),
+    Route("/api/admin/gateway", api_admin_gateway, methods=["GET"]),
     Route("/api/projects", api_projects),
     Route("/api/mobile-link", api_mobile_link),
     Route("/api/open", api_open, methods=["POST"]),

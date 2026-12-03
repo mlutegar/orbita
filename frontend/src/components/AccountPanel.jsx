@@ -8,7 +8,7 @@ import Icon from './Icon'
 /**
  * AccountPanel — Configurações > Conta: só o usuário logado.
  * E-mail, nome, trocar senha, Sair e Sair de todos os dispositivos.
- * (A administração de usuários fica numa tela própria: menu ⋯ > Administração > Usuários.)
+ * (A administração de usuários fica em Configurações > Administração, só para admin.)
  */
 export default function AccountPanel() {
   const { user, dbEnabled, logout } = useAuthContext()

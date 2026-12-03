@@ -11,7 +11,6 @@ import UsagePanel from './components/UsagePanel'
 import PickerScreen from './components/screens/PickerScreen'
 import TabNameHost from './components/TabNameHost'
 import BgTasksHost from './components/BgTasksHost'
-import UsersScreen from './components/screens/UsersScreen'
 import SettingsScreen from './components/screens/SettingsScreen'
 import ChatScreen from './components/screens/ChatScreen'
 import TerminalScreen from './components/screens/TerminalScreen'
@@ -228,7 +227,6 @@ function AppInner() {
       <div id="screens" style={state.sseDisconnected ? { paddingTop: '37px' } : {}}>
         <PickerScreen active={state.screen === 'picker'} />
         <SettingsScreen active={state.screen === 'settings'} />
-        <UsersScreen active={state.screen === 'users'} />
         <ChatScreen active={state.screen === 'chat'} />
         <TerminalScreen active={state.screen === 'terminal'} />
         <FilesScreen active={state.screen === 'files'} />
