@@ -4090,6 +4090,10 @@ async def auth_middleware(request, call_next):
         return await call_next(request)
 
     if user is None:
+        # Contrato do gateway (Mnemo, bot do Telegram): /api/ask* responde 403
+        # {"error":"forbidden"} para token ausente/invalido (como no Orbita antigo).
+        if path == "/api/ask" or path.startswith("/api/ask/") or path.startswith("/api/ask-"):
+            return JSONResponse({"error": "forbidden"}, status_code=403)
         return JSONResponse({"error": "não autenticado"}, status_code=401)
 
     return await call_next(request)

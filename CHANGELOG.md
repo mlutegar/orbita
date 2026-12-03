@@ -187,3 +187,8 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **"Esqueci minha senha"** fora do PC abre um painel (Configurações > Conta ou peça a um administrador); no próprio PC mantém o fluxo de redefinir. No celular há "Entrar com QR Code" explicando o "Abrir no celular".
 - Telas irmãs no mesmo padrão: primeiro acesso (criar administrador), sessão expirada (aviso ao voltar para a aba) e "Sem conexão com o servidor" (antes, servidor fora do ar caía no app sem login).
 - Testes: `frontend/e2e/p49/check.py` (Chrome e Edge, 390/1440/1920, claro e escuro), `test_auth_hardening.py` e `docs/p49-prints`.
+
+## 0.2.0-rc15
+
+- **Gateway: token ausente ou errado em `/api/ask`, `/api/ask/stream` e `/api/ask-image` volta a responder `403 {"error":"forbidden"}`**, o contrato que o Mnemo e o bot do Telegram esperam (o Órbita antigo já fazia isso). Na rc14 o `auth_middleware` devolvia `401 {"error":"não autenticado"}` nessas rotas. As demais rotas protegidas continuam em 401.
+- Testes: `test_auth_hardening.py` (`test_gateway_ask_*`, `test_outras_rotas_protegidas_continuam_401`).

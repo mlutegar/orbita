@@ -264,3 +264,47 @@ def test_allow_signup_so_admin_e_persiste(monkeypatch, tmp_path):
     r = _run(cw.api_users_allow_signup(req))
     assert r.status_code == 200 and cw.ALLOW_SIGNUP is True and cw._signup_open()
     assert json.load(open(tmp_path / "claude_web_config.json", encoding="utf-8"))["allow_signup"] is True
+
+
+# ── rc15: contrato 403 do gateway /api/ask* (Mnemo / bot do Telegram) ─────────
+class _MwURL:
+    def __init__(self, path):
+        self.path = path
+        self.scheme = "http"
+
+
+class _MwState:
+    pass
+
+
+class _MwReq:
+    def __init__(self, path, t=None):
+        self.url = _MwURL(path)
+        self.query_params = {"t": t} if t is not None else {}
+        self.cookies = {}
+        self.headers = {}
+        self.client = _Client("127.0.0.1")
+        self.state = _MwState()
+
+
+def _mw(path, t=None):
+    async def call_next(_r):
+        return cw.JSONResponse({"ok": True}, status_code=200)
+    r = _run(cw.auth_middleware(_MwReq(path, t), call_next))
+    return r.status_code, json.loads(r.body)
+
+
+def test_gateway_ask_sem_token_ou_errado_da_403_forbidden():
+    for path in ("/api/ask", "/api/ask/stream", "/api/ask-image"):
+        for t in (None, "errado", ""):
+            assert _mw(path, t) == (403, {"error": "forbidden"}), (path, t)
+
+
+def test_gateway_ask_com_token_legado_passa():
+    for path in ("/api/ask", "/api/ask/stream", "/api/ask-image"):
+        assert _mw(path, cw.TOKEN)[0] == 200
+
+
+def test_outras_rotas_protegidas_continuam_401():
+    assert _mw("/api/tabs", "errado") == (401, {"error": "não autenticado"})
+    assert _mw("/api/asking", None)[0] == 401   # prefixo parecido, não é o gateway
