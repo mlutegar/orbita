@@ -13,6 +13,7 @@ import ProjectRootsPanel from '../ProjectRootsPanel'
 import AccountPanel from '../AccountPanel'
 import UpdatePanel from '../UpdatePanel'
 import DevicesPanel from '../DevicesPanel'
+import DuplicateTabsPanel from '../DuplicateTabsPanel'
 import { AdminUsersPanel, AdminSignupPanel, AdminGatewayPanel } from '../AdminPanels'
 import TelegramPanel from '../TelegramPanel'
 import DiagnosticsPanel from '../DiagnosticsPanel'
@@ -306,6 +307,7 @@ export default function SettingsScreen({ active }) {
               desc="Esconde da lista os grupos sem nenhuma aba aberta. Eles não são apagados: continuam nos menus de mover aba e voltam a aparecer quando ganharem uma aba. Desligado por padrão." />
           </Card>
           <TabNamePrefPanel />
+          <DuplicateTabsPanel />
           <Card icon="settings" title="Tarefas em segundo plano" desc="Cada aba pode mudar isso no menu ⋯. Vale para abas abertas a partir de agora.">
             <Toggle testId="avoid-bg-default" checked={!!cfg.avoid_bg_default} onChange={v => set('avoid_bg_default', v)}
               label="Evitar tarefas em segundo plano"

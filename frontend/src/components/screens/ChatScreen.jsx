@@ -1,5 +1,6 @@
 import useDefaultModel, { saveDefaultModel } from '../../hooks/useDefaultModel'
 import React, { useEffect, useState, useRef } from 'react'
+import { createPortal } from 'react-dom'
 import { headerLevel } from '../../utils/headerLevel'
 import {
   Zap, Square, PanelLeft, Plus, ChevronDown,
@@ -72,6 +73,7 @@ export default function ChatScreen({ active }) {
   const [titleDraft, setTitleDraft] = useState('')
   const titleInputRef = useRef(null)
   const longPressRef = useRef(null)
+  const tabJumpBtnRef = useRef(null)
   const [tabJumpOpen, setTabJumpOpen] = useState(false)
   const [editingUrl, setEditingUrl] = useState(false)
   const [urlDraft, setUrlDraft] = useState('')
@@ -675,22 +677,23 @@ export default function ChatScreen({ active }) {
             {tabBarHidden && tabOrder.length > 1 && (
               <div style={{ position: 'relative', flexShrink: 0 }}>
                 <button
+                  ref={tabJumpBtnRef}
                   onClick={() => setTabJumpOpen(o => !o)}
                   title="Trocar de aba"
-                  className="text-zinc-500 hover:text-zinc-200 transition-colors focus:outline-none"
-                  style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '0 2px', display: 'flex', alignItems: 'center', gap: 1 }}
+                  aria-label={`Trocar de aba (${tabOrder.length} abertas)`}
+                  data-testid="tab-jump"
+                  className="tab-jump-btn focus:outline-none"
                 >
-                  <span style={{ fontSize: 11 }}>{tabOrder.length}</span>
-                  <ChevronDown size={13} />
+                  <span>{tabOrder.length}</span>
+                  <ChevronDown size={15} />
                 </button>
-                {tabJumpOpen && (
+                {tabJumpOpen && tabJumpBtnRef.current && createPortal(
                   <>
-                    <div onClick={() => setTabJumpOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 60 }} />
-                    <div style={{
-                      position: 'absolute', top: '100%', left: 0, marginTop: 4, zIndex: 61,
-                      background: 'var(--z900)', border: '1px solid var(--z800)', borderRadius: 8,
-                      minWidth: 180, maxHeight: 320, overflowY: 'auto', boxShadow: '0 8px 24px rgba(0,0,0,0.5)', padding: 4,
-                    }}>
+                    <div onClick={() => setTabJumpOpen(false)} style={{ position: 'fixed', inset: 0, zIndex: 1000 }} />
+                    <div className="tab-jump-menu" data-testid="tab-jump-menu" style={(() => {
+                      const r = tabJumpBtnRef.current.getBoundingClientRect()
+                      return { top: r.bottom + 6, left: Math.max(8, Math.min(r.left, window.innerWidth - 248)) }
+                    })()}>
                       {tabOrder.map(k => {
                         const tb = tabs[k]; if (!tb) return null
                         const isAct = k === activeKey
@@ -698,14 +701,9 @@ export default function ChatScreen({ active }) {
                           <button
                             key={k}
                             onClick={() => { dispatch({ type: 'SWITCH_TAB', key: k }); setTabJumpOpen(false) }}
-                            className="focus:outline-none"
-                            style={{
-                              display: 'flex', alignItems: 'center', gap: 6, width: '100%', textAlign: 'left',
-                              padding: '6px 8px', borderRadius: 6, border: 'none', cursor: 'pointer', fontSize: 13,
-                              background: isAct ? 'var(--z800)' : 'transparent', color: isAct ? 'var(--z50)' : 'var(--z400)',
-                            }}
+                            className={'tab-jump-item focus:outline-none' + (isAct ? ' on' : '')}
                           >
-                            <span style={{ width: 7, height: 7, borderRadius: '50%', background: activeDotColor(tb, tabTags[k]), flexShrink: 0 }} />
+                            <span style={{ width: 8, height: 8, borderRadius: '50%', background: activeDotColor(tb, tabTags[k]), flexShrink: 0 }} />
                             <span className="truncate" style={{ flex: 1 }}>{tb.name}</span>
                             {tb.permId && <span><Icon name="warn" /></span>}
                             {!isAct && tb.unread && <span><Icon name="dot-ok" /></span>}
@@ -713,13 +711,14 @@ export default function ChatScreen({ active }) {
                         )
                       })}
                     </div>
-                  </>
+                  </>,
+                  document.body
                 )}
               </div>
             )}
 
             {/* Separador */}
-            <span className="text-zinc-700 shrink-0">/</span>
+            <span className="hdr-sep shrink-0" aria-hidden="true">/</span>
 
             {/* Portas ativas — tap edita (PortEditSheet); toque longo abre URL */}
             {hdrLevel < 2 && activeTab?.ports && activeTab.ports.length > 0 && activeTab.ports.map(p => {
@@ -751,8 +750,8 @@ export default function ChatScreen({ active }) {
             {hdrLevel === 0 && <button
               onClick={() => setAddPortOpen(true)}
               title="Adicionar / gerenciar portas"
-              className="hdr-desktop-only shrink-0 text-zinc-600 hover:text-zinc-400 transition-colors focus:outline-none"
-              style={{ background: 'transparent', border: 'none', cursor: 'pointer', fontSize: 15, padding: '0 2px', lineHeight: 1, display: 'flex', alignItems: 'center' }}
+              aria-label="Adicionar ou gerenciar portas"
+              className="hdr-desktop-only hdr-add-btn shrink-0 focus:outline-none"
             >
               +
             </button>}

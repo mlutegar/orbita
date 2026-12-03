@@ -1,4 +1,5 @@
 import { api } from '../api'
+import { newRequestId, singleFlight } from './tabOrder'
 
 /**
  * Devolve a chave da aba aberta (ou true) em caso de sucesso, false se falhou.
@@ -7,9 +8,9 @@ import { api } from '../api'
  * Falhas que acontecem depois (Claude sem login, erro do SDK) chegam pelo evento SSE
  * `open_failed` (ver useSSE) e caem no mesmo diálogo.
  */
-export async function openProject(dispatch, body) {
+async function openProjectOnce(dispatch, body) {
   try {
-    const r = await api('/api/open', body, { noRetry: true, timeout: 15000 })
+    const r = await api('/api/open', { ...body, request_id: body.request_id || newRequestId() }, { noRetry: true, timeout: 15000 })
     if (r.ok) {
       // Modelo padrão salvo deixou de existir: a aba abriu no fallback — avisa.
       const ok = await r.json().catch(() => ({}))
@@ -34,4 +35,12 @@ export async function openProject(dispatch, body) {
     } })
   }
   return false
+}
+
+// P61: duplo clique/duplo toque no mesmo "abrir" (mesmo caminho, nome e grupo) vira UMA chamada em andamento;
+// o servidor ainda trata o request_id de forma idempotente (reenvio, reconexão).
+const flight = singleFlight(openProjectOnce)
+export function openProject(dispatch, body) {
+  const id = JSON.stringify([body.path, body.label || '', body.provider || '', body.group_id || '', !!body.fork])
+  return flight(id, dispatch, body)
 }

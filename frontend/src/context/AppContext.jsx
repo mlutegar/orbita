@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useReducer, useEffect, useRef, useCallback } from 'react'
 import { api, T } from '../api'
 import { mergeDone, doneKind } from '../utils/bgTasks'
+import { pruneTabOrder, canCreateTabFromEvent } from '../utils/tabOrder'
 import { PIPELINE_ENABLED } from '../config/flags'
 
 // ── Enum de tipos de mensagem (use em vez de strings literais) ────────────────
@@ -632,6 +633,8 @@ function _reducer(state, action) {
       ;(m.tabs || []).forEach(t => {
         if (!newTabOrder.includes(t.key)) newTabOrder.push(t.key)
       })
+      // P61: chaves que sobraram só na ordem (localStorage antigo, evento atrasado) não viram aba fantasma
+      const prunedTabOrder = pruneTabOrder(newTabOrder, newTabs)
 
       const usageData = {
         ...state.usageData,
@@ -661,10 +664,10 @@ function _reducer(state, action) {
       // Ordem das abas: aplica a ordem do servidor (se houver), mantendo só abas
       // válidas e anexando as que faltarem no fim.
       const srvTabOrder = srv.tab_order || []
-      let orderedTabOrder = newTabOrder
+      let orderedTabOrder = prunedTabOrder
       if (srvTabOrder.length) {
         const inSrv = srvTabOrder.filter(k => validKeys.has(k))
-        const rest = newTabOrder.filter(k => !inSrv.includes(k))
+        const rest = prunedTabOrder.filter(k => !inSrv.includes(k))
         orderedTabOrder = [...inSrv, ...rest]
       }
 
@@ -1095,6 +1098,8 @@ function _reducer(state, action) {
 
       const key = m.key
       if (!key) return state
+      // P61: evento de aba que o servidor não listou (resto de aba fechada, evento atrasado) não cria aba
+      if (!state.tabs[key] && !canCreateTabFromEvent(m.type)) return state
 
       const existingTab = state.tabs[key] || { key, path: '', name: '', items: [], busy: false, weburl: null, ports: [], permId: null, permName: '', permSummary: '', unread: false, currentTool: null, sessionFiles: [], pipeline: defaultPipeline(), terms: {}, termRunning: false, browserOpen: false, browserUrl: '' }
       let newTabs = { ...state.tabs }

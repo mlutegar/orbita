@@ -12,6 +12,7 @@ import useAskTabName from '../../hooks/useAskTabName'
 import useDefaultModel from '../../hooks/useDefaultModel'
 import TabNameModal from '../TabNameModal'
 import ProjectRenameModal from '../ProjectRenameModal'
+import NewFolderModal from '../NewFolderModal'
 import { isHiddenFolder } from '../../utils/hiddenFolders'
 import FolderBrowserModal from '../FolderBrowserModal'
 import RootsWizard from '../RootsWizard'
@@ -741,45 +742,33 @@ export default function PickerScreen({ active }) {
     if (p) { setCustomPath(''); openPath(p) }
   }
 
-  async function createFolder() {
+  // P61: "Nova pasta" = pasta vazia ou clonar do Git (modal NewFolderModal).
+  const [newFolderParent, setNewFolderParent] = useState(null)
+  function createFolder() {
     const parent = (customPath.trim() || defaultParent).trim()
     if (!parent) {
       dispatch({ type: 'SET_FLASH', flash: { text: 'Não foi possível determinar a pasta onde criar.', kind: 'err', duration: 4000 } })
       return
     }
-    const name = await invoke('confirm', {
-      title: 'Nova pasta',
-      message: 'Criar em:\n' + parent,
-      input: { placeholder: 'Nome da pasta' },
-      confirmLabel: 'Criar',
-    })
-    if (!name || !name.trim()) return
-    const fail = text => dispatch({ type: 'SET_FLASH', flash: { text, kind: 'err', duration: 6000 } })
-    let r
-    try {
-      r = await api('/api/create_folder', { parent_path: parent, name: name.trim() }, { noRetry: true })
-    } catch {
-      fail('Não consegui falar com o Órbita para criar a pasta. Confira se ele está aberto no computador.')
-      return
-    }
-    // O motivo vem do servidor em português; se a resposta não for JSON (proxy, versão antiga), explica pelo status.
-    const d = await r.json().catch(() => null)
-    if (!r.ok || !d || !d.ok) {
-      const byStatus = r.status === 401 || r.status === 403 ? 'Sessão expirada ou sem permissão. Entre de novo no Órbita.'
-        : r.status === 404 ? 'O Órbita aberto no computador é uma versão antiga e não sabe criar pastas. Atualize o app.'
-        : 'O Órbita respondeu com erro (' + r.status + ') ao criar a pasta.'
-      fail((d && d.error) || byStatus)
-      return
-    }
+    setNewFolderParent(parent)
+  }
+
+  async function onFolderDone({ path, openTab, cloned }) {
+    setNewFolderParent(null)
     setCustomPath('')
     await loadProjects().catch(() => {})
+    if (cloned) {
+      dispatch({ type: 'SET_FLASH', flash: { text: 'Repositório clonado', kind: 'ok', duration: 4000 } })
+      if (openTab) openPath(path)
+      return
+    }
     const go = await invoke('confirm', {
       title: 'Pasta criada',
-      message: d.path,
+      message: path,
       confirmLabel: 'Abrir aba nessa pasta',
       cancelLabel: 'Agora não',
     })
-    if (go) openPath(d.path)
+    if (go) openPath(path)
   }
 
   function back() {
@@ -1059,6 +1048,10 @@ export default function PickerScreen({ active }) {
 
       {renameReq && (
         <ProjectRenameModal req={renameReq} onClose={() => setRenameReq(null)} onSaved={loadProjects} />
+      )}
+
+      {newFolderParent && (
+        <NewFolderModal parent={newFolderParent} onClose={() => setNewFolderParent(null)} onDone={onFolderDone} />
       )}
 
       {/* 12 — Modal de nome da aba (opcional): o mesmo componente de duplicar/renomear ── */}

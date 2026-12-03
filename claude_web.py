@@ -5049,6 +5049,10 @@ async def _detach_provider_client(key):
             log.exception("erro ao desconectar provedor key=%s", key)
 
 
+_OPEN_REQS = {}          # request_id -> (ts, key, path normalizado)
+_OPEN_REQ_TTL = 300
+
+
 async def api_open(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
@@ -5067,8 +5071,20 @@ async def api_open(request):
         return JSONResponse({"error": "esta pasta pertence ao proprio Orbita"}, status_code=403)
     if not any(_folders.within(path, r) for r in _allowed_open_roots()):
         return _fail(403, "not_allowed")
+    # P61: criar aba é idempotente. A mesma requisição (mesmo request_id: duplo clique, reenvio,
+    # reconexão do cliente) devolve a aba já criada em vez de abrir outra.
+    rid = str(body.get("request_id") or "").strip()[:80]
+    if rid:
+        _now = time.time()
+        for _r in [r for r, v in _OPEN_REQS.items() if _now - v[0] > _OPEN_REQ_TTL]:
+            _OPEN_REQS.pop(_r, None)
+        _prev = _OPEN_REQS.get(rid)
+        if _prev and _prev[2] == norm(path):
+            return JSONResponse({"ok": True, "key": _prev[1], "duplicate": True})
     session_id = secrets.token_hex(6)
     key = f"{norm(path)}::{session_id}"
+    if rid:
+        _OPEN_REQS[rid] = (time.time(), key, norm(path))
     provider = (body.get("provider") or BACKEND or "claude").strip().lower()
     if provider not in {"claude", "codex", "antigravity"}:
         provider = "claude"
@@ -5183,6 +5199,12 @@ def _folder_creation_allowed(parent: str) -> bool:
     return False
 
 
+def _valid_folder_name(name):
+    return not (any(sep in name for sep in ("/", "\\")) or name in (".", "..") or ".." in name
+                or any(c in name for c in ':*?"<>|') or any(ord(c) < 32 for c in name)
+                or name[-1] in ". " or name.split(".")[0].upper() in _WIN_RESERVED_NAMES)
+
+
 def _folder_err(code, msg, status):
     return JSONResponse({"ok": False, "code": code, "error": msg}, status_code=status)
 
@@ -5205,9 +5227,7 @@ async def api_create_folder(request):
     if not name:
         return _folder_err("empty_name", "Informe o nome da pasta.", 400)
     # Nome invalido: separadores, '..', caracteres proibidos no Windows, ponto/espaco no fim, nomes reservados.
-    if (any(sep in name for sep in ("/", "\\")) or name in (".", "..") or ".." in name
-            or any(c in name for c in ':*?"<>|') or any(ord(c) < 32 for c in name)
-            or name[-1] in ". " or name.split(".")[0].upper() in _WIN_RESERVED_NAMES):
+    if not _valid_folder_name(name):
         return _folder_err("invalid_name",
                            "Nome inválido: não use / \\ : * ? \" < > |, termine com ponto nem use nomes reservados do Windows.", 400)
     if not parent:
@@ -5233,6 +5253,68 @@ async def api_create_folder(request):
         log.warning("create_folder falhou em %s: %s", new_path, e)
         return _folder_err("os_error", "O sistema não conseguiu criar a pasta (%s)." % (e.strerror or e), 500)
     return JSONResponse({"ok": True, "path": new_path})
+
+
+# ── P61: clonar repositório ao criar pasta ─────────────────────────────────
+_CLONE_JOBS = {}
+
+
+async def api_clone(request):
+    """Inicia o clone em segundo plano; o progresso sai em GET /api/clone/status?id=."""
+    from cw import gitclone as _gc
+    if not authed(request):
+        return _folder_err("forbidden", "Sessão expirada. Entre de novo no Órbita.", 403)
+    try:
+        body = await request.json()
+        if not isinstance(body, dict):
+            raise ValueError
+    except Exception:
+        return _folder_err("bad_request", "O pedido para clonar veio incompleto. Tente de novo.", 400)
+    try:
+        url = _gc.validate_url(body.get("url"))
+        branch = _gc.validate_branch(body.get("branch"))
+    except _gc.CloneError as e:
+        return _folder_err(e.code, e.message, 400)
+    parent = str(body.get("parent_path") or "").strip()
+    if not parent:
+        parent = SCAN_ROOTS[0] if SCAN_ROOTS else (PROJECT_FOLDERS[0] if PROJECT_FOLDERS else "")
+    name = str(body.get("name") or "").strip() or _gc.suggest_name(url)
+    if not name:
+        return _folder_err("empty_name", "Informe o nome da pasta.", 400)
+    if not _valid_folder_name(name):
+        return _folder_err("invalid_name",
+                           "Nome inválido: não use / \\ : * ? \" < > |, termine com ponto nem use nomes reservados do Windows.", 400)
+    if not parent or not os.path.isabs(parent):
+        return _folder_err("relative_path", "O caminho precisa ser completo (por exemplo /home/orbita), não relativo.", 400)
+    if not os.path.isdir(parent):
+        return _folder_err("parent_missing", "A pasta onde criar não existe mais: " + parent, 400)
+    if not _folder_creation_allowed(parent):
+        return _folder_err("not_allowed", "Esse local não está nas suas pastas permitidas. "
+                           "Adicione-o em Configurações > Pastas de projetos e tente de novo.", 403)
+    dest = os.path.join(parent, name)
+    if os.path.exists(dest):
+        return _folder_err("exists", "Já existe uma pasta com esse nome.", 409)
+    if not _gc.git_path():
+        job = _gc.CloneJob("x", url, dest, branch)
+        await _gc.run_clone(job)
+        return _folder_err(job.code, job.error, 409)
+    for jid in [j for j, v in _CLONE_JOBS.items() if time.time() - v.created > 3600]:
+        _CLONE_JOBS.pop(jid, None)
+    if any(j.dest == dest and j.status == "running" for j in _CLONE_JOBS.values()):
+        return _folder_err("exists", "Já existe um clone em andamento para essa pasta.", 409)
+    job = _gc.CloneJob(secrets.token_hex(6), url, dest, branch)
+    _CLONE_JOBS[job.id] = job
+    job.task = asyncio.create_task(_gc.run_clone(job))
+    return JSONResponse({"ok": True, "id": job.id, "path": dest})
+
+
+async def api_clone_status(request):
+    if not authed(request):
+        return _folder_err("forbidden", "Sessão expirada. Entre de novo no Órbita.", 403)
+    job = _CLONE_JOBS.get(request.query_params.get("id") or "")
+    if not job:
+        return _folder_err("not_found", "Esse clone não existe mais.", 404)
+    return JSONResponse({"ok": True, **job.public()})
 
 
 async def api_open_folder(request):
@@ -6636,9 +6718,10 @@ def _broadcast_closed_tabs():
                "items": [_closed_summary(r) for r in _closed_list_sorted()[:CLOSED_BROADCAST_N]]})
 
 
-def _snapshot_closed_tab(key):
+def _snapshot_closed_tab(key, force=False):
     """Guarda tudo o que é preciso p/ reabrir a aba depois. Chamado ANTES de limpar o
-    estado em memória. Abas vazias (sem conversa e sem sessão do SDK) não geram registro."""
+    estado em memória. Abas vazias (sem conversa e sem sessão do SDK) não geram registro,
+    a não ser com force=True (P61: limpeza de duplicadas precisa ser desfazível)."""
     path = S.paths.get(key)
     if not path:
         return None
@@ -6647,7 +6730,7 @@ def _snapshot_closed_tab(key):
     msgs = [i for i in items if i.get("type") in ("user", "assistant")]
     sid = meta.get("claude_session_id")
     codex_tid = meta.get("codex_thread_id")
-    if not sid and not codex_tid and not any(i.get("type") == "user" for i in msgs):
+    if not force and not sid and not codex_tid and not any(i.get("type") == "user" for i in msgs):
         return None
     gid = (S.groups.get("assign") or {}).get(key)
     grp = (S.groups.get("groups") or {}).get(gid) or {}
@@ -6674,21 +6757,10 @@ def _snapshot_closed_tab(key):
     return rec
 
 
-async def api_close(request):
-    """Fecha a aba SEM apagar nada: grava o snapshot em S.closed_tabs (reabrível) e
-    mantém transcript, histórico durável e metadados. Exclusão definitiva é
-    /api/closed/delete."""
-    if not authed(request):
-        return JSONResponse({"error": "forbidden"}, status_code=403)
-    body = await request.json()
-    key = (body.get("key") or "").strip()
-    if not key:
-        cwd = (body.get("path") or "").strip()
-        key = norm(cwd) if cwd else None
-    if not key:
-        return JSONResponse({"error": "aba invalida"}, status_code=400)
+async def _close_tab_state(key, force_snapshot=False):
+    """Fecha a aba (estado em memória) gravando o snapshot reabrível. Devolve o snapshot ou None."""
     # Snapshot ANTES de limpar o estado (precisa de S.paths/groups/tags/meta).
-    snapshot = _snapshot_closed_tab(key)
+    snapshot = _snapshot_closed_tab(key, force=force_snapshot)
     # Nega permissoes pendentes e encerra a sessao desta aba.
     _deny_pending(key)
     await _detach_provider_client(key)
@@ -6713,7 +6785,84 @@ async def api_close(request):
     if snapshot is not None:
         _broadcast_closed_tabs()
     save_open_tabs()
+    return snapshot
+
+
+async def api_close(request):
+    """Fecha a aba SEM apagar nada: grava o snapshot em S.closed_tabs (reabrível) e
+    mantém transcript, histórico durável e metadados. Exclusão definitiva é
+    /api/closed/delete."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    if not key:
+        cwd = (body.get("path") or "").strip()
+        key = norm(cwd) if cwd else None
+    if not key:
+        return JSONResponse({"error": "aba invalida"}, status_code=400)
+    snapshot = await _close_tab_state(key)
     return JSONResponse({"ok": True, "recoverable": snapshot is not None})
+
+
+# ── P61: abas duplicadas vazias ─────────────────────────────────────────────
+def _tab_message_count(key):
+    return sum(1 for i in (S.transcripts.get(key) or []) if i.get("type") in ("user", "assistant"))
+
+
+def _tab_audit():
+    """Lista as abas abertas (para diagnóstico) e as duplicadas vazias que podem ser fechadas.
+    Duplicada = mesmo caminho e mesmo nome de outra aba, sem nenhuma mensagem e sem trabalhar.
+    Em cada grupo de iguais fica a aba com conversa (ou, se todas forem vazias, a mais antiga)."""
+    rows = []
+    for key, path in list(S.paths.items()):
+        meta = S.session_meta.get(key, {})
+        rows.append({"key": key, "name": proj_name_for_key(key), "path": path,
+                     "created_at": meta.get("created_at") or 0, "messages": _tab_message_count(key),
+                     "resume": meta.get("claude_session_id"), "busy": bool(S.busy.get(key))})
+    groups = {}
+    for r in rows:
+        groups.setdefault((norm(r["path"]), r["name"]), []).append(r)
+    candidates = []
+    for grp in groups.values():
+        if len(grp) < 2:
+            continue
+        keep = sorted(grp, key=lambda r: (r["messages"] == 0, r["created_at"]))[0]
+        for r in grp:
+            if r is not keep and r["messages"] == 0 and not r["resume"] and not r["busy"]:
+                candidates.append({**r, "keeps": keep["key"]})
+    return rows, candidates
+
+
+async def api_tabs_duplicates(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    rows, candidates = _tab_audit()
+    return JSONResponse({"tabs": rows, "total": len(rows), "candidates": candidates})
+
+
+async def api_tabs_close_duplicates(request):
+    """Fecha só as duplicadas vazias que o usuário confirmou (lista de chaves); cada uma é
+    revalidada agora e vai para "Fechadas recentemente" (desfazível)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    wanted = body.get("keys") if isinstance(body, dict) else None
+    if not isinstance(wanted, list) or not wanted:
+        return JSONResponse({"error": "informe as abas a fechar (keys)"}, status_code=400)
+    _, candidates = _tab_audit()
+    allowed = {c["key"] for c in candidates}
+    closed, skipped = [], []
+    for key in [k for k in wanted if isinstance(k, str)]:
+        if key not in allowed:
+            skipped.append(key)       # não é mais duplicada vazia (ganhou mensagem, ou foi fechada)
+            continue
+        await _close_tab_state(key, force_snapshot=True)
+        closed.append(key)
+    return JSONResponse({"ok": True, "closed": closed, "skipped": skipped})
 
 
 async def api_shutdown(request):
@@ -11854,6 +12003,10 @@ routes = [
     Route("/api/provider", api_provider, methods=["POST"]),
     Route("/api/open_folder", api_open_folder, methods=["POST"]),
     Route("/api/create_folder", api_create_folder, methods=["POST"]),
+    Route("/api/clone", api_clone, methods=["POST"]),
+    Route("/api/clone/status", api_clone_status, methods=["GET"]),
+    Route("/api/tabs/duplicates", api_tabs_duplicates, methods=["GET"]),
+    Route("/api/tabs/close-duplicates", api_tabs_close_duplicates, methods=["POST"]),
     Route("/api/send", api_send, methods=["POST"]),
     Route("/api/term/run", api_term_run, methods=["POST"]),
     Route("/api/term/stop", api_term_stop, methods=["POST"]),
