@@ -202,6 +202,7 @@ def _env_flag(name: str, default: bool) -> bool:
 
 # Endurecimento por ambiente (defaults = comportamento local de sempre).
 ALLOW_REGISTER = _env_flag("ALLOW_REGISTER", True)              # false: só cria conta se não houver nenhum usuário
+ALLOW_SIGNUP = False   # P49: "Permitir cadastro" (Administração > Usuários); desligado por padrão. Vem do config.
 ALLOW_RESET_PASSWORD = _env_flag("ALLOW_RESET_PASSWORD", True)  # false: /api/auth/reset-password desativado
 COOKIE_SECURE = _env_flag("COOKIE_SECURE", False)               # true: auth_sid sempre com Secure
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "").strip()          # instancia de servidor: URL publica (sem Tailscale)
@@ -881,11 +882,12 @@ def load_config():
     global GEMINI_API_KEY, GEMINI_MODEL, GEMINI_PRICES
     global TOKEN, CLAUDE_MODEL, CODEX_MODEL, CONTEXT_REPLAY_TURNS
     global ATTACHMENT_MAX_MB, ATTACHMENT_CLEANUP_DAYS, ATTACHMENT_MAX_PROJECT_MB
-    global HISTORY_MAX_ITEMS_PER_TAB
+    global HISTORY_MAX_ITEMS_PER_TAB, ALLOW_SIGNUP
     cfg_path = os.path.join(DATA_DIR, "claude_web_config.json")
     try:
         with open(cfg_path, "r", encoding="utf-8") as f:
             cfg = json.load(f)
+        ALLOW_SIGNUP = bool(cfg.get("allow_signup", False))
         if "backend" in cfg: BACKEND = cfg["backend"]
         if "codex_model" in cfg: CODEX_MODEL = str(cfg["codex_model"] or "")
         if "auto_aprovar" in cfg: AUTO_APROVAR = cfg["auto_aprovar"]
@@ -4159,7 +4161,7 @@ def _cookie_secure(request) -> bool:
                 or request.headers.get("x-forwarded-proto", "") == "https")
 
 
-def _set_auth_cookie(resp, request, session_id: str):
+def _set_auth_cookie(resp, request, session_id: str, persistent: bool = True):
     """
     Seta o cookie de sessão, com proteção CSRF mas compatível com acesso remoto.
 
@@ -4173,7 +4175,8 @@ def _set_auth_cookie(resp, request, session_id: str):
     resp.set_cookie(
         "auth_sid", session_id,
         httponly=True, samesite="lax", secure=secure,
-        max_age=_db.SESSION_TTL_DAYS * 86400,
+        # P49: "Manter conectado" desligado = cookie de sessao (some ao fechar o navegador)
+        max_age=(_db.SESSION_TTL_DAYS * 86400) if persistent else None,
     )
 
 
@@ -4200,6 +4203,18 @@ async def _pair_cookie_valid(request):
     return await _db.peek_pair_code(_pairing.hash_code(code))
 
 
+def _server_host_name() -> str:
+    try:
+        return (socket.gethostname() or "").strip()[:64]
+    except Exception:
+        return ""
+
+
+def _signup_open() -> bool:
+    """Cadastro publico liberado pelo admin (e nao proibido por ALLOW_REGISTER=false)."""
+    return bool(ALLOW_REGISTER and ALLOW_SIGNUP)
+
+
 async def api_setup_status(request):
     """GET /api/setup/status - a tela de 'criar administrador' deve aparecer?
 
@@ -4207,7 +4222,11 @@ async def api_setup_status(request):
     (codigo ainda nao usado), o que tambem libera a criacao do administrador."""
     needs = _db.db_enabled() and await _db.count_users() == 0
     paired = bool(needs and await _pair_cookie_valid(request))
+    from cw.version import __version__ as _ver
     return JSONResponse({
+        "version": _ver,
+        "host": _server_host_name(),
+        "allow_signup": _signup_open(),
         "needs_admin": bool(needs),
         "local": _is_local_request(request),
         "paired": paired,
@@ -4437,8 +4456,9 @@ async def api_auth_login(request):
     locked = _login_locked_for(key)
     if locked > 0:
         return JSONResponse(
-            {"error": f"muitas tentativas — tente novamente em {int(locked)}s"},
-            status_code=429,
+            {"error": f"muitas tentativas — tente novamente em {int(locked)}s",
+             "retry_after": int(locked) + 1},
+            status_code=429, headers={"Retry-After": str(int(locked) + 1)},
         )
 
     user = await _db.verify_password(email, password)
@@ -4459,7 +4479,7 @@ async def api_auth_login(request):
         "user": {"id": user["id"], "email": user["email"],
                  "name": user["name"], "is_admin": user.get("is_admin", False)},
     })
-    _set_auth_cookie(resp, request, session_id)
+    _set_auth_cookie(resp, request, session_id, persistent=body.get("remember", True) is not False)
     return resp
 
 
@@ -4481,10 +4501,10 @@ async def api_auth_register(request):
     if not _db.db_enabled():
         return JSONResponse({"error": "banco de dados não disponível"}, status_code=503)
 
-    # ALLOW_REGISTER=false: só permite criar a conta quando ainda não existe
-    # nenhum usuário (bootstrap do admin). Depois disso, registro fechado.
-    if not ALLOW_REGISTER and await _db.count_users() > 0:
-        return JSONResponse({"error": "registro desativado"}, status_code=403)
+    # P49: com usuarios, so cadastra se o admin ligou "Permitir cadastro" (padrao: desligado)
+    # e o ambiente nao proibiu (ALLOW_REGISTER=false). Sem usuarios = bootstrap do admin.
+    if not _signup_open() and await _db.count_users() > 0:
+        return JSONResponse({"error": "cadastro desativado"}, status_code=403)
 
     try:
         body = await request.json()
@@ -4660,7 +4680,8 @@ async def api_users_list(request):
     if not _require_admin(request):
         return JSONResponse({"error": "acesso restrito a administradores"}, status_code=403)
     users = await _db.list_users()
-    return JSONResponse({"users": [_serialize_user(u) for u in users]})
+    return JSONResponse({"users": [_serialize_user(u) for u in users],
+                         "allow_signup": bool(ALLOW_SIGNUP), "signup_env_locked": not ALLOW_REGISTER})
 
 
 async def api_users_create(request):
@@ -4712,6 +4733,25 @@ async def api_users_delete(request):
     if not await _db.delete_user(uid):
         return JSONResponse({"error": "usuário não encontrado"}, status_code=404)
     return JSONResponse({"ok": True})
+
+
+async def api_users_allow_signup(request):
+    """POST /api/users/allow-signup {enabled} — liga/desliga "Permitir cadastro" (apenas admin)."""
+    if not _require_admin(request):
+        return JSONResponse({"error": "acesso restrito a administradores"}, status_code=403)
+    try:
+        body = await request.json()
+    except Exception:
+        return JSONResponse({"error": "JSON inválido"}, status_code=400)
+    cfg_path = os.path.join(DATA_DIR, "claude_web_config.json")
+    try:
+        with open(cfg_path, "r", encoding="utf-8") as f:
+            cfg = json.load(f)
+    except Exception:
+        cfg = {}
+    cfg["allow_signup"] = bool(body.get("enabled"))
+    save_config(cfg)
+    return JSONResponse({"ok": True, "allow_signup": bool(ALLOW_SIGNUP)})
 
 
 async def api_users_set_admin(request):
@@ -11667,6 +11707,7 @@ routes = [
     Route("/api/users",         api_users_create,  methods=["POST"]),
     Route("/api/users/delete",  api_users_delete,  methods=["POST"]),
     Route("/api/users/set-admin", api_users_set_admin, methods=["POST"]),
+    Route("/api/users/allow-signup", api_users_allow_signup, methods=["POST"]),
     Route("/api/projects", api_projects),
     Route("/api/mobile-link", api_mobile_link),
     Route("/api/open", api_open, methods=["POST"]),

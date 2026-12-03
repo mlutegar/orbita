@@ -72,11 +72,29 @@ _OLD_TOKEN = "mlute-" + "7q2x9k"  # token legado removido (montado para não rea
 _NEW = {"email": "a@b.com", "name": "A", "password": "senha-forte-123"}
 
 
-def test_register_default_continua_aberto(monkeypatch):
+def test_register_default_fechado_com_usuarios(monkeypatch):
+    """P49: cadastro desligado por padrao -> 403 quando ja existe usuario."""
     created = _fake_db(monkeypatch, users=3)
     monkeypatch.setattr(cw, "ALLOW_REGISTER", True)
+    monkeypatch.setattr(cw, "ALLOW_SIGNUP", False)
+    r = _run(cw.api_auth_register(_Req(_NEW)))
+    assert r.status_code == 403 and not created
+
+
+def test_register_aberto_quando_admin_permite(monkeypatch):
+    created = _fake_db(monkeypatch, users=3)
+    monkeypatch.setattr(cw, "ALLOW_REGISTER", True)
+    monkeypatch.setattr(cw, "ALLOW_SIGNUP", True)
     r = _run(cw.api_auth_register(_Req(_NEW)))
     assert r.status_code == 200 and created
+
+
+def test_register_env_proibe_mesmo_com_permitir_cadastro(monkeypatch):
+    created = _fake_db(monkeypatch, users=3)
+    monkeypatch.setattr(cw, "ALLOW_REGISTER", False)
+    monkeypatch.setattr(cw, "ALLOW_SIGNUP", True)
+    r = _run(cw.api_auth_register(_Req(_NEW)))
+    assert r.status_code == 403 and not created
 
 
 def test_register_fechado_depois_do_admin(monkeypatch):
@@ -189,3 +207,60 @@ def test_codigo_nao_tem_token_padrao():
     import os
     src = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "claude_web.py"), encoding="utf-8").read()
     assert _OLD_TOKEN not in src
+
+
+# ── P49: "Manter conectado", contagem do rate-limit e "Permitir cadastro" ─────
+
+def _login_db(monkeypatch):
+    async def verify_password(e, p):
+        return {"id": 1, "email": e, "name": "A", "is_admin": False} if p == "certa-1234" else None
+
+    async def create_user_session(*a, **k):
+        return "sid123"
+
+    async def touch_last_login(*a, **k):
+        return None
+    monkeypatch.setattr(cw._db, "db_enabled", lambda: True)
+    monkeypatch.setattr(cw._db, "verify_password", verify_password)
+    monkeypatch.setattr(cw._db, "create_user_session", create_user_session)
+    monkeypatch.setattr(cw._db, "touch_last_login", touch_last_login)
+    cw._LOGIN_FAILS.clear(); cw._LOGIN_LOCK.clear()
+
+
+def test_login_manter_conectado_cookie_de_30_dias(monkeypatch):
+    _login_db(monkeypatch)
+    r = _run(cw.api_auth_login(_Req({"email": "a@b.com", "password": "certa-1234"})))
+    assert r.status_code == 200 and "Max-Age=2592000" in _cookie_header(r)
+
+
+def test_login_sem_manter_conectado_cookie_de_sessao(monkeypatch):
+    _login_db(monkeypatch)
+    r = _run(cw.api_auth_login(_Req({"email": "a@b.com", "password": "certa-1234", "remember": False})))
+    assert r.status_code == 200
+    ck = _cookie_header(r)
+    assert "auth_sid=sid123" in ck and "Max-Age" not in ck and "expires" not in ck.lower()
+
+
+def test_login_bloqueio_devolve_retry_after(monkeypatch):
+    _login_db(monkeypatch)
+    for _ in range(cw._LOGIN_MAX_FAILS):
+        r = _run(cw.api_auth_login(_Req({"email": "a@b.com", "password": "errada"})))
+        assert r.status_code == 401
+    r = _run(cw.api_auth_login(_Req({"email": "a@b.com", "password": "errada"})))
+    assert r.status_code == 429
+    assert json.loads(r.body)["retry_after"] > 0
+    assert int(dict(r.headers)["retry-after"]) > 0
+    cw._LOGIN_FAILS.clear(); cw._LOGIN_LOCK.clear()
+
+
+def test_allow_signup_so_admin_e_persiste(monkeypatch, tmp_path):
+    monkeypatch.setattr(cw, "DATA_DIR", str(tmp_path))
+    monkeypatch.setattr(cw, "ALLOW_SIGNUP", False)
+    monkeypatch.setattr(cw, "ALLOW_REGISTER", True)
+    req = _Req({"enabled": True})
+    req.state = type("S", (), {"user": {"id": 1, "is_admin": False}})()
+    assert _run(cw.api_users_allow_signup(req)).status_code == 403
+    req.state = type("S", (), {"user": {"id": 1, "is_admin": True}})()
+    r = _run(cw.api_users_allow_signup(req))
+    assert r.status_code == 200 and cw.ALLOW_SIGNUP is True and cw._signup_open()
+    assert json.load(open(tmp_path / "claude_web_config.json", encoding="utf-8"))["allow_signup"] is True

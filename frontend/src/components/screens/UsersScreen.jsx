@@ -25,9 +25,11 @@ export default function UsersScreen({ active }) {
   const [pass, setPass] = useState('')
   const [admin, setAdmin] = useState(false)
   const [busy, setBusy] = useState(false)
+  const [allowSignup, setAllowSignup] = useState(false)
+  const [envLocked, setEnvLocked] = useState(false)
 
   const load = useCallback(() => {
-    apiFetch('/api/users').then(r => r.json()).then(d => { if (d.users) setUsers(d.users) }).catch(() => {})
+    apiFetch('/api/users').then(r => r.json()).then(d => { if (d.users) setUsers(d.users); setAllowSignup(!!d.allow_signup); setEnvLocked(!!d.signup_env_locked) }).catch(() => {})
   }, [])
   useEffect(() => { if (active && isAdmin) load() }, [active, isAdmin, load])
 
@@ -48,6 +50,16 @@ export default function UsersScreen({ active }) {
       setEmail(''); setName(''); setPass(''); setAdmin(false)
       load()
     } catch { setMsg({ ok: false, text: 'Erro de conexão.' }) } finally { setBusy(false) }
+  }
+
+  async function toggleSignup(on) {
+    setMsg(null); setAllowSignup(on)
+    try {
+      const res = await api('/api/users/allow-signup', { enabled: on }, { noRetry: true })
+      const data = await res.json().catch(() => ({}))
+      if (!res.ok) { setAllowSignup(!on); setMsg({ ok: false, text: data.error || 'Erro ao salvar.' }); return }
+      setAllowSignup(!!data.allow_signup)
+    } catch { setAllowSignup(!on); setMsg({ ok: false, text: 'Erro de conexão.' }) }
   }
 
   async function remove(u) {
@@ -104,6 +116,11 @@ export default function UsersScreen({ active }) {
               )}
             </div>
           ))}
+        </Card>
+
+        <Card title="Cadastro" desc="Mostra “Criar conta” na tela de entrada para qualquer pessoa que alcançar este Órbita.">
+          <Toggle testId="allow-signup" checked={allowSignup && !envLocked} onChange={toggleSignup}
+            label="Permitir cadastro" desc={envLocked ? 'Bloqueado neste servidor (ALLOW_REGISTER=false).' : 'Desligado por padrão. Quem se cadastra vira usuário comum, não administrador.'} />
         </Card>
 
         <Card title="Criar usuário" desc="A pessoa entra com este e-mail e senha (mínimo 8 caracteres).">

@@ -10,26 +10,35 @@
  * Uso:
  *   const { user, loading, dbEnabled, login, logout } = useAuth()
  */
-import { useState, useEffect, useCallback } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 
 export default function useAuth() {
   const [user, setUser]           = useState(null)
   const [loading, setLoading]     = useState(true)
   const [dbEnabled, setDbEnabled] = useState(false)
+  const [offline, setOffline]     = useState(false)   // servidor não respondeu
+  const [expired, setExpired]     = useState(false)   // tinha sessão e o servidor a recusou
+  const hadUser = useRef(false)
 
   const checkAuth = useCallback(async () => {
     try {
       const res = await fetch('/api/auth/me', { credentials: 'same-origin' })
       const data = await res.json()
+      setOffline(false)
       if (res.ok) {
+        hadUser.current = true
+        setExpired(false)
         setUser(data)
         setDbEnabled(data.db_enabled ?? false)
       } else {
+        if (hadUser.current && res.status === 401) setExpired(true)
+        hadUser.current = false
         setUser(null)
         setDbEnabled(data.db_enabled ?? false)
       }
     } catch {
-      setUser(null)
+      // Sem resposta do servidor: com sessão já aberta, ignora (falha passageira); no 1º carregamento, mostra "sem conexão".
+      if (!hadUser.current) setOffline(true)
     } finally {
       setLoading(false)
     }
@@ -39,7 +48,21 @@ export default function useAuth() {
     checkAuth()
   }, [checkAuth])
 
+  // Ao voltar para a aba/janela, confere se a sessão ainda vale (no máx. 1x a cada 30 s).
+  useEffect(() => {
+    let last = 0
+    const onVis = () => {
+      if (document.visibilityState !== 'visible' || !hadUser.current || Date.now() - last < 30000) return
+      last = Date.now()
+      checkAuth()
+    }
+    document.addEventListener('visibilitychange', onVis)
+    return () => document.removeEventListener('visibilitychange', onVis)
+  }, [checkAuth])
+
   const login = useCallback((userData) => {
+    hadUser.current = true
+    setExpired(false)
     setUser(userData)
   }, [])
 
@@ -47,8 +70,9 @@ export default function useAuth() {
     try {
       await fetch('/api/auth/logout', { method: 'POST', credentials: 'same-origin' })
     } catch {}
+    hadUser.current = false   // saída voluntária: não é "sessão expirada"
     setUser(null)
   }, [])
 
-  return { user, loading, dbEnabled, login, logout, refetch: checkAuth }
+  return { user, loading, dbEnabled, offline, expired, login, logout, refetch: checkAuth }
 }

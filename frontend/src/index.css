@@ -6073,3 +6073,71 @@ input.st-switch:focus-visible { outline: 2px solid var(--blue); outline-offset: 
 .pg-head--ov { border: 1px solid var(--border); background: var(--card); color: var(--fg); padding: 8px 10px; }
 .pg-head--ov:hover { background: var(--card2); }
 .qp-all { box-shadow: -14px 0 10px 2px var(--z950); }
+
+/* ── P49 · Telas de entrada (login, primeiro acesso, sessão expirada, sem conexão) ───────────── */
+.au-root {
+  --au-p1: #6d5bd0; --au-p2: #1d1a3d; --au-ring: #8b7cf0; --au-glow: rgba(124,58,237,.22); --au-op: .55;
+  position: relative; width: 100%; flex: 1 1 auto; min-height: 0; overflow-x: hidden; overflow-y: auto; display: flex;
+  background: radial-gradient(120% 90% at 78% 8%, var(--au-glow), transparent 60%), linear-gradient(160deg, #0b0b14 0%, #09090b 55%, #0d0b1c 100%);
+  color: var(--fg);
+}
+body.light .au-root {
+  --au-p1: #a99cf5; --au-p2: #7c6ae0; --au-ring: #9d8df0; --au-glow: rgba(124,58,237,.14); --au-op: .35;
+  background: radial-gradient(120% 90% at 78% 8%, var(--au-glow), transparent 60%), linear-gradient(160deg, #f6f5ff 0%, #f0f2f8 55%, #e9e6fb 100%);
+}
+.au-bg { position: absolute; inset: 0; pointer-events: none; }
+.au-planet { position: absolute; right: -90px; top: -70px; opacity: var(--au-op); filter: blur(14px); max-width: 90vw; height: auto; }
+@media (max-width: 480px) { .au-planet { right: -150px; top: -40px; width: 420px; } }
+.au-main {
+  position: relative; z-index: 1; width: 100%; margin: auto; display: flex; flex-direction: column; align-items: center; gap: 18px;
+  padding: max(16px, var(--sat)) max(16px, var(--sar)) max(16px, var(--sab)) max(16px, var(--sal)); box-sizing: border-box;
+}
+.au-card {
+  width: 100%; max-width: 400px; box-sizing: border-box; padding: 28px 24px;
+  background: color-mix(in srgb, var(--card) 88%, transparent); border: 1px solid var(--border, var(--gray)); border-radius: 16px;
+  box-shadow: 0 12px 40px rgba(0,0,0,.35); backdrop-filter: blur(6px); -webkit-backdrop-filter: blur(6px);
+}
+body.light .au-card { box-shadow: 0 12px 40px rgba(60,50,120,.14); }
+.au-head { text-align: center; margin-bottom: 20px; }
+.au-logo { display: flex; justify-content: center; color: var(--purple); margin-bottom: 10px; }
+.au-title { margin: 0; font-size: 24px; font-weight: 700; color: var(--fg); }
+.au-sub { margin: 6px 0 0; font-size: 14px; color: var(--muted); line-height: 1.4; }
+.au-note { margin: 0 0 18px; font-size: 14px; color: var(--fg); line-height: 1.55; text-align: center; }
+.au-steps { margin: 0 0 18px; padding-left: 20px; font-size: 14px; line-height: 1.55; display: flex; flex-direction: column; gap: 8px; }
+.au-form { display: flex; flex-direction: column; }
+.au-card .st-field { margin-top: 0; margin-bottom: 14px; }
+.au-card .st-field .txt { min-height: 44px; height: 44px; font-size: 16px; border-radius: 10px; }
+.au-card .st-field .txt:focus-visible, .au-btn:focus-visible, .au-link:focus-visible, .au-eye:focus-visible, .au-check input:focus-visible {
+  outline: 2px solid var(--blue); outline-offset: 2px;
+}
+.au-pw { position: relative; display: block; }
+.au-pw .txt { padding-right: 48px; }
+.au-eye { position: absolute; right: 2px; top: 0; height: 44px; width: 44px; display: inline-flex; align-items: center; justify-content: center;
+  background: none; border: 0; color: var(--muted); cursor: pointer; border-radius: 10px; padding: 0; }
+.au-eye:hover { color: var(--fg); }
+/* Um único olho: esconde o botão nativo de revelar/limpar do Edge/IE e os ícones de preenchimento do Safari */
+.au-card input::-ms-reveal, .au-card input::-ms-clear { display: none; width: 0; height: 0; }
+.au-card input::-webkit-credentials-auto-fill-button, .au-card input::-webkit-contacts-auto-fill-button {
+  visibility: hidden; display: none !important; pointer-events: none; position: absolute; right: 0;
+}
+.au-caps { display: flex; align-items: center; gap: 6px; margin: -4px 0 12px; font-size: 13px; color: var(--t-amber, var(--amber)); }
+.au-check { display: flex; align-items: center; gap: 10px; min-height: 44px; margin: -4px 0 8px; font-size: 14px; cursor: pointer; user-select: none; }
+.au-check input { width: 20px; height: 20px; margin: 0; accent-color: var(--blue); cursor: pointer; flex: 0 0 auto; }
+.au-alert { display: flex; gap: 8px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; font-size: 13px; line-height: 1.45; margin-bottom: 14px; border: 1px solid transparent; }
+.au-alert > svg { flex: 0 0 auto; margin-top: 2px; }
+.au-alert--err { background: var(--red-dim); border-color: color-mix(in srgb, var(--red) 55%, transparent); color: var(--t-red2, var(--red)); }
+.au-alert--ok { background: var(--green-dim); border-color: color-mix(in srgb, var(--green) 55%, transparent); color: var(--t-green2, var(--green)); }
+.au-alert--warn { background: var(--amber-dim); border-color: color-mix(in srgb, var(--amber) 55%, transparent); color: var(--t-amber, var(--amber)); }
+.au-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; padding: 10px 16px;
+  border-radius: 10px; border: 1px solid var(--blue); background: var(--blue); color: #fff; font-size: 15px; font-weight: 600; cursor: pointer; font-family: inherit; }
+.au-btn:hover:not(:disabled) { filter: brightness(1.08); }
+.au-btn:disabled { opacity: .6; cursor: not-allowed; }
+.au-btn--ghost { background: transparent; color: var(--fg); border-color: var(--border, var(--gray)); }
+.au-extra { margin-top: 14px; text-align: center; }
+.au-links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 16px; margin-top: 8px; }
+.au-switch { margin-top: 12px; text-align: center; font-size: 14px; color: var(--muted); }
+.au-switch:empty { display: none; }
+.au-link { background: none; border: 0; padding: 8px 0; min-height: 36px; font: inherit; font-size: 14px; color: var(--blue); cursor: pointer; text-decoration: none; display: inline-flex; align-items: center; gap: 6px; }
+.au-link:hover { text-decoration: underline; }
+.au-foot { font-size: 12px; color: var(--muted); text-align: center; line-height: 1.5; }
+.au-foot b { font-weight: 600; color: var(--fg); opacity: .8; }

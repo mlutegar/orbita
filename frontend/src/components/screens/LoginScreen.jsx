@@ -1,443 +1,290 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import PairQr from '../PairQr'
 import OrbitaIcon from '../OrbitaIcon'
 import Icon from '../Icon'
+import { Field } from '../settings/ui'
+import AuthShell, { AuthHead } from '../auth/AuthShell'
 
-const labelStyle = {
-  display: 'block',
-  fontSize: '12px',
-  fontWeight: 600,
-  color: 'var(--muted, #888)',
-  marginBottom: '6px',
-  textTransform: 'uppercase',
-  letterSpacing: '0.05em',
+const SUBTITLE = 'Controle suas sessões do Claude Code'
+
+const fmtWait = s => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
+const cap = t => (t ? t.charAt(0).toUpperCase() + t.slice(1) : t)
+
+/** Mensagem de erro em português; nunca diz se o e-mail existe. */
+function friendlyError(status, data) {
+  if (status === 401) return 'E-mail ou senha incorretos.'
+  if (status === 503) return 'O servidor está sem banco de dados no momento. Tente de novo em instantes.'
+  if (status === 403) return cap(data && data.error) || 'Ação não permitida.'
+  return cap(data && data.error) || 'Algo deu errado. Tente novamente.'
 }
 
-const inputStyle = {
-  width: '100%',
-  padding: '10px 12px',
-  borderRadius: '8px',
-  border: '1px solid var(--border, var(--z700))',
-  background: 'var(--input-bg, var(--z900))',
-  color: 'var(--text, #e8e8e8)',
-  fontSize: '14px',
-  outline: 'none',
-  boxSizing: 'border-box',
-}
-
-const linkBtnStyle = {
-  background: 'none',
-  border: 'none',
-  color: '#3b82f6',
-  cursor: 'pointer',
-  fontSize: '13px',
-  padding: 0,
-  textDecoration: 'underline',
+/** Campo de senha: um único botão de mostrar/ocultar (o do navegador é escondido por CSS). */
+function PasswordField({ label, value, onChange, autoComplete, placeholder, minLength, testId, onCaps }) {
+  const [show, setShow] = useState(false)
+  const caps = e => { if (onCaps && e.getModifierState) onCaps(e.getModifierState('CapsLock')) }
+  return (
+    <Field label={label}>
+      <span className="au-pw">
+        <input className="txt" type={show ? 'text' : 'password'} value={value} data-testid={testId}
+          onChange={e => onChange(e.target.value)} required minLength={minLength} placeholder={placeholder}
+          autoComplete={autoComplete} onKeyDown={caps} onKeyUp={caps} onBlur={() => onCaps && onCaps(false)}
+          autoCapitalize="none" spellCheck={false} />
+        <button type="button" className="au-eye" onClick={() => setShow(s => !s)} data-testid={testId + '-toggle'}
+          aria-label={show ? 'Ocultar senha' : 'Mostrar senha'} aria-pressed={show} title={show ? 'Ocultar senha' : 'Mostrar senha'}>
+          <Icon name={show ? 'eye-off' : 'eye'} size="lg" />
+        </button>
+      </span>
+    </Field>
+  )
 }
 
 /**
- * LoginScreen — tela de login/registro do Claude Web.
- *
- * Aparece quando o banco de dados está ativo e o usuário não está autenticado.
- * O primeiro acesso mostra o formulário de REGISTRO (cria o admin).
- * Acessos subsequentes mostram o formulário de LOGIN.
+ * LoginScreen — entrar, primeiro acesso (criar administrador), cadastro (só se o admin liberar),
+ * redefinir senha (só no próprio PC), "Esqueci minha senha" e "Entrar com QR Code" (fora do PC).
+ * `reason="expired"` mostra o aviso de sessão expirada.
  */
-export default function LoginScreen({ onAuth }) {
-  const [mode, setMode] = useState('login')   // 'login' | 'register' | 'reset'
+export default function LoginScreen({ onAuth, reason }) {
+  const [mode, setMode] = useState('login')   // login | register | reset | forgot | qr
   const [email, setEmail] = useState('')
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
   const [newPassword, setNewPassword] = useState('')
-  const [showPassword, setShowPassword] = useState(false)
+  const [remember, setRemember] = useState(true)
+  const [caps, setCaps] = useState(false)
   const [error, setError] = useState('')
   const [success, setSuccess] = useState('')
   const [loading, setLoading] = useState(false)
-  // Primeiro acesso (nenhum usuario): so o proprio PC pode criar o administrador.
-  const [setup, setSetup] = useState(null)   // { needs_admin, local } | null
+  const [lockLeft, setLockLeft] = useState(0)       // segundos de bloqueio por muitas tentativas
+  const [setup, setSetup] = useState(null)          // /api/setup/status
+  const [showQr, setShowQr] = useState(() => typeof location !== 'undefined' && location.hash === '#pair')
+  const lockUntil = useRef(0)
 
   useEffect(() => {
     fetch('/api/setup/status')
       .then(r => (r.ok ? r.json() : null))
       .then(d => {
-        if (d && d.needs_admin) {
-          setSetup(d)
-          if (d.can_create) setMode('register')
-        }
+        if (!d) return
+        setSetup(d)
+        if (d.needs_admin && d.can_create) setMode('register')
       })
       .catch(() => {})
   }, [])
 
   const needsAdmin = !!(setup && setup.needs_admin)
   const canCreate = !!(setup && setup.can_create)
-  // No PC, sem administrador: o QR deixa criar a conta pelo celular (abre sozinho com #pair).
-  const [showQr, setShowQr] = useState(() => typeof location !== 'undefined' && location.hash === '#pair')
+  const isLocal = !!(setup && setup.local)
+  const canSignup = !!(setup && setup.allow_signup)
 
-  // Enquanto o QR está na tela, percebe quando o admin foi criado (no celular) e segue.
+  // Contagem regressiva do bloqueio (rate-limit do servidor).
   useEffect(() => {
-    if (!(needsAdmin && setup.local && showQr)) return undefined
+    if (lockLeft <= 0) return undefined
+    const id = setInterval(() => {
+      const left = Math.max(0, Math.ceil((lockUntil.current - Date.now()) / 1000))
+      setLockLeft(left)
+      if (left === 0) setError('')
+    }, 1000)
+    return () => clearInterval(id)
+  }, [lockLeft > 0])   // eslint-disable-line react-hooks/exhaustive-deps
+
+  // No PC, sem administrador: percebe quando o admin foi criado pelo celular e segue.
+  useEffect(() => {
+    if (!(needsAdmin && isLocal && showQr)) return undefined
     const id = setInterval(() => {
       fetch('/api/setup/status').then(r => (r.ok ? r.json() : null)).then(d => {
         if (d && !d.needs_admin) { clearInterval(id); location.reload() }
       }).catch(() => {})
     }, 3000)
     return () => clearInterval(id)
-  }, [needsAdmin, setup, showQr])
+  }, [needsAdmin, isLocal, showQr])
+
+  function go(m) { setMode(m); setError(''); setSuccess('') }
 
   async function submit(e) {
     e.preventDefault()
-    setError('')
-    setSuccess('')
-    setLoading(true)
+    if (loading || lockLeft > 0) return
+    setError(''); setSuccess(''); setLoading(true)
     try {
-      // Reset de senha
       if (mode === 'reset') {
         const res = await fetch('/api/auth/reset-password', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ email, new_password: newPassword }),
         })
-        const data = await res.json()
-        if (!res.ok) {
-          setError(data.error || 'Erro ao redefinir senha')
-          return
-        }
-        setSuccess('Senha redefinida! Você pode fazer login agora.')
-        setMode('login')
-        setPassword('')
-        setNewPassword('')
+        const data = await res.json().catch(() => ({}))
+        if (!res.ok) { setError(res.status === 404 ? 'Não foi possível redefinir a senha para este e-mail.' : friendlyError(res.status, data)); return }
+        setSuccess('Senha redefinida! Você já pode entrar.')
+        setMode('login'); setPassword(''); setNewPassword('')
         return
       }
-
-      // Login ou Registro
-      const endpoint = mode === 'login'
-        ? '/api/auth/login'
-        : (needsAdmin ? '/api/setup/admin' : '/api/auth/register')
-      const body = mode === 'login'
-        ? { email, password }
-        : { email, name, password }
-
+      const endpoint = mode === 'login' ? '/api/auth/login' : (needsAdmin ? '/api/setup/admin' : '/api/auth/register')
+      const body = mode === 'login' ? { email, password, remember } : { email, name, password }
       const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, credentials: 'same-origin',
         body: JSON.stringify(body),
       })
-      const data = await res.json()
+      const data = await res.json().catch(() => ({}))
       if (!res.ok) {
-        // Se email duplicado, mostrar mensagem amigável
-        if (res.status === 409) {
-          setError(data.error || 'E-mail já cadastrado')
+        if (res.status === 429) {
+          const secs = Math.max(1, Number(data.retry_after) || Number(res.headers.get('Retry-After')) || 60)
+          lockUntil.current = Date.now() + secs * 1000
+          setLockLeft(secs)
+          setError('Muitas tentativas.')
         } else {
-          setError(data.error || 'Erro desconhecido')
+          setError(friendlyError(res.status, data))
         }
         return
       }
       onAuth(data.user)
-    } catch (err) {
-      setError('Erro de conexão com o servidor')
+    } catch {
+      setError('Sem conexão com o servidor. Verifique a rede e tente de novo.')
     } finally {
       setLoading(false)
     }
   }
 
+  // ── Painéis informativos ────────────────────────────────────────────────
+  if (mode === 'forgot') {
+    return (
+      <AuthShell info={setup} testId="auth-forgot">
+        <AuthHead icon={<Icon name="key" size={40} />} title="Esqueci minha senha" />
+        <p className="au-note" data-testid="forgot-text">
+          Abra o Órbita no computador onde ele está instalado e use <b>Configurações &gt; Conta</b>, ou peça a um administrador.
+        </p>
+        <button type="button" className="au-btn au-btn--ghost" onClick={() => go('login')} data-testid="auth-back">
+          <Icon name="arrow-left" /> Voltar para entrar
+        </button>
+      </AuthShell>
+    )
+  }
+  if (mode === 'qr') {
+    return (
+      <AuthShell info={setup} testId="auth-qr">
+        <AuthHead icon={<Icon name="phone" size={40} />} title="Entrar com QR Code" />
+        <ol className="au-steps" data-testid="qr-steps">
+          <li>No computador onde o Órbita está instalado, abra o menu e escolha <b>Abrir no celular</b>.</li>
+          <li>Aponte a câmera deste celular para o QR Code que aparece na tela do PC.</li>
+          <li>Toque no link: o celular entra sem pedir senha e fica conectado por 30 dias.</li>
+        </ol>
+        <button type="button" className="au-btn au-btn--ghost" onClick={() => go('login')} data-testid="auth-back">
+          <Icon name="arrow-left" /> Voltar para entrar
+        </button>
+      </AuthShell>
+    )
+  }
+
+  // ── Formulário ──────────────────────────────────────────────────────────
+  const subtitle = needsAdmin ? 'Crie o administrador deste Órbita'
+    : mode === 'register' ? 'Crie sua conta'
+    : mode === 'reset' ? 'Redefina sua senha' : SUBTITLE
+  const blocked = lockLeft > 0
+  const submitLabel = loading ? 'Entrando…' : mode === 'login' ? 'Entrar' : mode === 'register' ? 'Criar conta' : 'Redefinir senha'
+
   return (
-    <div style={{
-      minHeight: '100dvh',
-      display: 'flex',
-      alignItems: 'center',
-      justifyContent: 'center',
-      background: 'var(--bg, var(--z900))',
-      padding: '24px',
-    }}>
-      <div style={{
-        width: '100%',
-        maxWidth: '400px',
-        background: 'var(--surface, var(--z900))',
-        border: '1px solid var(--border, var(--z700))',
-        borderRadius: '16px',
-        padding: '32px',
-        boxShadow: '0 8px 32px rgba(0,0,0,0.4)',
-      }}>
-        {/* Logo / título */}
-        <div style={{ textAlign: 'center', marginBottom: '28px' }}>
-          <div style={{ marginBottom: '8px', display: 'flex', justifyContent: 'center', color: 'var(--purple, #7c3aed)' }}><OrbitaIcon size={48} title="Órbita" /></div>
-          <h1 style={{
-            margin: 0,
-            fontSize: '22px',
-            fontWeight: 700,
-            color: 'var(--text, #e8e8e8)',
-          }}>Órbita</h1>
-          <p style={{
-            margin: '4px 0 0',
-            fontSize: '13px',
-            color: 'var(--muted, #888)',
-          }}>
-            {needsAdmin ? 'Criar administrador'
-              : mode === 'login' ? 'Entre na sua conta'
-              : mode === 'register' ? 'Crie sua conta' : 'Redefinir sua senha'}
-          </p>
+    <AuthShell info={setup}>
+      <AuthHead icon={<OrbitaIcon size={56} title="Órbita" />} subtitle={subtitle} />
+
+      {reason === 'expired' && mode === 'login' && !success && (
+        <div className="au-alert au-alert--warn" role="status" data-testid="auth-expired">
+          <Icon name="clock" /> <span>Sua sessão expirou. Entre de novo para continuar.</span>
         </div>
+      )}
 
-        {/* Aviso reset (apenas localhost) */}
-        {mode === 'reset' && (
-          <div style={{
-            background: 'var(--blue-dim)',
-            border: '1px solid #3b82f6',
-            borderRadius: '8px',
-            padding: '12px 14px',
-            marginBottom: '20px',
-            fontSize: '12px',
-            color: 'var(--t-blue2)',
-            lineHeight: '1.5',
-          }}>
-            <strong><Icon name="info" /> Importante:</strong> A redefinição de senha só funciona acessando de{' '}
-            <code style={{ background: 'var(--card2)', padding: '2px 6px', borderRadius: '4px' }}>
-              localhost
-            </code>. Se estiver acessando remotamente (Tailscale/IP externo), use o comando CLI no computador:{' '}
-            <code style={{ background: 'var(--card2)', padding: '2px 6px', borderRadius: '4px' }}>
-              python reset_password.py
-            </code>
-          </div>
-        )}
+      {needsAdmin && !canCreate && (
+        <div className="au-alert au-alert--warn" data-testid="setup-remote-notice">
+          <Icon name="info" />
+          <span>O Órbita ainda não tem administrador. Por segurança, ele só pode ser criado abrindo o Órbita{' '}
+            <b>no próprio computador onde está instalado</b> ou escaneando o <b>QR Code</b> mostrado nele
+            (Órbita &gt; Parear celular).</span>
+        </div>
+      )}
 
-        {needsAdmin && !canCreate && (
-          <div data-testid="setup-remote-notice" style={{
-            background: 'var(--amber-dim)',
-            border: '1px solid #f59e0b',
-            borderRadius: '8px',
-            padding: '12px 14px',
-            fontSize: '13px',
-            color: 'var(--t-amber)',
-            lineHeight: '1.5',
-          }}>
-            O Órbita ainda não tem administrador. Por segurança, ele só pode ser criado
-            abrindo o Órbita <strong>no próprio computador onde está instalado</strong> ou
-            escaneando o <strong>QR Code</strong> mostrado nele (Órbita &gt; Parear celular).
-          </div>
-        )}
-
-        {!(needsAdmin && !canCreate) && (
-        <form onSubmit={submit}>
-          {/* Nome (apenas no registro) */}
+      {!(needsAdmin && !canCreate) && (
+        <form onSubmit={submit} className="au-form" noValidate={false}>
           {mode === 'register' && (
-            <div style={{ marginBottom: '14px' }}>
-              <label style={labelStyle}>Nome</label>
-              <input
-                type="text"
-                value={name}
-                onChange={e => setName(e.target.value)}
-                placeholder="Seu nome"
-                style={inputStyle}
-                autoComplete="name"
-              />
+            <Field label="Nome">
+              <input className="txt" type="text" value={name} onChange={e => setName(e.target.value)}
+                placeholder="Seu nome" autoComplete="name" data-testid="auth-name" />
+            </Field>
+          )}
+          <Field label="E-mail">
+            <input className="txt" type="email" value={email} onChange={e => setEmail(e.target.value)}
+              placeholder="voce@exemplo.com" required autoComplete="username" autoCapitalize="none"
+              spellCheck={false} data-testid="auth-email" />
+          </Field>
+
+          {mode !== 'reset' ? (
+            <PasswordField label="Senha" value={password} onChange={setPassword} testId="auth-password"
+              placeholder={mode === 'register' ? 'Mínimo 8 caracteres' : 'Sua senha'}
+              minLength={mode === 'register' ? 8 : undefined} onCaps={setCaps}
+              autoComplete={mode === 'login' ? 'current-password' : 'new-password'} />
+          ) : (
+            <PasswordField label="Nova senha" value={newPassword} onChange={setNewPassword} testId="auth-new-password"
+              placeholder="Mínimo 8 caracteres" minLength={8} onCaps={setCaps} autoComplete="new-password" />
+          )}
+
+          {caps && (
+            <div className="au-caps" role="status" data-testid="auth-caps">
+              <Icon name="warn" /> Caps Lock está ligado
             </div>
           )}
 
-          {/* E-mail */}
-          <div style={{ marginBottom: '14px' }}>
-            <label style={labelStyle}>E-mail</label>
-            <input
-              type="email"
-              value={email}
-              onChange={e => setEmail(e.target.value)}
-              placeholder="voce@exemplo.com"
-              required
-              style={inputStyle}
-              autoComplete="email"
-            />
-          </div>
+          {mode === 'login' && (
+            <label className="au-check">
+              <input type="checkbox" checked={remember} onChange={e => setRemember(e.target.checked)} data-testid="auth-remember" />
+              <span>Manter conectado neste aparelho</span>
+            </label>
+          )}
 
-          {/* Senha (login e registro) */}
-          {mode !== 'reset' && (
-            <div style={{ marginBottom: '20px', position: 'relative' }}>
-              <label style={labelStyle}>Senha</label>
-              <input
-                type={showPassword ? 'text' : 'password'}
-                value={password}
-                onChange={e => setPassword(e.target.value)}
-                placeholder={mode === 'register' ? 'Mínimo 8 caracteres' : '••••••••'}
-                required
-                minLength={mode === 'register' ? 8 : undefined}
-                style={{ ...inputStyle, paddingRight: '40px' }}
-                autoComplete={mode === 'login' ? 'current-password' : 'new-password'}
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                style={{
-                  position: 'absolute',
-                  right: '8px',
-                  top: '32px',
-                  background: 'none',
-                  border: 'none',
-                  cursor: 'pointer',
-                  fontSize: '18px',
-                  padding: '4px 8px',
-                }}
-                title={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
-              >
-                {showPassword ? <Icon name="eye" /> : <><Icon name="eye" />{"‍"}<Icon name="chat" /></>}
-              </button>
+          {success && <div className="au-alert au-alert--ok" role="status" data-testid="auth-success"><Icon name="done" /> <span>{success}</span></div>}
+          {(error || blocked) && (
+            <div className="au-alert au-alert--err" role="alert" data-testid="auth-error">
+              <Icon name="error" />
+              <span>
+                {error}
+                {blocked && <> Tente novamente em <b data-testid="auth-countdown">{fmtWait(lockLeft)}</b>.</>}
+              </span>
             </div>
           )}
 
-          {/* Nova Senha (reset) */}
-          {mode === 'reset' && (
-            <div style={{ marginBottom: '20px', position: 'relative' }}>
-              <label style={labelStyle}>Nova Senha</label>
-              <input
-                type={showPassword ? 'text' : 'password'}
-                value={newPassword}
-                onChange={e => setNewPassword(e.target.value)}
-                placeholder="Mínimo 8 caracteres"
-                required
-                minLength={8}
-                style={{ ...inputStyle, paddingRight: '40px' }}
-                autoComplete="new-password"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                style={{
-                  position: 'absolute',
-                  right: '8px',
-                  top: '32px',
-                  background: 'none',
-                  border: 'none',
-                  cursor: 'pointer',
-                  fontSize: '18px',
-                  padding: '4px 8px',
-                }}
-                title={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
-              >
-                {showPassword ? <Icon name="eye" /> : <><Icon name="eye" />{"‍"}<Icon name="chat" /></>}
-              </button>
-            </div>
-          )}
-
-          {/* Sucesso */}
-          {success && (
-            <div style={{
-              background: 'var(--green-dim)',
-              border: '1px solid #1d7f1d',
-              borderRadius: '8px',
-              padding: '10px 14px',
-              marginBottom: '16px',
-              fontSize: '13px',
-              color: 'var(--t-green2)',
-            }}>
-              {success}
-            </div>
-          )}
-
-          {/* Erro */}
-          {error && (
-            <div style={{
-              background: 'var(--red-dim)',
-              border: '1px solid var(--red-dim)',
-              borderRadius: '8px',
-              padding: '10px 14px',
-              marginBottom: '16px',
-              fontSize: '13px',
-              color: 'var(--t-red2)',
-            }}>
-              {error}
-            </div>
-          )}
-
-          {/* Botão submit */}
-          <button
-            type="submit"
-            disabled={loading}
-            style={{
-              width: '100%',
-              padding: '12px',
-              borderRadius: '10px',
-              border: 'none',
-              background: loading ? '#374151' : '#2563eb',
-              color: '#fff',
-              fontSize: '15px',
-              fontWeight: 600,
-              cursor: loading ? 'not-allowed' : 'pointer',
-              transition: 'background 0.15s',
-            }}
-          >
-            {loading
-              ? 'Aguarde…'
-              : mode === 'login' ? 'Entrar' : mode === 'register' ? 'Criar conta' : 'Redefinir Senha'}
+          <button type="submit" className="au-btn" disabled={loading || blocked} data-testid="auth-submit" aria-busy={loading}>
+            {loading && <Icon name="working" />}{submitLabel}
           </button>
         </form>
-        )}
+      )}
 
-        {/* Sem administrador, no próprio PC: criar a conta pelo celular (QR Code) */}
-        {needsAdmin && setup.local && (
-          <div style={{ marginTop: '16px', textAlign: 'center' }}>
-            {!showQr ? (
-              <button type="button" className="confirm-btn" onClick={() => setShowQr(true)}>
-                <Icon name="phone" /> Criar pelo celular (QR Code)
-              </button>
-            ) : (
-              <PairQr qrSize={200} />
-            )}
-          </div>
-        )}
+      {needsAdmin && isLocal && (
+        <div className="au-extra">
+          {!showQr
+            ? <button type="button" className="au-btn au-btn--ghost" onClick={() => setShowQr(true)}><Icon name="phone" /> Criar pelo celular (QR Code)</button>
+            : <PairQr qrSize={200} />}
+        </div>
+      )}
 
-        {/* Link "Esqueci minha senha" (apenas no modo login) */}
-        {mode === 'login' && !needsAdmin && (
-          <div style={{
-            marginTop: '12px',
-            textAlign: 'center',
-            fontSize: '13px',
-          }}>
-            <button
-              onClick={() => { setMode('reset'); setError(''); setSuccess('') }}
-              style={linkBtnStyle}
-            >
-              Esqueci minha senha
+      {mode === 'login' && !needsAdmin && (
+        <div className="au-links">
+          <button type="button" className="au-link" onClick={() => (isLocal ? go('reset') : go('forgot'))} data-testid="auth-forgot-link">
+            Esqueci minha senha
+          </button>
+          {!isLocal && (
+            <button type="button" className="au-link" onClick={() => go('qr')} data-testid="auth-qr-link">
+              <Icon name="phone" /> Entrar com QR Code
             </button>
-          </div>
-        )}
-
-        {/* Alternar modo */}
-        <div style={{
-          display: needsAdmin ? 'none' : undefined,
-          marginTop: '20px',
-          textAlign: 'center',
-          fontSize: '13px',
-          color: 'var(--muted, #888)',
-        }}>
-          {mode === 'login' ? (
-            <>
-              Primeira vez?{' '}
-              <button
-                onClick={() => { setMode('register'); setError(''); setSuccess('') }}
-                style={linkBtnStyle}
-              >
-                Criar conta
-              </button>
-            </>
-          ) : mode === 'register' ? (
-            <>
-              Já tem conta?{' '}
-              <button
-                onClick={() => { setMode('login'); setError(''); setSuccess('') }}
-                style={linkBtnStyle}
-              >
-                Entrar
-              </button>
-            </>
-          ) : (
-            <>
-              Lembrou a senha?{' '}
-              <button
-                onClick={() => { setMode('login'); setError('') }}
-                style={linkBtnStyle}
-              >
-                Entrar
-              </button>
-            </>
           )}
         </div>
-      </div>
-    </div>
+      )}
+
+      {!needsAdmin && (
+        <div className="au-switch">
+          {mode === 'login' && canSignup && (
+            <>Não tem conta? <button type="button" className="au-link" onClick={() => go('register')} data-testid="auth-signup-link">Criar conta</button></>
+          )}
+          {mode === 'register' && (
+            <>Já tem conta? <button type="button" className="au-link" onClick={() => go('login')}>Entrar</button></>
+          )}
+          {mode === 'reset' && (
+            <>Lembrou a senha? <button type="button" className="au-link" onClick={() => go('login')}>Entrar</button></>
+          )}
+        </div>
+      )}
+    </AuthShell>
   )
 }

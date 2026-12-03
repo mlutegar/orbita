@@ -18,6 +18,7 @@ import ChatScreen from './components/screens/ChatScreen'
 import TerminalScreen from './components/screens/TerminalScreen'
 import FilesScreen from './components/screens/FilesScreen'
 import LoginScreen from './components/screens/LoginScreen'
+import AuthOffline from './components/auth/AuthOffline'
 import GlobalMenu from './components/GlobalMenu'
 import ConfirmDialog from './components/ConfirmDialog'
 import MobileLinkModal from './components/MobileLinkModal'
@@ -268,7 +269,7 @@ function AppInner() {
 }
 
 function AuthGate() {
-  const { user, loading, dbEnabled, login, logout } = useAuth()
+  const { user, loading, dbEnabled, offline, expired, login, logout, refetch } = useAuth()
 
   // Enquanto verifica autenticação, mostra loading mínimo
   if (loading) {
@@ -284,9 +285,12 @@ function AuthGate() {
     )
   }
 
+  // Servidor não respondeu na abertura
+  if (offline && !user) return <AuthOffline onRetry={refetch} />
+
   // DB ativo + não autenticado → tela de login
   if (dbEnabled && !user) {
-    return <LoginScreen onAuth={login} />
+    return <LoginScreen onAuth={login} reason={expired ? 'expired' : undefined} />
   }
 
   // Autenticado (ou modo legado sem DB)
