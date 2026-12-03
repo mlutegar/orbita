@@ -753,10 +753,11 @@ export default function PickerScreen({ active }) {
     setNewFolderParent(parent)
   }
 
-  async function onFolderDone({ path, openTab, cloned }) {
+  async function onFolderDone({ path, openTab, cloned, warning }) {
     setNewFolderParent(null)
     setCustomPath('')
     await loadProjects().catch(() => {})
+    if (warning) dispatch({ type: 'SET_FLASH', flash: { text: warning, kind: 'warn', duration: 10000 } })
     if (cloned) {
       dispatch({ type: 'SET_FLASH', flash: { text: 'Repositório clonado', kind: 'ok', duration: 4000 } })
       if (openTab) openPath(path)

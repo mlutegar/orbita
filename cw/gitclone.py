@@ -5,6 +5,8 @@ import re
 import shutil
 import time
 
+from cw.nowindow import NOWIN
+
 # Não deixa o git pedir senha no terminal (travaria) nem abrir janela de credencial.
 _ENV = {
     "GIT_TERMINAL_PROMPT": "0",
@@ -148,7 +150,7 @@ async def run_clone(job, timeout=900):
     try:
         job.proc = await asyncio.create_subprocess_exec(
             *args, env=env, stdin=asyncio.subprocess.DEVNULL,
-            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE, **NOWIN)
 
         async def _read():
             buf = b""

@@ -942,6 +942,7 @@ def load_config():
         pass
     except Exception:
         pass
+    _ensure_projects_dir()
     # Garantir defaults mínimos — protege contra config parcial (ex.: só open_tabs)
     # ou ausência total de config. Cobre todos os casos de uma vez.
     if not SCAN_ROOTS:
@@ -951,6 +952,43 @@ def load_config():
     if not QUICK_CARDS and not os.path.exists(cfg_path):
         from cw import quickprompts as _qp      # sem arquivo de config: cards a partir dos padroes
         QUICK_CARDS = _qp.migrate(QUICK_PROMPTS, PROJECT_QUICK_PROMPTS)
+
+def projects_dir():
+    """P62: pasta de projetos que sobrevive a rebuild (volume do container). '' fora do container."""
+    d = (os.environ.get("ORBITA_PROJECTS_DIR") or "").strip()
+    return d if d and os.path.isdir(d) else ""
+
+
+def persistent_roots():
+    """Pastas que o container guarda em volume (projetos + o workspace antigo)."""
+    return [r for r in (projects_dir(), os.environ.get("ORBITA_WORKSPACE_DIR", "/root/plataforma")) if r and os.path.isdir(r)]
+
+
+def _ensure_projects_dir():
+    """A pasta persistente é a primeira raiz: aparece na lista, é permitida e é o padrão do "Nova pasta"."""
+    global SCAN_ROOTS, USER_SCAN_ROOTS
+    pd = projects_dir()
+    if not pd:
+        return
+    if not any(os.path.normcase(os.path.abspath(r)) == os.path.normcase(os.path.abspath(pd)) for r in USER_SCAN_ROOTS):
+        USER_SCAN_ROOTS = [pd] + [r for r in USER_SCAN_ROOTS]
+    if not any(os.path.normcase(os.path.abspath(r)) == os.path.normcase(os.path.abspath(pd)) for r in SCAN_ROOTS):
+        SCAN_ROOTS = [pd] + [r for r in SCAN_ROOTS]
+
+
+def ephemeral_warning(path):
+    """Texto de aviso se, no container, a pasta fica fora de volume (some no rebuild); senão ''."""
+    roots = persistent_roots()
+    if not roots or not os.environ.get("ORBITA_PROJECTS_DIR"):
+        return ""
+    ap = os.path.normcase(os.path.abspath(path))
+    for r in roots:
+        rr = os.path.normcase(os.path.abspath(r))
+        if ap == rr or ap.startswith(rr + os.sep):
+            return ""
+    return ("Atenção: esta pasta fica fora do volume do servidor e será apagada no próximo rebuild. "
+            "Use %s para o que você quer guardar." % projects_dir())
+
 
 def _atomic_write_json(path, data):
     """Grava JSON de forma atomica: escreve em .tmp e faz os.replace().
@@ -2976,7 +3014,7 @@ async def open_session_antigravity(cwd, session_id=None, reset=False):
                    "weburl": S.weburls.get(key),
                    "ports": S.project_ports.get(cwd, []),
                    "items": _hello_items(key), **_hello_history_meta(key),
-                   "plan": key in S.plan_tabs,
+                   "plan": key in S.plan_tabs, "missing": key in MISSING_TABS, "missing_path": MISSING_TABS.get(key, ""),
                    "project_quick_prompts": project_quick_prompts_for(cwd),
                    "first_message": S.session_meta.get(key, {}).get("first_message"),
                    "agents": _agents_for_key(key)})
@@ -3112,7 +3150,7 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None, l
                    "weburl": S.weburls.get(key),
                    "ports": S.project_ports.get(path_key, []),
                    "items": _hello_items(key), **_hello_history_meta(key),
-                   "plan": key in S.plan_tabs,
+                   "plan": key in S.plan_tabs, "missing": key in MISSING_TABS, "missing_path": MISSING_TABS.get(key, ""),
                    "project_quick_prompts": project_quick_prompts_for(cwd),
                    "first_message": S.session_meta.get(key, {}).get("first_message"),
                    "avoid_bg": avoid_bg_for_key(key),
@@ -3474,6 +3512,8 @@ async def _idle_suspend_loop():
 
 async def _wake_session(key):
     """Sobe o processo de uma aba suspensa (resume pela sessao). Devolve o client ou None."""
+    if _refresh_missing(key):
+        return None          # P62: pasta sumiu; não sobe processo num cwd que não existe
     lock = _WAKE_LOCKS.setdefault(key, asyncio.Lock())
     async with lock:
         cur = S.clients.get(key)
@@ -3502,6 +3542,9 @@ async def api_tab_activate(request):
 
 
 async def run_send(text, key, display_text=None, file_names=None, attachments=None, resend=False, extra_emit=None):
+    if _refresh_missing(key):
+        emit(key, {"type": "error", "text": "A pasta desta aba não foi encontrada (%s). Use \"Reapontar\" ou \"Tentar de novo\" no aviso da aba." % MISSING_TABS.get(key, "")})
+        return
     lock = S.send_locks.setdefault(key, asyncio.Lock())
     async with lock:
         await _cancel_idle_listener(key)
@@ -3783,7 +3826,7 @@ async def open_session_codex(cwd, session_id=None, reset=False):
                    "backend": "codex", "model": CODEX_MODEL or "Codex",
                    "busy": False, "weburl": S.weburls.get(key),
                    "ports": S.project_ports.get(norm(cwd), []),
-                   "items": _hello_items(key), **_hello_history_meta(key), "plan": key in S.plan_tabs,
+                   "items": _hello_items(key), **_hello_history_meta(key), "plan": key in S.plan_tabs, "missing": key in MISSING_TABS, "missing_path": MISSING_TABS.get(key, ""),
                    "project_quick_prompts": project_quick_prompts_for(cwd),
                    "first_message": S.session_meta.get(key, {}).get("first_message"),
                    "agents": _agents_for_key(key)})
@@ -5002,8 +5045,8 @@ async def api_projects(request):
         "saved_name": saved(it["path"]),
     } for it in scanned
         if os.path.normcase(os.path.abspath(it["path"])) not in recent_keys]
-    default_parent = USER_SCAN_ROOTS[0] if USER_SCAN_ROOTS else (
-        USER_PROJECT_FOLDERS[0] if USER_PROJECT_FOLDERS else os.path.expanduser("~"))
+    default_parent = projects_dir() or (USER_SCAN_ROOTS[0] if USER_SCAN_ROOTS else (
+        USER_PROJECT_FOLDERS[0] if USER_PROJECT_FOLDERS else os.path.expanduser("~")))
     return JSONResponse({"folders": recents + scan,
                          "recents": recents, "scan": scan,
                          "scan_roots": list(USER_SCAN_ROOTS),
@@ -5049,6 +5092,7 @@ async def _detach_provider_client(key):
             log.exception("erro ao desconectar provedor key=%s", key)
 
 
+MISSING_TABS = {}        # P62: key -> caminho que sumiu (aba mantida, sem processo)
 _OPEN_REQS = {}          # request_id -> (ts, key, path normalizado)
 _OPEN_REQ_TTL = 300
 
@@ -5252,7 +5296,7 @@ async def api_create_folder(request):
     except OSError as e:
         log.warning("create_folder falhou em %s: %s", new_path, e)
         return _folder_err("os_error", "O sistema não conseguiu criar a pasta (%s)." % (e.strerror or e), 500)
-    return JSONResponse({"ok": True, "path": new_path})
+    return JSONResponse({"ok": True, "path": new_path, "warning": ephemeral_warning(new_path)})
 
 
 # ── P61: clonar repositório ao criar pasta ─────────────────────────────────
@@ -5305,7 +5349,7 @@ async def api_clone(request):
     job = _gc.CloneJob(secrets.token_hex(6), url, dest, branch)
     _CLONE_JOBS[job.id] = job
     job.task = asyncio.create_task(_gc.run_clone(job))
-    return JSONResponse({"ok": True, "id": job.id, "path": dest})
+    return JSONResponse({"ok": True, "id": job.id, "path": dest, "warning": ephemeral_warning(dest)})
 
 
 async def api_clone_status(request):
@@ -6775,6 +6819,7 @@ async def _close_tab_state(key, force_snapshot=False):
     S.send_locks.pop(key, None)  # libera o lock serializado desta aba
     S.plan_tabs.discard(key)   # garante que plan mode não vaza ao fechar a aba
     S.drafts.pop(key, None)    # limpa rascunho ao fechar a aba
+    MISSING_TABS.pop(key, None)
     # Só mata o terminal se não restar outra aba aberta no mesmo projeto
     proj = _proj(key)
     if not any(_proj(k) == proj for k in S.paths if k != key):
@@ -6863,6 +6908,95 @@ async def api_tabs_close_duplicates(request):
         await _close_tab_state(key, force_snapshot=True)
         closed.append(key)
     return JSONResponse({"ok": True, "closed": closed, "skipped": skipped})
+
+
+def _keep_missing_tab(path, saved_key, provider):
+    key = saved_key or f"{norm(path)}::{secrets.token_hex(6)}"
+    S.paths[key] = path
+    _set_provider(key, provider or "claude")
+    S.clients[key] = SuspendedClaude("missing")
+    S.busy[key] = False
+    if not S.transcripts.get(key):
+        S.transcripts[key] = [{"type": "sys", "text": "Pronto."}]
+    MISSING_TABS[key] = path
+    meta = S.session_meta.setdefault(key, {"created_at": time.time(), "last_active": time.time(),
+                                           "path": path, "name": "", "first_message": None})
+    meta.setdefault("path", path)
+
+
+def _refresh_missing(key):
+    """True se a aba continua sem pasta. Se a pasta voltou, a aba volta ao normal (acorda na próxima mensagem)."""
+    path = MISSING_TABS.get(key)
+    if not path:
+        return False
+    if os.path.isdir(path):
+        MISSING_TABS.pop(key, None)
+        S.clients[key] = SuspendedClaude("idle")
+        broadcast({"type": "tab_missing", "key": key, "missing": False})
+        return False
+    return True
+
+
+async def api_tab_retry(request):
+    """"Tentar de novo": a pasta voltou (restaurada ou recriada)? A aba volta ao normal."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    if key not in S.paths:
+        return JSONResponse({"error": "aba nao encontrada"}, status_code=404)
+    if _refresh_missing(key):
+        return JSONResponse({"error": "A pasta continua sem existir: " + MISSING_TABS[key]}, status_code=409)
+    return JSONResponse({"ok": True})
+
+
+async def api_tab_repoint(request):
+    """"Reapontar": abre uma aba nova na pasta escolhida com o mesmo nome, modelo, tag, grupo e o histórico
+    desta; a aba antiga vai para "Fechadas recentemente"."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    new_path = (body.get("path") or "").strip()
+    if key not in S.paths:
+        return JSONResponse({"error": "aba nao encontrada"}, status_code=404)
+    if not new_path or not os.path.isdir(new_path):
+        return JSONResponse({"error": "Essa pasta não existe: " + new_path}, status_code=400)
+    if _folders.is_never_listed(new_path, _protected_paths()):
+        return JSONResponse({"error": "esta pasta pertence ao proprio Orbita"}, status_code=403)
+    if not any(_folders.within(new_path, r) for r in _allowed_open_roots()):
+        return JSONResponse({"error": "Essa pasta não está nas suas pastas permitidas."}, status_code=403)
+    provider = provider_for_key(key)
+    meta = dict(S.session_meta.get(key, {}))
+    name = proj_name_for_key(key)
+    items = [i for i in (S.transcripts.get(key) or []) if i.get("type") != "sys" or "Pronto" not in (i.get("text") or "")]
+    gid = (S.groups.get("assign") or {}).get(key)
+    tag = S.tags.get(key)
+    sid = secrets.token_hex(6)
+    new_key = f"{norm(new_path)}::{sid}"
+    S.transcripts[new_key] = [dict(i) for i in items] or [{"type": "sys", "text": "Pronto."}]
+    try:
+        migrate_history({new_key: S.transcripts[new_key]})
+    except Exception:
+        log.exception("repoint: falha ao copiar o histórico durável")
+    S.session_meta[new_key] = {"created_at": time.time(), "last_active": time.time(), "path": new_path,
+                               "name": meta.get("name") or "", "first_message": meta.get("first_message"),
+                               "claude_model": meta.get("claude_model"), "provider": provider,
+                               "claude_session_id": meta.get("claude_session_id")}
+    save_session_meta(S.session_meta)
+    if name:
+        S.labels[new_key] = name
+        save_labels(S.labels)
+    if tag in TAG_VALUES:
+        S.tags[new_key] = tag
+        save_tags(S.tags)
+    await open_provider_session(new_path, session_id=sid, provider=provider)
+    if new_key not in S.clients:
+        return JSONResponse({"error": "nao foi possivel abrir a aba na nova pasta"}, status_code=500)
+    if gid:
+        assign_tab_to_group(new_key, gid)
+    await _close_tab_state(key, force_snapshot=True)
+    return JSONResponse({"ok": True, "key": new_key})
 
 
 async def api_shutdown(request):
@@ -7491,7 +7625,7 @@ async def api_events(request):
                         "ports": S.project_ports.get(norm(cwd), []),
                         "items": _hello_items(key),
                         **_hello_history_meta(key),
-                        "plan": key in S.plan_tabs,
+                        "plan": key in S.plan_tabs, "missing": key in MISSING_TABS, "missing_path": MISSING_TABS.get(key, ""),
                         "term": S.term_output.get(_tkey(key, "main"), []),
                         "term_running": _tkey(key, "main") in S.term_procs,
                         "pipeline": S.pipelines.get(key) if PIPELINE_ENABLED else None,
@@ -10461,7 +10595,7 @@ async def api_sessions_open(request):
                    "weburl": S.weburls.get(key),
                    "ports": S.project_ports.get(norm(path), []),
                    "items": _hello_items(key), **_hello_history_meta(key),
-                   "plan": key in S.plan_tabs,
+                   "plan": key in S.plan_tabs, "missing": key in MISSING_TABS, "missing_path": MISSING_TABS.get(key, ""),
                    "project_quick_prompts": project_quick_prompts_for(path),
                    "agents": _agents_for_key(key)})
         return JSONResponse({"ok": True, "already_open": True})
@@ -12004,6 +12138,8 @@ routes = [
     Route("/api/open_folder", api_open_folder, methods=["POST"]),
     Route("/api/create_folder", api_create_folder, methods=["POST"]),
     Route("/api/clone", api_clone, methods=["POST"]),
+    Route("/api/tab/retry", api_tab_retry, methods=["POST"]),
+    Route("/api/tab/repoint", api_tab_repoint, methods=["POST"]),
     Route("/api/clone/status", api_clone_status, methods=["GET"]),
     Route("/api/tabs/duplicates", api_tabs_duplicates, methods=["GET"]),
     Route("/api/tabs/close-duplicates", api_tabs_close_duplicates, methods=["POST"]),
@@ -12233,7 +12369,9 @@ async def restore_open_tabs():
         if not path:
             return
         if not os.path.isdir(path):
-            log.warning("restore_open_tabs: pasta não existe mais, ignorando: %s", path)
+            # P62: não descarta a aba em silêncio; ela fica marcada "pasta não encontrada", com o histórico.
+            log.warning("restore_open_tabs: pasta não existe mais, aba mantida como 'pasta não encontrada': %s", path)
+            _keep_missing_tab(path, saved_key if not isinstance(entry, str) else "", provider)
             return
         try:
             await open_provider_session(path, session_id=session_id, provider=provider, lazy=LAZY_START)

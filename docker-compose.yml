@@ -37,6 +37,8 @@ services:
     environment:
       DATABASE_URL: postgresql://claude:${DB_PASSWORD:?defina DB_PASSWORD no .env}@db:5432/claudeweb
       CLAUDE_WEB_DATA_DIR: /app/data
+      # P62: padrão do "Nova pasta"/"Clonar do Git"; fica em volume (abaixo).
+      ORBITA_PROJECTS_DIR: /home/orbita/projetos
     volumes:
       # Estado JSON em runtime
       - ${ORBITA_DIR:-.}/data:/app/data
@@ -44,6 +46,9 @@ services:
       - ${ORBITA_DIR:-.}/claude-home:/home/orbita/.claude
       # Projetos: MESMO caminho absoluto do kvm2 (resume das sessões)
       - ${ORBITA_DIR:-.}/workspace:/root/plataforma
+      # P62: projetos criados/clonados pelo app. Fora de um volume, tudo em /home/orbita
+      # é apagado a cada rebuild (a pasta no host precisa ser 1000:1000).
+      - ${ORBITA_DIR:-.}/projetos:/home/orbita/projetos
       # P60: credenciais e config de desenvolvimento sobrevivem a rebuild.
       # Pastas criadas no servidor com dono 1000:1000 (ssh com modo 700).
       - ${ORBITA_DIR:-.}/dev-home/ssh:/home/orbita/.ssh

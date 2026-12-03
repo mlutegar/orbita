@@ -48,7 +48,7 @@ export default function NewFolderModal({ parent, onClose, onDone }) {
     try {
       if (mode === 'empty') {
         const d = await post('/api/create_folder', { parent_path: parent, name: name.trim() })
-        onDone({ path: d.path, openTab: false, created: true })
+        onDone({ path: d.path, openTab: false, created: true, warning: d.warning })
         return
       }
       const d = await post('/api/clone', { parent_path: parent, name: name.trim(), url: url.trim(), branch: branch.trim() })
@@ -64,7 +64,7 @@ export default function NewFolderModal({ parent, onClose, onDone }) {
         if (!s || !s.ok) throw new Error((s && s.error) || 'Perdi o acompanhamento do clone.')
         setProgress({ percent: s.percent, phase: s.phase })
         if (s.status === 'error') throw new Error(s.error || 'O clone falhou.')
-        if (s.status === 'done') { onDone({ path: s.path, openTab, cloned: true }); return }
+        if (s.status === 'done') { onDone({ path: s.path, openTab, cloned: true, warning: d.warning }); return }
       }
     } catch (e) {
       if (alive.current) { setError(e.message); setBusy(false); setProgress(null) }

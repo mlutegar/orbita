@@ -29,6 +29,7 @@ import MessageLog from '../chat/MessageLog'
 import PermissionPanel from '../chat/PermissionPanel'
 import BgTasksBar from '../chat/BgTasksBar'
 import ModelUnavailableCard from '../chat/ModelUnavailableCard'
+import MissingFolderCard from '../chat/MissingFolderCard'
 import QuickPromptsBar from '../chat/QuickPromptsBar'
 import StagedFileChip from '../chat/StagedFileChip'
 import InputBar from '../chat/InputBar'
@@ -1392,6 +1393,10 @@ export default function ChatScreen({ active }) {
         onChoose={() => { setMoreOpen(true); setMoreView('model'); loadClaudeModels() }}
         onDismiss={() => activeKey && dispatch({ type: 'DISMISS_MODEL_UNAVAILABLE', key: activeKey })}
       />
+      {activeTab?.missing && (
+        <MissingFolderCard tabKey={activeKey} path={activeTab.missingPath || activeTab.path}
+          onClose={() => closeTab(activeKey, { skipConfirm: true })} />
+      )}
       <BgTasksBar />
       <PermissionPanel />
       {PIPELINE_ENABLED && <TestModePanel onSuccess={pipelineTestSuccess} onFailure={pipelineTestFailure} />}
