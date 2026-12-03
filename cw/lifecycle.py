@@ -32,6 +32,19 @@ QUIT_DEADLINE = 5.0          # segundos ate o encerramento forcado
 _shutdown_lock = threading.Lock()
 _shutdown_started = False
 
+# PIDs que o encerramento NAO pode matar (e nem os filhos deles): o auxiliar da atualizacao
+# (P48). Ele e' filho do Orbita, e o `kill_children` do P38 o matava junto com o app antes
+# de instalar - o "Fechando o Orbita" que nunca terminava (rc10-rc12).
+_protected_pids = set()
+
+
+def protect_pid(pid) -> None:
+    """Marca `pid` como imune ao kill_children()/shutdown_all()."""
+    try:
+        _protected_pids.add(int(pid))
+    except (TypeError, ValueError):
+        pass
+
 
 # ── processos ────────────────────────────────────────────────────────────────
 
@@ -84,6 +97,8 @@ def descendants(pid=None, table=None):
     while todo:
         cur = todo.pop()
         for c in kids.get(cur, []):
+            if c in _protected_pids:          # nem ele nem a descendencia dele
+                continue
             if c != pid and c not in out:
                 out.append(c)
                 todo.append(c)
@@ -160,7 +175,13 @@ def bind_children_to_job() -> bool:
         import ctypes
         from ctypes import wintypes
         k32 = ctypes.windll.kernel32
+        # sem argtypes o handle de 64 bits estourava ("int too long to convert") e o Job
+        # Object NUNCA era criado - o aviso "Job Object nao configurado" do orbita.log.
         k32.CreateJobObjectW.restype = wintypes.HANDLE
+        k32.CreateJobObjectW.argtypes = [ctypes.c_void_p, wintypes.LPCWSTR]
+        k32.SetInformationJobObject.argtypes = [wintypes.HANDLE, ctypes.c_int, ctypes.c_void_p, wintypes.DWORD]
+        k32.AssignProcessToJobObject.argtypes = [wintypes.HANDLE, wintypes.HANDLE]
+        k32.GetCurrentProcess.restype = wintypes.HANDLE
 
         class BASIC(ctypes.Structure):
             _fields_ = [("PerProcessUserTimeLimit", ctypes.c_int64), ("PerJobUserTimeLimit", ctypes.c_int64),
@@ -181,10 +202,10 @@ def bind_children_to_job() -> bool:
         if not job:
             return False
         info = EXT()
-        info.BasicLimitInformation.LimitFlags = 0x2000            # KILL_ON_JOB_CLOSE
+        # KILL_ON_JOB_CLOSE | BREAKAWAY_OK (o auxiliar da atualizacao precisa sair do Job)
+        info.BasicLimitInformation.LimitFlags = 0x2000 | 0x0800
         if not k32.SetInformationJobObject(job, 9, ctypes.byref(info), ctypes.sizeof(info)):
             return False
-        k32.GetCurrentProcess.restype = wintypes.HANDLE
         if not k32.AssignProcessToJobObject(job, k32.GetCurrentProcess()):
             return False      # ja esta em outro job (ex.: terminal) sem aninhamento: segue sem
         _job_handle = job

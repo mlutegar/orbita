@@ -16,7 +16,9 @@ ROOT = os.path.abspath(os.getcwd())
 sys.path.insert(0, ROOT)
 
 # static/ = frontend React já buildado; precisa ir junto no pacote.
-datas = [(os.path.join(ROOT, "static"), "static")]
+datas = [(os.path.join(ROOT, "static"), "static"),
+         # fonte unica da versao: cw/version.py le este arquivo em tempo de execucao (P48)
+         (os.path.join(ROOT, "VERSION"), ".")]
 
 # Dependências que o PyInstaller não descobre sozinho (import dinâmico).
 hiddenimports = []
@@ -28,7 +30,7 @@ for mod in ("asyncpg", "bcrypt", "dotenv", "sse_starlette", "multipart",
     hiddenimports.append(mod)
 # Módulos locais do próprio projeto.
 for mod in ("claude_web_db", "claude_web_db_sqlite", "cw", "cw.procutils",
-            "cw.netutils", "cw.tray", "cw.appwindow", "cw.version", "cw._version", "cw.updater"):
+            "cw.netutils", "cw.tray", "cw.appwindow", "cw.version", "cw.updater"):
     hiddenimports.append(mod)
 # Backend da bandeja por plataforma (pystray escolhe em runtime).
 # Janela propria (pywebview): o hook do pyinstaller-hooks-contrib leva as DLLs do

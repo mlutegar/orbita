@@ -53,12 +53,31 @@ UPDATES_DIR = "updates"
 READY_NAME = "helper.ready"
 ABORT_NAME = "helper.abort"
 LOG_NAME = "updater.log"
+HELPER_OUT_NAME = "helper_output.log"      # stdout/stderr do auxiliar (P48)
+PENDING_NAME = "orbita_update_pending.json"  # gravado antes de fechar; sem resultado = auxiliar morreu
 GIT_HINT = "Atualize pelo git (git pull) e reinicie o Órbita."
 
 _URL_RE = re.compile(
     r"^https://github\.com/" + re.escape(REPO) + r"/releases/download/[^/?#]+/[^/?#]+$")
 _NAME_RE = re.compile(r"^[A-Za-z0-9._-]+$")
-_VER_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-rc(\d+))?$")
+_VER_RE = re.compile(r"^v?(\d+)\.(\d+)\.(\d+)(?:-rc(\d+))?(?:-teste)?$")
+
+# Canal de TESTE local (P48): so em builds "-teste" e so com as duas variaveis abaixo. Le o
+# manifesto/instalador de um servidor local (ex.: http://127.0.0.1:8799) assinado com uma chave
+# de teste. Um Orbita normal (sem "-teste" na versao) ignora tudo isso e so fala com o GitHub.
+TEST_BASE_ENV = "ORBITA_UPDATE_TEST_BASE"
+TEST_KEY_ENV = "ORBITA_UPDATE_TEST_PUBKEY"
+
+
+def test_channel(current: str, env=None):
+    """(base_url, public_key_hex) do canal de teste, ou None."""
+    env = os.environ if env is None else env
+    base, key = str(env.get(TEST_BASE_ENV) or "").rstrip("/"), str(env.get(TEST_KEY_ENV) or "").strip()
+    if ("-teste" in str(current)
+            and re.fullmatch(r"http://(127\.0\.0\.1|localhost):\d+", base)
+            and re.fullmatch(r"[0-9a-fA-F]{64}", key)):
+        return base, key
+    return None
 
 
 class UpdateError(Exception):
@@ -143,14 +162,15 @@ def normalize_arch(machine: str = None) -> str:
     return machine
 
 
-def select_file(manifest: dict, plat: str, arch: str) -> dict:
+def select_file(manifest: dict, plat: str, arch: str, test_base: str = "") -> dict:
     """Arquivo do manifesto para esta plataforma/arquitetura (valida os campos)."""
     for f in manifest.get("files", []):
         if not isinstance(f, dict):
             continue
         if f.get("platform") == plat and f.get("arch") == arch:
             url, name = f.get("url"), f.get("name")
-            if not (isinstance(url, str) and _URL_RE.match(url)):
+            ok_url = isinstance(url, str) and (url.startswith(test_base + "/") if test_base else bool(_URL_RE.match(url)))
+            if not ok_url:
                 raise UpdateError("endereço do instalador fora do repositório oficial")
             if not (isinstance(name, str) and _NAME_RE.match(name)):
                 raise UpdateError("nome de arquivo inválido no manifesto")
@@ -428,6 +448,9 @@ def build_helper_command(plat: str, workdir: str, installer: str, executable: st
     raise UpdateError("atualização automática indisponível nesta plataforma")
 
 
+CREATE_BREAKAWAY_FROM_JOB = 0x01000000
+
+
 def helper_creationflags() -> int:
     """Flags do Popen do auxiliar no Windows.
 
@@ -478,14 +501,54 @@ def attach_file_log(data_dir: str) -> None:
         pass
 
 
+# Titulo da falha por etapa: "<titulo>: <motivo>" e' o que a tela mostra.
+STAGE_FAIL = {
+    "downloading": "Falha ao baixar",
+    "verifying": "Falha ao verificar o arquivo",
+    "preparing": "Falha ao preparar a instalação",
+    "closing": "Falha ao fechar o Órbita",
+    "installing": "Falha ao instalar",
+}
+
+# Codigos de saida do instalador (Inno Setup) e do nosso auxiliar -> motivo em portugues.
+INSTALLER_EXIT = {
+    1: "o instalador não conseguiu iniciar",
+    2: "a instalação foi cancelada",
+    3: "erro fatal ao preparar a instalação",
+    4: "erro fatal durante a instalação (arquivos em uso ou sem permissão de gravação)",
+    5: "a instalação foi interrompida",
+    6: "o instalador foi encerrado por outro programa",
+    7: "o Windows ou um antivírus impediu a preparação da instalação",
+    8: "o Windows ou um antivírus impediu a preparação da instalação",
+    -2: "Instalador recusado pelo Windows (bloqueado por antivírus/SmartScreen ou sem permissão)",
+    -3: "o instalador demorou mais de 240s e foi interrompido",
+    -4: "o Órbita não fechou a tempo e a instalação foi cancelada",
+}
+
+
+def describe_install_failure(code, err: str = "") -> str:
+    """Motivo (portugues) de uma instalacao que o auxiliar relatou como falha."""
+    try:
+        code = int(code)
+    except (TypeError, ValueError):
+        code = None
+    if code in INSTALLER_EXIT:
+        return INSTALLER_EXIT[code] + (f" (código {code})" if code > 0 else "")
+    if code is not None and code not in (0, -1):
+        return f"o instalador terminou com o código {code}"
+    return (err or "o instalador não terminou").strip()
+
+
 def friendly_error(e: Exception, stage_label: str = "") -> str:
     """Motivo legivel para o usuario (a excecao completa vai para o updater.log)."""
     if isinstance(e, UpdateError):
         return str(e)
     if isinstance(e, urllib.error.HTTPError):
         return f"o GitHub respondeu {e.code} ao baixar"
-    if isinstance(e, (urllib.error.URLError, TimeoutError)) or "timed out" in str(e):
-        return "a conexão caiu durante o download"
+    if isinstance(e, TimeoutError) or "timed out" in str(e):
+        return "tempo esgotado"
+    if isinstance(e, urllib.error.URLError):
+        return "sem conexão com o GitHub"
     if isinstance(e, PermissionError):
         return "sem permissão para gravar o arquivo temporário (antivírus ou pasta protegida?)"
     if isinstance(e, OSError):
@@ -508,6 +571,11 @@ class Updater:
         self.arch = arch or normalize_arch()
         self.http = http or Http()
         self.public_key_hex = public_key_hex
+        self.test_base = ""
+        tc = test_channel(current)
+        if tc:
+            self.test_base, self.public_key_hex = tc
+            log.warning("updater: CANAL DE TESTE local ativo (%s) - build %s", self.test_base, current)
         self.executable = executable or sys.executable
         self.notifier = None             # callable(titulo, texto): aviso da bandeja
         self._lock = threading.RLock()
@@ -519,6 +587,7 @@ class Updater:
         self.last_result = None
         self._settings = self._load()
         self._pick_up_result()
+        self._check_pending()
 
     # -- persistencia (arquivo proprio: nao mexe no claude_web_config.json) --
     def _path(self, name=SETTINGS_FILE):
@@ -561,17 +630,55 @@ class Updater:
         except (OSError, ValueError):
             return
         if isinstance(r, dict):
-            detail = str(r.get("error") or "").strip()[:300]
-            self.last_result = {"version": str(r.get("version") or ""), "ok": bool(r.get("ok")),
-                                "error": detail}
+            ok = bool(r.get("ok"))
+            detail = "" if ok else describe_install_failure(r.get("exit_code"), str(r.get("error") or ""))[:300]
+            self.last_result = {"version": str(r.get("version") or ""), "ok": ok, "error": detail}
             log.info("updater: resultado da atualizacao anterior: %s", r)
-            if r.get("ok"):
+            if ok:
                 self._settings["dismissed"] = ""
             else:
-                self.manual_url = f"https://github.com/{REPO}/releases"
-                self.error = ("A atualização para " + (self.last_result["version"] or "a nova versão")
-                              + " não foi concluída; o Órbita anterior foi reaberto."
-                              + (f" Motivo: {detail}." if detail else ""))
+                self._set_failed_result(self.last_result["version"], f"{STAGE_FAIL['installing']}: {detail}")
+
+    def _set_failed_result(self, version: str, msg: str) -> None:
+        v = version or "a nova versão"
+        self.manual_url = (f"https://github.com/{REPO}/releases/tag/v{version}" if version
+                           else f"https://github.com/{REPO}/releases")
+        self.error = (f"{msg.rstrip('. ')}. A atualização para {v} não foi concluída; "
+                      f"o Órbita continua na versão {self.current}.")
+
+    def _write_pending(self, target: dict, helper_pid) -> None:
+        try:
+            with open(self._path(PENDING_NAME), "w", encoding="utf-8") as f:
+                json.dump({"version": target["version"], "from": self.current, "tag": target["tag"],
+                           "helper_pid": helper_pid, "ts": time.time()}, f)
+        except OSError:
+            log.exception("updater: nao gravou o marcador de atualizacao pendente")
+
+    def _check_pending(self) -> None:
+        """Sobrou marcador sem resultado do auxiliar: o app fechou para atualizar, mas o auxiliar
+        morreu (ou nunca instalou). Sem isso a falha era silenciosa - o caso da rc11->rc13."""
+        p = self._path(PENDING_NAME)
+        try:
+            with open(p, encoding="utf-8") as f:
+                pend = json.load(f)
+            os.remove(p)
+        except (OSError, ValueError):
+            return
+        if not isinstance(pend, dict) or self.last_result is not None:
+            return                              # o auxiliar falou: vale o resultado dele
+        ver = str(pend.get("version") or "")
+        try:
+            if ver and not is_newer(ver, self.current):
+                log.info("updater: marcador pendente de %s ignorado (ja estamos em %s)", ver, self.current)
+                return
+        except UpdateError:
+            pass
+        log.error("updater: o Orbita fechou para atualizar para %s mas o auxiliar nao deixou resultado "
+                  "(provavel: foi encerrado junto com o app); veja %s", ver, HELPER_OUT_NAME)
+        self.last_result = {"version": ver, "ok": False,
+                            "error": "o auxiliar de instalação foi encerrado antes de instalar"}
+        self._set_failed_result(ver, f"{STAGE_FAIL['installing']}: o auxiliar de instalação foi encerrado "
+                                     f"antes de instalar (nada foi alterado).")
 
     def ack_result(self) -> None:
         """Usuario viu o aviso de falha/sucesso da atualizacao anterior."""
@@ -634,6 +741,12 @@ class Updater:
     # -- consulta --
     def fetch_manifest(self, channel: str) -> tuple:
         """(manifest, tag) validado, ou (None, None) se nao ha release com manifesto."""
+        if self.test_base:
+            data = self.http.get(self.test_base + "/" + MANIFEST_NAME)
+            sig = self.http.get(self.test_base + "/" + SIG_NAME, limit=4096).strip()
+            manifest = load_manifest(data, sig, self.public_key_hex)
+            log.info("updater: manifesto de teste lido: versao %s, canal %s", manifest["version"], manifest["channel"])
+            return manifest, manifest["version"]
         raw = self.http.get(API_RELEASES, limit=2 * 1024 * 1024)
         try:
             releases = json.loads(raw.decode("utf-8"))
@@ -701,7 +814,7 @@ class Updater:
         try:
             manifest, tag = self.fetch_manifest(channel)
             if manifest and evaluate(manifest, self.current, channel):
-                f = select_file(manifest, self.plat, self.arch)
+                f = select_file(manifest, self.plat, self.arch, self.test_base)
                 found = {"version": manifest["version"], "channel": manifest["channel"],
                          "date": str(manifest.get("date") or ""),
                          "notes": str(manifest.get("notes") or "")[:4000], "file": f, "tag": "v" + tag}
@@ -803,7 +916,7 @@ class Updater:
         if th.is_alive():
             self._cancel.set()
             log.error("updater: etapa %s estourou o tempo (%.0fs)", label, limit)
-            raise UpdateError(f"A etapa “{label}” demorou mais de {int(limit)}s e foi interrompida")
+            raise UpdateError(f"tempo esgotado na etapa “{label}” (mais de {int(limit)}s)")
         if "e" in box:
             log.error("updater: etapa %s falhou apos %.1fs: %r", label, time.time() - t0, box["e"],
                       exc_info=box["e"] if not isinstance(box["e"], UpdateError) else None)
@@ -865,15 +978,30 @@ class Updater:
             def _prepare():
                 with open(script, "w", encoding="utf-8", newline="\n") as fh:
                     fh.write(text)
-                kw = {"env": clean_env(), "stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
-                      "stderr": subprocess.DEVNULL, "cwd": workdir}
-                if self.plat == "windows":
-                    kw["creationflags"] = helper_creationflags()
-                else:
-                    kw["start_new_session"] = True
+                # a saida do auxiliar (stdout+stderr do PowerShell/bash) vai para arquivo proprio:
+                # erro de sintaxe, politica de execucao etc. antes iam para o DEVNULL (P31/P48)
+                hout = open(os.path.join(workdir, HELPER_OUT_NAME), "wb")
+                hout.write(f"# {time.strftime('%Y-%m-%d %H:%M:%S')} auxiliar para {target['version']} "
+                           f"(app {self.current}, pid {os.getpid()})\n".encode("utf-8"))
+                hout.flush()
+                kw = {"env": clean_env(), "stdin": subprocess.DEVNULL, "stdout": hout,
+                      "stderr": subprocess.STDOUT, "cwd": workdir}
                 log.info("updater: lancando o auxiliar: %s", " ".join(str(a) for a in argv))
-                proc = subprocess.Popen(argv, **kw)
+                try:
+                    if self.plat == "windows":
+                        flags = helper_creationflags()
+                        try:    # sai do Job Object do app (KILL_ON_JOB_CLOSE) se ele permitir
+                            proc = subprocess.Popen(argv, creationflags=flags | CREATE_BREAKAWAY_FROM_JOB, **kw)
+                        except OSError as e:
+                            log.info("updater: sem breakaway do Job Object (%s); lancando normal", e)
+                            proc = subprocess.Popen(argv, creationflags=flags, **kw)
+                    else:
+                        proc = subprocess.Popen(argv, start_new_session=True, **kw)
+                finally:
+                    hout.close()
                 self._helper = proc
+                from cw import lifecycle
+                lifecycle.protect_pid(getattr(proc, "pid", None))     # o "Sair" do app nao pode matar o auxiliar
                 self._wait_helper_ready(ready, proc)
                 return proc
             proc = self._run_stage("preparing", _prepare, grace=3.0)
@@ -884,6 +1012,7 @@ class Updater:
 
         # 4. fechar o app (o auxiliar espera o PID sair e roda o instalador)
         self._set_state("closing")
+        self._write_pending(target, getattr(proc, "pid", None))
         try:
             quit_cb()
         except Exception:
@@ -896,11 +1025,16 @@ class Updater:
                 fh.write("abort")
         except OSError:
             pass
+        try:
+            os.remove(self._path(PENDING_NAME))
+        except OSError:
+            pass
         self._fail(target, "closing", UpdateError(
-            f"O Órbita não conseguiu fechar em {int(limit)}s; a instalação foi cancelada"), None, None)
+            f"o Órbita não conseguiu fechar em {int(limit)}s; a instalação foi cancelada"), None, None)
 
     def _fail(self, target: dict, stage: str, e: Exception, part, proc) -> None:
         label = STAGE_LABELS.get(stage, stage)
+        title = STAGE_FAIL.get(stage, "Falha na atualização")
         msg = friendly_error(e, label)
         if not isinstance(e, UpdateError):
             log.error("updater: instalacao falhou na etapa %s", label, exc_info=e)
@@ -912,7 +1046,7 @@ class Updater:
             except Exception:
                 pass
         with self._lock:
-            self.state, self.error = "error", f"{label}: {msg}"
+            self.state, self.error = "error", f"{title}: {msg}"
             self.manual_url = f"https://github.com/{REPO}/releases/tag/{target['tag']}"
         for p in (part,):
             try:

@@ -170,3 +170,13 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Desvincular o chat ou remover o bot** pergunta se a memória vai junto (padrão: apagar).
 - **Privacidade:** o conteúdo da memória, do histórico e do resumo nunca vai para logs nem para o registro de atividade (só contagens e a origem). Só administradores acessam as rotas da memória.
 - Testes: `test_p47.py` (recusas, apelidos, comandos, sugestões, reinício, resumo, retenção, orçamento do prompt, interface/API, exportar/importar, desvincular, logs sem conteúdo), `frontend/e2e/p47/check.py` com prints em `docs/p47-prints` e `scripts/p47_prompt_size.py` (tamanho médio do prompt).
+
+## 0.2.0-rc14
+
+- **Atualizar pelo botão voltou a funcionar.** Causa: ao "Sair", o app encerra todos os processos filhos (P38, rc10) e o auxiliar que roda o instalador era filho do app, então morria junto, antes de instalar. O Órbita fechava e nada era instalado (rc10, rc11 e rc12 estavam afetados; a rc6, a rc8 e a rc9 atualizaram porque não tinham isso). O auxiliar agora é protegido desse encerramento e sai do Job Object do app. **Quem está na rc10 a rc13 precisa instalar a rc14 uma vez manualmente**; daí em diante o botão funciona.
+- **Erro na tela com o passo e o motivo em português**, por exemplo "Falha ao baixar: tempo esgotado", "Falha ao instalar: Instalador recusado pelo Windows" ou "Falha ao instalar: o auxiliar de instalação foi encerrado antes de instalar". Os botões "Tentar de novo" e "Baixar manualmente" (abre a página da release) aparecem junto do erro. Se o app fechar para atualizar e o auxiliar sumir sem deixar resultado, a próxima abertura avisa em vez de ficar em silêncio.
+- **Saída do auxiliar em arquivo próprio:** `%APPDATA%\Orbita\updates\helper_output.log` (antes ia para o nulo, e um erro do PowerShell ficava invisível). O instalador continua em `updates\installer.log`.
+- **Versão única:** o app lê a versão só do arquivo `VERSION` (empacotado no instalador). O `cw/_version.py`, que ainda dizia 0.2.0-rc7, deixou de existir. Diagnóstico, Atualizações, `GET /api/version`, bandeja e atualizador mostram o mesmo número, e um teste falha se divergirem.
+- Correção: o Job Object do P38 nunca era criado ("Job Object nao configurado" no orbita.log) por causa de um handle de 64 bits sem tipo; agora é criado, e o auxiliar de atualização escapa dele.
+- Para testes: `CLAUDE_WEB_PORT` escolhe a porta (sobrevive à reabertura), e builds `-teste` aceitam um canal local (`ORBITA_UPDATE_TEST_BASE` + `ORBITA_UPDATE_TEST_PUBKEY`, só 127.0.0.1); builds normais ignoram isso.
+- Testes: `test_p48.py` e `docs/p48-prints` (atualização real de ponta a ponta).

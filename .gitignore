@@ -79,7 +79,6 @@ build/.venv/
 *.exe
 *.dmg
 *.msi
-cw/_version.py
 
 # Capturas do teste de navegador
 frontend/e2e/**/*.png

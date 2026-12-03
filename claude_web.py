@@ -8729,9 +8729,9 @@ async def api_pf_desktop(request):
         elif sys.platform.startswith("win"):
             os.startfile(real)  # noqa: S606 - arquivo ja validado dentro do projeto
         elif sys.platform == "darwin":
-            subprocess.Popen(["open", real])
+            subprocess.Popen(["open", real], **NOWIN)
         else:
-            subprocess.Popen(["xdg-open", real])
+            subprocess.Popen(["xdg-open", real], **NOWIN)
         return JSONResponse({"ok": True})
     except Exception as e:
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
@@ -9416,6 +9416,14 @@ def _quit_for_update():
         t = threading.Timer(4.0, lambda: os._exit(0))
         t.daemon = True
         t.start()
+
+
+async def api_version(request):
+    """GET /api/version - versao do app (fonte unica: arquivo VERSION)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    from cw.version import __version__
+    return JSONResponse({"version": __version__})
 
 
 async def api_update_status(request):
@@ -11781,6 +11789,7 @@ routes = [
     Route("/api/claude/cli/test", api_claude_cli_test, methods=["POST"]),
     Route("/api/claude/cli/set", api_claude_cli_set, methods=["POST"]),
     Route("/api/diagnostics", api_diagnostics),
+    Route("/api/version", api_version),
     Route("/api/update/status", api_update_status),
     Route("/api/update/check", api_update_check, methods=["POST"]),
     Route("/api/update/settings", api_update_settings, methods=["POST"]),
@@ -12181,6 +12190,10 @@ def main():
     # Suporte a --port para rodar segunda instância de teste sem parar a principal.
     # Ex.: python claude_web.py --port 8766
     _port = PORT
+    try:                         # CLAUDE_WEB_PORT: instancia de teste que sobrevive a reabertura (P48)
+        _port = int(os.environ.get("CLAUDE_WEB_PORT") or PORT)
+    except ValueError:
+        pass
     if "--port" in sys.argv:
         try:
             _port = int(sys.argv[sys.argv.index("--port") + 1])

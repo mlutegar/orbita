@@ -75,7 +75,7 @@ export default function UpdatePanel() {
       {st.error && !working && !(cr && cr.kind === 'error') && (
         <div style={{ marginTop: 10, fontSize: 13, color: 'var(--t-red)' }}>
           {st.error}
-          {st.manual_url && <> <a href={st.manual_url} target="_blank" rel="noreferrer" style={{ color: 'inherit', textDecoration: 'underline' }}>Baixar manualmente</a></>}
+          {st.manual_url && <div style={{ marginTop: 6 }}><a className="st-btn" href={st.manual_url} target="_blank" rel="noreferrer" style={{ textDecoration: 'none', display: 'inline-block' }}>Baixar manualmente</a></div>}
         </div>
       )}
       {st.last_result && st.last_result.ok && (
@@ -84,7 +84,7 @@ export default function UpdatePanel() {
         </div>
       )}
       <div className="st-desc" style={{ marginTop: 10, marginBottom: 0 }}>
-        Registro detalhado: <code>%APPDATA%\Orbita\updater.log</code>
+        Registro detalhado: <code>%APPDATA%\Orbita\updater.log</code> · saída do auxiliar: <code>updates\helper_output.log</code>
       </div>
 
       <div style={{ marginTop: 10 }}>

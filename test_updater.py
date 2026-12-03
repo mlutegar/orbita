@@ -435,7 +435,7 @@ def test_auxiliar_que_nao_inicia_nao_fecha_o_app(tmp_path, monkeypatch):
     u.install(lambda: quit_calls.append(1))
     _wait_install(u)
     st = u.status()
-    assert st["state"] == "error" and "Preparando instalação" in st["error"] and "não iniciou" in st["error"]
+    assert st["state"] == "error" and "Falha ao preparar a instalação" in st["error"] and "não iniciou" in st["error"]
     assert "releases/tag/v0.2.0-rc3" in st["manual_url"] and not quit_calls
 
 
@@ -458,7 +458,7 @@ def test_timeout_do_download(tmp_path, monkeypatch):
     monkeypatch.setattr(up.subprocess, "Popen", lambda *a, **k: quit_calls.append("popen"))
     u.install(lambda: quit_calls.append(1))
     _wait_install(u)
-    assert u.state == "error" and "Baixando" in u.error and "demorou mais de" in u.error
+    assert u.state == "error" and "Falha ao baixar" in u.error and "tempo esgotado" in u.error
     assert u.status()["manual_url"] and not quit_calls
 
 
@@ -469,7 +469,7 @@ def test_timeout_da_verificacao(tmp_path, monkeypatch):
     monkeypatch.setattr(up, "verify_download", lambda *a: time.sleep(3))
     u.install(lambda: None)
     _wait_install(u)
-    assert u.state == "error" and "Verificando" in u.error and "demorou" in u.error
+    assert u.state == "error" and "Falha ao verificar" in u.error and "tempo esgotado" in u.error
 
 
 def test_falha_de_rede_no_download_mostra_motivo(tmp_path, monkeypatch):
@@ -482,7 +482,7 @@ def test_falha_de_rede_no_download_mostra_motivo(tmp_path, monkeypatch):
     http.download = boom
     u.install(lambda: None)
     _wait_install(u)
-    assert u.state == "error" and "Baixando" in u.error and "conexão" in u.error
+    assert u.state == "error" and "Falha ao baixar" in u.error and "sem conexão" in u.error
 
 
 def test_app_que_nao_fecha_cancela_a_instalacao(tmp_path, monkeypatch):
@@ -491,7 +491,7 @@ def test_app_que_nao_fecha_cancela_a_instalacao(tmp_path, monkeypatch):
     _fake_popen(monkeypatch, [])
     u.install(lambda: None)                                  # quit_cb nao encerra nada
     _wait_install(u)
-    assert u.state == "error" and "Fechando o Órbita" in u.error
+    assert u.state == "error" and "Falha ao fechar o Órbita" in u.error
     assert (tmp_path / "updates" / up.ABORT_NAME).exists()   # o auxiliar le isto e nao instala
     assert u.status()["manual_url"]
 
@@ -570,8 +570,9 @@ def test_resultado_da_atualizacao_anterior(tmp_path):
     (tmp_path / "orbita_update_result.json").write_text(json.dumps({"version": "0.2.0-rc3", "ok": False, "exit_code": 5}))
     u = up.Updater(str(tmp_path), supported=True)
     st = u.status()
-    assert st["last_result"] == {"version": "0.2.0-rc3", "ok": False, "error": ""}
-    assert "não foi concluída" in st["error"] and "releases" in st["manual_url"]
+    assert st["last_result"] == {"version": "0.2.0-rc3", "ok": False,
+                                "error": "a instalação foi interrompida (código 5)"}
+    assert "Falha ao instalar: a instalação foi interrompida" in st["error"] and "não foi concluída" in st["error"] and "releases" in st["manual_url"]
     assert not (tmp_path / "orbita_update_result.json").exists()     # consumido uma vez
 
 
@@ -798,7 +799,7 @@ def test_auxiliar_real_falha_do_instalador_reabre_a_versao_antiga(tmp_path):
     assert "FALHA" in (tmp_path / "updater.log").read_text(encoding="utf-8")
     # na proxima abertura o app mostra o motivo
     u = up.Updater(str(tmp_path), supported=True)
-    assert u.last_result["ok"] is False and "codigo 5" in u.error and u.manual_url
+    assert u.last_result["ok"] is False and "código 5" in u.error and u.manual_url
 
 
 @win_only

@@ -7,9 +7,11 @@ const box = {
   padding: '12px 14px', boxShadow: '0 6px 24px rgba(0,0,0,.35)', fontSize: 13,
 }
 
-function ManualLink({ url }) {
+// Botão (âncora com cara de botão): abre a página da release no navegador.
+function ManualButton({ url }) {
   if (!url) return null
-  return <> <a href={url} target="_blank" rel="noreferrer" style={{ color: 'inherit', textDecoration: 'underline' }}>Baixar manualmente</a></>
+  return <a className="confirm-btn" href={url} target="_blank" rel="noreferrer"
+            style={{ textDecoration: 'none', display: 'inline-block' }}>Baixar manualmente</a>
 }
 
 /** Aviso discreto (canto inferior): versão nova (Atualizar agora / Depois), etapas da
@@ -25,10 +27,11 @@ export default function UpdateBanner() {
       <div role="alert" style={box}>
         <div style={{ fontWeight: 700 }}>Não foi possível atualizar para {st.last_result.version || 'a nova versão'}</div>
         <div style={{ color: 'var(--t-red)', margin: '6px 0' }}>
-          {st.last_result.error || 'O instalador não terminou.'} O Órbita anterior foi reaberto e continua funcionando.
-          <ManualLink url={st.manual_url} />
+          {st.error || `Falha ao instalar: ${st.last_result.error || 'o instalador não terminou'}.`}{' '}
+          O Órbita continua funcionando.
         </div>
         <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
+          <ManualButton url={st.manual_url} />
           <button className="confirm-btn" disabled={busy} onClick={ack}>Entendi</button>
         </div>
       </div>
@@ -47,13 +50,14 @@ export default function UpdateBanner() {
       {working && <div style={{ margin: '6px 0' }}>{stageText(st, offline)}</div>}
       {st.error && !working && (
         <div style={{ color: 'var(--t-red)', margin: '6px 0' }}>
-          {st.error}<ManualLink url={st.manual_url} />
+          {st.error}
         </div>
       )}
       {!working && (
         <div style={{ display: 'flex', gap: 8, marginTop: 8 }}>
           <button className="confirm-btn" disabled={busy} onClick={install}>{st.error ? 'Tentar de novo' : 'Atualizar agora'}</button>
           <button className="confirm-btn" disabled={busy} onClick={later}>Depois</button>
+          {st.error && <ManualButton url={st.manual_url} />}
         </div>
       )}
     </div>
