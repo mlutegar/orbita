@@ -3219,7 +3219,8 @@ def _claude_handle_msg(key, msg, st):
                     broadcast(dict(ev, key=key))
                 if txt.strip():
                     emit(key, {"type": "result_out", "text": txt,
-                               "truncated": len(txt) > 600})
+                               "truncated": len(txt) > 600,
+                               "is_error": bool(getattr(block, "is_error", False))})
                     scan_url(txt, key)
     elif isinstance(msg, ResultMessage):
         if getattr(msg, "is_error", False) and _mstatus.is_model_error(text=str(getattr(msg, "result", "") or "")):
@@ -3276,12 +3277,14 @@ def _handle_bg_system(key, msg):
         note = ev.pop("notify", None)
         broadcast(dict(ev, key=key))
         if ev["action"] == "start":
-            emit(key, {"type": "sys", "text": f"⏳ Tarefa em segundo plano iniciada: {ev['task']['description']}"})
+            emit(key, {"type": "sys", "text": f"⏳ Tarefa em segundo plano iniciada: {ev['task']['description']}",
+                       "bg_event": "start", "task_id": ev["task"].get("id")})
         elif ev["action"] == "end":
             t = ev["task"]
             icon = {"completed": "✅", "failed": "❌", "stopped": "⏹️"}.get(t["status"], "ℹ️")
             code = f" (código {t['exit_code']})" if t.get("exit_code") is not None else ""
-            emit(key, {"type": "sys", "text": f"{icon} Tarefa em segundo plano {_bg.STATUS_LABEL.get(t['status'], t['status']).lower()}: {t['description']}{code}"})
+            emit(key, {"type": "sys", "text": f"{icon} Tarefa em segundo plano {_bg.STATUS_LABEL.get(t['status'], t['status']).lower()}: {t['description']}{code}",
+                       "bg_event": "end", "task_id": t.get("id"), "bg_status": t.get("status"), "exit_code": t.get("exit_code")})
             if note:
                 # PC: bandeja/barra de menu (sempre; só avisa se a tarefa foi longa). Celular: ntfy + aviso na aba.
                 if (t.get("ended") or 0) - (t.get("started") or 0) >= BG_NOTIFY_MIN_SECONDS:

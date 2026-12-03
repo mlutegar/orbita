@@ -180,7 +180,7 @@ function InlineImage({ src, alt, images, index = 0 }) {
   )
 }
 
-function FileActions({ filePath, tabKey, toolName }) {
+export function FileActions({ filePath, tabKey, toolName }) {
   const openInFiles = useOpenInFiles()
   const [imgExpanded, setImgExpanded] = useState(() => IMAGE_EXT.test((filePath || '').replace(/\\/g, '/').split('/').pop() || ''))
   const [lightboxOpen, setLightboxOpen] = useState(false)

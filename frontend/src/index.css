@@ -6177,3 +6177,29 @@ body.light .au-card { box-shadow: 0 12px 40px rgba(60,50,120,.14); }
 .empty-chat-session:hover { border-color: var(--purple); }
 .empty-chat-session-title { flex: 1; min-width: 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .empty-chat-session-date { flex-shrink: 0; font-size: 12px; color: var(--muted); }
+
+/* ── P59: operações do chat numa linha recolhida ─────────────────────────── */
+.ops-group { align-self: flex-start; max-width: 100%; min-width: 0; margin: -8px 0 -8px -6px; font-size: 12.5px; color: var(--muted); }
+.ops-toggle, .ops-entry-head {
+  display: flex; align-items: center; gap: 6px; max-width: 100%; min-width: 0; background: transparent; border: none;
+  color: inherit; font: inherit; cursor: pointer; text-align: left; padding: 4px 6px; border-radius: 6px;
+}
+.ops-toggle:hover, .ops-entry-head:hover { background: var(--card2, rgb(128 128 128 / .12)); color: var(--fg); }
+.ops-group.has-fail .ops-toggle { color: var(--red); }
+.ops-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ops-arrow { display: inline-flex; flex-shrink: 0; }
+.ops-body { margin: 2px 0 4px 10px; padding-left: 8px; border-left: 2px solid var(--border); display: flex; flex-direction: column; gap: 1px; min-width: 0; }
+.ops-entry { min-width: 0; }
+.ops-entry-head { width: 100%; }
+.ops-entry-icon { display: inline-flex; flex-shrink: 0; }
+.ops-name { color: var(--fg); font-weight: 600; flex-shrink: 0; }
+.ops-entry-text { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: "SF Mono", Consolas, monospace; font-size: 12px; }
+.ops-entry-state { flex-shrink: 0; font-size: 11.5px; }
+.ops-entry.is-fail .ops-entry-state, .ops-entry.is-fail .ops-entry-icon { color: var(--red); }
+.ops-detail { margin: 2px 0 6px 22px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ops-code { position: relative; border: 1px solid var(--border); border-radius: 8px; background: var(--card2, var(--card)); min-width: 0; }
+.ops-code pre { margin: 0; padding: 8px 10px; padding-right: 74px; max-height: 220px; overflow: auto; white-space: pre-wrap; word-break: break-word; font-family: "SF Mono", Consolas, monospace; font-size: 12px; color: var(--fg); }
+.ops-copy { position: absolute; top: 4px; right: 4px; z-index: 1; display: inline-flex; align-items: center; gap: 4px; font-size: 11px; padding: 2px 7px; border-radius: 6px; border: 1px solid var(--border); background: var(--card); color: var(--muted); cursor: pointer; }
+.ops-copy:hover { color: var(--fg); }
+.ops-meta { font-size: 11.5px; color: var(--muted); }
+@media (max-width: 600px) { .ops-group { font-size: 12px; } .ops-detail { margin-left: 8px; } }

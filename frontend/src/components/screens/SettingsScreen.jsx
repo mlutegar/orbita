@@ -6,6 +6,8 @@ import CodexLoginPanel from '../chat/CodexLoginPanel'
 import ModelsPanel from '../chat/ModelsPanel'
 import useAskTabName from '../../hooks/useAskTabName'
 import useHideEmptyGroups from '../../hooks/useHideEmptyGroups'
+import useOpsDetail from '../../hooks/useOpsDetail'
+import { OPS_MODE_LABEL, OPS_MODES } from '../../utils/opsGroups'
 import useGroupByProject from '../../hooks/useGroupByProject'
 import ProjectRootsPanel from '../ProjectRootsPanel'
 import AccountPanel from '../AccountPanel'
@@ -121,6 +123,7 @@ export default function SettingsScreen({ active }) {
   const isMobile = useIsMobile()
   const byProject = useGroupByProject()
   const hideEmpty = useHideEmptyGroups()
+  const opsDetail = useOpsDetail()
   const { invoke } = useUiActions()
   const { user, dbEnabled } = useAuthContext()
   const { st: upd } = useUpdate({ poll: true })
@@ -280,6 +283,11 @@ export default function SettingsScreen({ active }) {
             onChange={v => { setWrapNamesState(v); setWrapNames(v) }}
             label="Quebrar nomes longos em 2 linhas"
             desc="Nas abas e projetos da barra lateral e da tela Projetos. Desligado: o nome é encurtado mantendo o começo e o fim." />
+          <Row label="Detalhes das operações no chat" stack
+            desc="Comandos, ferramentas e tarefas em segundo plano entre as respostas do Claude. Recolhido: uma linha por trecho. Expandido: tudo aberto. Oculto: some do chat e fica só no painel Em segundo plano. Vale só neste aparelho.">
+            <Select testId="ops-detail" label="Detalhes das operações no chat" value={opsDetail.mode} onChange={opsDetail.setMode}
+              options={OPS_MODES.map(v => ({ value: v, label: OPS_MODE_LABEL[v] }))} />
+          </Row>
           <div style={{ marginTop: 12, padding: 10, background: 'var(--card2)', borderRadius: 8, fontSize: fontSize + 'px', lineHeight: 1.5 }}>
             Prévia: O Claude vai implementar a funcionalidade.
           </div>

@@ -3,7 +3,9 @@ import { useApp } from '../../context/AppContext'
 import { apiFetch, T } from '../../api'
 import Message from './Message'
 import AgentBlock from './AgentBlock'
-import BgProcessBlock from './BgProcessBlock'
+import OpsGroup from './OpsGroup'
+import useOpsDetail from '../../hooks/useOpsDetail'
+import { buildBlocks } from '../../utils/opsGroups'
 import Icon from '../Icon'
 import EmptyChat from './EmptyChat'
 
@@ -33,30 +35,6 @@ function PinnedOriginal({ item }) {
 // Quantidade de grupos renderizados inicialmente em conversas longas.
 // O usuário pode carregar mais clicando no botão no topo.
 const PAGE_SIZE = 80
-
-// ── Grupo colapsável de mensagens de ferramenta ──────────────────────────────
-function ToolGroup({ entries, tabKey }) {
-  const [open, setOpen] = useState(false)
-  const toolCount = entries.filter(e => e.item.type === 'tool').length
-  const label = toolCount === 1 ? '1 operação' : `${toolCount} operações`
-  const names = [...new Set(entries.filter(e => e.item.type === 'tool').map(e => e.item.name).filter(Boolean))]
-  const namesStr = names.slice(0, 3).join(', ') + (names.length > 3 ? '…' : '')
-  return (
-    <div className="tool-group">
-      <button className="tool-group-toggle" onClick={() => setOpen(o => !o)}>
-        <span className="tool-group-arrow">{open ? <Icon name="chevron-down" /> : <Icon name="chevron-right" />}</span>
-        <Icon name="wrench" /> {label}{namesStr ? ` · ${namesStr}` : ''}
-      </button>
-      {open && (
-        <div className="tool-group-body">
-          {entries.map(({ item, index }) => (
-            <Message key={index} item={item} tabKey={tabKey} />
-          ))}
-        </div>
-      )}
-    </div>
-  )
-}
 
 const MessageLog = forwardRef(function MessageLog(props, apiRef) {
   const { state, dispatch } = useApp()
@@ -90,43 +68,12 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
     return m
   }, [userMsgIndices])
 
-  // Agrupa itens consecutivos de ferramenta/resultado + detecta mensagens agrupadas
-  const groupedItems = useMemo(() => {
-    const groups = []
-    let toolBatch = null
-    let prevType = null
-    items.forEach((item, i) => {
-      if (item.type === 'agent_block') {
-        // Blocos de agente sempre quebram o grupo de tools e ficam sozinhos
-        toolBatch = null
-        groups.push({ type: 'agent_block', item, index: i })
-        prevType = 'agent_block'
-        return
-      }
-      if (item.type === 'bg_process') {
-        // Processos em background ficam isolados
-        toolBatch = null
-        groups.push({ type: 'bg_process', item, index: i })
-        prevType = 'bg_process'
-        return
-      }
-      const isTool = item.type === 'tool' || item.type === 'result_out'
-      if (isTool) {
-        if (!toolBatch) {
-          toolBatch = { type: 'tool_group', entries: [], startIndex: i }
-          groups.push(toolBatch)
-        }
-        toolBatch.entries.push({ item, index: i })
-        prevType = 'tool'
-      } else {
-        toolBatch = null
-        const isGrouped = item.type === 'assistant' && prevType === 'assistant'
-        groups.push({ type: 'single', item, index: i, isGrouped })
-        prevType = item.type
-      }
-    })
-    return groups
-  }, [items])
+  // P59: operações entre duas mensagens de texto viram UMA linha recolhida (OpsGroup)
+  const { mode: opsMode } = useOpsDetail()
+  const groupedItems = useMemo(
+    () => buildBlocks(items, activeTab?.bgTasks || [], !!activeTab?.busy),
+    [items, activeTab?.bgTasks, activeTab?.busy]
+  )
 
   // Índice da última mensagem do assistente (para cursor piscante durante streaming)
   const lastAssistantIndex = useMemo(() => {
@@ -375,17 +322,9 @@ const MessageLog = forwardRef(function MessageLog(props, apiRef) {
                 <AgentBlock key={`ab-${g.index}`} agentId={g.item.agent_id} tabKey={activeKey} />
               )
             }
-            if (g.type === 'bg_process') {
-              return (
-                <BgProcessBlock key={`bg-${g.index}`} item={g.item} />
-              )
-            }
-            if (g.type === 'tool_group') {
-              if (g.entries.length <= 1) {
-                const { item, index } = g.entries[0]
-                return <Message key={index} item={item} tabKey={activeKey} />
-              }
-              return <ToolGroup key={`tg-${g.startIndex}`} entries={g.entries} tabKey={activeKey} />
+            if (g.type === 'ops') {
+              if (opsMode === 'hidden') return null
+              return <OpsGroup key={`ops-${g.anchor}`} block={g} tabKey={activeKey} mode={opsMode} />
             }
             const { item, index, isGrouped } = g
             const isStreaming = activeTab?.busy && index === lastAssistantIndex
