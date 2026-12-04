@@ -63,7 +63,7 @@ def test_sucesso_envia_modelo_system_e_token_na_query():
 def test_system_e_modelo_opcionais_e_modelo_padrao():
     net = Net(ok())
     og.OrbitaClient("https://gw.example/", SECRET, transport=net).generate("x")
-    assert net.calls[0][1] == {"message": "x", "model": "claude-sonnet-4-6"}
+    assert net.calls[0][1] == {"message": "x", "model": "haiku"}   # P63: padrão do bot
 
 
 def test_ok_false_vira_orbita_error_sem_retry():
@@ -173,12 +173,14 @@ def test_historico_vira_texto_e_corta_as_mais_antigas():
 def test_config_ui_depois_ambiente_depois_padrao(monkeypatch):
     monkeypatch.delenv("ORBITA_GATEWAY_URL", raising=False)
     monkeypatch.delenv("ORBITA_GATEWAY_TOKEN", raising=False)
-    assert og.resolve_config({}) == {"url": og.DEFAULT_URL, "token": "", "model": og.DEFAULT_MODEL}
+    assert og.resolve_config({}) == {"url": og.DEFAULT_URL, "token": "", "model": og.DEFAULT_MODEL, "fallback_model": og.DEFAULT_FALLBACK_MODEL}
     monkeypatch.setenv("ORBITA_GATEWAY_URL", "https://kvm8.example/")
     monkeypatch.setenv("ORBITA_GATEWAY_TOKEN", "env-tok")
-    assert og.resolve_config({}) == {"url": "https://kvm8.example", "token": "env-tok", "model": og.DEFAULT_MODEL}
+    assert og.resolve_config({}) == {"url": "https://kvm8.example", "token": "env-tok", "model": og.DEFAULT_MODEL,
+                                       "fallback_model": og.DEFAULT_FALLBACK_MODEL}
     c = og.resolve_config({"url": "https://ui.example", "token": "ui-tok", "model": "claude-opus-4-1"})
-    assert c == {"url": "https://ui.example", "token": "ui-tok", "model": "claude-opus-4-1"}
+    assert c == {"url": "https://ui.example", "token": "ui-tok", "model": "claude-opus-4-1",
+                 "fallback_model": og.DEFAULT_FALLBACK_MODEL}
 
 
 @pytest.mark.skipif(not os.environ.get("ORBITA_GATEWAY_TOKEN"), reason="sem ORBITA_GATEWAY_TOKEN")

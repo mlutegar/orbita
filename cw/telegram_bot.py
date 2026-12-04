@@ -43,7 +43,7 @@ DEFAULT_SETTINGS = {
     "notify": {"done": True, "permission": True, "error": True, "bg": False},
     "quiet": {"enabled": False, "start": "23:00", "end": "07:00"},
 }
-AI_DEFAULTS = {"provider": "gateway", "url": "", "model": "", "token": ""}   # P46: token só no data dir
+AI_DEFAULTS = {"provider": "gateway", "url": "", "model": "", "fallback_model": "", "token": ""}   # P46: token só no data dir
 
 STATE_LABEL = {
     "working": "⏳ trabalhando", "waiting": "🔐 aguardando permissão",
@@ -1287,11 +1287,12 @@ class TelegramService:
             if u and not re.match(r"^https?://[^\s?#]+$", u):
                 raise TgError("A URL do gateway deve começar com http:// ou https:// e não ter parâmetros.")
             cur["url"] = u
-        if "model" in ai:
-            m = str(ai["model"] or "").strip()
-            if m and not re.match(r"^[A-Za-z0-9._:/-]{1,80}$", m):
-                raise TgError("Nome de modelo inválido.")
-            cur["model"] = m
+        for key in ("model", "fallback_model"):     # P63: padrão (haiku) e fallback (sonnet)
+            if key in ai:
+                m = str(ai[key] or "").strip()
+                if m and not re.match(r"^[A-Za-z0-9._:/-]{1,80}$", m):
+                    raise TgError("Nome de modelo inválido.")
+                cur[key] = m
         if ai.get("clear_token"):
             cur["token"] = ""
         elif isinstance(ai.get("token"), str) and ai["token"].strip():
@@ -1311,6 +1312,7 @@ class TelegramService:
         effective = "gateway" if (c["provider"] == "gateway" and c["token"]) else "local"
         return {"provider": c["provider"], "effective": effective, "url": ai.get("url") or "",
                 "url_effective": c["url"], "model": ai.get("model") or "", "model_effective": c["model"],
+                "fallback_model": ai.get("fallback_model") or "", "fallback_model_effective": c["fallback_model"],
                 "token_set": bool(ai.get("token")), "token_env": bool(not ai.get("token") and c["token"])}
 
     async def ai_test(self):

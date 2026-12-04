@@ -241,11 +241,22 @@ class AgentLLM:
         due, self.notice_due = self.notice_due, False
         return due
 
-    async def chat(self, history, new_message, system):
+    def can_escalate(self):
+        """P63: há um modelo maior para tentar de novo (só no gateway e se for outro modelo)."""
+        c = self.cfg()
+        fb = (c.get("fallback_model") or "").strip()
+        return bool(c.get("provider") == "gateway" and c.get("token") and fb and fb != (c.get("model") or "").strip())
+
+    async def chat(self, history, new_message, system, fallback=False):
+        """`fallback=True`: usa `fallback_model` (o "sonnet") em vez do modelo padrão (o "haiku")."""
         c = self.cfg()
         if c.get("provider") == "gateway" and c.get("token"):
             try:
-                text = await asyncio.to_thread(self._client(c).generate_chat, history, new_message, system)
+                client = self._client(c)
+                if fallback and c.get("fallback_model"):
+                    text = await asyncio.to_thread(client.generate_chat, history, new_message, system, c["fallback_model"])
+                else:
+                    text = await asyncio.to_thread(client.generate_chat, history, new_message, system)
                 self._notified = False
                 self.last_provider = "gateway"
                 return text
@@ -501,10 +512,16 @@ class TelegramAgent:
 
     async def _ask_model(self, user_text, context):
         problem = ""
-        for attempt in range(2):
+        # P63: duas tentativas com o modelo padrão (haiku); a terceira, com o fallback (sonnet), se houver
+        can_escalate = getattr(self.llm, "can_escalate", None)
+        attempts = 3 if (can_escalate and can_escalate()) else 2
+        for attempt in range(attempts):
             system, msg, history = self._build_prompt(user_text, context, problem)
             try:
-                raw = await self.llm.chat(history, msg, system)
+                if attempt == 2:
+                    raw = await self.llm.chat(history, msg, system, fallback=True)
+                else:
+                    raw = await self.llm.chat(history, msg, system)
             except InterpreterError as e:
                 await self.bot.say("Não consegui falar com a IA agora (" + str(e)[:160] + "). Os comandos diretos continuam: /ajuda")
                 return None

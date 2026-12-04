@@ -76,11 +76,11 @@ export default function TelegramPanel() {
   const setQuiet = (patch) => { setSt(s => ({ ...s, quiet: { ...s.quiet, ...patch } })); return call('/api/telegram/settings', { quiet: patch }) }
 
   useEffect(() => {
-    if (st && !ai) setAi({ provider: st.ai?.provider || 'gateway', url: st.ai?.url || '', model: st.ai?.model || '' })
+    if (st && !ai) setAi({ provider: st.ai?.provider || 'gateway', url: st.ai?.url || '', model: st.ai?.model || '', fallback_model: st.ai?.fallback_model || '' })
   }, [st, ai])
 
   async function saveAi() {
-    const body = { provider: ai.provider, url: ai.url, model: ai.model }
+    const body = { provider: ai.provider, url: ai.url, model: ai.model, fallback_model: ai.fallback_model }
     if (aiToken.trim()) body.token = aiToken.trim()
     const ok = await call('/api/telegram/settings', { ai: body }, 'Inteligência salva.')
     if (ok) setAiToken('')
@@ -93,7 +93,7 @@ export default function TelegramPanel() {
   }
   async function testAi() {
     setAiTest({ running: true })
-    if (aiToken.trim() || ai.url !== (st.ai?.url || '') || ai.model !== (st.ai?.model || '')) { if (!(await saveAi())) { setAiTest(null); return } }
+    if (aiToken.trim() || ai.url !== (st.ai?.url || '') || ai.model !== (st.ai?.model || '') || ai.fallback_model !== (st.ai?.fallback_model || '')) { if (!(await saveAi())) { setAiTest(null); return } }
     try {
       const r = await api('/api/telegram/ai-test', {}, { noRetry: true, timeout: 150000 })
       const j = await r.json().catch(() => ({}))
@@ -137,8 +137,12 @@ export default function TelegramPanel() {
               placeholder={st.ai?.token_set ? 'Token salvo (digite para trocar)' : st.ai?.token_env ? 'Usando ORBITA_GATEWAY_TOKEN do ambiente' : 'Cole o token'}
               value={aiToken} onChange={e => setAiToken(e.target.value)} />
           </Field>
-          <Field label="Modelo">
-            <input className="txt" data-testid="tg-ai-model" spellCheck="false" placeholder={st.ai?.model_effective || 'claude-sonnet-4-6'} value={ai.model} onChange={e => setAi({ ...ai, model: e.target.value })} />
+          <Field label="Modelo para interpretar comandos">
+            <input className="txt" data-testid="tg-ai-model" spellCheck="false" placeholder={st.ai?.model_effective || 'haiku'} value={ai.model} onChange={e => setAi({ ...ai, model: e.target.value })} />
+          </Field>
+          <Field label="Modelo de reserva (se falhar duas vezes)">
+            <input className="txt" data-testid="tg-ai-fallback-model" spellCheck="false" placeholder={st.ai?.fallback_model_effective || 'sonnet'} value={ai.fallback_model} onChange={e => setAi({ ...ai, fallback_model: e.target.value })} />
+            <div className="st-row-desc">Aceita apelidos (haiku, sonnet, opus) ou o nome completo do modelo.</div>
           </Field>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <button className="st-btn st-btn--sm" data-testid="tg-ai-save" disabled={busy} onClick={saveAi}><Icon name="check" /> Salvar</button>

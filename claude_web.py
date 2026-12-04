@@ -1072,6 +1072,7 @@ URL_RE = re.compile(
 
 from cw import folders as _folders
 from cw import pairing as _pairing
+from cw import gateway_models as _gwm   # P63: apelidos e padrão do gateway
 from cw import client_ip as _ci   # P54: IP real atras do tunel + regra do cookie Secure
 from cw.netutils import lan_ip, tailscale_ip, build_mobile_links, is_server_instance
 
@@ -4962,7 +4963,7 @@ async def api_admin_gateway(request):
         return JSONResponse({"error": "acesso restrito a administradores"}, status_code=403)
     tok = TOKEN or ""
     return JSONResponse({"legacy_active": bool(tok), "legacy_last4": tok[-4:] if tok else "",
-                         "per_consumer": False})
+                         "per_consumer": False, **_gwm.describe(_gw_model_valid)})
 
 
 # ── PWA: manifest, service worker e ícones (servidos SEM token) ────────────
@@ -7071,6 +7072,34 @@ _ask_conversations: dict = {}   # conv_id → [{"role": "user"|"assistant", "tex
 _ASK_MAX_HISTORY = 20           # máx de turnos por conversa
 
 
+def _gw_model_valid(model_id: str) -> bool:
+    """P63: o modelo existe (lista conhecida + ids vindos da API) e não foi aposentado."""
+    nid = _mstatus.norm_model_id(model_id)
+    if not nid or MODEL_STATUS.is_unavailable(nid):
+        return False
+    known = {_mstatus.norm_model_id(m["id"]) for m in _CLAUDE_MODELS_FALLBACK}
+    cached = (_MODELS_CACHE.get("data") or {}).get("claude", {}).get("models") or []
+    known |= {_mstatus.norm_model_id(m.get("id")) for m in cached}
+    return nid in known
+
+
+def _gw_resolve_model(raw: str, provider: str = "claude"):
+    """P63: (modelo, None) ou (None, nome_pedido). Codex fica de fora (ids da OpenAI)."""
+    if provider == "codex":
+        return (raw or "").strip(), None
+    return _gwm.resolve(raw, _gw_model_valid)
+
+
+def _gw_model_error(name: str):
+    return JSONResponse({"ok": False, "error": f"modelo indisponível: {name}"}, status_code=400)
+
+
+def _gw_log(endpoint: str, provider: str, model: str, status, t0: float):
+    """P63: uma linha por chamada, só com endpoint, provedor, modelo, status e duração."""
+    log.info("gateway %s provider=%s modelo=%s status=%s dur_ms=%d", endpoint, provider,
+             model or "-", status, round((time.monotonic() - t0) * 1000))
+
+
 def _ask_parse_params(source: dict) -> dict:
     """Normaliza e valida os parâmetros comuns de /api/ask e /api/ask/stream."""
     message = (source.get("message") or "").strip()
@@ -7094,6 +7123,8 @@ def _ask_parse_params(source: dict) -> dict:
     except (ValueError, TypeError):
         timeout = 60
 
+    model, bad_model = _gw_resolve_model(model, provider)
+
     errors = []
     if not message:
         errors.append("message obrigatório")
@@ -7113,6 +7144,7 @@ def _ask_parse_params(source: dict) -> dict:
         "file_paths_raw": file_paths_raw,
         "timeout": timeout,
         "provider": provider,
+        "bad_model": bad_model,
         "errors": errors,
     }
 
@@ -7204,7 +7236,9 @@ async def api_ask(request):
       system                       (str, opcional)    — system prompt (máx 8000 chars)
       path                         (str, opcional)    — diretório de trabalho (cwd)
       timeout                      (int, opcional)    — segundos (padrão 60, máx 300)
-      model                        (str, opcional)    — ex: "claude-opus-4-5" ou "o3"
+      model                        (str, opcional)    — id, ou apelido sonnet/opus/haiku (claude); ex. "o3" (codex)
+                                                        sem model: GATEWAY_DEFAULT_MODEL (claude-sonnet-5-5).
+                                                        Desconhecido/aposentado: 400 "modelo indisponível: X"
       conversation_id              (str, opcional)    — ID para encadear mensagens
       dangerously_skip_permissions (bool, opcional)   — passa --dangerously-skip-permissions (claude)
       allowed_tools                (str, opcional)    — passa --allowedTools (claude)
@@ -7223,6 +7257,8 @@ async def api_ask(request):
             return JSONResponse({"error": "body JSON inválido"}, status_code=400)
 
     params = _ask_parse_params(source)
+    if params["bad_model"]:
+        return _gw_model_error(params["bad_model"])
     if params["errors"]:
         return JSONResponse({"error": "; ".join(params["errors"])}, status_code=400)
 
@@ -7260,14 +7296,16 @@ async def api_ask(request):
 
         if not response:
             provider_name = "Codex" if params["provider"] == "codex" else "Claude"
+            _gw_log("/api/ask", params["provider"], params["model"], 500, t0)
             return JSONResponse(
                 {"ok": False, "error": stderr_txt or f"Resposta vazia do {provider_name}", "elapsed_ms": elapsed_ms},
                 status_code=500,
             )
 
         _ask_save_history(params["conv_id"], params["message"], response)
+        _gw_log("/api/ask", params["provider"], params["model"], 200, t0)
 
-        result = {"ok": True, "response": response, "elapsed_ms": elapsed_ms}
+        result = {"ok": True, "response": response, "elapsed_ms": elapsed_ms, "model": params["model"]}
         if params["conv_id"]:
             result["conversation_id"] = params["conv_id"]
             result["turn"] = len(_ask_conversations.get(params["conv_id"], [])) // 2
@@ -7275,11 +7313,13 @@ async def api_ask(request):
 
     except asyncio.TimeoutError:
         elapsed_ms = round((time.monotonic() - t0) * 1000)
+        _gw_log("/api/ask", params["provider"], params["model"], 504, t0)
         return JSONResponse(
             {"ok": False, "error": f"Timeout ({params['timeout']}s)", "elapsed_ms": elapsed_ms},
             status_code=504,
         )
     except Exception as e:
+        _gw_log("/api/ask", params["provider"], params["model"], 500, t0)
         log.exception("erro api_ask")
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
 
@@ -7307,6 +7347,8 @@ async def api_ask_stream(request):
             return JSONResponse({"error": "body JSON inválido"}, status_code=400)
 
     params = _ask_parse_params(source)
+    if params["bad_model"]:
+        return _gw_model_error(params["bad_model"])
     if params["errors"]:
         return JSONResponse({"error": "; ".join(params["errors"])}, status_code=400)
 
@@ -7368,7 +7410,8 @@ async def api_ask_stream(request):
         full_response = "".join(collected).strip()
         _ask_save_history(params["conv_id"], params["message"], full_response)
         elapsed_ms = round((time.monotonic() - t0) * 1000)
-        done_payload = {"type": "done", "elapsed_ms": elapsed_ms}
+        _gw_log("/api/ask/stream", params["provider"], params["model"], 200, t0)
+        done_payload = {"type": "done", "elapsed_ms": elapsed_ms, "model": params["model"]}
         if params["conv_id"]:
             done_payload["conversation_id"] = params["conv_id"]
             done_payload["turn"] = len(_ask_conversations.get(params["conv_id"], [])) // 2
@@ -7419,7 +7462,7 @@ async def api_ask_image(request):
     Multipart form:
       files    (1+ arquivos de imagem)  — ou 'file' (único)
       message  (str, opcional)          — instrução extra para o modelo
-      model    (str, opcional)          — default CLAUDE_MODEL
+      model    (str, opcional)          — id ou apelido (sonnet/opus/haiku); padrão GATEWAY_DEFAULT_MODEL
       system   (str, opcional)          — prefixo [SYSTEM]
       timeout  (int, opcional)          — segundos (padrão 120, máx 300)
     """
@@ -7441,7 +7484,9 @@ async def api_ask_image(request):
 
     message = (form.get("message") or "").strip()
     system  = (form.get("system") or "").strip()
-    model   = (form.get("model") or "").strip() or CLAUDE_MODEL
+    model, bad_model = _gw_resolve_model(form.get("model") or "")
+    if bad_model:
+        return _gw_model_error(bad_model)
     try:
         timeout = min(int(form.get("timeout") or 120), 300)
     except (ValueError, TypeError):
@@ -7513,13 +7558,17 @@ async def api_ask_image(request):
             log.warning("api_ask_image stderr: %s", stderr_txt[:500])
 
         if not response:
+            _gw_log("/api/ask-image", "claude", model, 500, t0)
             return JSONResponse(
                 {"ok": False, "error": stderr_txt or "Resposta vazia do Claude", "elapsed_ms": elapsed_ms},
                 status_code=500,
             )
-        return JSONResponse({"ok": True, "response": response, "elapsed_ms": elapsed_ms, "images": len(saved_paths)})
+        _gw_log("/api/ask-image", "claude", model, 200, t0)
+        return JSONResponse({"ok": True, "response": response, "elapsed_ms": elapsed_ms, "images": len(saved_paths),
+                             "model": model})
 
     except asyncio.TimeoutError:
+        _gw_log("/api/ask-image", "claude", model, 504, t0)
         return JSONResponse({"ok": False, "error": f"Timeout ({timeout}s)"}, status_code=504)
     except Exception as e:
         log.exception("erro api_ask_image")

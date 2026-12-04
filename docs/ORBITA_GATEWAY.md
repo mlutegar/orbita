@@ -43,7 +43,7 @@ Fontes: `backend/disciplines/utils.py`, `backend/mnemo_backend/settings.py`, `ba
 ```
 
 - `message` obrigatório (sem ele: 400 `{"error":"message obrigatório"}`, verificado). `model` e `system` opcionais
-  (o Mnemo sempre manda `model`; `system` só se informado).
+  (o Mnemo sempre manda `model`; `system` só se informado). **P63:** sem `model`, vale `GATEWAY_DEFAULT_MODEL` (padrão `claude-sonnet-5-5`); aceita os apelidos `sonnet`, `opus` e `haiku` (versão atual de cada um) e, para modelo desconhecido ou aposentado, responde `400 {"ok":false,"error":"modelo indisponível: <nome>"}`.
 - Sucesso (200):
 
 ```json

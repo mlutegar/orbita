@@ -120,7 +120,7 @@ def test_gateway_so_ultimos_4_e_so_admin(db, monkeypatch):
     adm = _mk(db, "adm@x.com", True)
     monkeypatch.setattr(cw, "TOKEN", "segredo-ABCDEFGH-wxyz")
     d = _j(_run(cw.api_admin_gateway(_Req(user=adm))))
-    assert d == {"legacy_active": True, "legacy_last4": "wxyz", "per_consumer": False}
+    assert (d["legacy_active"], d["legacy_last4"], d["per_consumer"]) == (True, "wxyz", False)   # P63: + modelo padrão e apelidos
     assert "segredo" not in json.dumps(d)
     monkeypatch.setattr(cw, "TOKEN", "")
     assert _j(_run(cw.api_admin_gateway(_Req(user=adm))))["legacy_active"] is False

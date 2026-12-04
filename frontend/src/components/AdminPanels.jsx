@@ -227,6 +227,20 @@ export function AdminGatewayPanel() {
           <span className={'st-badge ' + (g.legacy_active ? 'st-badge--ok' : '')}>{g.legacy_active ? 'ativo' : 'inativo'}</span>
         </div>
       )}
+      {g && g.default_model && (
+        <div className="st-row" data-testid="gateway-model">
+          <div className="st-row-text">
+            <div className="st-row-label">Modelo padrão</div>
+            <div className="st-row-desc">
+              <code data-testid="gateway-default-model">{g.default_model}</code>{' '}
+              {g.default_from_env ? '(definido por GATEWAY_DEFAULT_MODEL)' : '(padrão do Órbita; troque com GATEWAY_DEFAULT_MODEL)'}
+            </div>
+            <div className="st-row-desc" data-testid="gateway-aliases">
+              Apelidos aceitos no campo model: {Object.entries(g.aliases || {}).map(([k, v]) => `${k} → ${v}`).join(' · ')}
+            </div>
+          </div>
+        </div>
+      )}
       <p className="st-row-desc" data-testid="gateway-note" style={{ marginTop: 10 }}>Tokens por consumidor virão no P52.</p>
     </Card>
   )

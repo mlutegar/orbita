@@ -22,7 +22,9 @@ from urllib.parse import quote
 log = logging.getLogger("orbita.gateway")
 
 DEFAULT_URL = "https://orbita.mlutegar.com"
-DEFAULT_MODEL = "claude-sonnet-4-6"
+# P63: apelidos do gateway (cw/gateway_models.py aponta cada um para a versão atual).
+DEFAULT_MODEL = "haiku"             # interpretar comandos: mais barato e rápido
+DEFAULT_FALLBACK_MODEL = "sonnet"   # só se a interpretação falhar duas vezes
 ENDPOINT = "/api/ask"
 TIMEOUT = 120
 MAX_ATTEMPTS = 3
@@ -251,6 +253,7 @@ def resolve_config(stored=None):
         "url": (stored.get("url") or os.environ.get("ORBITA_GATEWAY_URL") or DEFAULT_URL).strip().rstrip("/"),
         "token": (stored.get("token") or os.environ.get("ORBITA_GATEWAY_TOKEN") or "").strip(),
         "model": (stored.get("model") or DEFAULT_MODEL).strip(),
+        "fallback_model": (stored.get("fallback_model") or DEFAULT_FALLBACK_MODEL).strip(),
     }
 
 
