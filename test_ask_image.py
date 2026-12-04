@@ -40,9 +40,9 @@ def _png_bytes():
 
 
 def test_forbidden_sem_token():
-    # O auth_middleware (rota não pública sem sessão/token) responde 401.
+    # Contrato do gateway (rc15): /api/ask* sem token ou com token errado responde 403.
     r = client.post("/api/ask-image", files={"files": ("x.png", _png_bytes(), "image/png")})
-    assert r.status_code == 401
+    assert r.status_code == 403
 
 
 def test_400_sem_arquivo():

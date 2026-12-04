@@ -266,7 +266,8 @@ def test_front_linha_de_producao_so_no_menu_da_aba():
     bar = _read("frontend", "src", "components", "chat", "PipelineStatusBar.jsx")
     assert "Ativar Linha de Produção" not in bar and "onActivate" not in bar
     chat = _read("frontend", "src", "components", "screens", "ChatScreen.jsx")
-    assert 'data-testid="more-pipeline"' in chat and "Ativar Linha de Produção" in chat
+    # P55 removeu o Modo Normal/Linha de Produção: o item do menu da aba também saiu.
+    assert 'data-testid="more-pipeline"' not in chat and "Ativar Linha de Produção" not in chat
     assert "onActivate" not in chat
 
 

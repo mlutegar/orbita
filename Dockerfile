@@ -64,7 +64,7 @@ RUN pip install --no-cache-dir -r requirements.txt
 # projetos. O resto de /home/orbita é da imagem e some a cada rebuild.
 RUN useradd -m -u 1000 -s /bin/bash orbita \
     && mkdir -p /app/data /home/orbita/.claude /root/plataforma \
-        /home/orbita/.ssh /home/orbita/.config/gh /home/orbita/.config/git /home/orbita/projetos \
+        /home/orbita/.ssh /home/orbita/.config/gh /home/orbita/.config/git /home/orbita/.codex /home/orbita/projetos \
     && chmod 700 /home/orbita/.ssh \
     && chmod 711 /root \
     && chown -R orbita:orbita /app /home/orbita /root/plataforma

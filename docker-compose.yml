@@ -54,3 +54,5 @@ services:
       - ${ORBITA_DIR:-.}/dev-home/ssh:/home/orbita/.ssh
       - ${ORBITA_DIR:-.}/dev-home/gh:/home/orbita/.config/gh
       - ${ORBITA_DIR:-.}/dev-home/git:/home/orbita/.config/git
+      # Pendência do P62: login e config do Codex CLI (~/.codex) também sobrevivem a rebuild.
+      - ${ORBITA_DIR:-.}/dev-home/codex:/home/orbita/.codex

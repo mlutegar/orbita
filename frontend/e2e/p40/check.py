@@ -418,32 +418,7 @@ def main(b):
             check(f"sem erros de JS (Configurações {tag})", not errs, str(errs)[:200])
         ctx.close()
 
-    if AFTER:
-        # ───────── Usuários (admin) ─────────
-        ctx, pg, errs = new_page(b, 1280, 800, False)
-        click_text(pg, "Menu") or pg.evaluate("1")
-        pg.evaluate("document.dispatchEvent(new Event('x'))")
-        pg.keyboard.press("Escape")
-        # abre o menu global pelo botão ⋯/☰ do topo
-        opened = pg.evaluate("""() => { const b = [...document.querySelectorAll('button')].find(x => /menu|⋯|☰/i.test((x.getAttribute('aria-label')||'') + (x.title||'') + x.textContent)); if (b) b.click(); return !!b; }""")
-        pg.wait_for_timeout(400)
-        check("Administração: item no menu ⋯ para admin", pg.locator("[data-testid=menu-admin-users]").count() == 1, f"menu aberto={opened}")
-        shot(pg, "menu-admin-1280")
-        if pg.locator("[data-testid=menu-admin-users]").count():
-            pg.locator("[data-testid=menu-admin-users]").click()
-            pg.wait_for_timeout(500)
-            check("Usuários: tela própria", screen(pg) == "users-scr", screen(pg))
-            check("Usuários: lista (2), criar, remover e tornar admin",
-                  pg.locator("[data-testid=user-row]").count() == 2 and pg.get_by_text("Criar usuário").count() >= 1
-                  and pg.locator("[data-testid=user-toggle-admin]").count() == 1 and pg.locator("[data-testid=user-remove]").count() == 1)
-            shot(pg, "usuarios-1280")
-        ctx.close()
-        ctx, pg, errs = new_page(b, 1280, 800, False, admin=False)
-        pg.evaluate("""() => { const b = [...document.querySelectorAll('button')].find(x => /menu|⋯|☰/i.test((x.getAttribute('aria-label')||'') + (x.title||'') + x.textContent)); if (b) b.click(); }""")
-        pg.wait_for_timeout(400)
-        check("Administração: quem não é admin não vê o item", pg.locator("[data-testid=menu-admin-users]").count() == 0)
-        ctx.close()
-
+    # P56: a tela própria de Usuários foi removida (agora em Configurações > Administração; ver frontend/e2e/p56).
 
 with sync_playwright() as p:
     br = p.chromium.launch()

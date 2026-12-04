@@ -259,6 +259,7 @@ class _Req:
         self.query_params = dict(qp or {})
         self.cookies = {"sid": cw.TOKEN} if auth else {}
         self.client = _Client(host)
+        self.headers = {}   # P54: cw.client_ip lê cf-connecting-ip
         self.state = type("S", (), {"user": None})()
         self._body = body or {}
 
