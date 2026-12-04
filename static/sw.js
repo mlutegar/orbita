@@ -11,6 +11,7 @@ self.addEventListener('install', event => {
 
 self.addEventListener('activate', event => {
   event.waitUntil(
+    // P64: apaga os caches de versões antigas (e o index.html nunca fica guardado)
     caches.keys().then(keys =>
       Promise.all(keys.filter(k => k !== CACHE).map(k => caches.delete(k)))
     ).then(() => self.clients.claim())
@@ -28,19 +29,24 @@ self.addEventListener('fetch', event => {
   // Navegação (HTML): network-first, cai para o index em cache offline
   if (req.mode === 'navigate') {
     event.respondWith(
-      fetch(req).catch(() => caches.match('/'))
+      fetch(req, { cache: 'no-store' }).catch(() => caches.match('/'))
     )
     return
   }
 
   // Assets estáticos (nomes hasheados): cache-first
   if (url.pathname.startsWith('/assets/') ||
-      /\.(png|svg|ico|webmanifest|css|js|woff2?)$/.test(url.pathname)) {
+      /\.(png|svg|ico|webmanifest|css|m?js|wasm|woff2?)$/.test(url.pathname)) {
     event.respondWith(
       caches.match(req).then(cached =>
         cached || fetch(req).then(res => {
-          const copy = res.clone()
-          caches.open(CACHE).then(c => c.put(req, copy)).catch(() => {})
+          // P64: só guarda resposta boa e com tipo certo (nunca 404/HTML no lugar de script)
+          const ct = res.headers.get('content-type') || ''
+          const isScript = /\.m?js$/.test(url.pathname)
+          if (res.ok && !(isScript && !/javascript/.test(ct))) {
+            const copy = res.clone()
+            caches.open(CACHE).then(c => c.put(req, copy)).catch(() => {})
+          }
           return res
         }).catch(() => cached)
       )

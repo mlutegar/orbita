@@ -307,6 +307,8 @@ from starlette.middleware import Middleware
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import FileResponse, HTMLResponse, JSONResponse, Response, RedirectResponse
 from starlette.staticfiles import StaticFiles
+from cw.staticmime import OrbitaStaticFiles, register_types as _register_mime_types
+_register_mime_types()  # P64: .mjs/.js/.wasm fixos, sem depender do registro do Windows
 from starlette.datastructures import UploadFile
 from sse_starlette.sse import EventSourceResponse
 
@@ -4215,6 +4217,12 @@ async def auth_middleware(request, call_next):
     return await call_next(request)
 
 
+def _index_response():
+    """index.html nunca fica em cache: ele aponta para os arquivos com hash do build atual."""
+    return FileResponse(os.path.join(_HERE, "static", "index.html"),
+                        headers={"Cache-Control": "no-cache"})
+
+
 async def home(request):
     # Se DB estiver ativo e sem token legado → mostra SPA que renderiza /login
     if _db.db_enabled():
@@ -4223,8 +4231,8 @@ async def home(request):
                     request.cookies.get("sid") == TOKEN)
         if not token_ok and not auth_sid:
             # Serve o SPA mesmo assim — o React mostrará a tela de login
-            return FileResponse(os.path.join(_HERE, "static", "index.html"))
-        resp = FileResponse(os.path.join(_HERE, "static", "index.html"))
+            return _index_response()
+        resp = _index_response()
         if request.query_params.get("t") == TOKEN:
             resp.set_cookie("sid", TOKEN, httponly=True, samesite="strict", secure=_cookie_secure(request))
         return resp
@@ -4232,7 +4240,7 @@ async def home(request):
     if not authed(request):
         return HTMLResponse("<h2>Acesso negado.</h2><p>Use o endereço com o token "
                             "(?t=...) mostrado no PC.</p>", status_code=403)
-    resp = FileResponse(os.path.join(_HERE, "static", "index.html"))
+    resp = _index_response()
     if request.query_params.get("t") == TOKEN:
         resp.set_cookie("sid", TOKEN, httponly=True, samesite="strict", secure=_cookie_secure(request))
     return resp
@@ -12290,7 +12298,7 @@ routes = [
     Route("/api/codex-login/cancel",       api_codex_login_cancel,       methods=["POST"]),
     Route("/api/models",                   api_models,                   methods=["GET"]),
     Route("/api/image/generate",           api_image_generate,           methods=["POST"]),
-    Mount("/assets", StaticFiles(directory=os.path.join(_HERE, "static", "assets"))),
+    Mount("/assets", OrbitaStaticFiles(directory=os.path.join(_HERE, "static", "assets"))),
 ]
 
 

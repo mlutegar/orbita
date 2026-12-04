@@ -5,13 +5,28 @@ import { pfUrl } from './filesApi'
 // pdf.js (build "legacy": roda em iOS/Safari antigos e no WebView do app desktop).
 // Escolhido em vez do leitor nativo porque o PWA do iPhone só mostra a 1ª página de um <iframe> com PDF.
 let pdfjsPromise = null
+let noWorker = false
+// P64: confere se o worker chega como JavaScript. Se não chegar (tipo MIME errado, cache antigo,
+// arquivo ausente), o pdf.js roda sem worker, com o código do worker dentro do próprio bundle
+// (globalThis.pdfjsWorker). Tem de ser decidido ANTES do 1º getDocument: o pdf.js guarda a falha.
+async function workerOk(url) {
+  try {
+    const r = await fetch(url, { cache: 'no-store' })
+    return r.ok && /javascript|ecmascript/i.test(r.headers.get('content-type') || '')
+  } catch { return false }
+}
 function loadPdfjs() {
   if (!pdfjsPromise) {
     pdfjsPromise = Promise.all([
       import('pdfjs-dist/legacy/build/pdf.mjs'),
       import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url'),
-    ]).then(([lib, worker]) => {
+    ]).then(async ([lib, worker]) => {
       lib.GlobalWorkerOptions.workerSrc = worker.default
+      if (!(await workerOk(worker.default))) {
+        const m = await import('pdfjs-dist/legacy/build/pdf.worker.min.mjs')
+        globalThis.pdfjsWorker = m
+        noWorker = true
+      }
       return lib
     })
   }
@@ -108,6 +123,7 @@ function PdfPage({ pdf, num, scale, hits, current, root }) {
 export default function PdfViewer({ project, rel, version }) {
   const [pdf, setPdf] = useState(null)
   const [err, setErr] = useState('')
+  const [notice, setNotice] = useState(false)
   const [loading, setLoading] = useState(true)
   const [scale, setScale] = useState(1)
   const [fit, setFit] = useState(true)
@@ -131,6 +147,7 @@ export default function PdfViewer({ project, rel, version }) {
         const data = new Uint8Array(await r.arrayBuffer())
         doc = await lib.getDocument({ data }).promise
         if (dead) return
+        setNotice(noWorker)
         const p1 = await doc.getPage(1)
         setBaseW(p1.getViewport({ scale: 1 }).width)
         setPdf(doc)
@@ -214,6 +231,7 @@ export default function PdfViewer({ project, rel, version }) {
           <button className="pf-btn" onClick={() => stepMatch(1)} disabled={!matches.length} aria-label="Próximo resultado"><Icon name="chevron-down" /></button>
         </div>
       )}
+      {notice && <div className="pf-img-bar" data-testid="pdf-noworker" style={{ fontSize: 12, opacity: 0.7 }}>Modo compatível: o PDF pode abrir mais devagar.</div>}
       <div className="pf-pdf-scroll" ref={el => { scroller.current = el; if (el !== rootEl) setRootEl(el) }} onScroll={onScroll}>
         {loading && <div className="pf-empty"><Icon name="working" /> Abrindo PDF…</div>}
         {pdf && Array.from({ length: pdf.numPages }, (_, i) => i + 1).map(n => (

@@ -21,7 +21,8 @@ ap.add_argument("--only", default="", help="so estas combinacoes, ex.: 390-dark,
 A = ap.parse_args()
 os.makedirs(A.out, exist_ok=True)
 BASE = f"http://127.0.0.1:{A.port}/?t=tok"
-vite = subprocess.Popen(f"npx vite --port {A.port} --host 127.0.0.1 --strictPort", cwd=A.root, shell=True,
+VITE_CMD = f"npx vite preview --outDir {os.environ['ORBITA_PREVIEW_DIR']} --port" if os.environ.get("ORBITA_PREVIEW_DIR") else "npx vite --port"   # P64: build real (producao)
+vite = subprocess.Popen(f"{VITE_CMD} {A.port} --host 127.0.0.1 --strictPort", cwd=A.root, shell=True,
                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
 for _ in range(120):
     try:
@@ -223,6 +224,8 @@ def pf_api(route, path, q, desktop):
 
 def new_page(b, w, h, mobile, theme="dark", init=""):
     ctx = b.new_context(viewport={"width": w, "height": h}, has_touch=mobile, is_mobile=mobile, device_scale_factor=1, accept_downloads=True)
+    if os.environ.get("ORBITA_BREAK_WORKER"):   # P64: simula o pdf.worker .mjs falhando (MIME errado / cache antigo)
+        ctx.route(re.compile(r"pdf\.worker\.min(-[\w-]+)?\.mjs(\?(?!url).*)?$"), lambda r: r.abort())
     ctx.add_init_script(f"try{{localStorage.setItem('theme','{theme}')}}catch(e){{}};{init}")
     pg = ctx.new_page()
     errs = []
@@ -382,6 +385,8 @@ def main(b):
         pg.wait_for_selector("[data-testid=pdf-page]", timeout=15000)
         pg.wait_for_function("document.querySelectorAll('.pf-pdf-page canvas').length >= 1", timeout=15000)
         pg.wait_for_timeout(1500)
+        if os.environ.get("ORBITA_BREAK_WORKER"):
+            pg.wait_for_timeout(1000); check(f"{tag} pdf sem worker: abre com aviso discreto", pg.locator("[data-testid=pdf-noworker]").count() == 1)
         check(f"{tag} pdf: 2 paginas", "/ 2" in pg.locator("[data-testid=pdf-page]").inner_text(), pg.locator("[data-testid=pdf-page]").inner_text())
         z0 = pg.locator("[data-testid=pdf-zoom]").inner_text()
         pg.locator("button[aria-label='Aumentar zoom']").click()
