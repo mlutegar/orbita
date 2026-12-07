@@ -1,0 +1,53 @@
+# Órbita — Backlog (P0)
+
+Prioridade: A (alta) · M (média) · B (baixa). Itens vindos do levantamento P0; sem compromisso de ordem até o Brain decidir.
+
+## Autenticação Anthropic (P1 declarado)
+- A — "Trocar conta" real: logout (`claude auth logout`) + limpar `.anthropic_api_key`/env + reabrir seletor; rota nova e teste.
+- A — Unificar o binário: o check da UI e a sessão (SDK) devem usar o **mesmo** CLI/`cli_path`/env; exibir qual caminho e método (OAuth × API key) está efetivamente em uso e avisar quando `ANTHROPIC_API_KEY` sobrepõe o login.
+- A — `set-key`: validar a chave de verdade (chamada leve/`auth status`), não assumir sucesso; restringir a admin; `chmod 600`; reiniciar/renovar sessões vivas.
+- M — Detecção de sucesso do OAuth sem palavras-chave frágeis; estado de login por usuário/requisição (não globais).
+- M — Decidir `--console` × `--claudeai` (assinatura) e deixar claro na UI.
+- M — Alerta global quando a autenticação expira/falha durante uma sessão.
+- B — Mesma revisão para o painel Codex.
+
+## Qualidade / testes
+- A — Corrigir os 5 testes vermelhos (p34 NOWIN em `scripts/p63_compare.py`; p35 desatualizado; queue/sessions dependentes de ordem).
+- M — CI rodando `pytest` + `npm run build` (lint) em PR.
+- M — Medir cobertura; testes de contrato das rotas `/api/claude-login/*`.
+
+## Arquitetura
+- M — Quebrar `claude_web.py` (12,9 mil linhas) em módulos (rotas, IA/sessões, estado, login).
+- M — Remover estado global mutável do login/codex.
+- B — Migrações de banco versionadas.
+- B — Alinhar Node do Dockerfile (20 build × 24 runtime).
+
+## Segurança
+- A — Auditar autorização por papel nas rotas perigosas (term, proxy, arquivos, restart/shutdown, set-key).
+- B — Garantir que `claude_web_history*/` e `claude_web_attachments/` (locais, não versionados) nunca entrem no git (já ignorados? confirmar `.gitignore`).
+- M — Rodar `pip-audit` e `npm audit`.
+- M — Substituir token na query string por header/cookie onde possível.
+
+## Produto
+- M — Definir status oficial de Codex e Gemini/Antigravity (suportar ou remover).
+- B — Atualizar `docs/CONTEXTO_ORBITA.md` (apontar para `docs/brain/`).
+- B — Higiene da pasta raiz (logs, .tmp, .bak locais).
+
+---
+## Atualização Brain-P1 — status dos itens de autenticação
+- ✅ "Trocar conta" real (reautenticação oficial + logout separado, com confirmação e admin).
+- ✅ Unificar o binário/ambiente (UI = sessões = gateway = Telegram) e exibir CLI/método/origem; aviso de `ANTHROPIC_API_KEY` ignorada.
+- ✅ `set-key` valida de verdade, só admin, preserva a anterior; DPAPI no Windows e 0600 nos demais.
+- ✅ Sucesso do login por exit 0 + `auth status`; estado do login encapsulado (uma sessão, dono, timeout).
+- ✅ `--console` × `--claudeai`: a UI usa `--claudeai` (assinatura).
+- ⏳ Alerta global quando a autenticação expira **durante** uma sessão (não feito).
+- ⏳ Mesma revisão para o painel Codex (não feito; `codex-login/*` ainda usa globais e `authed` sem admin).
+- ⏳ Rota `/api/ask*` e demais rotas de configuração global (`/api/config`, `restart`…) ainda só checam `authed()` (auditoria §Segurança continua aberta).
+### Novos (P2 sugerido)
+- A — Homologar com conta real (ver `P1_ANTHROPIC_AUTH.md` §12) e registrar.
+- M — Perfil isolado por instância (`CLAUDE_CONFIG_DIR` próprio) com migração opt-in (sem perder `resume`).
+- M — Armazenamento seguro Linux/macOS (Secret Service/Keychain via `keyring`) — exige decidir dependência nova.
+- M — Reiniciar/avisar abas abertas após trocar de conta.
+- M — Persistir o estado do login pendente entre reinícios (hoje cancela e recomeça).
+- B — Extrair o restante do estado global de `claude_web.py` (Codex login) para módulo próprio.
+- B — Corrigir os 5 testes preexistentes (continuam fora do escopo do P1).

@@ -1,0 +1,89 @@
+# Órbita — Estado atual (P0, 2026-12-07)
+
+Legenda: [C] confirmado · [H] hipótese · [?] não verificado.
+
+## 1. Repositório [C]
+- Remoto: `https://github.com/mlutegar/orbita.git` · Branch: `master` · Versão: `0.2.0-rc15`
+- Último commit: `a7b68ec` — "chore(rc15): index.html do build final" (2026-12-04 16:13 -0300). 144 commits no total.
+- Working tree **limpo** no início do P0 (`git status --short` = 0 linhas). Sem push realizado.
+- Histórico recente (mais novo → antigo): rc15 index.html · testes desatualizados/`~/.codex` volume · **P63** gateway Sonnet 5.5 + apelidos + bot haiku · **P64** PDF/.mjs · **P62** projetos em volume · **P61** abas fantasma/clonar Git · P60 Dockerfile com git/gh/ssh · P59 BG tasks · P57 grupos · P56 Administração em Configurações · P55 sem modo Normal/Linha de Produção · P54 login atrás de túnel · fix gateway 403.
+
+## 2. Testes [C]
+- `python -m pytest -q` (com `CLAUDE_WEB_DATA_DIR` temporário): **883 passed, 2 skipped, 5 failed** em 117 s. Não alterou o working tree.
+- Falhas:
+  | Teste | Causa |
+  |---|---|
+  | `test_p34::test_no_subprocess_call_without_no_window` | `scripts/p63_compare.py:34` usa `subprocess.run` sem `**NOWIN` (teste "lint" do repo) — [C] real |
+  | `test_p35::test_duplicar_nunca_fecha_a_aba_original` | regex procura ausência de `closeTab`; o código atual (rc5, "duplicar pergunta o nome") tem `closeTab(...)` — teste desatualizado [C] |
+  | `test_queue::test_add_remove_reorder_sync_between_devices` | passa isolado, falha na suíte completa → dependência de ordem/estado global [C/H] |
+  | `test_sessions::test_set_claude_session_id_grava_novo` | idem (passa/falha conforme ordem; `provider_for_key` também) [C/H] |
+  | `test_sessions::test_provider_for_key_e_independente_por_aba` | idem |
+- Sem testes unitários de frontend além de `utils/tabOrder.test.mjs`; e2e em `frontend/e2e/pNN/check.py` (não executados no P0: exigem vite/servidor).
+- Cobertura não medida. `conftest.py` ignora 4 scripts manuais.
+- O commit b04cbcb afirma ter corrigido "testes desatualizados"; restam estes 5.
+
+## 3. Autenticação Anthropic — diagnóstico preliminar (somente leitura)
+**Arquivos:** `frontend/src/components/chat/ClaudeLoginPanel.jsx` (UI "Autenticação Anthropic"), `claude_web.py` L11144–11380 (rotas `/api/claude-login/{check,start,submit-code,status,cancel,set-key}`), `cw/claude_locator.py` (`find_claude`, `auth_status`), `claude_web.py` `claude_cli_effective/_cli_kwargs/get_claude_cmd` (~L244, L9861–9889), `lifespan` (~L12565, carrega chave persistida).
+
+**Login [C]:** dois modos. (a) OAuth: `claude auth login --console` em subprocesso, URL extraída do stdout por regex, usuário cola o código → escrito no stdin; progresso por SSE. (b) API key: valida só o prefixo `sk-`, grava em `os.environ["ANTHROPIC_API_KEY"]` e em `<STATE_DIR>/.anthropic_api_key` (texto puro), recarregada no `lifespan`.
+
+**Status "Logado" [C]:** `GET /api/claude-login/check` → `claude_cli_effective()` acha o CLI → `claude auth status --json` (`auth_status`, retries) → `loggedIn` true/false; `None` se não deu para saber (vira "Não foi possível verificar"). Badge Logado = `loggedIn === true`. Também há `setLoggedIn(true)` otimista na UI após sucesso do SSE ou do set-key.
+
+**"Verificar status" [C]:** só chama `checkAuth()` (repete `/check`). Não testa uma chamada real ao modelo.
+
+**"Trocar conta" [C]:** aparece se `loggedIn || status==='error'`, mas o handler apenas faz `setMode(null); setStatus('idle'); setErrMsg(null)` — **não executa logout, não limpa credenciais, não inicia novo login**. Com `loggedIn===true`, o seletor de modo continua oculto (`!loggedIn`). Ou seja, o botão é efetivamente um **no-op**. Não existe rota `/api/claude-login/logout`.
+
+**Onde ficam as credenciais (sem valores) [C]:** OAuth → gerenciado pelo CLI em `~/.claude` (ou `$CLAUDE_CONFIG_DIR`; Docker: `/home/orbita/.claude`, volume `claude-home`) — o arquivo exato/keychain varia por SO [?]. API key → `<STATE_DIR>/.anthropic_api_key` + variável de ambiente do processo.
+
+**UI = processo de IA? [parcialmente]**
+- A sessão de chat usa `ClaudeSDKClient` com `cli_path=_cli_kwargs()`: se nada está configurado e o SDK traz CLI embutido (modo código), usa o **CLI embutido do SDK**; senão usa o CLI localizado. O check da UI usa **sempre `claude_cli_effective()`** (CLI localizado). Podem ser **binários diferentes** [C]; compartilham `~/.claude`, então divergem principalmente por versão/env [H].
+- `ANTHROPIC_API_KEY` no ambiente do Órbita é herdada pelo processo filho do SDK [H: comportamento padrão do SDK/subprocess] e, no CLI, **tem precedência sobre o login OAuth** [H: conhecimento do CLI, não verificado aqui]. Logo, "Logado" pode significar "tem API key" (cobrança por API) enquanto o usuário acha que usa a assinatura, e o `method` só aparece em texto pequeno.
+- Tempo de vida: o status é um retrato no momento do clique; sessões já abertas (processo `claude` vivo) **não** são reiniciadas ao trocar a chave/login [H].
+- `/api/usage_plan` e Telegram (`claude -p`) usam `get_claude_cmd()` — mesma lógica do check.
+
+**Inconsistências/riscos encontrados**
+1. "Trocar conta" é no-op e não há logout [C].
+2. `set-key`: `except Exception: logged_in = True` ("assume ok") e retorna `ok:true` mesmo se o CLI disser `loggedIn:false`; não valida a chave contra a API [C]. A UI então marca "Logado" otimisticamente.
+3. `set-key` altera `os.environ` do processo **global e multiusuário**: qualquer usuário autenticado do Órbita troca a credencial usada por todos; sem checagem de admin [C/H: depende de `authed()`].
+4. Chave em texto puro em disco (sem `chmod 600` explícito) [C].
+5. Detecção de sucesso do OAuth por palavras-chave no stdout (`"authenticated"` casaria com "not authenticated"/"unauthenticated") [C código; efeito real [H]]. Redundante com `_poll_auth_until_done`.
+6. `--console` autentica conta Console (cobrança API), não assinatura Claude.ai (Pro/Max) [H — verificar `claude auth login --help`]; o texto da UI diz "conta Anthropic".
+7. SSE de status lê globais compartilhados (`_login_lines`, `_login_done`): login simultâneo por dois usuários colide [C].
+8. Estado `loggedIn` só é checado ao abrir o painel; não há status global/alerta quando o token expira no meio de uma sessão [C].
+
+## 4. Reais x mocks/placeholders
+- **Reais:** tudo listado como "reais" em ORBITA_CONTEXT §4.
+- **Simulado/placeholder:** não encontrei mocks de produção no caminho principal. `scripts/p46_eval.py`, `p63_compare.py` são scripts de avaliação manual com chamadas reais [H]. Preços Gemini e custos estimados quando o SDK não devolve `total_cost_usd` são **estimativas** em código (L~3294) [C].
+- **Experimental/incompleto [H]:** Antigravity/Gemini (modelo `gemini-2.0-flash`, datado), pipeline, compactação, busca semântica.
+
+## 5. Dívidas técnicas [C salvo indicação]
+- `claude_web.py` com 12,9 mil linhas (cresceu de 9,4 mil desde out/2026); `claude_web.py` concentra rotas, IA, estado, login.
+- Estado global mutável (`S`, `_login_*`, `_codex_*`) → testes dependentes de ordem.
+- Frontend: `index.css` ~194 KB; reducer grande; `document.body.innerHTML` em `useAppLifecycle.js`; vários `eslint-disable` (do mapeamento anterior [?] reconferir).
+- `static/index.html` e bundle versionados → ruído nos diffs.
+- Pastas de runtime (`claude_web_history/`, `claude_web_attachments/`, `claude_web_history_archive/`) **não** estão no git [C: `git ls-files` vazio], mas existem localmente e podem conter conversas/anexos; manter fora do repo.
+- Logs/arquivos grandes locais (`claude_web.log*` 18 MB, `.tmp`, `.bak`) na raiz — ignorados pelo git, mas poluem a pasta.
+- Arquivo `docs/CONTEXTO_ORBITA.md` desatualizado; documentos soltos (`TESTE_MUDANCAS.md`, `CHANGELOG_AUTH.md`).
+- Sem migrações versionadas de banco.
+- `docker`: Node 20 no estágio de build vs Node 24 no runtime (inconsistência menor).
+
+## 6. Segurança (achados do P0; nenhuma exploração tentada) [H salvo indicação]
+- Rotas de alto poder (`/api/term/run`, `/proxy/*`, `open_vscode`, `file_content`, `download_path`, `claude-login/set-key`, `restart`, `shutdown`) dependem de `authed()`; **sem separação admin × usuário confirmada** — verificar no P2.
+- Token `?t=` em URL (gateway e SSE de login): vaza em logs de proxy; existe mascaramento `t=` nos logs do app [C].
+- Chaves de API em texto puro no data dir.
+- Execução de comandos/arquivos por design (é o produto): o isolamento depende de TLS/Tailscale/Tunnel + autenticação.
+- `reset-password` só localhost; atrás de proxy/túnel depende de `client_ip.py` (P54 tratou) [C].
+- Não rodei scanners (pip-audit/npm audit) — **não executado**.
+
+## 7. Documentação existente (preservada)
+`docs/CONTEXTO_ORBITA.md` (out/2026; afirma "CI/CD: nenhum", "12 arquivos de teste", "9380 linhas" — hoje há workflows, ~50 testes e 12,9 mil linhas), `docs/ORBITA_GATEWAY.md`, `PUBLICAR_VERSAO.md`, `TESTE_MANUAL_INSTALADOR.md`, `CHANGELOG.md` (rc1→rc15, P61–P64 no fim), `CHANGELOG_AUTH.md`, `obsidian-*`.
+
+---
+## Atualização Brain-P1 (2026-12-07)
+**Resultado:** implementado em desenvolvimento, **não commitado**, sem push/deploy. **Homologação definitiva pendente** (exige autenticação real do proprietário; só mocks + leituras só-leitura do CLI foram usados).
+
+- **Testes [C]:** `pytest -q` → **978 passed, 3 skipped, 5 failed** (baseline 883/2/5). Os 5 são **os mesmos** do §2; os +95 passed são do P1 (`test_p1_anthropic_auth.py`); +1 skipped (modo 0600, só POSIX). Build do frontend (eslint+vite) OK. E2E de interface `frontend/e2e/brain-p1/check.py` OK (prints em `docs/brain/p1-prints/`). Detalhe: `P1_AUTH_TEST_MATRIX.md`.
+- **§3 (diagnóstico preliminar) — hipóteses resolvidas [C]:** precedência medida (`ANTHROPIC_API_KEY`/`ANTHROPIC_AUTH_TOKEN` **vencem** a assinatura; vazio = ausente; `CLAUDE_CONFIG_DIR` isola); SDK usa `_bundled/claude.exe` v2.1.165 enquanto o painel usava o do PATH v2.1.337; o login antigo usava `--console` (API) — **causa raiz principal**; `auth status` não valida chave.
+- **Resolvido:** troca de conta real, rota de logout, seletor sempre acessível, mesma fonte de verdade UI×SDK×gateway×Telegram, `set-key` sem falhar em aberto, admin-only + Origin, login sem globais e sem URL/código em log, sucesso por exit 0 + `auth status`, chave sem texto puro (Windows).
+- **Não resolvido / [?]:** troca para uma 2ª conta real; validação da chave contra a API real; "sessão expirada" real; armazenamento seguro no Linux/macOS além de 0600; isolamento de perfil por instância (CLAUDE_CONFIG_DIR) — ver backlog.
+- **Git:** alterados `claude_web.py`, `cw/claude_locator.py` (aditivo), `cw/telegram_bot.py`, `ClaudeLoginPanel.jsx`, `static/index.html` (build), `test_claude_locator.py` (+2 linhas); novos `cw/anthropic_auth.py`, `test_p1_anthropic_auth.py`, `frontend/e2e/brain-p1/`, `docs/brain/P1_*.md`, `docs/brain/p1-prints/`. Os docs do P0 (`docs/brain/*`) seguem **não rastreados** (não commitados) e as seções P1 estão sob "Atualização Brain-P1".

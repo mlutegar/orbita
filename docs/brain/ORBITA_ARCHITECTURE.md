@@ -1,0 +1,64 @@
+# Órbita — Arquitetura técnica (P0)
+
+Legenda: [C] confirmado · [H] hipótese · [?] não verificado. Base: `master` @ `a7b68ec`, `0.2.0-rc15`.
+
+## 1. Stack [C]
+- **Backend:** Python 3.12, Starlette + uvicorn + sse-starlette. `claude_web.py` monolítico (**12.877 linhas, ~557 KB**), `claude_web_db.py` (Postgres/asyncpg), `claude_web_db_sqlite.py` (SQLite stdlib), `bg_tasks.py`, pacote `cw/`.
+- **IA:** `claude-agent-sdk>=0.1` (ClaudeSDKClient), CLI `claude` (`@anthropic-ai/claude-code` no Docker), `openai-codex>=0.147` (Codex CLI), Gemini por API (opcional). `anthropic` (opcional, "melhorar prompt").
+- **Frontend:** React 18.3, Vite 5.4, Tailwind 4.3, react-markdown, pdfjs-dist 4, lucide. Estado em `AppContext`/`AuthContext`/`UiActionsContext`. Build → `static/` (versionado no git).
+- **Banco:** PostgreSQL 16 + pgvector (Docker/servidor) **ou** SQLite embutido (app instalado). Tabelas `users`, `user_sessions`, `messages` (+embedding), preferências por usuário. Migração idempotente no startup, sem ferramenta versionada.
+- **Estado em arquivos:** `claude_web_*.json` (abas, grupos, tags, filas, rascunhos, histórico de prompts ~7,9 MB, pipeline ~4,5 MB, config…) — **ignorados pelo git** (`.gitignore` linhas 50–51) [C].
+- **Empacotamento:** PyInstaller (`build/orbita.spec`), Inno Setup (Windows), create-dmg (Mac). Scripts `scripts/install-*.{ps1,sh}`.
+
+## 2. Árvore (principais diretórios)
+```
+/                      claude_web.py (servidor+rotas+IA), claude_web_db*.py, bg_tasks.py, test_*.py (~50), Dockerfile, docker-compose.yml,
+                       deploy-orbita.ps1, README/CHANGELOG*, VERSION, requirements*.txt/.lock
+cw/                    módulos extraídos: claude_locator (acha/valida o CLI, auth_status), orbita_gateway + gateway_models (cliente/modelos do gateway),
+                       telegram_bot/agent/memory, updater (atualização assinada), lifecycle, tray, appwindow (janela), pairing (QR), client_ip,
+                       folders, gitclone, projectfiles, procutils, netutils, nowindow, quickprompts, staticmime, version
+frontend/src/          components/ (chat/, settings/, AccountPanel, AdminPanels…), context/, hooks/, utils/, config/, api.js, App.jsx
+frontend/e2e/          verificações e2e por prompt (p38…p62; Python/CDP + prints)
+static/                bundle de produção servido pelo Starlette (+PWA/service worker)
+build/                 spec PyInstaller, installer.iss, scripts de build win/mac, ícones
+scripts/               instaladores, p46_eval, p47_prompt_size, p48_*, p63_compare
+.github/workflows/     release.yml (build/publicação), install-scripts.yml
+docs/                  CONTEXTO_ORBITA.md (antigo), ORBITA_GATEWAY.md, PUBLICAR_VERSAO.md, TESTE_MANUAL_INSTALADOR.md, pNN-prints/, brain/ (NOVO)
+obsidian-orbita/, obsidian-gerenciar_claude_no_iphone/   notas internas (versionadas)
+claude_web_attachments/, claude_web_history/(+_archive)  dados de runtime locais (não versionados)
+```
+
+## 3. Backend e rotas [C]
+Rotas registradas ao fim de `claude_web.py` (~L12300+): auth (`/api/auth/*`, `/api/users*`), projetos/abas, chat/IA (`send`, `ask`, `ask/stream`, `ask-image`, `interrupt`, `permission`, `switch_model`, `tab_model`, `models`, `plan`, `auto`), fila/rascunho/histórico/sessões, terminal (`term/*`), arquivos/anexos, portas/proxy, sistema (`events` SSE, `config`, `usage`, `usage_plan`, `restart`, `claude-login/*`, `codex-login/*`), pareamento, atualização. Middleware `auth_middleware` central + função `authed(request)` por rota.
+
+## 4. Workers / filas [C]
+Sem broker externo. Tarefas asyncio em processo: `_autosave_loop`, `_idle_suspend_loop` (suspende abas ociosas → `SuspendedClaude`), `_flush_transcripts_loop`, `_frontend_watch_loop`; fila de prompts por aba (`asyncio.Queue`); `bg_tasks.py` para tarefas em segundo plano das abas; bot do Telegram (long polling).
+
+## 5. Agentes de IA e provedores
+Ver §IA abaixo e ORBITA_STATUS. Resumo: **Claude Code via SDK** (principal); **gateway** `/api/ask*` (texto via Anthropic API/CLI, imagem via CLI); **Telegram** (`claude -p --model haiku` com fallback na API se houver key; ou gateway); **Codex** (CLI openai-codex); **Gemini** (API key, opcional).
+
+## 6. Autenticação do app (usuário → Órbita) [C]
+Login e-mail+senha (bcrypt, 8–72 bytes), cookie `auth_sid` HttpOnly (Secure só em https, P54), sessões 30 d, rate limit 5 falhas/5 min, token de acesso `?t=` (env `CLAUDE_WEB_TOKEN` ou gerado em `claude_web_token.txt`), registro controlado por `ALLOW_REGISTER`, reset de senha por `ALLOW_RESET_PASSWORD`/localhost, pareamento por QR (código 10 min, uso único), admin só criado localmente. IP real via `CF-Connecting-IP` de proxy confiável.
+(Autenticação **Anthropic** → ver `ORBITA_STATUS.md` §3 e a seção abaixo.)
+
+## 7. Armazenamento [C]
+Dados do app: `%APPDATA%\Orbita` / `~/Library/Application Support/Orbita` (instalado) · `/app/data` (Docker) · raiz do repo (modo código). Chaves de API opcionais em `<STATE_DIR>/.anthropic_api_key` e `.openai_api_key` (**texto puro**). Credenciais do Claude CLI em `~/.claude` (`CLAUDE_CONFIG_DIR=/home/orbita/.claude` no Docker, volume `claude-home`). Anexos em `<projeto>/.orbita/attachments/<sessão>/`.
+
+## 8. Infra, ambientes, build e deploy
+- **Dev:** `python claude_web.py [--reload]`, `npm --prefix frontend run dev` (proxy → 8765). `npm run build` roda lint antes do vite.
+- **Instalado (desktop):** servidor local + bandeja + janela; SQLite.
+- **Servidor "kvm8"** [C pelo CHANGELOG/compose]: Docker compose (`db` pgvector + `claude-web`), usuário 1000:1000, bind em 127.0.0.1 por padrão, publicado atrás de Cloudflare Tunnel (`orbita.mlutegar.com`) [C: CF-Connecting-IP, ORBITA_GATEWAY.md]. Volumes: data, claude-home, workspace, projetos, dev-home/{ssh,gh,git,codex}. Script `deploy-orbita.ps1` [H: deploy remoto; **não executado**].
+- **CI/CD:** `.github/workflows/release.yml` (build + Release com manifesto assinado) e `install-scripts.yml`. Releases por tag `v0.2.0-rcN` (ver `docs/PUBLICAR_VERSAO.md`). [C existe; execução recente [?]]
+- **Dependências críticas:** claude-agent-sdk, Claude CLI, starlette/uvicorn, asyncpg/bcrypt, pywebview/pystray (desktop), cryptography (assinatura de updates), pdfjs-dist.
+
+## 9. Fluxo de uma mensagem
+SPA → `POST /api/send` → fila da aba → `ClaudeSDKClient.query` (processo `claude` filho, `cwd` do projeto) → mensagens do SDK → `emit()` → SSE `/api/events` → SPA; transcritos em memória + flush periódico para JSON; `claude_session_id` guardado em `session_meta` para `resume`.
+
+---
+## Atualização Brain-P1 — módulo `cw/anthropic_auth.py` (substitui, nesta área, o §7 "chaves em texto puro" e o login por globais)
+- **Fonte única de verdade** da autenticação Anthropic: método configurado (`anthropic_auth.json` em `DATA_DIR`), armazenamento da API key (**DPAPI no Windows**, arquivo 0600 nos demais; legado `.anthropic_api_key` só lido), política de ambiente (`build_env` / `env_overrides`), resolução de estado (`AnthropicAuth.resolve`) e `LoginManager` (uma sessão por vez, dona, timeout, verificação por `auth status`).
+- **Consumidores** passam a usar o ambiente decidido: SDK (`_sdk_kwargs()` → `ClaudeAgentOptions.env`), subprocessos `claude --print` do gateway/melhorar prompt/`/usage` (`env=_claude_env()`), Telegram (`ClaudeInterpreter(env_fn=…)`), `/api/models` (usa a chave só no método API key), diagnóstico e painel (`_session_cli()` = mesmo CLI das sessões). O `lifespan` **não** despeja mais a chave em `os.environ`.
+- **Rotas** `/api/claude-login/*` ficaram finas em `claude_web.py` (autorização `_admin_gate` + `_same_origin` + ligação ao CLI): `check`, `state` (alias `status`), `start`, `submit-code`, `cancel`, `logout`, `set-method`, `set-key`, `remove-key`, `probe`.
+- **Docker:** `_STATE_DIR` é `/app` (efêmero); config/chave novas vão para `DATA_DIR=/app/data` (volume). Perfil do Claude em `/home/orbita/.claude` (volume `claude-home`).
+- Frontend: `ClaudeLoginPanel.jsx` reescrito (estados, confirmações via `ConfirmDialog`, polling em vez de SSE com token na URL).
+Diagramas antes/depois: `P1_ANTHROPIC_AUTH.md` §2–3.

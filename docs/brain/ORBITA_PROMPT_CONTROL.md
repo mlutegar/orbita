@@ -1,0 +1,65 @@
+# Órbita — Controle de prompts (Órbita Brain)
+
+Registro sequencial de prompts. Campos: Identificador · Objetivo · Data · Status · Arquivos · Decisões · Testes · Evidências · Commit · Pendências · Próximo passo.
+Convenção: o P0 passa a registrar prompts a partir daqui. **Prompts anteriores (P08–P64)** não tinham controle central; a tabela "Histórico anterior" foi reconstruída do `git log` e do `CHANGELOG.md` (fonte: commits; datas = data do commit). Nada aqui foi inventado: quando o commit não existe, o campo diz "—".
+
+## Registro Órbita Brain
+
+### P0 — Contextualização completa
+- **Objetivo:** levantar produto, arquitetura, IA, autenticação Anthropic, estado do repo; criar `docs/brain/*`. Sem alterar comportamento.
+- **Data:** 2026-12-07
+- **Status:** Concluído (documentação). Código da aplicação **não alterado**.
+- **Arquivos alterados:** novos — `docs/brain/ORBITA_CONTEXT.md`, `ORBITA_ARCHITECTURE.md`, `ORBITA_STATUS.md`, `ORBITA_BACKLOG.md`, `ORBITA_PROMPT_CONTROL.md`. Nenhum arquivo preexistente foi modificado (`docs/CONTEXTO_ORBITA.md` preservado).
+- **Decisões técnicas:** docs em pasta nova `docs/brain/` sem sobrescrever os existentes; fatos marcados [C]/[H]/[?]; nenhum segredo lido ou registrado (só nomes de variáveis/arquivos); testes rodados com `CLAUDE_WEB_DATA_DIR` temporário.
+- **Testes:** `pytest -q` → 883 passed, 2 skipped, **5 failed** (ver ORBITA_STATUS §2). E2E, `npm audit`, `pip-audit`, build do frontend: **não executados**.
+- **Evidências:** `git status` limpo antes; `git log -15`; leitura de `claude_web.py` L11144–11380, `cw/claude_locator.py::auth_status`, `ClaudeLoginPanel.jsx`; saída do pytest.
+- **Commit:** — (não commitado; aguardando autorização). Sem push.
+- **Pendências:** corrigir 5 testes; confirmar hipóteses [H] da autenticação (precedência API key × OAuth, `--console`, binário SDK × CLI).
+- **Próximo passo:** **P1 — correção da autenticação Anthropic** (ver ORBITA_BACKLOG, seção Autenticação).
+
+### Brain-P1 — Correção definitiva da autenticação Anthropic
+(identificador `Brain-P1`; não confundir com a numeração P08–P64 do repositório)
+- **Objetivo:** configurar/trocar a conta Anthropic pela interface (assinatura ou API key), sem fallback faturado calado, com fonte única de verdade, autorização server-side e testes.
+- **Data:** 2026-12-07
+- **Status:** **Implementado em desenvolvimento; homologação com conta real PENDENTE** (proprietário). Não commitado, sem push/deploy.
+- **Arquivos:** novos `cw/anthropic_auth.py`, `test_p1_anthropic_auth.py`, `frontend/e2e/brain-p1/check.py`, `docs/brain/P1_ANTHROPIC_AUTH.md`, `docs/brain/P1_AUTH_TEST_MATRIX.md`, `docs/brain/p1-prints/*`; alterados `claude_web.py`, `cw/claude_locator.py` (aditivo), `cw/telegram_bot.py`, `frontend/src/components/chat/ClaudeLoginPanel.jsx`, `static/index.html`, `test_claude_locator.py` (+2 linhas intencionais), e as seções "Atualização Brain-P1" dos 5 docs `docs/brain/ORBITA_*`.
+- **Decisões:** `--claudeai` no lugar de `--console`; overrides de env em vez de mutar `os.environ`; DPAPI (Windows) / 0600; admin = `is_admin` (token único = admin sintético, como já era); reautenticar sem logout prévio; isolamento de perfil adiado; sem dependências novas; sem refatoração geral de `claude_web.py`.
+- **Testes:** 978 passed / 3 skipped / 5 failed (mesmos 5 do P0) vs. baseline 883/2/5; build OK; e2e de UI OK.
+- **Evidências:** `docs/brain/p1-prints/` (14 prints), medições do CLI (precedência), `P1_AUTH_TEST_MATRIX.md`.
+- **Commit:** — (aguardando autorização explícita).
+- **Pendências:** homologação real (§12 do P1_ANTHROPIC_AUTH); itens "Novos" do backlog.
+- **Próximo passo:** P2 — homologar + isolamento opcional de perfil + Codex login + auditoria de rotas globais.
+
+## Histórico anterior (reconstruído do git)
+| Id | Objetivo (resumo) | Data | Commit | Status |
+|---|---|---|---|---|
+| P08/P12/P15 | Abas fechadas; deploy não-root/hardening/CLI admin; deploy via git/segredos | 2026-11-26 | 1d2dd9c, 0841e19, f43a8e0, 4893230 | Concluído |
+| P32 | Nome ao duplicar aba, modal no celular, modelo padrão | 2026-12-01 | a3e4a95 | Concluído |
+| P33 | Modelo indisponível com troca/reenvio; tarefas em 2º plano visíveis | 2026-12-01 | f3ad2b7 | Concluído |
+| P34 | Sem console, abas sob demanda, renomear projeto, ícone | 2026-12-01 | 168029c | Concluído |
+| P35 | Header estreito, voltar na Visão Geral, drawer, criar pasta | 2026-12-01 | 7fce79d | Concluído (teste `test_p35` hoje vermelho) |
+| P36/P37 | Instalação Mac sem assinatura; scripts de instalação, rc7 | 2026-12-01 | faa771d, 2f7aa6d, f992fa1 | Concluído |
+| P38 | Sair no Mac, instância única, tela Modelo, PWA, modo claro (rc8) | 2026-12-01 | c3ed90b | Concluído |
+| P39 | Tarefas em 2º plano na sidebar, aviso ao terminar (rc9) | 2026-12-01 | 41d1712 | Concluído |
+| P40 | Painel 2º plano compacto, Configurações em seções, Usuários (rc9/10) | 2026-12-01 | 683a4ea | Concluído |
+| P41 | Ícones lucide no lugar de emojis (rc10) | 2026-12-02 | 3adba39 | Concluído |
+| P42 | Agente do Telegram por texto/áudio (rc10) | 2026-12-01 | 293abe5 | Concluído |
+| P43 | Atualizador cruza releases e tags (rc11) | 2026-12-02 | 19a24aa | Concluído |
+| P44 | Emojis→Icon, Quick Prompts, editar mensagem, agrupar abas (rc11) | 2026-12-02 | a0ce9ce | Concluído |
+| P45 | Aba Arquivos por projeto, visualizadores (rc12) | 2026-12-02 | 6ae3131 | Concluído |
+| P46 | Bot do Telegram inteligente com gateway (rc13) | 2026-12-02 | 108d660 | Concluído |
+| P47 | Memória persistente do bot (rc13) | 2026-12-02 | 28b5a31 | Concluído |
+| P48 | Atualizar pelo botão; versão única (rc14) | 2026-12-03 | 1f382b3 | Concluído |
+| P49 | Redesign do login (rc14) | 2026-12-03 | efc69ed | Concluído |
+| P54 | Login atrás do túnel (cookie Secure, IP real, 401) | 2026-12-03 | 1f9ddae | Concluído |
+| P55 | Sem Modo Normal/Linha de Produção | 2026-12-03 | 76efeba | Concluído |
+| P56 | Administração dentro de Configurações | 2026-12-03 | e770d2b | Concluído |
+| P57 | Grupos de abas não voltam sozinhos | 2026-12-03 | 813810f | Concluído |
+| P59 | Operações/tarefas em 2º plano recolhidas; regra CLAUDE.md (sem worktree+junção) | 2026-12-03 | 22b2bb3, 09fe955 | Concluído |
+| P60 | Git/gh/ssh na imagem do kvm8; Node 24 | 2026-12-03 | a2972b7, 2f3b19e | Concluído |
+| P61 | Abas fantasma; barra legível; clonar Git | 2026-12-03 | e5f190f | Concluído |
+| P62 | Projetos em volume; aba com pasta sumida | 2026-12-03 | 92bc886 | Concluído |
+| P63 | Gateway no Sonnet 5.5, apelidos, bot haiku+fallback | 2026-12-04 | c03059f, b04cbcb | Concluído (deploy kvm8 junto com fechamento rc15 — execução [?]) |
+| P64 | PDF no app instalado (.mjs) | 2026-12-04 | aa93a54 | Concluído |
+
+Lacunas: P50–P53 e P58 não aparecem como prefixo de commit (podem ter sido absorvidos por outros commits ou não commitados) [?]. P01–P07, P09–P11, P13–P14, P16–P31 pertencem a fases anteriores; só P08/P12/P15 e P32+ têm menção explícita no `git log` consultado.
