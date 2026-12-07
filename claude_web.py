@@ -3057,7 +3057,7 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None, l
         # Fork: nova aba que herda o contexto de outra sessao sem alterar a original.
         resume_id = fork_claude_id or S.session_meta.get(key, {}).get("claude_session_id")
         resumed = bool(resume_id)
-        opts = ClaudeAgentOptions(cwd=cwd, **_cli_kwargs(), permission_mode=_sdk_mode_for_state(key),
+        opts = ClaudeAgentOptions(cwd=cwd, **_sdk_kwargs(), permission_mode=_sdk_mode_for_state(key),
                                   can_use_tool=make_can_use_tool(key),
                                   disallowed_tools=["AskUserQuestion"],
                                   resume=resume_id, fork_session=forking,
@@ -3077,7 +3077,7 @@ async def open_session(cwd, session_id=None, reset=False, fork_claude_id=None, l
                 # jsonl da sessao pode ter sido apagado — tenta sem resume.
                 log.warning("resume falhou (%r); abrindo sessao nova", e)
                 resumed = False
-                opts = ClaudeAgentOptions(cwd=cwd, **_cli_kwargs(), permission_mode=_sdk_mode_for_state(key),
+                opts = ClaudeAgentOptions(cwd=cwd, **_sdk_kwargs(), permission_mode=_sdk_mode_for_state(key),
                                           can_use_tool=make_can_use_tool(key),
                                           disallowed_tools=["AskUserQuestion"],
                                           model=claude_model_for_key(key) or None, **_prompt_kwargs(key),
@@ -3193,7 +3193,7 @@ async def _reconnect_client(key):
             pass
     try:
         resume_id = S.session_meta.get(key, {}).get("claude_session_id")
-        opts = ClaudeAgentOptions(cwd=cwd, **_cli_kwargs(), permission_mode=_sdk_mode_for_state(key),
+        opts = ClaudeAgentOptions(cwd=cwd, **_sdk_kwargs(), permission_mode=_sdk_mode_for_state(key),
                                   can_use_tool=make_can_use_tool(key),
                                   disallowed_tools=["AskUserQuestion"],
                                   resume=resume_id,
@@ -3205,7 +3205,7 @@ async def _reconnect_client(key):
         except Exception as e:
             if resume_id:
                 log.warning("resume falhou no reconnect (%r); sessao nova", e)
-                opts = ClaudeAgentOptions(cwd=cwd, **_cli_kwargs(), permission_mode=_sdk_mode_for_state(key),
+                opts = ClaudeAgentOptions(cwd=cwd, **_sdk_kwargs(), permission_mode=_sdk_mode_for_state(key),
                                           can_use_tool=make_can_use_tool(key),
                                           disallowed_tools=["AskUserQuestion"],
                                           model=claude_model_for_key(key) or None, **_prompt_kwargs(key),
@@ -4011,7 +4011,7 @@ async def _run_agent(parent_key, agent_id, prompt):
     cwd = S.paths.get(parent_key, ".")
     client = None
     try:
-        opts = ClaudeAgentOptions(cwd=cwd, **_cli_kwargs(), permission_mode=_sdk_mode_for_state(parent_key),
+        opts = ClaudeAgentOptions(cwd=cwd, **_sdk_kwargs(), permission_mode=_sdk_mode_for_state(parent_key),
                                   can_use_tool=make_can_use_tool(parent_key),
                                   disallowed_tools=["AskUserQuestion"],
                                   max_buffer_size=SDK_MAX_BUFFER)
@@ -7049,6 +7049,7 @@ async def api_improve_prompt(request):
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            env=_claude_env(),
             **NOWIN)
         stdout, _ = await asyncio.wait_for(
             proc.communicate(prompt.encode("utf-8")), timeout=30
@@ -7282,6 +7283,7 @@ async def api_ask(request):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=cwd,
+                env=_claude_env(),
                 **NOWIN)
             stdout, stderr = await asyncio.wait_for(
                 proc.communicate(stdin_data), timeout=params["timeout"]
@@ -7371,6 +7373,7 @@ async def api_ask_stream(request):
                     stdout=asyncio.subprocess.PIPE,
                     stderr=asyncio.subprocess.PIPE,
                     cwd=cwd,
+                    env=_claude_env(),
                     **NOWIN)
                 # Claude: envia prompt via stdin; Codex: fecha stdin imediatamente
                 if params["provider"] != "codex":
@@ -7546,6 +7549,7 @@ async def api_ask_image(request):
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,
                 cwd=UPLOAD_TMP_DIR,
+                env=_claude_env(),
                 **NOWIN)
             stdout, stderr = await asyncio.wait_for(
                 proc.communicate(prompt.encode("utf-8")), timeout=timeout
@@ -7603,6 +7607,7 @@ async def api_usage_plan(request):
             stdin=asyncio.subprocess.PIPE,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            env=_claude_env(),
             **NOWIN)
         stdout, _ = await asyncio.wait_for(proc.communicate(b"/usage\n"), timeout=15)
         text = stdout.decode("utf-8", errors="replace")
@@ -9889,6 +9894,18 @@ def _cli_kwargs() -> dict:
     return {"cli_path": found["path"]} if found else {}
 
 
+def _sdk_kwargs() -> dict:
+    """cli_path (quando preciso) + `env` com os overrides de credencial do metodo escolhido
+    (Brain-P1): o SDK mescla `env` sobre os.environ; variavel vazia = ausente."""
+    return {**_cli_kwargs(), "env": ANTH.sdk_env()}
+
+
+def _claude_env() -> dict:
+    """Brain-P1: ambiente de TODO subprocesso Claude (gateway, melhorar prompt, /usage, Telegram,
+    login). Decidido por cw/anthropic_auth: a assinatura nunca herda ANTHROPIC_API_KEY."""
+    return ANTH.env_for()
+
+
 def _claude_cli_available() -> bool:
     return _sdk_bundled_cli() or claude_cli_effective() is not None
 
@@ -10102,7 +10119,7 @@ def _diagnostics_sync() -> dict:
         v = loc.run_version(eff["path"], timeout=15)
         claude["version"] = v.get("version", "") if v.get("ok") else ""
         claude["version_error"] = "" if v.get("ok") else v.get("error", "")
-        au = loc.auth_status(eff["path"])        # mesma checagem do painel "Autenticacao Anthropic"
+        au = loc.auth_status(_session_cli()[0] or eff["path"], env=_claude_env())   # mesma checagem/ambiente do painel "Autenticacao Anthropic"
         claude["logged_in"] = au["logged_in"]
         claude["auth_method"] = au["method"]     # so o metodo: nada de e-mail/org
         claude["auth_error"] = au["error"]
@@ -11142,242 +11159,330 @@ async def api_fetch_url(request):
         return JSONResponse({"error": str(e)}, status_code=500)
 
 
-# ── Login Anthropic via CLI ───────────────────────────────────────────────────
-# Dois modos suportados:
-#   1. OAuth  → `claude auth login --console` imprime URL no stdout;
-#               usuário abre, autentica, copia o código e cola de volta.
-#   2. API Key → define ANTHROPIC_API_KEY no ambiente; o CLI a reconhece.
+# ── Autenticação Anthropic (Brain-P1) ─────────────────────────────────────────
+# Toda a regra vive em cw/anthropic_auth.py. Aqui só: autorização, CSRF, e ligação ao CLI.
+#   claude_ai → `claude auth login --claudeai` (assinatura; URL oficial + código colado)
+#   api_key   → chave validada em /v1/models, guardada em DPAPI/0600 (faturada por uso)
+from cw import anthropic_auth as _aa
 
-_login_proc: subprocess.Popen | None = None
-_login_lines: list[str] = []     # buffer de stdout acumulado
-_login_url: str | None = None    # primeira URL OAuth detectada
-_login_done: bool = False        # True quando confirmou sucesso
-_login_error: str | None = None  # mensagem de erro, se houver
-_login_awaiting_code: bool = False  # True quando CLI aguarda o código colado
-_login_lock = asyncio.Lock()
-
-_URL_RE = re.compile(r'https?://\S+')
-_SUCCESS_WORDS = ("logged in", "login successful", "authenticated",
-                  "you are now", "autenticado", "logado")
+# Config e chave novas vao para DATA_DIR (no Docker e' o volume /app/data; _STATE_DIR=/app e' efemero).
+# O arquivo legado de _STATE_DIR continua sendo LIDO (nunca apagado sozinho).
+ANTH = _aa.AnthropicAuth(DATA_DIR, legacy_dir=_STATE_DIR)
+_CLI_VERSIONS: dict = {}
 
 
-async def _run_login_subprocess():
-    """Roda `claude auth login --console` e popula as variáveis globais."""
-    global _login_proc, _login_lines, _login_url, _login_done, _login_error, _login_awaiting_code
-    loop = asyncio.get_event_loop()
+def _loc():
+    from cw import claude_locator as loc
+    return loc
+
+
+def _sdk_bundled_path() -> str:
     try:
-        _login_proc = await loop.run_in_executor(
-            None,
-            lambda: subprocess.Popen(
-                [get_claude_cmd(), "auth", "login", "--console"],
-                stdin=subprocess.PIPE,
-                stdout=subprocess.PIPE,
-                stderr=subprocess.STDOUT,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                bufsize=1,
-                **NOWIN)
-        )
+        import claude_agent_sdk
+        name = "claude.exe" if sys.platform == "win32" else "claude"
+        p = os.path.join(os.path.dirname(claude_agent_sdk.__file__), "_bundled", name)
+        return p if os.path.isfile(p) else ""
+    except Exception:
+        return ""
 
-        def _read():
-            global _login_url, _login_done, _login_error, _login_awaiting_code
-            for line in _login_proc.stdout:
-                line = line.rstrip("\n")
-                _login_lines.append(line)
-                log.info("[claude-login] %s", line)
-                if not _login_url:
-                    m = _URL_RE.search(line)
-                    if m:
-                        _login_url = m.group(0)
-                # Detecta prompt de código ("Paste code here")
-                if "paste" in line.lower() or "code here" in line.lower():
-                    _login_awaiting_code = True
-                if any(w in line.lower() for w in _SUCCESS_WORDS):
-                    _login_done = True
-            rc = _login_proc.wait()
-            if rc != 0 and not _login_done:
-                _login_error = f"Processo encerrou com código {rc}"
 
-        await loop.run_in_executor(None, _read)
-    except FileNotFoundError:
-        _login_error = "CLI `claude` não encontrado no container."
-    except Exception as e:
-        _login_error = str(e)
+def _session_cli():
+    """(caminho, origem) do CLI que as SESSÕES realmente usam (o mesmo do SDK): é ele que o painel,
+    o login e o diagnóstico consultam. origem: externo | sdk-embutido | ''."""
+    kw = _cli_kwargs()
+    if kw.get("cli_path"):
+        return kw["cli_path"], "externo"
+    b = _sdk_bundled_path()
+    return (b, "sdk-embutido") if b else ("", "")
+
+
+def _cli_version(path):
+    if path and path not in _CLI_VERSIONS:
+        v = _loc().run_version(path, timeout=10)
+        _CLI_VERSIONS[path] = v.get("version", "") if v.get("ok") else ""
+    return _CLI_VERSIONS.get(path, "")
+
+
+def _req_user(request):
+    return getattr(request.state, "user", None) or {}
+
+
+def _is_admin_req(request) -> bool:
+    return bool(_req_user(request).get("is_admin"))
+
+
+def _owner_id(request):
+    return _req_user(request).get("id", 0)
+
+
+def _same_origin(request) -> bool:
+    """CSRF extra: requisição mutável de navegador só passa se Origin == Host (ou ausente: cliente não-navegador)."""
+    origin = request.headers.get("origin")
+    if origin is None:
+        return True
+    from urllib.parse import urlparse as _up
+    host = (request.headers.get("x-forwarded-host") or request.headers.get("host") or "").lower()
+    return _up(origin).netloc.lower() == host and bool(host)
+
+
+def _admin_gate(request):
+    """None se pode mutar a autenticação GLOBAL; senão a resposta de erro. Sem admin confiável → nega."""
+    if not _is_admin_req(request):
+        return JSONResponse({"error": "Apenas o administrador do Órbita pode alterar a autenticação Anthropic.",
+                             "code": "admin_only"}, status_code=403)
+    if not _same_origin(request):
+        return JSONResponse({"error": "origem não permitida", "code": "bad_origin"}, status_code=403)
+    return None
+
+
+async def _json_body(request) -> dict:
+    try:
+        d = await request.json()
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _status_fn(path):
+    return lambda env: _loc().auth_status(path, env=env, detail=True)
+
+
+def _login_verify():
+    p, _ = _session_cli()
+    return _loc().auth_status(p, env=ANTH.env_for(_aa.METHOD_CLAUDE_AI), retries=1)
+
+
+def _login_success():
+    ANTH.set_method(_aa.METHOD_CLAUDE_AI)       # escolheu a assinatura e concluiu: método explícito
+    ANTH.mark_authenticated()
+    log.info("[anthropic-auth] login da conta Claude concluído e verificado")
+
+
+LOGIN = _aa.LoginManager(verify=_login_verify, on_success=_login_success, popen_kwargs=dict(NOWIN))
+
+
+def _resolve_sync(admin: bool) -> dict:
+    loc = _loc()
+    path, origin = _session_cli()
+    if not path:
+        eff = claude_cli_effective()
+        path, origin = (eff["path"], "externo") if eff else ("", "")
+    res = ANTH.resolve(_status_fn(path), path, include_private=admin)
+    if admin:
+        ext = claude_cli_effective()
+        res["cli"] = {"path": path, "origin": origin, "version": _cli_version(path),
+                      "external_path": ext["path"] if ext and ext["path"] != path else "",
+                      "external_version": _cli_version(ext["path"]) if ext and ext["path"] != path else ""}
+        if not path:
+            res["next_step"] = ("Instale com: " + loc.install_hint()
+                                + " — ou informe o caminho em Configurações > Diagnóstico.")
+    log.info("anthropic-auth/check: estado=%s metodo=%s cli=%s", res["state"], res["effective_method"], origin)
+    return res
 
 
 async def api_claude_login_check(request):
-    """Verifica status de autenticação via `claude auth status`."""
+    """Estado resolvido. Todo usuário logado vê o estado; só o admin vê conta, caminhos e origem."""
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
-    from cw import claude_locator as loc
-    eff = await asyncio.get_running_loop().run_in_executor(None, claude_cli_effective)
-    if not eff:
-        return JSONResponse({"logged_in": None, "found": False, "path": "", "method": "",
-                             "detail": "Claude Code não encontrado neste computador.",
-                             "next_step": "Instale com: " + loc.install_hint()
-                             + " — ou informe o caminho em Configurações > Diagnóstico."})
-    au = await asyncio.get_running_loop().run_in_executor(None, loc.auth_status, eff["path"])
-    detail = (f"Método: {au['method']}" if au["method"] else "") if au["logged_in"] else au["error"]
-    log.info("claude-login/check: logged_in=%s metodo=%s erro=%s caminho=%s",
-             au["logged_in"], au["method"], au["error"], eff["path"])
-    return JSONResponse({"logged_in": au["logged_in"], "found": True, "path": eff["path"],
-                         "method": au["method"], "detail": detail})
+    admin = _is_admin_req(request)
+    res = await asyncio.get_running_loop().run_in_executor(None, _resolve_sync, admin)
+    found = bool(res.get("cli_path") or (res.get("cli") or {}).get("path")) if admin else res["state"] != "error"
+    detail = res["error"] if res["logged_in"] is not True else (
+        ("Método: %s" % res["cli_auth_method"]) if res["cli_auth_method"] else "")
+    res.update({"found": found, "method": res["cli_auth_method"], "detail": detail,
+                "path": (res.get("cli") or {}).get("path", "") if admin else "",
+                "login": LOGIN.view(_owner_id(request)), "is_admin": admin})
+    return JSONResponse(res)
 
 
 async def api_claude_login_start(request):
-    """Inicia o fluxo OAuth via `claude auth login --console`."""
-    global _login_proc, _login_lines, _login_url, _login_done, _login_error, _login_awaiting_code
+    """Inicia o login/troca de conta pelo fluxo oficial. Só admin; uma autenticação por vez."""
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
-    async with _login_lock:
-        if _login_proc and _login_proc.poll() is None:
-            return JSONResponse({"ok": True, "already_running": True,
-                                 "url": _login_url, "done": _login_done})
-        _login_lines = []
-        _login_url = None
-        _login_done = False
-        _login_error = None
-        _login_awaiting_code = False
-        _login_proc = None
-        asyncio.create_task(_run_login_subprocess())
-    return JSONResponse({"ok": True})
+    gate = _admin_gate(request)
+    if gate:
+        return gate
+    body = await _json_body(request)
+    kind = body.get("kind") or "login"
+    if kind not in ("login", "switch"):
+        return JSONResponse({"error": "tipo inválido"}, status_code=400)
+    if kind == "switch" and body.get("confirm") is not True:
+        return JSONResponse({"error": "A troca de conta exige confirmação.", "code": "needs_confirmation"},
+                            status_code=400)
+    path, _o = _session_cli()
+    if not path:
+        return JSONResponse({"error": "Claude Code não encontrado neste computador.", "code": "claude_not_found"},
+                            status_code=409)
+    try:
+        view = await asyncio.get_running_loop().run_in_executor(
+            None, lambda: LOGIN.start(_owner_id(request), [path, "auth", "login", "--claudeai"],
+                                      ANTH.env_for(_aa.METHOD_CLAUDE_AI), kind))
+    except _aa.Busy:
+        return JSONResponse({"error": "Já existe uma autenticação em andamento (outro usuário).", "code": "busy"},
+                            status_code=409)
+    except OSError:
+        return JSONResponse({"error": "Não foi possível executar o Claude Code.", "code": "spawn_failed"},
+                            status_code=500)
+    log.info("[anthropic-auth] login iniciado (%s)", kind)      # nunca a URL/código
+    return JSONResponse({"ok": True, **view})
+
+
+async def api_claude_login_state(request):
+    """Progresso do login (polling). A URL só vai para quem iniciou."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    return JSONResponse(LOGIN.view(_owner_id(request)), headers={"Cache-Control": "no-store"})
 
 
 async def api_claude_login_submit_code(request):
-    """Envia o código OAuth para o subprocess e começa a pollar auth status."""
-    global _login_done, _login_error, _login_awaiting_code
+    """Entrega o código que o usuário copiou da página oficial ao processo de login dele."""
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
-    body = await request.json()
-    code = (body.get("code") or "").strip()
-    if not code:
-        return JSONResponse({"error": "código ausente"}, status_code=400)
-
-    # Escreve código no stdin (se processo ainda estiver vivo)
-    if _login_proc and _login_proc.poll() is None:
-        try:
-            loop = asyncio.get_event_loop()
-            def _write_code():
-                try:
-                    _login_proc.stdin.write(code + "\n")
-                    _login_proc.stdin.flush()
-                    _login_proc.stdin.close()
-                except Exception:
-                    pass
-            await loop.run_in_executor(None, _write_code)
-        except Exception:
-            pass
-
-    # Inicia polling de auth status em background (independente do subprocess)
-    asyncio.create_task(_poll_auth_until_done())
-    _login_awaiting_code = False  # limpa flag de "aguardando código"
-    return JSONResponse({"ok": True})
-
-
-async def _poll_auth_until_done():
-    """Verifica claude auth status a cada segundo até autenticar ou timeout (60s)."""
-    global _login_done, _login_error
-    from cw import claude_locator as loc
-    loop = asyncio.get_event_loop()
-    for _ in range(30):
-        await asyncio.sleep(2)
-        try:
-            au = await loop.run_in_executor(None, lambda: loc.auth_status(get_claude_cmd(), 10, 0))
-            if au["logged_in"]:
-                _login_done = True
-                return
-        except Exception:
-            pass
-    # Timeout sem confirmar
-    if not _login_done:
-        _login_error = "Não foi possível confirmar o login. Verifique o código e tente novamente."
-
-
-async def api_claude_login_set_key(request):
-    """Define ANTHROPIC_API_KEY no ambiente do processo atual.
-    Persiste em /app/.anthropic_api_key para recarregar no próximo restart."""
-    if not authed(request):
-        return JSONResponse({"error": "forbidden"}, status_code=403)
-    body = await request.json()
-    key = (body.get("api_key") or "").strip()
-    if not key or not key.startswith("sk-"):
-        return JSONResponse({"error": "Chave inválida. Deve começar com sk-"}, status_code=400)
-    # Aplica imediatamente no processo
-    os.environ["ANTHROPIC_API_KEY"] = key
-    # Persiste em arquivo para sobreviver a restarts do container
-    key_file = os.path.join(_STATE_DIR, ".anthropic_api_key")
-    try:
-        with open(key_file, "w") as f:
-            f.write(key)
-    except Exception as e:
-        log.warning("Não foi possível persistir a API key: %s", e)
-    # Verifica se funcionou
-    try:
-        loop = asyncio.get_event_loop()
-        result = await loop.run_in_executor(
-            None,
-            lambda: subprocess.run(
-                [get_claude_cmd(), "auth", "status", "--json"],
-                capture_output=True, text=True, timeout=8,
-                env={**os.environ, "ANTHROPIC_API_KEY": key},
-                **NOWIN)
-        )
-        data = json.loads(result.stdout) if result.stdout.strip().startswith("{") else {}
-        logged_in = bool(data.get("loggedIn"))
-    except Exception:
-        logged_in = True  # assume ok, usuário verifica
-    return JSONResponse({"ok": True, "logged_in": logged_in})
-
-
-async def api_claude_login_status(request):
-    """SSE: transmite linhas do subprocess em tempo real."""
-    if not authed(request):
-        return JSONResponse({"error": "forbidden"}, status_code=403)
-
-    async def generator():
-        sent = 0
-        for _ in range(300):  # máx ~5 min
-            # Drena novas linhas do buffer (URL e prompt de código)
-            while sent < len(_login_lines):
-                line = _login_lines[sent]
-                sent += 1
-                m = _URL_RE.search(line)
-                if m:
-                    yield {"data": json.dumps({"event": "url", "url": m.group(0)})}
-                elif "paste" in line.lower() or "code here" in line.lower():
-                    yield {"data": json.dumps({"event": "awaiting_code"})}
-                # Ignora outras linhas de log para não confundir o usuário
-
-            # Polling ativo do resultado (definido por _poll_auth_until_done ou _read)
-            if _login_done:
-                yield {"data": json.dumps({"event": "success"})}
-                return
-            if _login_error:
-                yield {"data": json.dumps({"event": "error", "msg": _login_error})}
-                return
-
-            await asyncio.sleep(1)
-        yield {"data": json.dumps({"event": "error", "msg": "Timeout aguardando login."})}
-
-    return EventSourceResponse(generator())
+    gate = _admin_gate(request)
+    if gate:
+        return gate
+    body = await _json_body(request)
+    r = LOGIN.submit_code(_owner_id(request), body.get("session_id") or "", (body.get("code") or "").strip())
+    msgs = {"ok": None, "no_session": ("Não há autenticação em andamento (expirou?). Comece de novo.", 409),
+            "forbidden": ("Esta autenticação pertence a outro usuário.", 403),
+            "bad_code": ("Código em formato inválido.", 400),
+            "already_sent": ("O código já foi enviado nesta autenticação.", 409),
+            "not_ready": ("Aguarde o link de autorização aparecer.", 409)}
+    if r == "ok":
+        return JSONResponse({"ok": True})
+    m, code = msgs[r]
+    return JSONResponse({"error": m, "code": r}, status_code=code)
 
 
 async def api_claude_login_cancel(request):
-    """Cancela o subprocesso de login em andamento."""
-    global _login_proc, _login_lines, _login_url, _login_done, _login_error, _login_awaiting_code
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
-    async with _login_lock:
-        if _login_proc and _login_proc.poll() is None:
-            _login_proc.terminate()
-        _login_proc = None
-        _login_lines = []
-        _login_url = None
-        _login_done = False
-        _login_error = None
-        _login_awaiting_code = False
+    gate = _admin_gate(request)
+    if gate:
+        return gate
+    body = await _json_body(request)
+    r = LOGIN.cancel(_owner_id(request), body.get("session_id") or "")
+    if r == "forbidden":
+        return JSONResponse({"error": "Esta autenticação pertence a outro usuário.", "code": r}, status_code=403)
+    return JSONResponse({"ok": True, "cancelled": r == "ok"})
+
+
+async def api_claude_login_logout(request):
+    """`claude auth logout` (sai da conta GLOBAL do Claude Code). Só admin, com confirmação explícita."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    gate = _admin_gate(request)
+    if gate:
+        return gate
+    body = await _json_body(request)
+    if body.get("confirm") is not True:
+        return JSONResponse({"error": "Sair da conta exige confirmação.", "code": "needs_confirmation"},
+                            status_code=400)
+    if LOGIN.view(_owner_id(request)).get("active"):
+        return JSONResponse({"error": "Há uma autenticação em andamento.", "code": "busy"}, status_code=409)
+    path, _o = _session_cli()
+    if not path:
+        return JSONResponse({"error": "Claude Code não encontrado.", "code": "claude_not_found"}, status_code=409)
+
+    def _run():
+        return subprocess.run([path, "auth", "logout"], capture_output=True, text=True, timeout=30,
+                              stdin=subprocess.DEVNULL, env=ANTH.env_for(_aa.METHOD_CLAUDE_AI),
+                              encoding="utf-8", errors="replace", **NOWIN)
+    try:
+        r = await asyncio.get_running_loop().run_in_executor(None, _run)
+    except (subprocess.TimeoutExpired, OSError):
+        return JSONResponse({"error": "O Claude Code não respondeu ao sair da conta.", "code": "logout_failed"},
+                            status_code=502)
+    log.info("[anthropic-auth] logout executado rc=%s", r.returncode)
+    if r.returncode != 0:
+        return JSONResponse({"error": "O Claude Code recusou o logout.", "code": "logout_failed"}, status_code=502)
     return JSONResponse({"ok": True})
+
+
+async def api_claude_login_set_method(request):
+    """Escolhe o método de forma EXPLÍCITA (assinatura ou API key já salva)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    gate = _admin_gate(request)
+    if gate:
+        return gate
+    body = await _json_body(request)
+    method = body.get("method")
+    if method not in _aa.METHODS:
+        return JSONResponse({"error": "método inválido"}, status_code=400)
+    if method == _aa.METHOD_API_KEY and not ANTH.api_key()[0]:
+        return JSONResponse({"error": "Não há API key salva. Informe uma chave primeiro.", "code": "no_key"},
+                            status_code=409)
+    await asyncio.get_running_loop().run_in_executor(None, ANTH.set_method, method)
+    return JSONResponse({"ok": True, "effective_method": ANTH.effective[0]})
+
+
+_KEY_STATUS_HTTP = {"valid": 200, "bad_format": 400, "invalid": 400, "rate_limited": 429,
+                    "provider_error": 502, "network_error": 503, "inconclusive": 502, "store_error": 500}
+_KEY_STATUS_MSG = {
+    "bad_format": "Formato inválido: a chave da Anthropic começa com sk-ant-.",
+    "invalid": "A Anthropic recusou esta chave (inválida ou revogada).",
+    "rate_limited": "A Anthropic limitou as consultas agora. Tente de novo em instantes.",
+    "provider_error": "A Anthropic está instável agora; a chave não pôde ser validada.",
+    "network_error": "Sem conexão com a Anthropic; a chave não pôde ser validada.",
+    "inconclusive": "Resposta inesperada ao validar a chave; ela não foi salva.",
+    "store_error": "Não foi possível guardar a chave com segurança neste computador.",
+}
+
+
+async def api_claude_login_set_key(request):
+    """Valida a API key ANTES de guardar; qualquer resultado diferente de 'válida' mantém a anterior."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    gate = _admin_gate(request)
+    if gate:
+        return gate
+    body = await _json_body(request)
+    key = (body.get("api_key") or "").strip()
+    had = bool(ANTH.api_key()[0])
+    res = await asyncio.get_running_loop().run_in_executor(None, lambda: ANTH.set_api_key(key))
+    st = res["status"]
+    if not res["saved"]:
+        log.info("[anthropic-auth] API key NÃO salva (%s)", st)
+        return JSONResponse({"ok": False, "status": st, "error": _KEY_STATUS_MSG.get(st, "Chave não salva."),
+                             "kept_previous": had}, status_code=_KEY_STATUS_HTTP.get(st, 400))
+    log.info("[anthropic-auth] API key validada e salva (%s)", res.get("backend"))
+    return JSONResponse({"ok": True, "status": "valid", "storage": res.get("backend"),
+                         "billing_warning": "Uso por API key é cobrado por consumo, à parte da assinatura Claude."})
+
+
+async def api_claude_login_remove_key(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    gate = _admin_gate(request)
+    if gate:
+        return gate
+    body = await _json_body(request)
+    if body.get("confirm") is not True:
+        return JSONResponse({"error": "Remover a chave exige confirmação.", "code": "needs_confirmation"},
+                            status_code=400)
+    res = await asyncio.get_running_loop().run_in_executor(None, ANTH.remove_api_key)
+    return JSONResponse({"ok": True, **res, "effective_method": ANTH.effective[0]})
+
+
+async def api_claude_login_probe(request):
+    """Chamada REAL mínima ao modelo (consome limite/crédito). Só com confirm_cost explícito."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    gate = _admin_gate(request)
+    if gate:
+        return gate
+    body = await _json_body(request)
+    if body.get("confirm_cost") is not True:
+        return JSONResponse({"error": "Esta verificação faz uma chamada real ao modelo e consome uso.",
+                             "code": "needs_confirmation"}, status_code=400)
+    path, _o = _session_cli()
+    if not path:
+        return JSONResponse({"error": "Claude Code não encontrado.", "code": "claude_not_found"}, status_code=409)
+    res = await asyncio.get_running_loop().run_in_executor(
+        None, lambda: _aa.probe_model(path, ANTH.env_for()))
+    ANTH.last_probe = res
+    return JSONResponse({"ok": True, "operational": res})
 
 
 # ── Login OpenAI/Codex via device auth ───────────────────────────────────────
@@ -11638,7 +11743,7 @@ async def api_models(request):
     openai_models = None
 
     # ── Anthropic API ──────────────────────────────────────────────────────
-    anthropic_key = os.environ.get("ANTHROPIC_API_KEY", "").strip()
+    anthropic_key = ANTH.api_key()[0] if ANTH.effective[0] == "api_key" else ""   # Brain-P1: so no metodo API key
     if anthropic_key:
         try:
             req = _urlreq.Request(
@@ -12336,7 +12441,12 @@ routes = [
     Route("/api/agent/cancel", api_agent_cancel, methods=["POST"]),
     Route("/api/claude-login/check",       api_claude_login_check,       methods=["GET"]),
     Route("/api/claude-login/start",       api_claude_login_start,       methods=["POST"]),
-    Route("/api/claude-login/status",      api_claude_login_status,      methods=["GET"]),
+    Route("/api/claude-login/state",       api_claude_login_state,       methods=["GET"]),
+    Route("/api/claude-login/status",      api_claude_login_state,       methods=["GET"]),   # alias (era SSE)
+    Route("/api/claude-login/logout",      api_claude_login_logout,      methods=["POST"]),
+    Route("/api/claude-login/set-method",  api_claude_login_set_method,  methods=["POST"]),
+    Route("/api/claude-login/remove-key",  api_claude_login_remove_key,  methods=["POST"]),
+    Route("/api/claude-login/probe",       api_claude_login_probe,       methods=["POST"]),
     Route("/api/claude-login/submit-code", api_claude_login_submit_code, methods=["POST"]),
     Route("/api/claude-login/set-key",     api_claude_login_set_key,     methods=["POST"]),
     Route("/api/claude-login/cancel",      api_claude_login_cancel,      methods=["POST"]),
@@ -12566,9 +12676,16 @@ async def lifespan(app):
     import asyncio
     migrate_ports_to_path_keys()   # limpa entradas path::session_id acumuladas
     S.term_output = {}             # descarta buffers de terminal de sessoes anteriores
-    # Carrega chaves de API persistidas (salvas via painel de login do app)
+    # Brain-P1: metodo efetivo da autenticacao Anthropic (NAO despeja a API key em os.environ).
+    try:
+        _p, _ = _session_cli()
+        await asyncio.get_running_loop().run_in_executor(
+            None, lambda: ANTH.apply(lambda env: _loc().auth_status(_p, env=env, retries=0) if _p
+                                     else {"logged_in": None}))
+    except Exception:
+        log.exception("autenticacao Anthropic: falha ao decidir o metodo (padrao: assinatura)")
+    # OPENAI_API_KEY persistida (painel de login do app)
     for _env_var, _fname in [
-        ("ANTHROPIC_API_KEY", ".anthropic_api_key"),
         ("OPENAI_API_KEY",    ".openai_api_key"),
     ]:
         _key_file = os.path.join(_STATE_DIR, _fname)
@@ -12621,6 +12738,7 @@ async def lifespan(app):
             except Exception:
                 log.exception("erro ao encerrar Codex SDK")
             S.codex = None
+        LOGIN.shutdown()          # Brain-P1: nao deixa processo de login orfao
         await _db.close_db()
 
 app = Starlette(

@@ -436,12 +436,16 @@ class ClaudeInterpreter:
 
     `cli_path_fn()` devolve o caminho do claude; `run` e `http` são injetáveis para teste."""
 
-    def __init__(self, cli_path_fn, env=None, run=None, http=None, timeout=60):
+    def __init__(self, cli_path_fn, env=None, run=None, http=None, timeout=60, env_fn=None):
         self.cli_path_fn = cli_path_fn
         self.env = env if env is not None else os.environ
+        self.env_fn = env_fn        # Brain-P1: ambiente decidido por cw/anthropic_auth (sem fallback faturado calado)
         self.run = run or self._run_cli
         self.http = http or self._http_api
         self.timeout = timeout
+
+    def _env(self):
+        return self.env_fn() if self.env_fn else self.env
 
     def _run_cli(self, path, user_text, timeout, system=None, model="haiku"):
         import subprocess
@@ -454,7 +458,7 @@ class ClaudeInterpreter:
             kw["creationflags"] = 0x08000000   # CREATE_NO_WINDOW
         with tempfile.TemporaryDirectory(prefix="orbita-tg-") as cwd:
             r = subprocess.run(cmd, input=user_text, capture_output=True, text=True, encoding="utf-8",
-                               timeout=timeout, cwd=cwd, **kw)
+                               timeout=timeout, cwd=cwd, env=dict(self._env()), **kw)
         if r.returncode != 0:
             raise InterpreterError("o Claude Code não respondeu (" + (r.stderr or "").strip()[:160] + ")")
         return r.stdout
@@ -499,7 +503,7 @@ class ClaudeInterpreter:
                 return parse_model_reply(out)
             except Exception as e:   # noqa: BLE001
                 errors.append(str(e))
-        key = (self.env.get("ANTHROPIC_API_KEY") or "").strip()
+        key = (self._env().get("ANTHROPIC_API_KEY") or "").strip()
         if key:
             try:
                 out = await asyncio.to_thread(self.http, key, user_text, self.timeout)

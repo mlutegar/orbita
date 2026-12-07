@@ -352,6 +352,8 @@ def test_auth_status_segunda_tentativa_acerta():
 def test_painel_de_login_usa_a_mesma_checagem_do_diagnostico(srv, monkeypatch):
     client, _, _ = srv
     monkeypatch.setattr(cw, "claude_cli_effective", lambda: {"path": r"C:\x\claude.exe", "source": "path"})
+    # Brain-P1: o painel consulta o CLI que as SESSOES usam (cli_path do SDK), nao o do PATH.
+    monkeypatch.setattr(cw, "_session_cli", lambda: (r"C:\x\claude.exe", "externo"))
     monkeypatch.setattr(L, "run_version", lambda p, timeout=0: {"ok": True, "version": "2.1.333"})
     monkeypatch.setattr(cw, "tailscale_ip", lambda: "")
     estados = [{"logged_in": True, "method": "claude.ai", "error": ""},
@@ -368,5 +370,6 @@ def test_painel_de_login_usa_a_mesma_checagem_do_diagnostico(srv, monkeypatch):
 def test_painel_de_login_sem_claude_code_instalado(srv, monkeypatch):
     client, _, _ = srv
     monkeypatch.setattr(cw, "claude_cli_effective", lambda: None)
+    monkeypatch.setattr(cw, "_session_cli", lambda: ("", ""))     # Brain-P1: nem CLI externo nem o embutido do SDK
     d = client().get("/api/claude-login/check").json()
     assert d["logged_in"] is None and d["found"] is False and "Instale" in d["next_step"]

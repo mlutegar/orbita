@@ -167,7 +167,8 @@ def run_version(path: str, timeout: float = 20.0) -> dict:
     return {"ok": True, "version": m.group(0) if m else out[:60], "raw": out[:120]}
 
 
-def auth_status(path: str, timeout: float = 25.0, retries: int = 1, run=None) -> dict:
+def auth_status(path: str, timeout: float = 25.0, retries: int = 1, run=None, env=None,
+                detail: bool = False) -> dict:
     """UNICA checagem de login do Claude Code (Diagnostico e painel "Autenticacao Anthropic").
 
     Roda `<path> auth status --json`. Devolve:
@@ -175,11 +176,18 @@ def auth_status(path: str, timeout: float = 25.0, retries: int = 1, run=None) ->
     `None` = nao deu para saber (timeout, falha ao executar, saida ilegivel): NUNCA vira
     "nao autenticado", porque isso mandava quem ja estava logado refazer o login. So
     `False` quando o proprio CLI diz `loggedIn: false`. Tenta de novo (`retries`) antes
-    de desistir; sem e-mail/org/token no retorno (so o metodo)."""
+    de desistir; sem e-mail/org/token no retorno (so o metodo).
+
+    P1: `env` (opcional) e' o ambiente exato do subprocesso (o chamador monta; ver
+    cw/anthropic_auth.py). `detail=True` acrescenta `info` (campos NAO secretos do JSON do CLI:
+    authMethod, apiKeySource, subscriptionType, loginExpiresAt, configDirectory e e-mail) para
+    o modulo de autenticacao mascarar; o formato padrao (detail=False) nao muda."""
     run = run or subprocess.run
     if not path:
         return {"logged_in": None, "method": "", "error": "Claude Code não encontrado"}
     kw = {"stdin": subprocess.DEVNULL}
+    if env is not None:
+        kw["env"] = env
     if sys.platform == "win32":
         kw["creationflags"] = 0x08000000   # CREATE_NO_WINDOW
     last = "sem resposta"
@@ -204,8 +212,12 @@ def auth_status(path: str, timeout: float = 25.0, retries: int = 1, run=None) ->
             except ValueError:
                 data = None
         if isinstance(data, dict) and "loggedIn" in data:
-            return {"logged_in": bool(data["loggedIn"]), "method": str(data.get("authMethod") or ""),
-                    "error": ""}
+            res = {"logged_in": bool(data["loggedIn"]), "method": str(data.get("authMethod") or ""),
+                   "error": ""}
+            if detail:
+                res["info"] = {k: data.get(k) for k in ("authMethod", "apiKeySource", "subscriptionType",
+                                                         "loginExpiresAt", "configDirectory", "email")}
+            return res
         last = ((r.stderr or out or "saída ilegível").strip().splitlines() or ["saída ilegível"])[0][:160]
     return {"logged_in": None, "method": "", "error": last}
 
