@@ -95,3 +95,6 @@ Legenda: [C] confirmado · [H] hipótese · [?] não verificado.
 - **Defeitos reais corrigidos em dev (não implantados):** gateway ignorava `returncode` (falha virava `ok:true`), erros sem categoria, timeout sem matar o processo, sem log por requisição, **CLI do gateway (2.1.270) ≠ CLI das sessões (2.1.337)**.
 - **Testes [C]:** `pytest -q` → **1031 passed, 3 skipped, 5 failed** (baseline pós-P1: 978/3/5; +53 do P1a em `test_p1a_gateway_errors.py`). Os 5 falhos são os mesmos preexistentes.
 - **Git:** não commitado. Alterados `claude_web.py`; novos `cw/gateway_errors.py`, `test_p1a_gateway_errors.py`, `docs/brain/P1A_GATEWAY_AUTH.md`.
+
+## Brain-P1b (08/12/2026)
+Gateway de agentes implementado em desenvolvimento, testado com cliente falso (39 testes; suíte 1070/3/5). Não implantado, não homologado com modelo/ERP reais. Bloqueio de decisão: conformidade de usar assinatura claude.ai para gateway compartilhado. Commits P1a (`f3e30a9`) e P1b ainda locais.

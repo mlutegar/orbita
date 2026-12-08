@@ -4213,6 +4213,11 @@ async def auth_middleware(request, call_next):
     if _is_public_path(path):
         return await call_next(request)
 
+    # Brain-P1b: a API de agentes autentica por integracao (Authorization: Bearer orb_agt_...) no proprio
+    # handler. Token legado/cookie NAO valem aqui (e a URL nunca carrega credencial).
+    if path.startswith("/api/v1/agents/"):
+        return await call_next(request)
+
     if user is None:
         # Contrato do gateway (Mnemo, bot do Telegram): /api/ask* responde 403
         # {"error":"forbidden"} para token ausente/invalido (como no Orbita antigo).
@@ -7502,6 +7507,81 @@ def _strip_code_fences(text: str) -> str:
         if t.rstrip().endswith("```"):
             t = t.rstrip()[:-3]     # descarta a cerca final
     return t.strip()
+
+
+# ── Brain-P1b: gateway de agentes com ferramentas (cw/agent_gateway.py; docs/ORBITA_AGENT_API.md) ──
+from cw import agent_gateway as _ag
+
+
+def _agents_model(raw):
+    m, bad = _gw_resolve_model(raw or "")
+    return m, bad
+
+
+AGENTS = _ag.AgentGateway(DATA_DIR, env_fn=lambda: ANTH.sdk_env(), cli_kwargs_fn=lambda: _cli_kwargs(),
+                          model_resolver=_agents_model)
+
+
+def _agents_auth(request):
+    """(integracao, None) ou (None, resposta 401). So Authorization: Bearer; sem token legado."""
+    integ = AGENTS.registry.authenticate(_ag.bearer(request.headers))
+    if not integ:
+        http, body = AGENTS._fail("unauthorized", _gwe_rid())
+        return None, JSONResponse(body, status_code=http, headers={"WWW-Authenticate": "Bearer"})
+    return integ, None
+
+
+def _gwe_rid():
+    from cw import gateway_errors as _gwe
+    return _gwe.new_request_id()
+
+
+def _agents_reply(res, integ=None, endpoint="/api/v1/agents/run"):
+    http, body = res
+    err_ = body.get("error") if isinstance(body, dict) else None
+    headers = {}
+    if isinstance(err_, dict) and err_.get("retry_after_s"):
+        headers["Retry-After"] = str(err_["retry_after_s"])
+    log.info("agents %s req=%s integ=%s status=%s code=%s run=%s dur_ms=%s", endpoint, body.get("request_id"),
+             (integ or {}).get("id", "-"), http, (err_ or {}).get("code", "-"), body.get("run_id", "-"),
+             body.get("duration_ms", "-"))
+    return JSONResponse(body, status_code=http, headers=headers)
+
+
+async def api_agents_run(request):
+    integ, bad = _agents_auth(request)
+    if bad:
+        return bad
+    try:
+        body = await request.json()
+    except Exception:
+        return _agents_reply(AGENTS._fail("bad_request", _gwe_rid()), integ)
+    return _agents_reply(await AGENTS.start(integ, body), integ)
+
+
+async def api_agents_tool_results(request):
+    integ, bad = _agents_auth(request)
+    if bad:
+        return bad
+    try:
+        body = await request.json()
+    except Exception:
+        return _agents_reply(AGENTS._fail("bad_request", _gwe_rid()), integ, "tool-results")
+    return _agents_reply(await AGENTS.tool_results(integ, request.path_params["run_id"], body), integ, "tool-results")
+
+
+async def api_agents_get(request):
+    integ, bad = _agents_auth(request)
+    if bad:
+        return bad
+    return _agents_reply(AGENTS.get(integ, request.path_params["run_id"]), integ, "runs.get")
+
+
+async def api_agents_cancel(request):
+    integ, bad = _agents_auth(request)
+    if bad:
+        return bad
+    return _agents_reply(await AGENTS.cancel(integ, request.path_params["run_id"]), integ, "runs.cancel")
 
 
 async def api_ask_image(request):
@@ -12402,6 +12482,10 @@ routes = [
     Route("/api/ask",            api_ask,            methods=["GET", "POST"]),
     Route("/api/ask/stream",     api_ask_stream,     methods=["GET", "POST"]),
     Route("/api/ask-image",      api_ask_image,      methods=["POST"]),
+    Route("/api/v1/agents/run",  api_agents_run,     methods=["POST"]),
+    Route("/api/v1/agents/runs/{run_id}",              api_agents_get,          methods=["GET"]),
+    Route("/api/v1/agents/runs/{run_id}/tool-results", api_agents_tool_results, methods=["POST"]),
+    Route("/api/v1/agents/runs/{run_id}/cancel",       api_agents_cancel,       methods=["POST"]),
     Route("/api/restart", api_restart, methods=["POST"]),
     Route("/api/events", api_events),
     Route("/api/quick_prompts", api_quick_prompts_get, methods=["GET"]),

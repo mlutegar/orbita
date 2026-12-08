@@ -61,3 +61,8 @@ Prioridade: A (alta) · M (média) · B (baixa). Itens vindos do levantamento P0
 - M — Telegram: usar `gateway_errors` e parar de repassar trecho de stderr ao chat.
 - M — Alerta quando o gateway devolver `auth_invalid`/`session_expired` (hoje só aparece no log).
 - B — Documentar o rótulo opcional `X-Orbita-Client` para as integrações identificarem a origem nos logs.
+
+## Pós-P1b
+- Decidir autenticação oficial do gateway (assinatura x API key Console) antes do deploy.
+- Homologação real do `/run` (1 chamada controlada) e do P22.2 no ERP.
+- SSE para `/run` (streaming), UI admin de integrações, métricas de uso por integração, persistência de execuções pendentes.

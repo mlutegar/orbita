@@ -80,3 +80,9 @@ Lacunas: P50–P53 e P58 não aparecem como prefixo de commit (podem ter sido ab
 - **Agente voltou?** Não — incidente aberto. Correção do eng-iazan em branch local separada (ver PROMPTS.md do eng-iazan).
 - **Órbita P1a:** commit preparado localmente; deploy NÃO realizado (exige autorização específica). Plano: tag `orbita-claude-web:pre-brain-p1a`, `.\deploy-orbita.ps1 -UseCache`, verificar ping/auth/claude-home; rollback via `git revert` + imagem pre-brain-p1a.
 - **Homologação:** web/gateway com mensagens sintéticas; motor e WhatsApp real só após o reset.
+
+## Brain-P1b — Órbita Agent Gateway (08/12/2026)
+- **Pedido:** API de agentes com ferramentas MCP para o IAZAN Assistente (reutilizável).
+- **Entrega:** `cw/agent_gateway.py`, rotas `/api/v1/agents/*`, `scripts/agent_integration.py`, 39 testes, `docs/ORBITA_AGENT_API.md`, `docs/brain/P1B_AGENT_GATEWAY.md`. Arquitetura: tool use executado pelo consumidor + MCP in-process (sem URL de MCP, sem SSRF).
+- **Suíte:** 1070 passed / 3 skipped / 5 failed (mesmas 5 pré-existentes).
+- **Pendências:** decisão de conformidade da autenticação (assinatura vs API key); homologação real; deploy (não autorizado).

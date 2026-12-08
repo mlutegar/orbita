@@ -68,3 +68,6 @@ Diagramas antes/depois: `P1_ANTHROPIC_AUTH.md` §2–3.
 - `cw/gateway_errors.py`: `classify()` (código de saída + stdout/stderr + timeout → categoria estável), `error_body()`, `redact()`, `log_detail()`. Usado por `/api/ask`, `/api/ask/stream`, `/api/ask-image` via `_gw_fail`/`_gw_log` (log estruturado com `req`, `auth`, `code`, `origem`).
 - `get_claude_cmd()` e `_tg_cli_path()` usam `_session_cli()` (CLI embutido do SDK = sessões web).
 - **Fora do Órbita:** o agente do WhatsApp (eng-iazan, PM2 no host) tem **motor próprio** (`claude -p` + `CLAUDE_CODE_OAUTH_TOKEN`) e não passa pelo gateway. Tabela comparativa A/B/C/D em `P1A_GATEWAY_AUTH.md` §3.
+
+## Brain-P1b — Gateway de agentes
+`cw/agent_gateway.py` + `/api/v1/agents/*`: integrações cadastradas (chave `orb_agt_` própria, hash em `data/agent_integrations.json`), catálogo de ferramentas por integração, agente via Claude Agent SDK com MCP in-process (`mcp__tools__*`), sem ferramentas nativas, cwd vazio, `setting_sources=[]`; pausa em `requires_action` e retomada por `tool-results`. Sessões por (integração, usuário, conversa) em `data/agent_sessions.json`. Detalhes: `P1B_AGENT_GATEWAY.md`.
