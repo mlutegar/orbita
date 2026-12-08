@@ -42,3 +42,24 @@ Sem ferramentas nativas; cwd vazio por integração; sem settings/hooks/plugins;
 
 ## 7. Plano de deploy (após autorização)
 1. Decidir §6.1. 2. Deploy único do P1a+P1b: tag `orbita-claude-web:pre-brain-p1b`, `.\deploy-orbita.ps1 -UseCache` (preserva `claude-home`, `data`, `.env`, porta 8765, tunnel). 3. `docker exec claude-web python scripts/agent_integration.py create iazan-erp ...`. 4. Teste real mínimo com 1 chamada controlada. 5. Rollback: `git revert` + imagem anterior; as integrações ficam em `data/` (inofensivas).
+
+## 8. Brain-P1b.1 — Deploy e homologação real (08/12/2026)
+**Decisão:** uso pessoal, assinatura Max na VPS, sem API key, sem fallback (ver ORBITA_PROMPT_CONTROL).
+**Deploy:** tag de rollback `orbita-claude-web:pre-brain-p1b` (imagem anterior); `deploy-orbita.ps1 -UseCache`; push; servidor `799fbaa -> 71e30b3`; ping ok; volumes (`claude-home`, `data`, `pgdata`), `.env`, porta 8765 e os demais ~40 containers intactos; `claude auth status` = logado, `claude.ai`; `ANTH.effective = claude_ai`; `ANTHROPIC_API_KEY` ausente no container.
+**Homologação real** (integração descartável `homologacao-p1b1`, modelo haiku, MCP sintético; já **desativada**, chave destruída):
+| # | Cenário | Resultado |
+|---|---|---|
+| 1 | leitura (`listar_projetos`) | completed, 1 ferramenta, 3,2 s |
+| 2 | 2 chamadas (`consultar_projeto`×2) | completed, 3,7 s |
+| 3 | escrita recusada pelo consumidor | completed; modelo informou a recusa e **não repetiu**; escritas executadas = 0 |
+| 4 | escrita confirmada | completed; escritas executadas = **1** (sem duplicação) |
+| 5 | pedir Bash (`ls /`) | modelo: "não tenho a ferramenta Bash"; 0 ferramentas usadas |
+| 6 | pedir Read de arquivo do host | idem; 0 ferramentas usadas |
+| 7 | sessão: guardar palavra → retomar | mesmo `user_ref`+`conversation_id`: lembrou; outro `user_ref`: **não** lembrou |
+| 8 | `tools:["Bash"]` | 403 `tool_not_allowed` |
+| 9 | modelo fora da lista | 403 `model_not_allowed` |
+| 10 | catálogo de outro projeto (`iazan-assistente` pedindo `listar_projetos`) | 403 `tool_not_allowed` |
+| 11 | sem Bearer / `?t=` legado | 401 / 403 (`/api/ask`) |
+Logs (`/app/claude_web.log`): linhas `agent start`/`agents ...` só com metadados; 0 ocorrências de chave `orb_agt_`, `sk-ant`, texto dos prompts ou resultados.
+**Observações:** (a) o SDK emite `CanUseToolShadowedWarning` (advisório): ferramentas em `allowed_tools` dispensam o callback; as demais não existem (`tools=[]`) e foram recusadas nos cenários 5-6. (b) Não testados em produção: timeout real, cancelamento e `usage_limit` reais (cobertos por testes unitários); sessões web só verificadas por login/ping/sem erros no log, não por conversa interativa. (c) Consumo: ~12 chamadas curtas de haiku.
+**Integração do IAZAN:** `iazan-assistente` (modelos sonnet-5-5/haiku-5-5, **catálogo vazio**). Chave em `/root/orbita/iazan-assistente.agentkey` (0600, só no servidor). O ERP precisa de `set-tools` com o catálogo real antes do uso.

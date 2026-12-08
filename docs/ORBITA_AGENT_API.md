@@ -102,15 +102,15 @@ do SDK (hash, `DATA_DIR/agent_sessions.json`; sobrevive a reinício do container
 Duas integrações ou dois `user_ref` com o mesmo `conversation_id` **nunca** compartilham sessão. Execuções *em andamento*
 não sobrevivem a reinício (o consumidor recebe `run_not_found`).
 
-## 8. Autenticação Anthropic e conformidade (LEIA)
-O agente usa a resolução central do P1 (`ANTH.sdk_env()`): método efetivo atual = **assinatura claude.ai (Max)** do login
-do Órbita; API faturada só se o administrador escolher explicitamente; **sem fallback** automático entre contas/métodos.
-A documentação oficial do Agent SDK/Claude Code diz que terceiros não podem oferecer login claude.ai nem rotear
-requisições por credenciais de planos Free/Pro/Max/Ultra em produtos próprios, e orienta API key (Console) ou
-Bedrock/Vertex (https://code.claude.com/docs/en/legal-and-compliance · https://code.claude.com/docs/en/agent-sdk/overview).
-Uso **interno** da própria empresa não é "oferecer a terceiros", mas o enquadramento de um gateway compartilhado entre
-projetos **não está confirmado**. Decisão do proprietário antes de produção. Alternativa sem mudar código: API key do
-Console escolhida no painel (cobrança por token, ação explícita do administrador).
+## 8. Autenticação Anthropic e conformidade
+Decisão do proprietário (Brain-P1b.1, 08/12/2026): o Órbita e o IAZAN Assistente são ferramentas de **uso pessoal**; o agente
+usa o Claude Code já autenticado na VPS com a assinatura Claude Max (`authMethod: claude.ai`), pelo CLI/SDK oficial, sem API key
+e sem cobrança por token. Método efetivo verificado em produção: `claude_ai` (`ANTH.effective`), sem `ANTHROPIC_API_KEY` no
+ambiente do container. **Sem fallback automático** para outra conta/método; se o limite do plano acabar, a API devolve
+`usage_limit` (429) e para.
+Ressalva de conformidade: a documentação oficial restringe a TERCEIROS oferecerem login claude.ai ou rotearem planos
+Free/Pro/Max/Ultra em produtos (https://code.claude.com/docs/en/legal-and-compliance). Esta API vale **somente para
+projetos do próprio titular da assinatura**; não a ofereça a terceiros nem compartilhe chaves `orb_agt_`.
 
 ## 9. Exemplos
 Python (consumidor genérico):
