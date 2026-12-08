@@ -51,3 +51,13 @@ Prioridade: A (alta) · M (média) · B (baixa). Itens vindos do levantamento P0
 - M — Persistir o estado do login pendente entre reinícios (hoje cancela e recomeça).
 - B — Extrair o restante do estado global de `claude_web.py` (Codex login) para módulo próprio.
 - B — Corrigir os 5 testes preexistentes (continuam fora do escopo do P1).
+
+---
+## Atualização Brain-P1a
+- A — **Autorizar e executar** a chamada de teste do motor do eng-iazan para obter o erro original (`P1A_GATEWAY_AUTH.md` §6); se for token expirado/revogado, renovar (`claude setup-token`) — ação do proprietário.
+- A — Deploy do P1a (plano em `P1A_GATEWAY_AUTH.md` §8) após autorização.
+- A — **Projeto eng-iazan (outro repositório, não alterado):** trocar `/limit|usage|quota/` por frases específicas e **logar o motivo redigido** do erro do Claude Code.
+- M — Decidir se o token do eng-iazan e o login do Órbita são a mesma assinatura (cota compartilhada) e monitorar o consumo.
+- M — Telegram: usar `gateway_errors` e parar de repassar trecho de stderr ao chat.
+- M — Alerta quando o gateway devolver `auth_invalid`/`session_expired` (hoje só aparece no log).
+- B — Documentar o rótulo opcional `X-Orbita-Client` para as integrações identificarem a origem nos logs.

@@ -30,6 +30,17 @@ Convenção: o P0 passa a registrar prompts a partir daqui. **Prompts anteriores
 - **Pendências:** homologação real (§12 do P1_ANTHROPIC_AUTH); itens "Novos" do backlog.
 - **Próximo passo:** P2 — homologar + isolamento opcional de perfil + Codex login + auditoria de rotas globais.
 
+### Brain-P1a — Erro "limite de uso" na integração do WhatsApp
+- **Objetivo:** descobrir por que a "API" falhava com a interface web funcionando; corrigir o gateway.
+- **Data:** 2026-12-08
+- **Status:** **Diagnóstico concluído; correção em dev; deploy aguardando autorização; erro original [?] aguardando chamada de teste autorizada.**
+- **Achado principal:** a mensagem é do eng-iazan (motor `claude -p` próprio), não do Órbita; o gateway do Órbita não foi chamado.
+- **Arquivos:** `claude_web.py`; novos `cw/gateway_errors.py`, `test_p1a_gateway_errors.py`, `docs/brain/P1A_GATEWAY_AUTH.md`; seções P1a nos docs ORBITA_*.
+- **Decisões:** só leituras em produção; nenhum push/deploy/restart; eng-iazan não alterado; sem retry; categorias estáveis com mensagem fixa; CLI do gateway = CLI das sessões.
+- **Testes:** 1031 passed / 3 skipped / 5 failed (mesmos 5 preexistentes) vs. 978/3/5.
+- **Commit:** — (aguardando autorização).
+- **Próximo passo:** autorizar (1) chamada de teste do motor e (2) commit+deploy do P1a.
+
 ## Histórico anterior (reconstruído do git)
 | Id | Objetivo (resumo) | Data | Commit | Status |
 |---|---|---|---|---|
@@ -63,3 +74,9 @@ Convenção: o P0 passa a registrar prompts a partir daqui. **Prompts anteriores
 | P64 | PDF no app instalado (.mjs) | 2026-12-04 | aa93a54 | Concluído |
 
 Lacunas: P50–P53 e P58 não aparecem como prefixo de commit (podem ter sido absorvidos por outros commits ou não commitados) [?]. P01–P07, P09–P11, P13–P14, P16–P31 pertencem a fases anteriores; só P08/P12/P15 e P32+ têm menção explícita no `git log` consultado.
+
+## Brain-P1a.1 — Restabelecimento do agente IAZAN e homologação (08/12/2026)
+- **Causa raiz confirmada:** limite semanal real da assinatura (429; renova 09/12 13:00 BRT). A origem da mensagem é o eng-iazan, não a API do Órbita.
+- **Agente voltou?** Não — incidente aberto. Correção do eng-iazan em branch local separada (ver PROMPTS.md do eng-iazan).
+- **Órbita P1a:** commit preparado localmente; deploy NÃO realizado (exige autorização específica). Plano: tag `orbita-claude-web:pre-brain-p1a`, `.\deploy-orbita.ps1 -UseCache`, verificar ping/auth/claude-home; rollback via `git revert` + imagem pre-brain-p1a.
+- **Homologação:** web/gateway com mensagens sintéticas; motor e WhatsApp real só após o reset.

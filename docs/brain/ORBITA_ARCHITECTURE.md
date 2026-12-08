@@ -62,3 +62,9 @@ SPA → `POST /api/send` → fila da aba → `ClaudeSDKClient.query` (processo `
 - **Docker:** `_STATE_DIR` é `/app` (efêmero); config/chave novas vão para `DATA_DIR=/app/data` (volume). Perfil do Claude em `/home/orbita/.claude` (volume `claude-home`).
 - Frontend: `ClaudeLoginPanel.jsx` reescrito (estados, confirmações via `ConfirmDialog`, polling em vez de SSE com token na URL).
 Diagramas antes/depois: `P1_ANTHROPIC_AUTH.md` §2–3.
+
+---
+## Atualização Brain-P1a — gateway
+- `cw/gateway_errors.py`: `classify()` (código de saída + stdout/stderr + timeout → categoria estável), `error_body()`, `redact()`, `log_detail()`. Usado por `/api/ask`, `/api/ask/stream`, `/api/ask-image` via `_gw_fail`/`_gw_log` (log estruturado com `req`, `auth`, `code`, `origem`).
+- `get_claude_cmd()` e `_tg_cli_path()` usam `_session_cli()` (CLI embutido do SDK = sessões web).
+- **Fora do Órbita:** o agente do WhatsApp (eng-iazan, PM2 no host) tem **motor próprio** (`claude -p` + `CLAUDE_CODE_OAUTH_TOKEN`) e não passa pelo gateway. Tabela comparativa A/B/C/D em `P1A_GATEWAY_AUTH.md` §3.

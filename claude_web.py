@@ -250,6 +250,11 @@ def get_claude_cmd():
     CLAUDE_CLI_PATH, PATH e locais conhecidos, ja resolvendo o atalho npm para o .exe.
     """
     try:
+        # Brain-P1a: MESMO CLI das sessoes (cli_path do SDK, senao o embutido do SDK). Antes o gateway/Telegram
+        # usavam o do PATH (no kvm8: 2.1.270) enquanto as sessoes web usavam o embutido (2.1.337).
+        path, _origin = _session_cli()
+        if path:
+            return path
         found = claude_cli_effective()
         if found:
             return found["path"]
@@ -7095,10 +7100,35 @@ def _gw_model_error(name: str):
     return JSONResponse({"ok": False, "error": f"modelo indisponível: {name}"}, status_code=400)
 
 
-def _gw_log(endpoint: str, provider: str, model: str, status, t0: float):
-    """P63: uma linha por chamada, só com endpoint, provedor, modelo, status e duração."""
-    log.info("gateway %s provider=%s modelo=%s status=%s dur_ms=%d", endpoint, provider,
-             model or "-", status, round((time.monotonic() - t0) * 1000))
+def _gw_log(endpoint: str, provider: str, model: str, status, t0: float, rid: str = "-", code: str = "-",
+            origin: str = "-"):
+    """P63 + Brain-P1a: uma linha por chamada, SO metadados (endpoint, req, provedor, modelo, metodo de
+    autenticacao, status, categoria do erro, tentativas, duracao, origem). Nunca prompt/resposta/segredo."""
+    auth = ANTH.effective[0] if provider == "claude" else "-"
+    log.info("gateway %s req=%s provider=%s modelo=%s auth=%s status=%s code=%s tentativas=1 dur_ms=%d origem=%s",
+             endpoint, rid, provider, model or "-", auth, status, code,
+             round((time.monotonic() - t0) * 1000), origin)
+
+
+def _gw_origin(request) -> str:
+    """Quem chamou: IP real (P54) + rotulo opcional X-Orbita-Client (sanitizado, <=24 chars)."""
+    try:
+        ip = _client_ip.client_ip(request) or "-"
+    except Exception:
+        ip = "-"
+    hdrs = getattr(request, "headers", None) or {}
+    lab = re.sub(r"[^A-Za-z0-9_.\-]", "", hdrs.get("x-orbita-client", "") or "")[:24]
+    return ip + (("/" + lab) if lab else "")
+
+
+def _gw_fail(request, endpoint, provider, model, t0, rid, cls, proc_rc=None, stderr_txt=""):
+    """Resposta de erro ESTRUTURADA (code/retryable/retry_after_s) + log com a causa redigida."""
+    from cw import gateway_errors as _gwe
+    elapsed_ms = round((time.monotonic() - t0) * 1000)
+    _gw_log(endpoint, provider, model, cls["status"], t0, rid, cls["code"], _gw_origin(request))
+    log.warning("gateway %s req=%s falha code=%s %s", endpoint, rid, cls["code"], _gwe.log_detail(cls, stderr_txt))
+    headers = {"Retry-After": str(cls["retry_after_s"])} if cls.get("retry_after_s") else None
+    return JSONResponse(_gwe.error_body(cls, elapsed_ms, rid), status_code=cls["status"], headers=headers)
 
 
 def _ask_parse_params(source: dict) -> dict:
@@ -7274,7 +7304,10 @@ async def api_ask(request):
     else:
         stdin_data = prompt.encode("utf-8")
 
+    from cw import gateway_errors as _gwe
     t0 = time.monotonic()
+    rid = _gwe.new_request_id()
+    proc = None
     try:
         async with _ask_semaphore:
             proc = await asyncio.create_subprocess_exec(
@@ -7293,37 +7326,34 @@ async def api_ask(request):
         response   = stdout.decode("utf-8", errors="replace").strip()
         stderr_txt = stderr.decode("utf-8", errors="replace").strip()
 
-        if stderr_txt:
-            log.warning("api_ask stderr: %s", stderr_txt[:500])
-
-        if not response:
-            provider_name = "Codex" if params["provider"] == "codex" else "Claude"
-            _gw_log("/api/ask", params["provider"], params["model"], 500, t0)
-            return JSONResponse(
-                {"ok": False, "error": stderr_txt or f"Resposta vazia do {provider_name}", "elapsed_ms": elapsed_ms},
-                status_code=500,
-            )
+        # Brain-P1a: codigo de saida != 0 e' FALHA (o texto do stdout nao vira "resposta").
+        cls = _gwe.classify(proc.returncode, response, stderr_txt)
+        if cls:
+            return _gw_fail(request, "/api/ask", params["provider"], params["model"], t0, rid, cls,
+                            proc.returncode, stderr_txt)
 
         _ask_save_history(params["conv_id"], params["message"], response)
-        _gw_log("/api/ask", params["provider"], params["model"], 200, t0)
+        _gw_log("/api/ask", params["provider"], params["model"], 200, t0, rid, "-", _gw_origin(request))
 
-        result = {"ok": True, "response": response, "elapsed_ms": elapsed_ms, "model": params["model"]}
+        result = {"ok": True, "response": response, "elapsed_ms": elapsed_ms, "model": params["model"],
+                  "request_id": rid}
         if params["conv_id"]:
             result["conversation_id"] = params["conv_id"]
             result["turn"] = len(_ask_conversations.get(params["conv_id"], [])) // 2
         return JSONResponse(result)
 
     except asyncio.TimeoutError:
-        elapsed_ms = round((time.monotonic() - t0) * 1000)
-        _gw_log("/api/ask", params["provider"], params["model"], 504, t0)
-        return JSONResponse(
-            {"ok": False, "error": f"Timeout ({params['timeout']}s)", "elapsed_ms": elapsed_ms},
-            status_code=504,
-        )
+        if proc is not None and proc.returncode is None:      # nao deixa o processo orfao consumindo limite
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+        return _gw_fail(request, "/api/ask", params["provider"], params["model"], t0, rid,
+                        _gwe.classify(None, timed_out=True))
     except Exception as e:
-        _gw_log("/api/ask", params["provider"], params["model"], 500, t0)
         log.exception("erro api_ask")
-        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+        return _gw_fail(request, "/api/ask", params["provider"], params["model"], t0, rid,
+                        _gwe.classify(None, spawn_error=e))
 
 
 async def api_ask_stream(request):
@@ -7362,9 +7392,14 @@ async def api_ask_stream(request):
     if params["provider"] == "codex":
         cmd = cmd + [prompt]
 
+    from cw import gateway_errors as _gwe
+    origin = _gw_origin(request)
+    rid = _gwe.new_request_id()
+
     async def generator():
         t0 = time.monotonic()
         collected = []
+        stderr_txt = ""
         try:
             async with _ask_semaphore:
                 proc = await asyncio.create_subprocess_exec(
@@ -7386,13 +7421,17 @@ async def api_ask_stream(request):
                     remaining = deadline - asyncio.get_event_loop().time()
                     if remaining <= 0:
                         proc.kill()
-                        yield {"data": _json.dumps({"type": "error", "error": f"Timeout ({params['timeout']}s)"})}
+                        _gw_log("/api/ask/stream", params["provider"], params["model"], 504, t0, rid, "timeout", origin)
+                        yield {"data": _json.dumps({"type": "error", "error": _gwe.CATEGORIES["timeout"][2],
+                                                    "code": "timeout", "retryable": True, "request_id": rid})}
                         return
                     try:
                         chunk = await asyncio.wait_for(proc.stdout.read(256), timeout=min(remaining, 5.0))
                     except asyncio.TimeoutError:
                         proc.kill()
-                        yield {"data": _json.dumps({"type": "error", "error": f"Timeout ({params['timeout']}s)"})}
+                        _gw_log("/api/ask/stream", params["provider"], params["model"], 504, t0, rid, "timeout", origin)
+                        yield {"data": _json.dumps({"type": "error", "error": _gwe.CATEGORIES["timeout"][2],
+                                                    "code": "timeout", "retryable": True, "request_id": rid})}
                         return
                     if not chunk:
                         break
@@ -7402,19 +7441,27 @@ async def api_ask_stream(request):
 
                 await proc.wait()
                 stderr_txt = (await proc.stderr.read()).decode("utf-8", errors="replace").strip()
-                if stderr_txt:
-                    log.warning("api_ask_stream stderr: %s", stderr_txt[:500])
 
         except Exception as e:
             log.exception("erro api_ask_stream")
-            yield {"data": _json.dumps({"type": "error", "error": str(e)})}
+            cls = _gwe.classify(None, spawn_error=e)
+            _gw_log("/api/ask/stream", params["provider"], params["model"], cls["status"], t0, rid, cls["code"], origin)
+            yield {"data": _json.dumps({"type": "error", "error": cls["message"], "code": cls["code"],
+                                        "retryable": cls["retryable"], "request_id": rid})}
             return
 
         full_response = "".join(collected).strip()
+        cls = _gwe.classify(proc.returncode, full_response, stderr_txt)
+        if cls:                                    # codigo != 0: erro estruturado, nunca "done"
+            _gw_log("/api/ask/stream", params["provider"], params["model"], cls["status"], t0, rid, cls["code"], origin)
+            log.warning("gateway /api/ask/stream req=%s falha code=%s %s", rid, cls["code"],
+                        _gwe.log_detail(cls, stderr_txt))
+            yield {"data": _json.dumps(dict(_gwe.error_body(cls, None, rid), type="error"))}
+            return
         _ask_save_history(params["conv_id"], params["message"], full_response)
         elapsed_ms = round((time.monotonic() - t0) * 1000)
-        _gw_log("/api/ask/stream", params["provider"], params["model"], 200, t0)
-        done_payload = {"type": "done", "elapsed_ms": elapsed_ms, "model": params["model"]}
+        _gw_log("/api/ask/stream", params["provider"], params["model"], 200, t0, rid, "-", origin)
+        done_payload = {"type": "done", "elapsed_ms": elapsed_ms, "model": params["model"], "request_id": rid}
         if params["conv_id"]:
             done_payload["conversation_id"] = params["conv_id"]
             done_payload["turn"] = len(_ask_conversations.get(params["conv_id"], [])) // 2
@@ -7498,7 +7545,9 @@ async def api_ask_image(request):
     prune_old_uploads()
     prune_old_attachments()
     prune_old_project_attachments()
+    from cw import gateway_errors as _gwe
     saved_paths = []
+    t0, rid, proc = time.monotonic(), _gwe.new_request_id(), None
     try:
         # Salva cada imagem em disco (o Claude lê depois com Read)
         for up in uploads:
@@ -7556,27 +7605,27 @@ async def api_ask_image(request):
             )
 
         elapsed_ms = round((time.monotonic() - t0) * 1000)
-        response   = _strip_code_fences(stdout.decode("utf-8", errors="replace").strip())
+        raw        = stdout.decode("utf-8", errors="replace").strip()
+        response   = _strip_code_fences(raw)
         stderr_txt = stderr.decode("utf-8", errors="replace").strip()
-        if stderr_txt:
-            log.warning("api_ask_image stderr: %s", stderr_txt[:500])
 
-        if not response:
-            _gw_log("/api/ask-image", "claude", model, 500, t0)
-            return JSONResponse(
-                {"ok": False, "error": stderr_txt or "Resposta vazia do Claude", "elapsed_ms": elapsed_ms},
-                status_code=500,
-            )
-        _gw_log("/api/ask-image", "claude", model, 200, t0)
+        cls = _gwe.classify(proc.returncode, raw, stderr_txt)
+        if cls:
+            return _gw_fail(request, "/api/ask-image", "claude", model, t0, rid, cls, proc.returncode, stderr_txt)
+        _gw_log("/api/ask-image", "claude", model, 200, t0, rid, "-", _gw_origin(request))
         return JSONResponse({"ok": True, "response": response, "elapsed_ms": elapsed_ms, "images": len(saved_paths),
-                             "model": model})
+                             "model": model, "request_id": rid})
 
     except asyncio.TimeoutError:
-        _gw_log("/api/ask-image", "claude", model, 504, t0)
-        return JSONResponse({"ok": False, "error": f"Timeout ({timeout}s)"}, status_code=504)
+        if proc is not None and proc.returncode is None:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+        return _gw_fail(request, "/api/ask-image", "claude", model, t0, rid, _gwe.classify(None, timed_out=True))
     except Exception as e:
         log.exception("erro api_ask_image")
-        return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
+        return _gw_fail(request, "/api/ask-image", "claude", model, t0, rid, _gwe.classify(None, spawn_error=e))
     finally:
         for p in saved_paths:
             try:
@@ -11164,6 +11213,7 @@ async def api_fetch_url(request):
 #   claude_ai → `claude auth login --claudeai` (assinatura; URL oficial + código colado)
 #   api_key   → chave validada em /v1/models, guardada em DPAPI/0600 (faturada por uso)
 from cw import anthropic_auth as _aa
+from cw import client_ip as _client_ip
 
 # Config e chave novas vao para DATA_DIR (no Docker e' o volume /app/data; _STATE_DIR=/app e' efemero).
 # O arquivo legado de _STATE_DIR continua sendo LIDO (nunca apagado sozinho).
@@ -12112,6 +12162,9 @@ class OrbitaTgBackend:
 
 
 def _tg_cli_path():
+    path, _origin = _session_cli()          # Brain-P1a: mesmo CLI das sessoes
+    if path:
+        return path
     found = claude_cli_effective()
     return found["path"] if found else None
 
