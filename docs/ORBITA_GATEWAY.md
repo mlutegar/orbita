@@ -219,3 +219,11 @@ O que o código e os testes não permitem afirmar:
 - **Concorrência** máxima e SLA; `elapsed_ms` no corpo sugere medição no servidor, semântica não confirmada.
 - **Ambientes:** não há staging/dev conhecido; teste local consome o mesmo gateway/cota.
 - O Mnemo tem um segundo caminho de visão via API Anthropic direta (`ANTHROPIC_API_KEY`), fora do escopo deste guia.
+
+## 10. API de agentes com ferramentas (Brain-P1b)
+
+Além de `/api/ask` e `/api/ask-image` (inalterados), existe `POST /api/v1/agents/run` para agentes com ferramentas do
+consumidor (tool use executado por ele). Autenticação **separada**: `Authorization: Bearer orb_agt_...` por integração
+cadastrada; o token legado `?t=` não vale nela, e a chave de agente não vale nas APIs legadas. Contrato completo,
+exemplos Python/TypeScript, limites, erros e migração do IAZAN Assistente: `docs/ORBITA_AGENT_API.md`.
+Os códigos de erro estruturados do P1a (`usage_limit`, `rate_limited`, `auth_invalid`...) valem também lá.
