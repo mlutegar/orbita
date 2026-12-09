@@ -250,3 +250,10 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Bot do Telegram:** o gateway interpreta os comandos com `haiku` (mais barato e rápido) e só usa `sonnet` se a interpretação falhar duas vezes. Configurações > Telegram > Inteligência mostra e permite trocar os dois modelos (modelo e modelo de reserva).
 - Testes: `test_p63.py` (padrão, variável, apelidos, 400, id antigo, log, tela de administração, haiku com fallback para sonnet) e `scripts/p63_compare.py` (comparação real 4.6 x 5.5). Deploy no kvm8 junto com o fechamento da rc15.
 - **kvm8:** `~/.codex` (login e config do Codex CLI) agora também é volume (`${ORBITA_DIR}/dev-home/codex`), como `.ssh`, `gh` e `git`: pendência do P62. Criar a pasta no servidor com dono 1000:1000.
+
+## 0.2.0-rc16
+
+- **Brain-P1c · prompts longos pelo Telegram.** Modo `/longo`: envie o prompt em várias mensagens ou como arquivo `.md`/`.txt` (até 512 KB, 200 mil caracteres) e execute com um botão. Execução única, aviso de conclusão único só no fim real, cancelamento com `/cancelar` e recuperação da resposta completa. O bot nativo continua opcional (precisa do token configurado).
+- **Brain-P2 · Brain Connect.** Cada projeto pode ser associado a uma conversa do ChatGPT (só administrador). O botão Brain abre a conversa em janela/aba externa (o ChatGPT não permite incorporação); o prompt colado vira rascunho no chat, com contagem de caracteres e confirmação antes de executar, e a resposta do Claude pode ser copiada de volta. A URL fica só no seu computador (`claude_web_brain.json`, permissão 0600), nunca é enviada a terceiros, e só aceita `https` de `chatgpt.com`/`chat.openai.com`.
+- **P2.1 · estabilização.** Rotas do Brain exigem administrador e mesma origem; várias correções de UX e de validação de URL.
+- **Atualização:** seus dados, configurações e sessões não são tocados. Nenhuma mudança no atualizador, nas credenciais ou nos gateways.

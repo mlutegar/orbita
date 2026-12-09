@@ -113,3 +113,6 @@ Lacunas: P50–P53 e P58 não aparecem como prefixo de commit (podem ter sido ab
 
 ## Brain-P2.2 — Deploy e homologação (2026-12-09)
 - Entrega: deploy de `cf64de7`, `82ef95c`, `6251b22` (produção `251cb96` → `6251b22`), rollback `orbita-claude-web:pre-brain-p2`, homologação P1c (20/21) e Brain Connect no servidor (25/25), uma única chamada real mínima por cenário necessário. Pendente: testes pessoais (conversa real do ChatGPT, Telegram real, celular). Detalhes em `P2_BRAIN_CONNECT.md` §16 e `P1C_TELEGRAM_LONG_PROMPTS.md`.
+
+## Brain-P2.3 — Publicação da nova versão (2026-12-09)
+- A última release (v0.2.0-rc15, 2026-12-04) **não** incluía P1c, P2 e P2.1. Versão elevada para `0.2.0-rc16` (VERSION + CHANGELOG); tag `v0.2.0-rc16` dispara `release.yml` (Windows + .dmg arm64/Intel, latest.json assinado). Dados e sessões preservados (o instalador/atualizador não toca `DATA_DIR`). P3 não iniciado.
