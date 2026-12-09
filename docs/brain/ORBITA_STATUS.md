@@ -104,3 +104,9 @@ Gateway de agentes implementado em desenvolvimento, testado com cliente falso (3
 - Causa raiz confirmada (log de auditoria + transcript da aba): cada mensagem do Telegram era uma execução independente; a parte 1 rodava sozinha; as partes seguintes interrompiam o turno ("⏹ Interrompido") e cada fim de turno gerava um aviso "terminou" lendo a *última* fala da aba (a intermediária "Vou começar a imersão...").
 - Corrigido em desenvolvimento (não publicado). Suíte: 1104 passed; as mesmas 5 falhas pré-existentes (test_p34, test_p35, test_queue, 2x test_sessions) ocorrem sem as mudanças.
 - Pendente: homologação com sessão real descartável e teste real de 50 mil+ caracteres no motor (ver P1C_TELEGRAM_LONG_PROMPTS.md §Limites).
+
+## Brain-P2 / P2.1 (09/12/2026) — Brain Connect (executado originalmente como P1d)
+- Implementado e **commitado localmente** (sem push/deploy). O ChatGPT **não** pode ser embutido (CSP `frame-ancestors`); usados painel Brain + janela externa + transferência assistida (prompt vira rascunho; relatório é copiado).
+- P2.1: validador conferido com a URL real do dono (aceita `/g/g-p-…/c/<uuid>`); revisão de segurança (rotas só para administrador, `report-sent` com mesma origem, arquivo 0600); UX (rascunho, colar em 1 clique, copiar última resposta e abrir Brain, pop-up/área de transferência).
+- Testes finais: ver `P2_BRAIN_CONNECT.md` §10. Suíte completa: 5 falhas, todas pré-existentes (test_p34, test_p35, test_queue, 2× test_sessions).
+- **Não verificado:** fluxo com a conversa real, app instalado, PWA, macOS/Linux, Android/iPhone reais, VPS.

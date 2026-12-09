@@ -23,6 +23,8 @@ import MobileLinkModal from './components/MobileLinkModal'
 import UpdateBanner from './components/UpdateBanner'
 import OpenFailedModal from './components/OpenFailedModal'
 import Sidebar from './components/Sidebar'
+import BrainPanel from './components/brain/BrainPanel'
+import { useBrainUi } from './components/brain/brainStore'
 import { syncStatusBar } from './utils/statusBar'
 import useViewportHeight from './hooks/useViewportHeight'
 import useKeyboardShortcuts from './hooks/useKeyboardShortcuts'
@@ -56,6 +58,7 @@ function AppInner() {
   useAppLifecycle()
   useBrowserBack()
   const tabBarHidden = useTabBarHidden()
+  const brainUi = useBrainUi()
 
   useEffect(() => {
     document.body.classList.toggle('light', state.theme === 'light')
@@ -224,6 +227,7 @@ function AppInner() {
           ><Icon name="refresh" /> Recarregar</button>
         </div>
       )}
+      <div className={'brain-split' + (brainUi.open && brainUi.maximized ? ' brain-split--max' : '')}>
       <div id="screens" style={state.sseDisconnected ? { paddingTop: '37px' } : {}}>
         <PickerScreen active={state.screen === 'picker'} />
         <SettingsScreen active={state.screen === 'settings'} />
@@ -240,6 +244,8 @@ function AppInner() {
           <FileDownloadScreen active={state.screen === 'file_download'} />
           <ImageGenScreen        active={state.screen === 'image_gen'} />
         </Suspense>
+      </div>
+      {!state.focusMode && <BrainPanel />}
       </div>
       </div>
       <GlobalMenu />

@@ -49,6 +49,8 @@ import TestModePanel from '../chat/TestModePanel'
 import PipelineKickoffPanel from '../chat/PipelineKickoffPanel'
 import PromptJumpPanel from '../chat/PromptJumpPanel'
 import BrowserPanel from '../BrowserPanel'
+import { BrainButton } from '../brain/BrainPanel'
+import { brainActions } from '../brain/brainStore'
 import { parseSuggestions } from '../../utils/parseSuggestions'
 import { uploadWithProgress, registerUpload, finishUpload } from '../../utils/uploads'
 import useChatActions from '../../hooks/useChatActions'
@@ -873,6 +875,9 @@ export default function ChatScreen({ active }) {
               </button>
             )}
 
+            {/* Brain Connect (P1d): conversa do ChatGPT associada ao projeto */}
+            {hdrLevel === 0 && <BrainButton />}
+
             {/* Browser por aba — desktop (no mobile vive no menu ⋯) */}
             {hdrLevel === 0 && <button
               className="mode-chip shrink-0 hdr-desktop-only"
@@ -1090,6 +1095,13 @@ export default function ChatScreen({ active }) {
                         {(activeTab?.ports || []).length > 0
                           ? 'Portas: ' + activeTab.ports.map(p => ':' + p).join(' ') + ' · gerenciar'
                           : 'Adicionar / gerenciar portas'}
+                      </button>
+                      <button
+                        className="menu-item"
+                        data-testid="more-brain"
+                        onClick={() => { closeSheet(); brainActions.open() }}
+                      >
+                        <Icon name="brain" /> Brain do projeto
                       </button>
                       <button
                         className="menu-item"

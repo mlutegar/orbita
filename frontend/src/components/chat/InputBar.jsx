@@ -105,6 +105,30 @@ export default function InputBar() {
     el.style.height = Math.min(el.scrollHeight, 160) + 'px'
   }, [])
 
+  // Brain-P2: o Brain Connect insere um prompt importado como RASCUNHO (nunca envia). Não sobrescreve: acrescenta ao que já existe.
+  useEffect(() => {
+    const SEP = String.fromCharCode(10, 10)
+    function onInsert(e) {
+      const { key, text: add } = e.detail || {}
+      if (!key || !add) return
+      if (key === activeKey) {
+        setText(prev => (prev.trim() ? prev.replace(/\s+$/, '') + SEP + add : add))
+        setTimeout(() => { autoResize(); textareaRef.current?.focus() }, 0)
+        return
+      }
+      // Outra sessão: grava no rascunho dela (local + servidor); ao trocar para a aba o rascunho é restaurado.
+      let prev = ''
+      try { prev = localStorage.getItem(`draft_${key}`) || '' } catch {}
+      if (!prev && tabServerDrafts) prev = tabServerDrafts[key] || ''
+      const merged = prev.trim() ? prev.replace(/\s+$/, '') + SEP + add : add
+      try { localStorage.setItem(`draft_${key}`, merged) } catch {}
+      api('/api/draft', { key, text: merged })
+      dispatch({ type: 'SET_TAB_DRAFT', key, hasDraft: true })
+    }
+    window.addEventListener('orbita-draft-insert', onInsert)
+    return () => window.removeEventListener('orbita-draft-insert', onInsert)
+  }, [activeKey, autoResize, tabServerDrafts, dispatch])
+
   useEffect(() => {
     const prevKey = prevKeyRef.current
     if (prevKey === activeKey) return

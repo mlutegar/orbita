@@ -98,3 +98,15 @@ Lacunas: P50–P53 e P58 não aparecem como prefixo de commit (podem ter sido ab
 - **Entrega:** modo prompt longo (`/longo`, botões Prompt longo / Executar / Visualizar / Limpar / Cancelar), segura mensagens grandes (>= 3500) como possível texto dividido, aceita `.md`/`.txt` como prompt, uma execução por prompt, aviso terminal único por execução, respostas longas completas (.md/.txt).
 - **Documento:** `docs/brain/P1C_TELEGRAM_LONG_PROMPTS.md`. Código: `cw/telegram_longprompt.py`, integração em `cw/telegram_bot.py`, backend em `claude_web.py`. Testes: `test_p1c_longprompt.py` (34).
 - **Sem push/deploy** até autorização. Autenticação Anthropic e Agent Gateway não foram alterados.
+
+## Brain-P2 — Órbita Brain Connect (09/12/2026)
+
+> **Numeração:** executado originalmente sob o identificador **P1d**; o Brain o oficializou como **P2** (P2.1 = revisão/estabilização). Código, testes e documento usam P2; o histórico (conversa/relatório inicial) cita P1d. **P3 está reservado para o Tailscale Connect** (não iniciado).
+
+- **Objetivo:** associar cada projeto a uma conversa existente do ChatGPT (o Brain) e transferir prompts (Brain → sessão) e relatórios (sessão → Brain) com confirmação explícita.
+- **Investigação:** o ChatGPT responde `frame-ancestors 'self' chrome-extension://…` → **não pode ser embutido**; sem API oficial para conversas existentes; sem proxy/cookies/tokens. Arquitetura: Opção C (janela externa `noopener` + transferência assistida) com painel Brain à direita.
+- **Entrega (P2):** `cw/brain_connect.py`, 8 rotas `/api/brain-connect/*`, `frontend/src/components/brain/*`, seção "Brain Connect" por projeto, importação (colar/.md → confirmar, idempotente), relatório (5 modos, copiar + abrir), sugestão de nome `Projeto — Pn`, vínculos projeto↔Brain↔sessão↔prompt↔relatório (só metadados).
+- **P2.1 (estabilização):** validação da URL real (projeto do ChatGPT), restrição das rotas ao administrador, `report-sent` com mesma origem, chmod 0600, prompt importado como **rascunho** na sessão (execução só com confirmação), colar em 1 clique, atalho "copiar última resposta e abrir Brain", tratamento de pop-up bloqueado e de área de transferência negada, CRLF→LF no colar.
+- **Documento:** `docs/brain/P2_BRAIN_CONNECT.md`. Testes: `test_p2_brain_connect.py` + `frontend/e2e/brain-p2/check.py`. Capturas: `docs/brain/p2-prints/`.
+- **Não alterados:** Claude Code/Codex/Gemini, Telegram e prompts longos (P1c), gateways, autenticação Anthropic, IAZAN Assistente.
+- **Git:** commits locais separados (P1c, P2, P2.1). Sem push/deploy até autorização. URL real **não** versionada.

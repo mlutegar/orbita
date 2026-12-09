@@ -73,3 +73,12 @@ Prioridade: A (alta) · M (média) · B (baixa). Itens vindos do levantamento P0
 - Origem exata do "⏹ Interrompido" no incidente não está nos logs (não há `stop_tab` no audit): hipótese é o próprio fluxo de envio concorrente; investigar se a UI web ou o SDK interrompe o turno ao receber `/api/send` durante o trabalho.
 - Link direto para a aba no Órbita (hoje o botão abre a raiz do Órbita, sem deep link por aba).
 - Mensagens de voz continuam pelo fluxo normal (não entram no modo longo).
+
+## Brain-P2 — pendências e futuro
+- **P3 reservado: Tailscale Connect** (acesso/pareamento remoto do Órbita via Tailscale). Não iniciado; não havia registro anterior no backlog.
+- Homologação pessoal do Brain Connect (roteiro em `P2_BRAIN_CONNECT.md` §14): conversa real, app instalado, PWA, macOS/Linux, Android/iPhone reais, VPS.
+- "Enviar para Brain" por mensagem (hoje: atalho da última resposta + seleção + modal) e importação de prompt vinda do Telegram para o rascunho do Órbita.
+- Medir o teto real de caracteres do motor com sessão descartável (ligado ao P1c; Telegram limita a 200 mil, o Brain Connect não impõe teto).
+- Reavaliar a Opção A/B se o ChatGPT passar a oferecer embed/app oficial; nunca proxy nem remoção de cabeçalhos.
+- Tela de Brain fora do chat; ACL por usuário em projetos (hoje o Brain é restrito ao administrador).
+- `test_pairing::test_bandeja_copia_link_de_pareamento` falhou uma vez na suíte completa (rodada de 286 s) e não reproduziu depois; suspeita: timeout de 8 s do `fetch_pair_link` sob carga. Monitorar.

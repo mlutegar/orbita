@@ -835,6 +835,7 @@ TAGS_FILE    = os.path.join(DATA_DIR, "claude_web_tags.json")
 PORTS_FILE   = os.path.join(DATA_DIR, "claude_web_ports.json")
 PORT_HISTORY_FILE = os.path.join(DATA_DIR, "claude_web_port_history.json")
 PROJECT_NOTES_FILE = os.path.join(DATA_DIR, "claude_web_project_notes.json")
+BRAIN_FILE         = os.path.join(DATA_DIR, "claude_web_brain.json")  # Brain-P2: URLs privadas (ignorado pelo git)
 SESSION_META_FILE = os.path.join(DATA_DIR, "claude_web_session_meta.json")
 TERM_OUTPUT_FILE  = os.path.join(DATA_DIR, "claude_web_term_output.json")
 TERM_HIST_FILE    = os.path.join(DATA_DIR, "claude_web_term_history.json")
@@ -5798,6 +5799,175 @@ async def api_project_notes_set(request):
     return JSONResponse({"ok": True, "npath": npath, "notes": notes, "shortcuts": shortcuts,
                          "pipeline_prompts": saved["pipeline_prompts"], "project_context": project_context,
                          "project_context_enabled": ctx_enabled})
+
+
+# ── Brain-P2: Brain Connect (conversa ChatGPT por projeto, transferência assistida) ─────────────
+# Nenhuma requisição sai para o ChatGPT; o servidor só valida/guarda a URL e analisa texto. Ver cw/brain_connect.py.
+from cw import brain_connect as _brain
+
+
+def _brain_project_ok(path):
+    """Projeto conhecido (aba aberta) ou dentro das pastas permitidas; nunca pastas do próprio Órbita."""
+    if not path or not isinstance(path, str):
+        return False
+    np_ = norm(path)
+    if any(norm(p) == np_ for p in S.paths.values()):
+        return True
+    try:
+        if _folders.is_never_listed(path, _protected_paths()):
+            return False
+        return any(_folders.within(path, r) for r in _allowed_open_roots())
+    except Exception:
+        return False
+
+
+def _brain_name_default(path):
+    return project_display_name(path) or os.path.basename(str(path).rstrip("/\\")) or "Projeto"
+
+
+def _brain_deny(request, path):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    if not _brain_project_ok(path):
+        return JSONResponse({"error": "projeto não permitido"}, status_code=403)
+    return None
+
+
+def _brain_view(path):
+    npath = norm(path)
+    cfg = _brain.public_config(_brain.get_config(BRAIN_FILE, npath))
+    cfg["project_name"] = _brain_name_default(path)
+    cfg["npath"] = npath
+    return cfg
+
+
+async def api_brain_get(request):
+    path = _resolve_project_path(request.query_params)
+    deny = _brain_deny(request, path)
+    if deny:
+        return deny
+    return JSONResponse(_brain_view(path))
+
+
+async def api_brain_set(request):
+    body = await request.json()
+    path = _resolve_project_path(body)
+    deny = _brain_deny(request, path)
+    if deny:
+        return deny
+    if not _same_origin(request):
+        return JSONResponse({"error": "origem inválida"}, status_code=403)
+    ok, _cfg, err = _brain.set_config(BRAIN_FILE, norm(path), enabled=bool(body.get("enabled")),
+                                      name=body.get("name"), url=body.get("url"), open_pref=body.get("open_pref"))
+    if not ok:
+        return JSONResponse({"error": err}, status_code=400)
+    # Sem a URL no log: só uma impressão digital curta.
+    log.info("brain-connect: associação salva (projeto=%s, fp=%s)", os.path.basename(norm(path)),
+             _brain.url_fingerprint(_cfg["url"]))
+    return JSONResponse({"ok": True, **_brain_view(path)})
+
+
+async def api_brain_remove(request):
+    body = await request.json()
+    path = _resolve_project_path(body)
+    deny = _brain_deny(request, path)
+    if deny:
+        return deny
+    if not _same_origin(request):
+        return JSONResponse({"error": "origem inválida"}, status_code=403)
+    removed = _brain.remove_config(BRAIN_FILE, norm(path))
+    return JSONResponse({"ok": True, "removed": removed, **_brain_view(path)})
+
+
+async def api_brain_analyze(request):
+    """Analisa o texto importado (tamanho, id do prompt, nome sugerido, avisos). Não executa nada."""
+    body = await request.json()
+    path = _resolve_project_path(body)
+    deny = _brain_deny(request, path)
+    if deny:
+        return deny
+    text = body.get("text")
+    if not isinstance(text, str):
+        return JSONResponse({"error": "texto ausente"}, status_code=400)
+    npath = norm(path)
+    names = [S.labels.get(k, "") for k, p in S.paths.items() if norm(p) == npath]
+    res = _brain.analyze_text(text, _brain_name_default(path), names)
+    res["limits"] = {"max_chars": None,
+                     "note": "O Órbita não limita nem divide o prompt: ele vai inteiro, em uma única execução."}
+    return JSONResponse(res)
+
+
+async def api_brain_confirm_import(request):
+    """Confirmação explícita do prompt importado. Idempotente por import_id; o envio em si é feito pelo
+    cliente via /api/send só quando first=true (uma única execução). Nunca executa por conta própria."""
+    body = await request.json()
+    key = str(body.get("key") or "").strip()
+    path = str(body.get("path") or "").strip() or S.paths.get(key) or ""
+    deny = _brain_deny(request, path)
+    if deny:
+        return deny
+    if not _same_origin(request):
+        return JSONResponse({"error": "origem inválida"}, status_code=403)
+    if key not in S.paths or norm(S.paths[key]) != norm(path):
+        return JSONResponse({"error": "sessão não pertence ao projeto"}, status_code=403)
+    if body.get("confirmed") is not True:
+        return JSONResponse({"error": "confirmação explícita necessária"}, status_code=400)
+    text = body.get("text")
+    if not isinstance(text, str) or not text.strip():
+        return JSONResponse({"error": "prompt vazio"}, status_code=400)
+    a = _brain.analyze_text(text)
+    first, ln, err = _brain.record_import(
+        BRAIN_FILE, norm(path), import_id=str(body.get("import_id") or ""), session_key=key,
+        prompt_id=str(body.get("prompt_id") or a["prompt_id"]), sha256=a["sha256"], chars=a["chars"],
+        new_session=bool(body.get("new_session")), draft=bool(body.get("as_draft")))
+    if err:
+        return JSONResponse({"error": err}, status_code=400)
+    return JSONResponse({"ok": True, "first": first, "duplicate": not first, "chars": a["chars"],
+                         "import_id": ln.get("import_id")})
+
+
+async def api_brain_report(request):
+    """Monta o relatório de uma sessão (última resposta / final da execução / histórico). Só leitura."""
+    key = (request.query_params.get("key") or "").strip()
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    if key not in S.paths:
+        return JSONResponse({"error": "sessão desconhecida"}, status_code=404)
+    deny = _brain_deny(request, S.paths[key])
+    if deny:
+        return deny
+    try:
+        n = int(request.query_params.get("n") or 5)
+    except ValueError:
+        n = 5
+    res = _brain.build_report(S.transcripts.get(key, []), request.query_params.get("mode") or "last", n)
+    return JSONResponse(res, status_code=200 if res.get("ok") else 400)
+
+
+async def api_brain_report_sent(request):
+    """Registra (só metadados) que um relatório foi encaminhado ao Brain."""
+    body = await request.json()
+    key = str(body.get("key") or "").strip()
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    if key not in S.paths:
+        return JSONResponse({"error": "sessão desconhecida"}, status_code=404)
+    deny = _brain_deny(request, S.paths[key])
+    if deny:
+        return deny
+    text = body.get("text") if isinstance(body.get("text"), str) else ""
+    a = _brain.analyze_text(text)
+    ln = _brain.record_report(BRAIN_FILE, norm(S.paths[key]), session_key=key, mode=str(body.get("mode") or "custom"),
+                              chars=a["chars"], sha256=a["sha256"], import_id=str(body.get("import_id") or ""))
+    return JSONResponse({"ok": True, "link": ln})
+
+
+async def api_brain_links(request):
+    path = _resolve_project_path(request.query_params)
+    deny = _brain_deny(request, path)
+    if deny:
+        return deny
+    return JSONResponse({"links": _brain.list_links(BRAIN_FILE, norm(path))})
 
 
 async def api_fixed_context_preview(request):
@@ -12467,6 +12637,14 @@ routes = [
     Route("/api/term/history", api_term_history_post, methods=["POST"]),
     Route("/api/project-notes", api_project_notes_get, methods=["GET"]),
     Route("/api/project-notes", api_project_notes_set, methods=["POST"]),
+    Route("/api/brain-connect", api_brain_get, methods=["GET"]),
+    Route("/api/brain-connect", api_brain_set, methods=["POST"]),
+    Route("/api/brain-connect/remove", api_brain_remove, methods=["POST"]),
+    Route("/api/brain-connect/analyze", api_brain_analyze, methods=["POST"]),
+    Route("/api/brain-connect/confirm-import", api_brain_confirm_import, methods=["POST"]),
+    Route("/api/brain-connect/report", api_brain_report, methods=["GET"]),
+    Route("/api/brain-connect/report-sent", api_brain_report_sent, methods=["POST"]),
+    Route("/api/brain-connect/links", api_brain_links, methods=["GET"]),
     Route("/api/fixed-context-preview", api_fixed_context_preview, methods=["GET"]),
     Route("/api/contexts", api_contexts_get, methods=["GET"]),
     Route("/api/contexts", api_contexts_set, methods=["POST"]),
