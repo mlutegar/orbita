@@ -5828,6 +5828,11 @@ def _brain_name_default(path):
 def _brain_deny(request, path):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
+    # O Brain guarda a URL privada da conversa do dono. O Órbita não tem ACL por usuário em projetos,
+    # então a funcionalidade inteira é restrita ao administrador (token local = admin sintético).
+    if not _is_admin_req(request):
+        return JSONResponse({"error": "Apenas o administrador do Órbita usa o Brain Connect.", "code": "admin_only"},
+                            status_code=403)
     if not _brain_project_ok(path):
         return JSONResponse({"error": "projeto não permitido"}, status_code=403)
     return None
@@ -5955,6 +5960,8 @@ async def api_brain_report_sent(request):
     deny = _brain_deny(request, S.paths[key])
     if deny:
         return deny
+    if not _same_origin(request):
+        return JSONResponse({"error": "origem inválida"}, status_code=403)
     text = body.get("text") if isinstance(body.get("text"), str) else ""
     a = _brain.analyze_text(text)
     ln = _brain.record_report(BRAIN_FILE, norm(S.paths[key]), session_key=key, mode=str(body.get("mode") or "custom"),

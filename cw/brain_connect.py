@@ -110,6 +110,10 @@ def _write(path: str, data: dict) -> None:
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False, indent=1)
+        try:
+            os.chmod(tmp, 0o600)          # URL privada: só o dono lê (no Windows o chmod é parcial/ignorado)
+        except OSError:
+            pass
         os.replace(tmp, path)
     finally:
         if os.path.exists(tmp):

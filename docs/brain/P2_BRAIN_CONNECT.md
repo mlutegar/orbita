@@ -118,3 +118,41 @@ Trade-off assumido: com `noopener` o navegador nem sempre reaproveita a mesma ja
 ## 12. Backlog (ver `ORBITA_BACKLOG.md`)
 
 Tailscale Connect (futuro, mantido), botão "Enviar para Brain" por mensagem, ações de importação a partir do Telegram, deep link por aba, homologação em PWA/Android/iPhone/Mac/Linux, medição do teto real de prompt, Opção B (app desktop) se surgir mecanismo oficial.
+
+## 13. Revisão P2.1 (estabilização)
+
+### 13.1 Validação das URLs
+O validador aceita as três formas de conversa do ChatGPT: `/c/<uuid>`, `/g/g-p-<id>[-slug]/c/<uuid>` (**conversa dentro de projeto**) e `/g/g-<gpt>[-slug]/c/<uuid>` (**GPT**), em `chatgpt.com`, `www.chatgpt.com` e `chat.openai.com`. Conferido com a URL real do dono em memória (aceita e devolve idêntica) — a URL **não** está no repositório, nos logs nem nas fixtures (testes usam URLs sintéticas com o mesmo formato; um teste opcional lê `ORBITA_TEST_REAL_BRAIN_URL` do ambiente). Recusadas (testes): página do projeto (`…/project`), links `/share/…`, `..`/`%2e%2e`, `g//c`, domínios fraudulentos (`chatgpt.com.evil.com`, `evilchatgpt.com`, `chatgpt.com@evil.com`, punycode, `.co`, `.com.br`), `//host`, sem esquema, `http`, `javascript:`, `data:`, `file:`, `ftp:`, `blob:`, porta, usuário/senha, controle/espaço.
+
+### 13.2 Revisão de segurança das 8 rotas
+| Verificação | Resultado |
+|---|---|
+| Autenticação | As 8 rotas recusam requisição anônima (403) e nada é gravado (teste). |
+| Autorização por projeto | Projeto precisa ser sessão conhecida ou estar nas pastas permitidas e nunca ser pasta do Órbita; sessão de outro projeto → 403. |
+| Isolamento entre usuários | O Órbita **não tem ACL por usuário em projetos**. Como o Brain guarda a URL privada da conta do dono, **todas as rotas passaram a exigir administrador** (token local = admin sintético; usuário DB não admin → 403 `admin_only` em GET e POST, sem vazar URL — teste). Um usuário sem acesso **não consegue** consultar nem alterar o Brain pela API. |
+| CSRF | `POST` de mutação (`/brain-connect`, `/remove`, `/confirm-import`, `/report-sent`) exigem mesma origem (`report-sent` foi adicionada no P2.1). |
+| Proteção da URL | Só no arquivo privado `claude_web_brain.json` (0600 em POSIX; no Windows o chmod é parcial — o volume/perfil do usuário protege); nunca em logs (só impressão digital de 8 caracteres), nem no código/bundle; o servidor nunca busca a URL. |
+| Conteúdo privado nos logs | Teste com prompt-sentinela: nem texto nem URL aparecem nos logs; vínculos guardam só metadados (hash/tamanho). |
+| Confirmação antes de executar | `confirm-import` exige `confirmed:true` e nunca envia ao agente; o envio é sempre `/api/send` por ação do usuário; o rascunho nem chama o agente. |
+| Execução duplicada | `import_id` idempotente (8 requisições concorrentes → exatamente 1 `first=true`) + trava síncrona no botão + `request_id` da nova sessão. |
+Risco residual: o prompt/relatório trafega em JSON sem teto de tamanho (aceito: o usuário é o administrador); e com `noopener` o navegador pode não reaproveitar a janela do Brain.
+
+### 13.3 UX (fluxo mais rápido, sem contornar a CSP do ChatGPT)
+* Painel: **Abrir conversa do Brain**; **Colar prompt copiado do Brain** (1 clique: abre a importação já com o texto — a leitura da área de transferência só acontece nesse clique; negada → mensagem orientando Ctrl+V); **Importar / Markdown**; **Copiar última resposta e abrir Brain** (1 clique); **Escolher trecho…** (5 modos, editável).
+* Prompt importado → rascunho da sessão (nova ou existente, no projeto ativo), sem executar. Envio direto continua disponível e confirmado.
+* Copiar + abrir ocorrem no **mesmo gesto** do clique; o atalho usa `ClipboardItem` com Promise (Safari/celular). Pop-up bloqueado: o navegador não informa com `noopener`, então a UI sempre exibe o link "abrir a conversa do Brain" junto da confirmação da cópia. Colar do Windows normaliza CRLF→LF (arquivos .md/.txt não são alterados).
+* Celular: painel em tela cheia com seletor Sessão | Brain (testado só por emulação de viewport; ver §9).
+
+### 13.4 P1c (revisado separadamente)
+Revisão do código (`cw/telegram_longprompt.py`, integração em `cw/telegram_bot.py`, `OrbitaTgBackend.turn_since`) e dos 34 testes: composição de prompt longo (`/longo`, partes juntadas, rascunho persistente, nunca executa sozinho), `.md`/`.txt` (≤ 512 KB, BOM, UTF-8), execução única por prompt, aviso de conclusão único por execução (`done_notice`), resposta completa recuperável. Teto do Telegram: 200 mil caracteres (diferente do Brain Connect, que não impõe teto). Pendente (já no backlog): homologar com sessão real descartável e medir o teto do motor. Commit próprio, sem misturar com o P2.
+
+### 13.5 Testes (diferenciação de falhas)
+* P1c: 34 passed. P2 (`test_p2_brain_connect.py`): 101 passed, 2 skipped (chmod no Windows; URL real via variável de ambiente). E2E `frontend/e2e/brain-p2/check.py`: 63 checks OK, 0 falhas (API mockada). Build do frontend (eslint + vite): OK.
+* Suíte completa: **1205 passed, 5 skipped, 5 failed** — as 5 falhas são **pré-existentes** (mesmas da baseline pós-P1c: `test_p34::test_no_subprocess_call_without_no_window`, `test_p35::test_duplicar_nunca_fecha_a_aba_original`, `test_queue::test_add_remove_reorder_sync_between_devices`, 2× `test_sessions`). **Nenhuma regressão nova.**
+* `test_pairing::test_bandeja_copia_link_de_pareamento`: falhou **uma vez** (suíte de 286 s) e passou na rodada seguinte (145 s), isolada, junto do P1c/P2 e 6/6 sob CPU saturada. Causa **não determinada**; hipótese: `tray.fetch_pair_link` tem timeout de 8 s e o teste usa um servidor HTTP de thread única — sob carga, o `urlopen` estoura e devolve `None`. Não foi alterado nem enfraquecido; segue monitorado no backlog.
+
+## 14. Homologação pessoal (após o deploy autorizado)
+1. Abrir o projeto Órbita → botão **Brain**. 2. *Associar conversa* com a URL do Órbita Brain (cole pela interface) → Salvar. 3. *Abrir conversa do Brain* (confira se abre a conversa certa; teste também o link de apoio). 4. No ChatGPT, copie um prompt gerado pelo Brain. 5. *Colar prompt copiado do Brain* → conferir contagem/`P…`/nome sugerido → **Inserir como rascunho** → revisar na caixa da sessão → enviar. 6. Executar uma tarefa sintética (ex.: "liste os arquivos da raiz e resuma"). 7. *Copiar última resposta e abrir Brain* → colar na conversa → conferir que o texto está completo. 8. Repetir 3–7 no celular (Android/iPhone; anotar pop-up, permissão de colar e teclado). Registrar o que falhar; não declarar suporte a plataforma sem esse teste.
+
+## 15. Preparação do deploy e rollback (nada executado)
+Ver `ORBITA_BACKLOG.md`/`ORBITA_STATUS.md` e o resumo na entrega do P2.1. Pontos essenciais: `deploy-orbita.ps1 -UseCache` **faz `git push origin master`** e depois `git pull --ff-only` + `docker compose build/up` no kvm8 (o Dockerfile reconstrói o frontend; `static/assets` não vai no Git); exige working tree limpo na `master`. O deploy inclui **P1c + P2 + P2.1** (3 commits locais). Volumes, banco, autenticação Anthropic (volume `claude-home`), gateways, Cloudflare Tunnel e demais containers não são tocados pelo script; o único estado novo é `claude_web_brain.json` em `DATA_DIR` (volume). Rollback: tag git local `pre-brain-p2` (= `251cb96`), `git reset --hard 251cb96` no servidor + rebuild (comando que o próprio script imprime), e/ou imagem Docker `orbita-claude-web:pre-brain-p2` (`docker tag` no kvm8 antes do deploy).

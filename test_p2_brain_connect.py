@@ -367,3 +367,137 @@ def test_frontend_nao_embute_chatgpt():
     for fn in os.listdir(base):
         src = open(os.path.join(base, fn), encoding="utf-8").read()
         assert not re.search(r"<iframe|<webview|document\.cookie|localStorage\.setItem\([^)]*chatgpt", src, re.I)
+
+
+# ── P2.1: validador de URL (conversas comuns, de projeto e de GPT) ───────────────────────────────
+_UU = "aaaaaaaa-1111-4222-8333-444444444444"
+
+
+@pytest.mark.parametrize("url", [
+    f"https://chatgpt.com/c/{_UU}",                                                     # conversa convencional
+    f"https://chatgpt.com/g/g-p-0123456789abcdef0123456789abcdef-brain/c/{_UU}",        # conversa dentro de um projeto
+    f"https://chatgpt.com/g/g-p-0123456789abcdef0123456789abcdef/c/{_UU}",              # projeto sem slug
+    f"https://chatgpt.com/g/g-AbCdEf123-meu-gpt/c/{_UU}",                               # conversa com um GPT
+    f"https://www.chatgpt.com/g/g-p-0123456789abcdef-charlote-brain/c/{_UU}",
+    f"https://chat.openai.com/g/g-p-0123456789abcdef-x/c/{_UU.upper()}",
+])
+def test_p2_1_conversas_validas(url):
+    ok, norm_url, err = B.validate_brain_url(url)
+    assert ok, err
+    assert norm_url.lower() == url.lower().split("?")[0]
+
+
+@pytest.mark.parametrize("url", [
+    "https://chatgpt.com/g/g-p-0123456789abcdef0123456789abcdef-brain/project",          # página do projeto, não conversa
+    "https://chatgpt.com/g/g-p-0123456789abcdef-brain",
+    f"https://chatgpt.com/share/{_UU}",                                                  # link compartilhado: não é a conversa
+    f"https://chatgpt.com/g/c/{_UU}", f"https://chatgpt.com/g//c/{_UU}", f"https://chatgpt.com/g/x/y/c/{_UU}",
+    f"https://chatgpt.com/g/../c/{_UU}", f"https://chatgpt.com/g/%2e%2e/c/{_UU}",
+    f"https://chatgpt.com.evil.com/g/g-p-0123456789abcdef-brain/c/{_UU}",
+    f"https://evilchatgpt.com/g/g-p-0123456789abcdef-brain/c/{_UU}",
+    f"https://chatgpt.com@evil.com/g/g-p-0123456789abcdef-brain/c/{_UU}",
+    f"https://xn--chatgpt-9ya.com/c/{_UU}", f"https://chatgpt.co/c/{_UU}", f"https://chatgpt.com.br/c/{_UU}",
+    f"//chatgpt.com/c/{_UU}", f"chatgpt.com/c/{_UU}", f"http://chatgpt.com/c/{_UU}",
+    f"javascript://chatgpt.com/c/{_UU}", f"JaVaScRiPt:alert(1)//chatgpt.com/c/{_UU}", f"data:text/html;base64,AAAA",
+    f"file://chatgpt.com/c/{_UU}", f"ftp://chatgpt.com/c/{_UU}", f"blob:https://chatgpt.com/{_UU}",
+])
+def test_p2_1_urls_recusadas(url):
+    ok, _, err = B.validate_brain_url(url)
+    assert not ok and err
+
+
+def test_p2_1_url_real_do_dono_via_ambiente():
+    """A URL real é privada: só roda quando ORBITA_TEST_REAL_BRAIN_URL está no ambiente (nunca no repositório)."""
+    real = os.environ.get("ORBITA_TEST_REAL_BRAIN_URL")
+    if not real:
+        pytest.skip("defina ORBITA_TEST_REAL_BRAIN_URL para validar a URL real")
+    ok, norm_url, err = B.validate_brain_url(real)
+    assert ok and norm_url == real.strip().split("?")[0].rstrip("/"), err
+
+
+# ── P2.1: segurança das rotas ───────────────────────────────────────────────────────────────────
+ROTAS_GET = [("/api/brain-connect", {"path": "{pa}"}), ("/api/brain-connect/links", {"path": "{pa}"}),
+             ("/api/brain-connect/report", {"key": "{ka}", "mode": "last"})]
+ROTAS_POST = [("/api/brain-connect", {"path": "{pa}", "enabled": True, "url": U2}),
+              ("/api/brain-connect/remove", {"path": "{pa}"}),
+              ("/api/brain-connect/analyze", {"path": "{pa}", "text": "x"}),
+              ("/api/brain-connect/confirm-import", {"path": "{pa}", "key": "{ka}", "text": "x", "import_id": "imp-zzzzzzzz", "confirmed": True}),
+              ("/api/brain-connect/report-sent", {"key": "{ka}", "mode": "last", "text": "x"})]
+
+
+def _fmt(d, env):
+    return {k: (v.format(pa=env.pa, ka=env.ka) if isinstance(v, str) else v) for k, v in d.items()}
+
+
+def test_p2_1_as_oito_rotas_exigem_autenticacao(env):
+    anon = env.client(cookie=False)
+    assert len(ROTAS_GET) + len(ROTAS_POST) == 8
+    for url, q in ROTAS_GET:
+        assert anon.get(url, params=_fmt(q, env)).status_code in (401, 403), url
+    for url, b in ROTAS_POST:
+        assert anon.post(url, json=_fmt(b, env)).status_code in (401, 403), url
+    assert not os.path.exists(env.brain)          # nada foi gravado por anônimo
+
+
+def test_p2_1_usuario_nao_admin_nao_ve_nem_altera_o_brain(env, monkeypatch):
+    save(env.client(), env.pa)                    # dono configura
+    async def non_admin(request):
+        return {"id": 7, "email": "outro@x.com", "name": "Outro", "is_admin": False}
+    orig = cw.get_request_user
+    monkeypatch.setattr(cw, "get_request_user", non_admin)
+    c = env.client()
+    for url, q in ROTAS_GET:
+        r = c.get(url, params=_fmt(q, env))
+        assert r.status_code == 403 and r.json().get("code") == "admin_only", url
+        assert "chatgpt.com" not in r.text, url
+    for url, b in ROTAS_POST:
+        r = c.post(url, json=_fmt(b, env))
+        assert r.status_code == 403 and r.json().get("code") == "admin_only", url
+    monkeypatch.setattr(cw, "get_request_user", orig)
+    assert env.client().get("/api/brain-connect", params={"path": env.pa}).json()["url"] == U1   # intacto
+
+
+def test_p2_1_report_sent_exige_mesma_origem(env):
+    r = env.client(origin="https://evil.example").post("/api/brain-connect/report-sent", json={"key": env.ka, "mode": "last", "text": "x"})
+    assert r.status_code == 403
+    assert env.client().get("/api/brain-connect/links", params={"path": env.pa}).json()["links"] == []
+
+
+def test_p2_1_arquivo_privado_somente_dono(env):
+    save(env.client(), env.pa)
+    if os.name == "nt":
+        pytest.skip("chmod 0600 não é verificável no Windows")
+    assert (os.stat(env.brain).st_mode & 0o777) == 0o600
+
+
+def test_p2_1_erros_nao_vazam_url_nem_conteudo(env, caplog):
+    import logging
+    c = env.client()
+    save(c, env.pa)
+    with caplog.at_level(logging.DEBUG):
+        c.post("/api/brain-connect/confirm-import", json={"path": env.pa, "key": env.ka, "text": "SEGREDO-NO-PROMPT-123",
+                                                          "import_id": "imp-llllllll", "confirmed": True})
+        c.post("/api/brain-connect/analyze", json={"path": env.pa, "text": "SEGREDO-NO-PROMPT-123"})
+        bad = save(c, env.pa, url="https://evil.com/c/" + _UU)
+    assert "SEGREDO-NO-PROMPT-123" not in caplog.text and "evil.com" not in bad.text
+
+
+def test_p2_1_confirmacao_concorrente_so_uma_vez(env):
+    import concurrent.futures as cf
+    body = {"path": env.pa, "key": env.ka, "text": "# P9\nx", "import_id": "imp-concorr1", "confirmed": True}
+    def go(_):
+        return env.client().post("/api/brain-connect/confirm-import", json=body).json()["first"]
+    with cf.ThreadPoolExecutor(8) as ex:
+        firsts = list(ex.map(go, range(8)))
+    assert firsts.count(True) == 1
+
+
+def test_p2_1_importacao_como_rascunho_registra_vinculo_sem_executar(env, monkeypatch):
+    called = []
+    monkeypatch.setattr(cw, "emit", lambda *a, **k: called.append(a), raising=False)
+    c = env.client()
+    r = c.post("/api/brain-connect/confirm-import", json={"path": env.pa, "key": env.ka, "text": "# P5\nx", "import_id": "imp-rascunho1",
+                                                          "confirmed": True, "as_draft": True}).json()
+    assert r["first"] is True and called == [] and cw.S.transcripts.get(env.ka) == []
+    ln = c.get("/api/brain-connect/links", params={"path": env.pa}).json()["links"][0]
+    assert ln["draft"] is True and ln["prompt_id"] == "P5" and "text" not in ln
