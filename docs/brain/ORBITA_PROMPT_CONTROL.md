@@ -110,3 +110,6 @@ Lacunas: P50–P53 e P58 não aparecem como prefixo de commit (podem ter sido ab
 - **Documento:** `docs/brain/P2_BRAIN_CONNECT.md`. Testes: `test_p2_brain_connect.py` + `frontend/e2e/brain-p2/check.py`. Capturas: `docs/brain/p2-prints/`.
 - **Não alterados:** Claude Code/Codex/Gemini, Telegram e prompts longos (P1c), gateways, autenticação Anthropic, IAZAN Assistente.
 - **Git:** commits locais separados (P1c, P2, P2.1). Sem push/deploy até autorização. URL real **não** versionada.
+
+## Brain-P2.2 — Deploy e homologação (2026-12-09)
+- Entrega: deploy de `cf64de7`, `82ef95c`, `6251b22` (produção `251cb96` → `6251b22`), rollback `orbita-claude-web:pre-brain-p2`, homologação P1c (20/21) e Brain Connect no servidor (25/25), uma única chamada real mínima por cenário necessário. Pendente: testes pessoais (conversa real do ChatGPT, Telegram real, celular). Detalhes em `P2_BRAIN_CONNECT.md` §16 e `P1C_TELEGRAM_LONG_PROMPTS.md`.

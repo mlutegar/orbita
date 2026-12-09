@@ -110,3 +110,9 @@ Gateway de agentes implementado em desenvolvimento, testado com cliente falso (3
 - P2.1: validador conferido com a URL real do dono (aceita `/g/g-p-…/c/<uuid>`); revisão de segurança (rotas só para administrador, `report-sent` com mesma origem, arquivo 0600); UX (rascunho, colar em 1 clique, copiar última resposta e abrir Brain, pop-up/área de transferência).
 - Testes finais: ver `P2_BRAIN_CONNECT.md` §10. Suíte completa: 5 falhas, todas pré-existentes (test_p34, test_p35, test_queue, 2× test_sessions).
 - **Não verificado:** fluxo com a conversa real, app instalado, PWA, macOS/Linux, Android/iPhone reais, VPS.
+
+## Brain-P2.2 — Deploy e homologação (2026-12-09)
+- Produção em `6251b22` (P1c + P2 + P2.1). Serviço no ar, `/api/ping` OK, Claude Max logado, gateways e Agent Gateway inalterados.
+- Rollback: imagem `orbita-claude-web:pre-brain-p2` + backups em `/root/orbita/backups`; código por `git revert` (sem `reset --hard`).
+- Homologado: P1c (20/21, a restante por desenho) e Brain Connect no servidor (25/25). **Não homologado (pessoal):** conversa real do ChatGPT, Telegram real, app instalado/PWA, Android/iPhone reais.
+- Compatibilidade: **real** = API/servidor na VPS; **emulado** = Chromium desktop e viewport móvel (Playwright, API simulada); **não verificado** = navegador desktop real do usuário, acesso remoto à VPS pelo navegador, PWA, app instalado, Android, iPhone, macOS/Linux.

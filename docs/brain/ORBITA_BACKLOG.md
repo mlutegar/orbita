@@ -82,3 +82,10 @@ Prioridade: A (alta) · M (média) · B (baixa). Itens vindos do levantamento P0
 - Reavaliar a Opção A/B se o ChatGPT passar a oferecer embed/app oficial; nunca proxy nem remoção de cabeçalhos.
 - Tela de Brain fora do chat; ACL por usuário em projetos (hoje o Brain é restrito ao administrador).
 - `test_pairing::test_bandeja_copia_link_de_pareamento` falhou uma vez na suíte completa (rodada de 286 s) e não reproduziu depois; suspeita: timeout de 8 s do `fetch_pair_link` sob carga. Monitorar.
+
+## Pendências pós Brain-P2.2
+- Teste pessoal do Brain Connect com a conversa real (roteiro em `P2_BRAIN_CONNECT.md` §14) e do Telegram real (configurar token do bot na VPS).
+- Validar em iPhone/Android reais e PWA: janela externa, área de transferência.
+- `.md` importado perde a quebra de linha final (por desenho); decidir se preserva.
+- Monitorar `test_pairing` (instável uma vez sob carga). Falhas pré-existentes: test_p34, test_p35, test_queue, 2× test_sessions.
+- P3 continua reservado para Tailscale Connect (não iniciado).
