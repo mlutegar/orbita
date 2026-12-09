@@ -31,6 +31,7 @@ import uuid
 from collections import OrderedDict
 
 from cw import telegram_memory as tmem
+from cw import telegram_longprompt as tlp
 
 API_BASE = os.environ.get("ORBITA_TELEGRAM_API_BASE", "https://api.telegram.org").rstrip("/")   # só os testes mudam
 TOKEN_RE = re.compile(r"^\d{5,15}:[A-Za-z0-9_-]{20,}$")
@@ -81,6 +82,8 @@ HELP_TEXT = (
     "/abas  /projetos  /status <aba>  /ultima <aba>\n"
     "/nova <projeto> <prompt>  /enviar <aba> <prompt>  /parar <aba>\n"
     "/tarefas [aba]  /pararbg [aba]  /celular  /arquivo <caminho>\n\n"
+    "Prompt grande (colado do ChatGPT ou arquivo .md/.txt): /longo escolhe a aba e junta todas as partes; "
+    "só executa quando você toca em Executar prompt. /cancelar descarta.\n\n"
     "Também entendo: fecha a maia 126 / fecha todas as abas da maia / fecha as finalizadas / reabre a última "
     "fechada / renomeia a aba X para Y / me manda os arquivos do projeto Z. Ações em lote pedem confirmação.\n\n"
     "Memória: \"lembra que maia é a PLATAFORMA-MAIA\", \"o que você lembra?\", \"esquece que ...\".\n"
@@ -539,6 +542,7 @@ class TelegramBot:
         self.queue = None
         self._tasks = set()
         self._chat_lock = asyncio.Lock()
+        self.lp = tlp.LongPrompt(self, os.path.dirname(os.path.abspath(store.path)))     # Brain-P1c
 
     # -- utilidades ----------------------------------------------------------------------
     @property
@@ -641,7 +645,15 @@ class TelegramBot:
             return
         if self.now() - (msg.get("date") or self.now()) > STALE_UPDATE_SECONDS:
             return                       # mensagem velha (o Órbita estava desligado): não executa
+        if msg.get("message_id") is not None and self.lp.seen_updates.hit((u.get("update_id"), msg["message_id"])):
+            return                       # Brain-P1c: o mesmo update entregue duas vezes
         async with self._chat_lock:
+            if msg.get("document"):
+                return await self.lp.on_document(msg)
+            raw = msg.get("text") or ""
+            if raw.strip() and not raw.lstrip().startswith("/") and not (msg.get("voice") or msg.get("audio")):
+                if await self.lp.on_text(raw, msg.get("entities")):
+                    return                   # acumulada (ou segurada) pelo modo prompt longo
             if msg.get("voice") or msg.get("audio"):
                 text = await self._voice_to_text(msg)
                 if not text:
@@ -664,6 +676,10 @@ class TelegramBot:
             return ""
         await self.say(f"🎤 Entendi: “{text}”")
         return text
+
+    async def handle_text_normal(self, text):
+        """Fluxo normal (agente/ferramentas) para um texto já decidido como mensagem comum."""
+        return await self.handle_text(text)
 
     async def handle_text(self, text):
         text = text.strip()
@@ -709,6 +725,8 @@ class TelegramBot:
             if not rest:
                 return await self.say("Uso: /arquivo <caminho do arquivo>  (ex.: /arquivo docs/relatorio.pdf)")
             return await self.run_tool("file_link", {"path": rest})
+        if cmd in ("longo", "cancelar"):
+            return await self.lp.command(cmd, rest)
         if cmd == "nova":
             projs = [p["name"] for p in await self.backend.projects()]
             proj, prompt = split_target(rest, projs)
@@ -1022,6 +1040,9 @@ class TelegramBot:
             await self.api.answer_callback(cb["id"])
             if not payload:
                 return await self.say("Esse botão expirou. Peça de novo.")
+            if "lp" in payload:
+                async with self._chat_lock:
+                    return await self.lp.on_button(payload)
             if "agent" in payload and self.agent is not None:
                 try:
                     label = ("Resposta: " + payload["label"]) if payload.get("label") else (
@@ -1051,6 +1072,7 @@ class TelegramBot:
         if t == "busy" and key:
             if ev.get("busy"):
                 self.busy_since[key] = self.now()
+                await self.lp.on_busy_start(key)
                 return
             started = self.busy_since.pop(key, None)
             sup = self.suppress_done.pop(key, None)
@@ -1064,6 +1086,7 @@ class TelegramBot:
             if self.now() - self.errored.get(key, 0) < 30:
                 return
             self.errored[key] = self.now()
+            self.lp.mark_error(key)
             if notify.get("error"):
                 await self._notice("error", key, ev.get("text") or ev.get("message") or "")
         elif t == "permission" and notify.get("permission"):
@@ -1076,7 +1099,12 @@ class TelegramBot:
         tab = next((x for x in tabs if x["key"] == key), None)
         name = tab["name"] if tab else "aba"
         buttons = None
-        if kind == "done":
+        if kind == "done" and hasattr(self.backend, "turn_since"):
+            res = await self.lp.done_notice(key, name)        # Brain-P1c: aviso por execução, sem duplicar
+            if res is None:
+                return
+            msg, buttons = res
+        elif kind == "done":
             last = (await self.backend.last_assistant(key)) or ""
             msg = f"✅ “{name}” terminou.\n" + (short(last, 260) if last else "")
             buttons = [[{"text": "Ver resposta", "callback_data": "v:" + self.reg({"view": key})}]]

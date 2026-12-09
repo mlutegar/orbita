@@ -91,3 +91,10 @@ Lacunas: P50–P53 e P58 não aparecem como prefixo de commit (podem ter sido ab
 - **Decisão registrada:** o Órbita e o IAZAN Assistente são de **uso pessoal**. Decide-se usar o **Claude Code já autenticado na VPS (assinatura Claude Max, `claude.ai`)** pelo mecanismo oficial. **Sem API Key faturada, sem fallback automático**, sem troca de conta. Ressalva: uso restrito ao titular; proibido oferecer a terceiros.
 - **Autorizado e feito:** commit; push; deploy `799fbaa -> 71e30b3` (P1a + P1b) com `deploy-orbita.ps1 -UseCache`; chamadas reais mínimas (haiku) com MCP sintético; integração `iazan-assistente` criada (catálogo vazio, aguarda o ERP).
 - **Evidências:** `docs/brain/P1B_AGENT_GATEWAY.md` §8.
+
+## Brain-P1c — Órbita Telegram Long Prompts (09/12/2026)
+
+- **Incidente:** prompt P0 do CharloteRio (3937 + 4000 + 1285 caracteres) enviado ao bot virou 3 `send_prompt` separados; a parte 1 executou sozinha, as partes 2 e 3 interromperam o trabalho e geraram avisos "terminou" duplicados com a mesma fala inicial.
+- **Entrega:** modo prompt longo (`/longo`, botões Prompt longo / Executar / Visualizar / Limpar / Cancelar), segura mensagens grandes (>= 3500) como possível texto dividido, aceita `.md`/`.txt` como prompt, uma execução por prompt, aviso terminal único por execução, respostas longas completas (.md/.txt).
+- **Documento:** `docs/brain/P1C_TELEGRAM_LONG_PROMPTS.md`. Código: `cw/telegram_longprompt.py`, integração em `cw/telegram_bot.py`, backend em `claude_web.py`. Testes: `test_p1c_longprompt.py` (34).
+- **Sem push/deploy** até autorização. Autenticação Anthropic e Agent Gateway não foram alterados.

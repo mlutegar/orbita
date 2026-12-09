@@ -12093,6 +12093,26 @@ class OrbitaTgBackend:
                 return it["text"]
         return ""
 
+    # -- Brain-P1c: respostas por execução (índice do transcript guardado no início do turno) ------
+    async def transcript_len(self, key):
+        return len(S.transcripts.get(key, []))
+
+    async def turn_since(self, key, idx):
+        """Tudo o que o Claude respondeu a partir de `idx`: {"all": [textos], "last": final, "interrupted", "error"}."""
+        items = list(S.transcripts.get(key, []))[max(0, int(idx or 0)):]
+        texts = [i["text"] for i in items if i.get("type") == "assistant" and (i.get("text") or "").strip()]
+        interrupted = any(i.get("type") == "sys" and str(i.get("text", "")).startswith("⏹ Interrompido") for i in items)
+        err = next((i.get("text", "") for i in reversed(items) if i.get("type") == "error"), "")
+        return {"all": texts, "last": texts[-1] if texts else "", "interrupted": interrupted, "error": err}
+
+    async def orbita_url(self):
+        st, links = await self._http("GET", "/api/mobile-link")
+        for k in ("tailscale", "public", "lan"):
+            u = (links or {}).get(k) if st == 200 else None
+            if u:
+                return u
+        return ""
+
     async def create_tab(self, path, name):
         st, r = await self._http("POST", "/api/open", {"path": path, "label": name or ""}, timeout=30)
         if st != 200 or not r.get("key"):

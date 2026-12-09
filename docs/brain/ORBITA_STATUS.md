@@ -98,3 +98,9 @@ Legenda: [C] confirmado · [H] hipótese · [?] não verificado.
 
 ## Brain-P1b (08/12/2026)
 Gateway de agentes implementado em desenvolvimento, testado com cliente falso (39 testes; suíte 1070/3/5). Não implantado, não homologado com modelo/ERP reais. Bloqueio de decisão: conformidade de usar assinatura claude.ai para gateway compartilhado. Commits P1a (`f3e30a9`) e P1b ainda locais.
+
+## Brain-P1c (09/12/2026) — prompts longos pelo Telegram
+
+- Causa raiz confirmada (log de auditoria + transcript da aba): cada mensagem do Telegram era uma execução independente; a parte 1 rodava sozinha; as partes seguintes interrompiam o turno ("⏹ Interrompido") e cada fim de turno gerava um aviso "terminou" lendo a *última* fala da aba (a intermediária "Vou começar a imersão...").
+- Corrigido em desenvolvimento (não publicado). Suíte: 1104 passed; as mesmas 5 falhas pré-existentes (test_p34, test_p35, test_queue, 2x test_sessions) ocorrem sem as mudanças.
+- Pendente: homologação com sessão real descartável e teste real de 50 mil+ caracteres no motor (ver P1C_TELEGRAM_LONG_PROMPTS.md §Limites).
