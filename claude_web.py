@@ -3230,11 +3230,77 @@ async def _reconnect_client(key):
         return None
 
 
+def _run_state(key, msg_id, state, error=None):
+    """Órbita P1.1: muda o estado de uma execucao e avisa todas as telas (evento msg_state)."""
+    if not msg_id:
+        return
+    rec = RUNS.set_state(msg_id, state, error)
+    if rec:
+        broadcast({"type": "msg_state", "key": key, "msg_id": msg_id, "run_id": rec["run_id"],
+                   "state": rec["state"]})
+
+
+def _emit_classified_error(key, text, exc=None, msg_id=None, st=None):
+    """Erro do motor Claude em portugues claro (tipo + proximo passo + detalhes tecnicos sanitizados).
+    Aprende o minimo de versao do erro 400 da API. Devolve a classificacao."""
+    model = claude_model_for_key(key)
+    _rt.learn_from_error(text, model, _LEARNED_MIN)
+    cls = _rt.classify_error(text, exc=exc, model=model)
+    _LAST_ERROR[key] = {"kind": cls["kind"], "details": cls["details"], "ts": time.time()}
+    emit(key, {"type": "error", "text": "%s — %s" % (cls["title"], cls["message"]),
+               "kind": cls["kind"], "title": cls["title"], "next_step": cls["next_step"],
+               "details": cls["details"], "recoverable": cls["recoverable"],
+               "msg_id": msg_id or ""})
+    if st is not None:
+        st.runtime_error = cls
+    return cls
+
+
+def _api_error_text(msg):
+    """Texto de erro de API que o CLI entrega como mensagem comum (AssistantMessage.error / ResultMessage)."""
+    if isinstance(msg, AssistantMessage):
+        txt = " ".join(getattr(b, "text", "") for b in msg.content)
+        if getattr(msg, "error", None) or re.match(r"\s*(API Error|Prompt is too long)", txt or "", re.I)                 or "does not support this model" in (txt or ""):
+            return txt or str(getattr(msg, "error", "") or "")
+    elif isinstance(msg, ResultMessage) and getattr(msg, "is_error", False):
+        return str(getattr(msg, "result", "") or "")
+    return ""
+
+
+async def _runtime_preflight(key):
+    """Antes de enviar/retomar: o CLI em uso suporta o modelo da aba? Devolve a classificacao de erro
+    (bloqueante) ou None. So bloqueia requisito CONFIRMADO; nao troca modelo nem mexe no historico."""
+    try:
+        if _RUNTIME_STATE.get("updating"):
+            return {"kind": "unknown", "title": "Atualizando o Claude Code",
+                    "message": "O Claude Code está sendo atualizado agora. A mensagem não foi enviada e o histórico foi preservado.",
+                    "next_step": "Aguarde a atualização terminar e envie de novo.", "details": "", "recoverable": True}
+        path, _origin = _session_cli()
+        if not path:
+            return None
+        ver = await asyncio.to_thread(_cli_version, path)
+        res = _rt.check_compat(ver, claude_model_for_key(key), _LEARNED_MIN)
+        if res["status"] != "incompativel":
+            return None
+        txt = ("Claude Code %s does not support this model; version %s or newer is required." %
+               (res["cli_version"], res["required"]))
+        return _rt.classify_error(txt, model=res["model"])
+    except Exception:
+        log.exception("preflight de compatibilidade falhou (nao bloqueia)")
+        return None
+
+
 def _claude_handle_msg(key, msg, st):
     """Trata UMA mensagem do stream do Claude (turno normal ou ouvinte ocioso).
 
     `st` acumula last_text/cost/cost_estimated/model_error do turno em andamento.
     """
+    _mid = getattr(st, "msg_id", None)
+    RUNS.touch(key)
+    _apierr = _api_error_text(msg)
+    if _apierr and not _mstatus.is_model_error(getattr(msg, "error", None), _apierr):
+        _emit_classified_error(key, _apierr, msg_id=_mid, st=st)
+        return
     if isinstance(msg, AssistantMessage):
         _atxt = " ".join(getattr(b, "text", "") for b in msg.content)
         if _mstatus.is_model_error(getattr(msg, "error", None), _atxt):
@@ -3246,12 +3312,16 @@ def _claude_handle_msg(key, msg, st):
             if isinstance(block, TextBlock):
                 if block.text.strip():
                     st.last_text = block.text
+                    st.activity = True
+                    _run_state(key, _mid, "running")
                     # Carimba o modelo real que gerou esta resposta (#1)
                     emit(key, {"type": "assistant", "text": block.text,
                                "model": claude_actual_model_for_key(key)})
                     scan_url(block.text, key)
             elif isinstance(block, ToolUseBlock):
                 _inp = dict(block.input or {})
+                st.activity = True          # P1.1: ja houve ferramenta -> nunca reenviar sozinho
+                _run_state(key, _mid, "waiting_tool")
                 S.current_tool[key] = block.name
                 BG.note_tool_use(key, block)
                 if block.name == "Agent":
@@ -3306,6 +3376,11 @@ def _claude_handle_msg(key, msg, st):
                 st.cost_estimated = True
     elif SystemMessage and isinstance(msg, SystemMessage):
         _sub = getattr(msg, "subtype", None)
+        _sdata = getattr(msg, "data", None) or {}
+        if _sub == "status" and str(_sdata.get("status") or "").lower() == "compacting":
+            _run_state(key, _mid, "compacting")
+        elif _sub == "compact_boundary":
+            _run_state(key, _mid, "running")
         if _sub in ("task_started", "task_progress", "task_updated", "task_notification"):
             _handle_bg_system(key, msg)
             return
@@ -3553,6 +3628,7 @@ async def api_tab_activate(request):
 async def run_send(text, key, display_text=None, file_names=None, attachments=None, resend=False, extra_emit=None):
     if _refresh_missing(key):
         emit(key, {"type": "error", "text": "A pasta desta aba não foi encontrada (%s). Use \"Reapontar\" ou \"Tentar de novo\" no aviso da aba." % MISSING_TABS.get(key, "")})
+        _run_state(key, (extra_emit or {}).get("msg_id"), "failed", "folder_missing")
         return
     lock = S.send_locks.setdefault(key, asyncio.Lock())
     async with lock:
@@ -3599,10 +3675,12 @@ async def _run_send_locked(text, key, display_text=None, file_names=None, attach
         if client is None:
             broadcast({"type": "error", "key": key,
                        "text": "Não foi possível retomar a sessão. Tente de novo."})
+            _run_state(key, (extra_emit or {}).get("msg_id"), "failed", "wake_failed")
             return
     if not client:
         broadcast({"type": "error", "key": key,
                    "text": "Abra um projeto primeiro."})
+        _run_state(key, (extra_emit or {}).get("msg_id"), "failed", "no_client")
         return
     # Se a sessao foi reiniciada (Claude perdeu o contexto), injeta historico
     # automaticamente na primeira mensagem do usuario apos o reinicio.
@@ -3639,15 +3717,31 @@ async def _run_send_locked(text, key, display_text=None, file_names=None, attach
         user_emit["file_names"] = file_names
     if attachments:
         user_emit["attachments"] = attachments
+    _mid = (extra_emit or {}).get("msg_id") or None
+    if _mid:
+        user_emit["msg_id"] = _mid
+        user_emit["run_id"] = (RUNS.get(_mid) or {}).get("run_id", "")
     if not resend:      # reenvio após trocar de modelo: a mensagem já está no histórico
         emit(key, user_emit)
     touch_session_meta(key)
-    S.busy[key] = True
-    broadcast({"type": "busy", "busy": True, "key": key})
-    st = types.SimpleNamespace(last_text="", cost=None, cost_estimated=False, model_error=None)
-    completed = False
     _LAST_SENT[key] = {"text": original_text, "display_text": display_text,
                        "file_names": file_names, "attachments": attachments}
+    # Órbita P1.1: CLI incompativel com o modelo -> NAO envia (evita o ciclo de erros 400). O historico
+    # e a mensagem ficam preservados; a UI oferece atualizar o runtime e "Recuperar sessao".
+    _pf = await _runtime_preflight(key)
+    if _pf:
+        _LAST_ERROR[key] = {"kind": _pf["kind"], "details": _pf["details"], "ts": time.time()}
+        emit(key, {"type": "error", "text": "%s — %s" % (_pf["title"], _pf["message"]), "kind": _pf["kind"],
+                   "title": _pf["title"], "next_step": _pf["next_step"], "details": _pf["details"],
+                   "recoverable": True, "msg_id": _mid or ""})
+        _run_state(key, _mid, "failed", _pf["kind"])
+        return
+    S.busy[key] = True
+    broadcast({"type": "busy", "busy": True, "key": key})
+    st = types.SimpleNamespace(last_text="", cost=None, cost_estimated=False, model_error=None,
+                               msg_id=_mid, activity=False, runtime_error=None)
+    _run_state(key, _mid, "running")
+    completed = False
 
     async def _drive(cli):
         await cli.query(text)
@@ -3658,8 +3752,10 @@ async def _run_send_locked(text, key, display_text=None, file_names=None, attach
         try:
             await _drive(client)
         except Exception as e:
-            if _is_dead_process_error(e) and not st.last_text:
+            if _is_dead_process_error(e) and not st.last_text and not st.activity:
                 # Processo do CLI morreu antes de responder — reconecta e tenta 1x.
+                # P1.1: so se NADA aconteceu (nem texto, nem ferramenta): uma ferramenta pode ter alterado
+                # arquivos/bancos e reenviar repetiria o efeito.
                 log.warning("sessao morreu (%r); reconectando...", e)
                 log_crash(key, e, "query")
                 emit(key, {"type": "sys", "text": "⚠️ Sessão caiu — reconectando..."})
@@ -3683,8 +3779,14 @@ async def _run_send_locked(text, key, display_text=None, file_names=None, attach
         if _mstatus.is_model_error(text=str(e)):
             st.model_error = _mstatus.model_from_error_text(str(e)) or claude_model_for_key(key)
         else:
-            emit(key, {"type": "error", "text": f"Erro: {e!r}"})
+            _emit_classified_error(key, str(e), exc=e, msg_id=_mid, st=st)
+            if st.activity:
+                emit(key, {"type": "sys", "text": "⚠️ A execução foi interrompida depois de iniciar ferramentas. "
+                                                    "Nada foi reenviado automaticamente: confira o projeto antes de repetir."})
     finally:
+        _end_state = "done" if (completed and not st.runtime_error) else             ("cancelled" if _mid and (RUNS.get(_mid) or {}).get("state") == "cancelled" else "failed")
+        _run_state(key, _mid, _end_state,
+                   (st.runtime_error or {}).get("kind") if st.runtime_error else None)
         if st.model_error:
             MODEL_STATUS.mark_unavailable(st.model_error)
             broadcast(_model_unavailable_event(key, st.model_error))
@@ -6164,8 +6266,24 @@ async def api_send(request):
             if fp:
                 norm_attachments.append({"path": fp, "name": os.path.basename(fp), "mode": "file"})
 
+    # Órbita P1.1: NUNCA confirmar o que o backend nao recebeu. Antes, chave desconhecida (aba fechada,
+    # Orbita reiniciado) devolvia {"ok": true} e a mensagem sumia sem erro.
     if not key or key not in S.paths:
-        return JSONResponse({"ok": True})
+        return JSONResponse({"ok": False, "code": "session_not_found", "state": "rejected",
+                             "error": "Esta sessão não existe mais neste Órbita (ele pode ter sido reiniciado). "
+                                      "Reabra o projeto; a mensagem NÃO foi enviada."}, status_code=404)
+    if not text and not norm_attachments:
+        return JSONResponse({"ok": False, "code": "empty", "state": "rejected",
+                             "error": "mensagem vazia"}, status_code=400)
+    # Idempotencia: o navegador repete a requisicao em caso de timeout; o mesmo msg_id nao duplica.
+    _rec, _dup = RUNS.accept(key, str(body.get("msg_id") or ""))
+    if _dup:
+        return JSONResponse({"ok": True, "duplicate": True, "msg_id": _rec["msg_id"],
+                             "run_id": _rec["run_id"], "state": _rec["state"]})
+    _lk = S.send_locks.get(key)
+    if (_lk is not None and _lk.locked()) or S.busy.get(key):
+        _run_state(key, _rec["msg_id"], "queued")
+    _ack = {"ok": True, "msg_id": _rec["msg_id"], "run_id": _rec["run_id"], "state": _rec["state"]}
 
     path = S.paths[key]
     session_id = key.rsplit("::", 1)[-1] if "::" in key else "sessao"
@@ -6264,7 +6382,8 @@ async def api_send(request):
         log.warning("shell-cmd key=%s cmd=%r", key, text)
         if cmd:
             asyncio.create_task(run_shell_cmd(cmd, path, key=key))
-        return JSONResponse({"ok": True})
+        RUNS.set_state(_rec["msg_id"], "done")
+        return JSONResponse(dict(_ack, state="done"))
 
     if text:
         record_prompt(norm(path), path, text, session_key=key)
@@ -6272,13 +6391,20 @@ async def api_send(request):
     if agent_text:
         provider = provider_for_key(key)
         _att = tab_attachments or None
+        def _fin(t, _mid=_rec["msg_id"], _k=key):
+            _run_state(_k, _mid, "failed" if (t.cancelled() or t.exception()) else "done")
         if provider == "antigravity":
-            asyncio.create_task(run_send_antigravity(agent_text, key, file_names=file_names or None, attachments=_att))
+            asyncio.create_task(run_send_antigravity(agent_text, key, file_names=file_names or None, attachments=_att)).add_done_callback(_fin)
         elif provider == "codex":
-            asyncio.create_task(run_send_codex(agent_text, key, file_names=file_names or None, attachments=_att))
+            asyncio.create_task(run_send_codex(agent_text, key, file_names=file_names or None, attachments=_att)).add_done_callback(_fin)
         else:
-            asyncio.create_task(run_send(agent_text, key, file_names=file_names or None, attachments=_att))
-    return JSONResponse({"ok": True})
+            asyncio.create_task(run_send(agent_text, key, file_names=file_names or None, attachments=_att,
+                                         extra_emit={"msg_id": _rec["msg_id"], "run_id": _rec["run_id"]}))
+    else:
+        RUNS.set_state(_rec["msg_id"], "failed", "empty")
+        return JSONResponse({"ok": False, "code": "empty", "state": "rejected", "error": "nada para enviar"},
+                            status_code=400)
+    return JSONResponse(_ack)
 
 
 async def api_prompt_history(request):
@@ -6915,6 +7041,8 @@ async def api_interrupt(request):
             acted = True
     # 3) Da feedback e destrava a interface.
     if acted:
+        for _r in RUNS.active_for_key(key):
+            _run_state(key, _r["msg_id"], "cancelled")
         emit(key, {"type": "sys", "text": "⏹ Interrompido."})
         S.busy[key] = False
         broadcast({"type": "busy", "busy": False, "key": key})
@@ -11476,6 +11604,12 @@ from cw import client_ip as _client_ip
 # O arquivo legado de _STATE_DIR continua sendo LIDO (nunca apagado sozinho).
 ANTH = _aa.AnthropicAuth(DATA_DIR, legacy_dir=_STATE_DIR)
 _CLI_VERSIONS: dict = {}
+# Órbita P1.1: execucoes/mensagens rastreadas (msg_id/run_id) e minimos de versao aprendidos da API.
+from cw import claude_runtime as _rt
+from cw.run_tracker import RunTracker as _RunTracker, stuck_reason as _stuck_reason
+RUNS = _RunTracker()
+_LEARNED_MIN: dict = {}
+_LAST_ERROR: dict = {}            # key -> {kind, details(sanitizado), ts}
 
 
 def _loc():
@@ -11503,11 +11637,20 @@ def _session_cli():
     return (b, "sdk-embutido") if b else ("", "")
 
 
-def _cli_version(path):
-    if path and path not in _CLI_VERSIONS:
+def _cli_version(path, fresh=False):
+    """Versao do CLI. Cache por (caminho, mtime, tamanho): `claude update` troca o arquivo e a versao
+    nova aparece sozinha (antes ficava a antiga para sempre e bloqueava quem ja tinha atualizado)."""
+    if not path:
+        return ""
+    try:
+        st_ = os.stat(path)
+        ck = (path, st_.st_mtime_ns, st_.st_size)
+    except OSError:
+        ck = (path, 0, 0)
+    if fresh or ck not in _CLI_VERSIONS:
         v = _loc().run_version(path, timeout=10)
-        _CLI_VERSIONS[path] = v.get("version", "") if v.get("ok") else ""
-    return _CLI_VERSIONS.get(path, "")
+        _CLI_VERSIONS[ck] = v.get("version", "") if v.get("ok") else ""
+    return _CLI_VERSIONS.get(ck, "")
 
 
 def _req_user(request):
@@ -12576,6 +12719,285 @@ async def api_telegram_memory_import(request):
     return await _tg_action(request, lambda b: TG.memory_import(b.get("data"), b.get("mode") == "replace"))
 
 
+# ── Órbita P1.1: motor Claude (diagnostico/atualizacao), estado das execucoes e recuperacao ───────────
+_RUNTIME_STATE = {"last_check": 0.0, "latest": "", "latest_error": "", "update": None}
+
+
+def _offered_model_ids():
+    return [m["id"] for m in _CLAUDE_MODELS_FALLBACK if "id" in m]
+
+
+def _process_alive(key):
+    """True/False se da para saber se o processo do CLI desta aba esta vivo; None se nao da."""
+    client = S.clients.get(key)
+    if not isinstance(client, ClaudeSDKClient):
+        return None
+    proc = getattr(getattr(client, "_transport", None), "_process", None)
+    if proc is None:
+        return None
+    try:
+        return proc.returncode is None
+    except Exception:
+        return None
+
+
+def _runtime_snapshot(fresh=False):
+    from cw.version import __version__ as _ov
+    try:
+        from claude_agent_sdk._version import __version__ as _sdkv
+    except Exception:
+        _sdkv = ""
+    eff_path, eff_origin = _session_cli()
+    bundled = _sdk_bundled_path()
+    ext = claude_cli_effective()
+    eff_ver = _cli_version(eff_path, fresh=fresh) if eff_path else ""
+    ext_ver = _cli_version(ext["path"], fresh=fresh) if ext else ""
+    bundled_ver = _cli_version(bundled, fresh=fresh) if bundled else ""
+    models = _rt.compat_matrix(eff_ver, _offered_model_ids(), _LEARNED_MIN)
+    bad = [m for m in models if m["status"] == "incompativel"]
+    latest = _RUNTIME_STATE["latest"]
+    cur_t, lat_t = _rt.parse_version(eff_ver), _rt.parse_version(latest)
+    if not eff_path:
+        upd = "sem_claude"
+    elif not latest:
+        upd = "nao_verificado"
+    elif cur_t and lat_t and cur_t < lat_t:
+        upd = "desatualizado"
+    else:
+        upd = "em_dia"
+    can_update_ext = eff_origin == "externo"
+    return {
+        "orbita_version": _ov, "sdk_version": _sdkv,
+        "os": sys.platform, "arch": __import__("platform").machine(),
+        "effective": {"version": eff_ver, "origin": eff_origin or "nenhum",
+                      "kind": _rt.path_kind(eff_path), "path": eff_path},
+        "external": {"version": ext_ver, "path": ext["path"] if ext else "", "source": ext["source"] if ext else ""},
+        "bundled": {"version": bundled_ver, "present": bool(bundled)},
+        "differs": bool(ext and bundled and ext_ver != bundled_ver),
+        "models": models, "incompatible": [m["model"] for m in bad],
+        "update": {"status": upd, "latest": latest, "latest_error": _RUNTIME_STATE["latest_error"],
+                   "last_check": _RUNTIME_STATE["last_check"], "last_result": _RUNTIME_STATE["update"]},
+        "actions": {
+            "update_claude_code": can_update_ext,
+            "update_orbita": (eff_origin == "sdk-embutido") or not eff_path,
+            "why": ("O Órbita usa o Claude Code instalado neste computador (%s): `claude update` o atualiza." % eff_origin
+                    if can_update_ext else
+                    "O Órbita usa o Claude Code embutido no próprio aplicativo: só uma nova versão do Órbita o atualiza."
+                    if eff_origin == "sdk-embutido" else "Claude Code não encontrado: instale-o ou atualize o Órbita."),
+        },
+        "active_sessions": sum(1 for k, b in S.busy.items() if b),
+        "updating": bool(_RUNTIME_STATE.get("updating")),
+    }
+
+
+async def api_claude_runtime(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    snap = await asyncio.to_thread(_runtime_snapshot, request.query_params.get("fresh") == "1")
+    snap["local"] = _is_local_request(request) and not is_server_instance()   # so aqui a UI oferece "Atualizar"
+    snap["effective"].pop("path", None)            # nao expoe caminho (so o tipo/origem)
+    snap["external"]["path"] = bool(snap["external"]["path"])
+    return JSONResponse(snap)
+
+
+def _fetch_latest_claude_code():
+    """Ultima versao publicada do pacote oficial @anthropic-ai/claude-code (registro npm, so leitura)."""
+    req = urllib.request.Request("https://registry.npmjs.org/@anthropic-ai/claude-code/latest",
+                                 headers={"Accept": "application/json", "User-Agent": "Orbita"})
+    with urllib.request.urlopen(req, timeout=12) as r:
+        return str(json.loads(r.read().decode("utf-8")).get("version") or "")
+
+
+async def api_claude_runtime_check(request):
+    """Verificar compatibilidade/atualizacoes: re-le as versoes e consulta a ultima versao oficial."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    try:
+        _RUNTIME_STATE["latest"] = await asyncio.to_thread(_fetch_latest_claude_code)
+        _RUNTIME_STATE["latest_error"] = ""
+    except Exception as e:
+        _RUNTIME_STATE["latest_error"] = _rt.sanitize(str(e))[:160] or "sem resposta"
+    _RUNTIME_STATE["last_check"] = time.time()
+    snap = await asyncio.to_thread(_runtime_snapshot, True)
+    snap["local"] = _is_local_request(request) and not is_server_instance()
+    snap["effective"].pop("path", None)
+    snap["external"]["path"] = bool(snap["external"]["path"])
+    return JSONResponse(snap)
+
+
+async def api_claude_runtime_update(request):
+    """`claude update` no CLI EXTERNO. Nunca durante sessao ativa, nunca no CLI embutido do app,
+    nunca sem confirmacao explicita; nao mexe em login/assinatura."""
+    # 1) SO no proprio computador (loopback) e nunca em servidor/VPS: um usuario remoto (celular, Tailscale,
+    #    navegador na rede) NAO atualiza o Claude Code da maquina de outra pessoa. 2) administrador local.
+    if not _is_local_request(request) or is_server_instance():
+        return JSONResponse({"error": "A atualização do Claude Code só pode ser feita neste computador, no próprio Órbita.",
+                             "code": "local_only"}, status_code=403)
+    gate = _admin_gate(request)
+    if gate is not None:
+        return gate
+    body = await _json_body(request)
+    if body.get("confirm") is not True:
+        return JSONResponse({"error": "confirmação necessária", "code": "confirm_required"}, status_code=400)
+    busy_tabs = [k for k, b in S.busy.items() if b]
+    if busy_tabs:
+        return JSONResponse({"error": "Há %d sessão(ões) em execução. Aguarde terminarem para atualizar." % len(busy_tabs),
+                             "code": "sessions_active"}, status_code=409)
+    if _RUNTIME_STATE.get("updating"):
+        return JSONResponse({"error": "Uma atualização já está em andamento.", "code": "already_updating"}, status_code=409)
+    path, origin = _session_cli()
+    if origin != "externo" or not path:
+        return JSONResponse({"error": "Este Claude Code faz parte do aplicativo: atualize o Órbita (Configurações > Atualizações).",
+                             "code": "bundled_runtime"}, status_code=409)
+    before = _cli_version(path, fresh=True)
+    kw = dict(NOWIN) if isinstance(NOWIN, dict) else {}
+    # Bloqueia NOVOS envios durante a atualizacao (o preflight consulta a flag) e reconfere sessoes ativas.
+    _RUNTIME_STATE["updating"] = True
+    try:
+        if any(S.busy.values()):
+            return JSONResponse({"error": "Uma sessão começou a executar. Tente novamente quando terminar.",
+                                 "code": "sessions_active"}, status_code=409)
+        r = await asyncio.to_thread(lambda: subprocess.run(
+            [path, "update"], capture_output=True, text=True, timeout=300, encoding="utf-8", errors="replace",
+            stdin=subprocess.DEVNULL, env=_claude_env(), **kw))
+        out = _rt.sanitize((r.stdout or r.stderr or "").strip())[-400:]
+        ok = r.returncode == 0
+    except Exception as e:
+        out, ok = _rt.sanitize(str(e))[:300], False
+    finally:
+        _RUNTIME_STATE["updating"] = False
+    after = await asyncio.to_thread(_cli_version, path, True)
+    changed = bool(after and after != before)
+    _RUNTIME_STATE["update"] = {"ok": ok, "before": before, "after": after, "changed": changed,
+                                "output": out, "ts": time.time()}
+    log.info("[claude-runtime] update ok=%s %s -> %s", ok, before, after)
+    return JSONResponse({"ok": ok, **_RUNTIME_STATE["update"],
+                         "note": "Sessões abertas passam a usar a versão nova ao serem retomadas."})
+
+
+def _runs_payload(key):
+    busy = bool(S.busy.get(key))
+    runs = RUNS.for_key(key)
+    last_act = max([r["updated"] for r in runs] or [0])
+    why = _stuck_reason(busy, last_act, time.time(), _process_alive(key))
+    return {"key": key, "known": key in S.paths, "busy": busy, "stuck": why,
+            "process_alive": _process_alive(key), "runs": runs,
+            "pending": [r for r in runs if r["state"] in ("received", "queued", "running", "waiting_tool", "compacting")]}
+
+
+async def api_runs(request):
+    """Estado REAL das mensagens/execucoes de uma aba (o navegador consulta ao reconectar)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    key = (request.query_params.get("key") or "").strip()
+    return JSONResponse(_runs_payload(key))
+
+
+def _session_diag_text(key):
+    snap = _runtime_snapshot()
+    pl = _runs_payload(key)
+    last = pl["runs"][-1] if pl["runs"] else {}
+    le = _LAST_ERROR.get(key) or {}
+    q = (S.queues.get(key) if hasattr(S, "queues") else None) or []
+    info = {
+        "orbita_version": snap["orbita_version"], "os": snap["os"], "arch": snap["arch"],
+        "sdk_version": snap["sdk_version"], "cli_version": snap["effective"]["version"],
+        "cli_origin": snap["effective"]["origin"], "model": claude_model_for_key(key),
+        "connection": "backend ativo (SSE gerenciado pelo navegador)",
+        "session_state": ("ocupada" if pl["busy"] else "ociosa") + (" / travada: " + pl["stuck"] if pl["stuck"] else "")
+                         + (" / processo vivo" if pl["process_alive"] else " / processo morto" if pl["process_alive"] is False else ""),
+        "queue": len(q) if isinstance(q, list) else 0, "queue_pending": len(pl["pending"]),
+        "run_id": last.get("run_id", ""), "run_state": last.get("state", ""),
+        "last_error_kind": le.get("kind", ""), "last_error": le.get("details", ""),
+        "compat": {m["model"]: m["status"] for m in snap["models"] if m["model"] == claude_model_for_key(key)},
+        "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+    }
+    return _rt.build_session_diagnostic(info)
+
+
+async def api_session_diagnostic(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    key = (request.query_params.get("key") or "").strip()
+    if key not in S.paths:
+        return JSONResponse({"error": "sessão não encontrada", "code": "session_not_found"}, status_code=404)
+    return JSONResponse({"text": await asyncio.to_thread(_session_diag_text, key)})
+
+
+async def api_session_recover(request):
+    """Recuperar sessao. action=inspect (padrao, so leitura) | reconnect | cancel (exige confirm) | draft.
+    Nunca reenvia mensagens, nunca apaga historico, nunca mata processos que nao sejam o desta aba."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await _json_body(request)
+    key = str(body.get("key") or "").strip()
+    action = str(body.get("action") or "inspect")
+    if key not in S.paths:
+        return JSONResponse({"error": "sessão não encontrada", "code": "session_not_found"}, status_code=404)
+    pl = _runs_payload(key)
+    if action == "inspect":
+        pf = await _runtime_preflight(key)
+        opts = []
+        if pf:
+            opts.append({"id": "update_runtime", "label": "Atualizar o Claude Code", "kind": pf["kind"]})
+        if pl["stuck"]:
+            opts.append({"id": "cancel", "label": "Cancelar a execução travada", "needs_confirm": True})
+        if pl["process_alive"] is False or not pl["busy"]:
+            opts.append({"id": "reconnect", "label": "Retomar a conversa (mantém o histórico)"})
+        opts.append({"id": "draft", "label": "Criar sessão de recuperação com contexto revisado por você"})
+        le = _LAST_ERROR.get(key) or {}
+        return JSONResponse({"ok": True, **pl, "incompatible": pf, "last_error_kind": le.get("kind", ""),
+                             "options": opts,
+                             "warning": ("Há execuções com resultado desconhecido: podem ter alterado arquivos. "
+                                         "O Órbita NÃO as repete sozinho.") if any(
+                                 r["state"] in ("unknown", "failed") for r in pl["runs"]) or pl["pending"] else ""})
+    if action == "reconnect":
+        if pl["busy"] and pl["process_alive"]:
+            return JSONResponse({"error": "A sessão ainda está em execução. Cancele-a primeiro.", "code": "still_running"}, status_code=409)
+        pf = await _runtime_preflight(key)
+        if pf:
+            return JSONResponse({"error": pf["message"], "code": pf["kind"], "next_step": pf["next_step"]}, status_code=409)
+        RUNS.finish_key(key, "unknown")
+        S.busy[key] = False
+        broadcast({"type": "busy", "busy": False, "key": key})
+        client = await _reconnect_client(key)
+        if client is None:
+            return JSONResponse({"error": "Não foi possível retomar. O histórico continua preservado.", "code": "reconnect_failed"}, status_code=502)
+        emit(key, {"type": "sys", "text": "♻️ Sessão retomada. Nenhuma mensagem foi reenviada; envie de novo se precisar."})
+        return JSONResponse({"ok": True, **_runs_payload(key)})
+    if action == "cancel":
+        if body.get("confirm") is not True:
+            return JSONResponse({"error": "confirmação necessária", "code": "confirm_required"}, status_code=400)
+        if not pl["busy"]:
+            return JSONResponse({"ok": True, "note": "Nada em execução."})
+        client = S.clients.get(key)
+        if pl["process_alive"] and isinstance(client, ClaudeSDKClient):
+            try:
+                await asyncio.wait_for(client.interrupt(), timeout=8)
+            except Exception:
+                log.warning("interrupt falhou na recuperacao (%s)", key)
+        _deny_pending(key)
+        for r in RUNS.active_for_key(key):
+            _run_state(key, r["msg_id"], "cancelled")
+        S.busy[key] = False
+        broadcast({"type": "busy", "busy": False, "key": key})
+        emit(key, {"type": "sys", "text": "⏹ Execução cancelada pela recuperação de sessão. Confira o projeto antes de repetir."})
+        return JSONResponse({"ok": True, **_runs_payload(key)})
+    if action == "draft":
+        # Rascunho para o USUARIO revisar (nada e' enviado nem truncado em silencio: informa o corte).
+        turns = [i for i in S.transcripts.get(key, []) if i.get("type") in ("user", "assistant")]
+        recent = turns[-(CONTEXT_REPLAY_TURNS * 2):]
+        lines = ["[Contexto da sessão anterior — revisado pelo usuário]"]
+        for i in recent:
+            t = i.get("text", "")
+            lines.append("%s: %s" % ("Usuário" if i.get("type") == "user" else "Assistente",
+                                     t if len(t) <= 1500 else t[:1500] + " […cortado: texto completo no histórico]"))
+        return JSONResponse({"ok": True, "draft": "\n".join(lines), "total_turns": len(turns), "included_turns": len(recent),
+                             "note": "Revise e edite antes de colar numa nova sessão. O histórico original não foi alterado."})
+    return JSONResponse({"error": "ação desconhecida"}, status_code=400)
+
+
+
 routes = [
     Route("/", home),
     # Swagger / OpenAPI (deve ficar ANTES do catch-all /{name:str})
@@ -12635,6 +13057,12 @@ routes = [
     Route("/api/clone/status", api_clone_status, methods=["GET"]),
     Route("/api/tabs/duplicates", api_tabs_duplicates, methods=["GET"]),
     Route("/api/tabs/close-duplicates", api_tabs_close_duplicates, methods=["POST"]),
+    Route("/api/claude-runtime", api_claude_runtime),
+    Route("/api/claude-runtime/check", api_claude_runtime_check, methods=["POST"]),
+    Route("/api/claude-runtime/update", api_claude_runtime_update, methods=["POST"]),
+    Route("/api/runs", api_runs),
+    Route("/api/session/diagnostic", api_session_diagnostic),
+    Route("/api/session/recover", api_session_recover, methods=["POST"]),
     Route("/api/send", api_send, methods=["POST"]),
     Route("/api/term/run", api_term_run, methods=["POST"]),
     Route("/api/term/stop", api_term_stop, methods=["POST"]),

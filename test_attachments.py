@@ -142,7 +142,7 @@ def test_api_send_integration_mixed_modes():
 
     captured = {}
 
-    async def fake_run_send(text, k, display_text=None, file_names=None, attachments=None):
+    async def fake_run_send(text, k, display_text=None, file_names=None, attachments=None, resend=False, extra_emit=None):
         captured["text"] = text
         captured["attachments"] = attachments
         captured["file_names"] = file_names
