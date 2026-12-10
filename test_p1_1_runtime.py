@@ -418,6 +418,30 @@ def test_rascunho_de_recuperacao_preserva_historico(be):
 def _local(be, v=True):
     be.mp.setattr(cw, "_is_local_request", lambda req: v)
     be.mp.setattr(cw, "is_server_instance", lambda: False)
+    be.c.headers["host"] = "localhost:8765"                  # P3.2: o gate estrito exige Host local
+
+
+def test_atualizar_claude_via_proxy_ou_tunel_em_loopback_e_negado(be):
+    be.mp.setattr(cw, "_admin_gate", lambda req: None)
+    _local(be)
+    calls = []
+    be.mp.setattr(subprocess, "run", lambda *a, **k: calls.append(a))
+    for hdr in ({"x-forwarded-for": "203.0.113.7"}, {"cf-connecting-ip": "203.0.113.7"}, {"via": "1.1 nginx"}):
+        r = be.c.post("/api/claude-runtime/update", json={"confirm": True}, headers=hdr)
+        assert r.status_code == 403 and r.json()["code"] == "local_only", hdr
+    be.c.headers["host"] = "orbita.exemplo.com"              # túnel que mantém o Host público
+    assert be.c.post("/api/claude-runtime/update", json={"confirm": True}).json()["code"] == "local_only"
+    assert calls == []
+
+
+def test_atualizar_claude_com_proxy_que_limpa_cabecalhos_e_negado_pela_prova_do_processo(be):
+    be.mp.setattr(cw, "_admin_gate", lambda req: None)
+    _local(be)
+    be.mp.setattr(cw, "_peer_proven_local", lambda req: False)   # o dono do socket é cloudflared/ngrok/nginx...
+    calls = []
+    be.mp.setattr(subprocess, "run", lambda *a, **k: calls.append(a))
+    r = be.c.post("/api/claude-runtime/update", json={"confirm": True})
+    assert r.status_code == 403 and r.json()["code"] == "local_only" and calls == []
 
 
 def test_atualizar_claude_remoto_e_negado_mesmo_sendo_admin_e_confirmando(be):

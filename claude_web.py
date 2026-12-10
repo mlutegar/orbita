@@ -13001,7 +13001,7 @@ async def api_claude_runtime_update(request):
     nunca sem confirmacao explicita; nao mexe em login/assinatura."""
     # 1) SO no proprio computador (loopback) e nunca em servidor/VPS: um usuario remoto (celular, Tailscale,
     #    navegador na rede) NAO atualiza o Claude Code da maquina de outra pessoa. 2) administrador local.
-    if not _is_local_request(request) or is_server_instance():
+    if not _strict_local(request):
         return JSONResponse({"error": "A atualização do Claude Code só pode ser feita neste computador, no próprio Órbita.",
                              "code": "local_only"}, status_code=403)
     gate = _admin_gate(request)
