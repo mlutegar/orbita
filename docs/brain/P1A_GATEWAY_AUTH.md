@@ -1,4 +1,4 @@
-# Brain-P1a — Erro "limite de uso" na integração do WhatsApp (diagnóstico e gateway)
+# Órbita P1a — Erro "limite de uso" na integração do WhatsApp (diagnóstico e gateway)
 
 Legenda: **[C]** confirmado (executado/lido nesta intervenção) · **[H]** hipótese · **[?]** não verificado.
 Data: 2026-12-08. Produção: kvm8, commit `799fbaa`. **Nenhuma ação de escrita foi feita em produção** (só leituras): sem logout, rollback, restart, deploy ou chamada ao modelo.

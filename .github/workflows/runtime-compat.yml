@@ -1,0 +1,24 @@
+name: runtime-compat
+
+# Órbita P1.1: testes da compatibilidade Claude Code x modelo, estados de mensagem e recuperacao.
+# Rodam sem Claude Code instalado (funcoes puras + backend com fakes).
+on:
+  push:
+    branches: [master]
+    paths: ["cw/claude_runtime.py", "cw/run_tracker.py", "claude_web.py", "scripts/check_runtime_package.py", "test_p1_1_runtime.py", "requirements.lock"]
+  pull_request:
+    paths: ["cw/**", "claude_web.py", "scripts/check_runtime_package.py", "test_p1_1_runtime.py", "requirements.lock"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python -m pip install -r requirements.txt pytest
+      - run: python -m pytest test_p1_1_runtime.py -q

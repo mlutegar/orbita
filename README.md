@@ -107,6 +107,13 @@ python claude_web.py            # ou: python claude_web.py --reload
 
 ---
 
+### Claude Code desatualizado ("does not support this model")
+
+O Órbita instalado **usa o Claude Code do seu computador** (não o embute). Modelos novos exigem versão mínima
+(ex.: Opus 5.5 ≥ 2.1.280). Se aparecer *“Claude Code desatualizado”*: Configurações → Diagnóstico → **Motor Claude** →
+**Atualizar Claude Code** (ou `claude update` no terminal) → **Verificar compatibilidade** → na aba, **Recuperar sessão**.
+O histórico não é apagado. Detalhes: [docs/brain/P1_1_CLAUDE_RUNTIME_RECOVERY.md](docs/brain/P1_1_CLAUDE_RUNTIME_RECOVERY.md).
+
 ## Gerar o instalador você mesmo (build)
 
 O build é **por sistema operacional** (não há cross-compile): o `.exe` só compila no

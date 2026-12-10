@@ -46,6 +46,6 @@ Não há roadmap formal no repo. Pendências conhecidas: ver ORBITA_BACKLOG.md. 
 Sessões reais do Claude Code (resume/fork, ferramentas, permissões) acessíveis do celular; app local sem depender de nuvem de terceiros; gateway multi-consumidor; atualização assinada; mobile-first. [C/H]
 
 ---
-## Atualização Brain-P1 (2026-12-07) — Autenticação Anthropic
+## Atualização Órbita P1 (2026-12-07) — Autenticação Anthropic
 O Órbita agora configura e **troca a conta Anthropic pela própria interface** (Configurações → Geral → *Autenticação Anthropic*): conta Claude (assinatura, via fluxo oficial `claude auth login --claudeai`, link + código) **ou** API key (validada, cobrança por consumo). O método é **explícito** e nunca há fallback silencioso da assinatura para API faturada. Só o administrador altera; os demais usuários só leem o estado. Fluxos, precedência medida e limitações por ambiente: `P1_ANTHROPIC_AUTH.md`. Homologação com conta real **pendente do proprietário**.
 Correção ao §5 deste documento (fluxo de login): o botão antigo usava `--console` (login do Console/API), não a assinatura.

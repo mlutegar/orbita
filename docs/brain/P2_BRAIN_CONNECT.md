@@ -1,4 +1,4 @@
-# Brain-P2 — Órbita Brain Connect
+# Órbita P2 — Órbita Brain Connect
 
 > **Rastreabilidade:** esta funcionalidade foi implementada originalmente sob o identificador **P1d** (09/12/2026) e oficializada pelo Brain como **P2**; a revisão/estabilização é o **P2.1**. Onde o histórico cita "P1d", leia P2. O **P3** está reservado ao Tailscale Connect.
 
@@ -72,7 +72,7 @@ Painel Brain → **Configurar** (ou "Associar conversa"). Campos: **Brain habili
 
 ## 6. Controle de prompts (P0, P1, P1a…, P96)
 
-`extract_prompt_id` lê só o cabeçalho (primeiros ~800 caracteres): `# Brain-P2 …`, `Prompt P96`, `P0 —`, `Brain-P1a.1`. Gera a sugestão `"<Projeto> — <Pn>"` (ex.: `Órbita — P2`, `Lowtax — P96`), **editável**, e **nunca sobrescreve**: se já existe aba com o mesmo nome, sugere ` (2)`, ` (3)`. Número ausente → `"<Projeto> — Brain"`.
+`extract_prompt_id` lê só o cabeçalho (primeiros ~800 caracteres): `# Órbita P2 …`, `Prompt P96`, `P0 —`, `Órbita P1a.1`. Gera a sugestão `"<Projeto> — <Pn>"` (ex.: `Órbita — P2`, `Lowtax — P96`), **editável**, e **nunca sobrescreve**: se já existe aba com o mesmo nome, sugere ` (2)`, ` (3)`. Número ausente → `"<Projeto> — Brain"`.
 Vínculos (metadados em `claude_web_brain.json`, até 200 por projeto, **sem conteúdo**): `projeto → conversa Brain → import_id → prompt_id → sessão (chave) → sha256/caracteres → horário → relatório devolvido (modo, caracteres, horário)`. Aparecem no painel como "Vínculos recentes" (`aguardando relatório` / `relatório devolvido`). `GET /api/brain-connect/links?path=`.
 
 ## 7. Segurança
@@ -157,7 +157,7 @@ Revisão do código (`cw/telegram_longprompt.py`, integração em `cw/telegram_b
 ## 15. Preparação do deploy e rollback (nada executado)
 Ver `ORBITA_BACKLOG.md`/`ORBITA_STATUS.md` e o resumo na entrega do P2.1. Pontos essenciais: `deploy-orbita.ps1 -UseCache` **faz `git push origin master`** e depois `git pull --ff-only` + `docker compose build/up` no kvm8 (o Dockerfile reconstrói o frontend; `static/assets` não vai no Git); exige working tree limpo na `master`. O deploy inclui **P1c + P2 + P2.1** (3 commits locais). Volumes, banco, autenticação Anthropic (volume `claude-home`), gateways, Cloudflare Tunnel e demais containers não são tocados pelo script; o único estado novo é `claude_web_brain.json` em `DATA_DIR` (volume). Rollback: tag git local `pre-brain-p2` (= `251cb96`), `git reset --hard 251cb96` no servidor + rebuild (comando que o próprio script imprime), e/ou imagem Docker `orbita-claude-web:pre-brain-p2` (`docker tag` no kvm8 antes do deploy).
 
-## 16. Brain-P2.2 — Deploy e homologação (2026-12-09)
+## 16. Órbita P2.2 — Deploy e homologação (2026-12-09)
 
 - **Deploy:** commits `cf64de7` (P1c), `82ef95c` (P2), `6251b22` (P2.1); produção `251cb96` → `6251b22` via `deploy-orbita.ps1 -UseCache`. Volumes/bind mounts, `.env`, autenticação Claude Max, gateways, Agent Gateway e IAZAN Assistente intactos.
 - **Ponto de retorno:** imagem `orbita-claude-web:pre-brain-p2` (ID `sha256:11363107d901`) e backups com permissão restrita em `/root/orbita/backups` (dados, auth Claude, `.env`, commit anterior). Rollback: reetiquetar a imagem e `docker compose up -d`; se for preciso desfazer código, **`git revert` dos 3 commits (novo commit, histórico preservado)** — não usar `reset --hard` como procedimento padrão (a nota de `reset --hard` do §15 fica superada por esta).

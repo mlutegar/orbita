@@ -30,7 +30,8 @@ for mod in ("asyncpg", "bcrypt", "dotenv", "sse_starlette", "multipart",
     hiddenimports.append(mod)
 # Módulos locais do próprio projeto.
 for mod in ("claude_web_db", "claude_web_db_sqlite", "cw", "cw.procutils",
-            "cw.netutils", "cw.tray", "cw.appwindow", "cw.version", "cw.updater"):
+            "cw.netutils", "cw.tray", "cw.appwindow", "cw.version", "cw.updater",
+            "cw.claude_runtime", "cw.run_tracker"):
     hiddenimports.append(mod)
 # Backend da bandeja por plataforma (pystray escolhe em runtime).
 # Janela propria (pywebview): o hook do pyinstaller-hooks-contrib leva as DLLs do

@@ -16,6 +16,8 @@ name: release
 # Scripts de instalacao: scripts/install-mac.sh e install-windows.ps1 sao anexados a todo Release
 # (com a tag gravada). Testados em .github/workflows/install-scripts.yml.
 # Versao do app/instalador/bandeja = a tag (build/version.py le ORBITA_VERSION).
+# Órbita P1.1: scripts/check_runtime_package.py inspeciona o claude DENTRO do pacote (falha se incompativel
+# com os modelos do Orbita) e o job `release` so roda se todos os builds passaram por essa checagem.
 # Repo publico: o Release usa o GITHUB_TOKEN do proprio workflow (sem PAT).
 # Atualizacao automatica: o job release gera latest.json (versao, canal, notas, e por
 # arquivo plataforma/arquitetura/URL/tamanho/SHA256) e o assina (ed25519) com o secret
@@ -67,6 +69,11 @@ jobs:
       - name: Build (venv limpo + PyInstaller + varredura + Inno)
         shell: pwsh
         run: build\build_win.ps1
+      # Órbita P1.1: inspeciona o que o PACOTE leva (nao o claude da maquina de build) e falha se for
+      # incompativel com algum modelo oferecido pelo proprio Orbita.
+      - name: Compatibilidade do runtime Claude no pacote
+        shell: pwsh
+        run: build\.venv\Scripts\python.exe scripts/check_runtime_package.py dist/Orbita
       - uses: actions/upload-artifact@v4
         with:
           name: orbita-windows
@@ -100,6 +107,8 @@ jobs:
         run: PYTHON="$(brew --prefix python@3.12)/bin/python3.12" bash build/build_mac.sh
       - name: Confere a arquitetura do binario
         run: file dist/Orbita.app/Contents/MacOS/Orbita
+      - name: Compatibilidade do runtime Claude no pacote (Órbita P1.1)
+        run: build/.venv/bin/python scripts/check_runtime_package.py dist/Orbita.app
       - name: Selftest do .dmg (monta, roda o app, varre segredos, desmonta)
         run: bash build/selftest_mac.sh dist/Orbita-*.dmg
       - uses: actions/upload-artifact@v4

@@ -1,4 +1,4 @@
-# Brain-P1b — Órbita Agent Gateway
+# Órbita P1b — Órbita Agent Gateway
 
 Data: 08/12/2026. Escopo: desenvolvimento local; sem push, deploy, restart, logout ou chamada real ao modelo.
 
@@ -43,7 +43,7 @@ Sem ferramentas nativas; cwd vazio por integração; sem settings/hooks/plugins;
 ## 7. Plano de deploy (após autorização)
 1. Decidir §6.1. 2. Deploy único do P1a+P1b: tag `orbita-claude-web:pre-brain-p1b`, `.\deploy-orbita.ps1 -UseCache` (preserva `claude-home`, `data`, `.env`, porta 8765, tunnel). 3. `docker exec claude-web python scripts/agent_integration.py create iazan-erp ...`. 4. Teste real mínimo com 1 chamada controlada. 5. Rollback: `git revert` + imagem anterior; as integrações ficam em `data/` (inofensivas).
 
-## 8. Brain-P1b.1 — Deploy e homologação real (08/12/2026)
+## 8. Órbita P1b.1 — Deploy e homologação real (08/12/2026)
 **Decisão:** uso pessoal, assinatura Max na VPS, sem API key, sem fallback (ver ORBITA_PROMPT_CONTROL).
 **Deploy:** tag de rollback `orbita-claude-web:pre-brain-p1b` (imagem anterior); `deploy-orbita.ps1 -UseCache`; push; servidor `799fbaa -> 71e30b3`; ping ok; volumes (`claude-home`, `data`, `pgdata`), `.env`, porta 8765 e os demais ~40 containers intactos; `claude auth status` = logado, `claude.ai`; `ANTH.effective = claude_ai`; `ANTHROPIC_API_KEY` ausente no container.
 **Homologação real** (integração descartável `homologacao-p1b1`, modelo haiku, MCP sintético; já **desativada**, chave destruída):

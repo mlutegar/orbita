@@ -79,40 +79,46 @@ Legenda: [C] confirmado · [H] hipótese · [?] não verificado.
 `docs/CONTEXTO_ORBITA.md` (out/2026; afirma "CI/CD: nenhum", "12 arquivos de teste", "9380 linhas" — hoje há workflows, ~50 testes e 12,9 mil linhas), `docs/ORBITA_GATEWAY.md`, `PUBLICAR_VERSAO.md`, `TESTE_MANUAL_INSTALADOR.md`, `CHANGELOG.md` (rc1→rc15, P61–P64 no fim), `CHANGELOG_AUTH.md`, `obsidian-*`.
 
 ---
-## Atualização Brain-P1 (2026-12-07)
+## Atualização Órbita P1 (2026-12-07)
 **Resultado:** implementado em desenvolvimento, **não commitado**, sem push/deploy. **Homologação definitiva pendente** (exige autenticação real do proprietário; só mocks + leituras só-leitura do CLI foram usados).
 
 - **Testes [C]:** `pytest -q` → **978 passed, 3 skipped, 5 failed** (baseline 883/2/5). Os 5 são **os mesmos** do §2; os +95 passed são do P1 (`test_p1_anthropic_auth.py`); +1 skipped (modo 0600, só POSIX). Build do frontend (eslint+vite) OK. E2E de interface `frontend/e2e/brain-p1/check.py` OK (prints em `docs/brain/p1-prints/`). Detalhe: `P1_AUTH_TEST_MATRIX.md`.
 - **§3 (diagnóstico preliminar) — hipóteses resolvidas [C]:** precedência medida (`ANTHROPIC_API_KEY`/`ANTHROPIC_AUTH_TOKEN` **vencem** a assinatura; vazio = ausente; `CLAUDE_CONFIG_DIR` isola); SDK usa `_bundled/claude.exe` v2.1.165 enquanto o painel usava o do PATH v2.1.337; o login antigo usava `--console` (API) — **causa raiz principal**; `auth status` não valida chave.
 - **Resolvido:** troca de conta real, rota de logout, seletor sempre acessível, mesma fonte de verdade UI×SDK×gateway×Telegram, `set-key` sem falhar em aberto, admin-only + Origin, login sem globais e sem URL/código em log, sucesso por exit 0 + `auth status`, chave sem texto puro (Windows).
 - **Não resolvido / [?]:** troca para uma 2ª conta real; validação da chave contra a API real; "sessão expirada" real; armazenamento seguro no Linux/macOS além de 0600; isolamento de perfil por instância (CLAUDE_CONFIG_DIR) — ver backlog.
-- **Git:** alterados `claude_web.py`, `cw/claude_locator.py` (aditivo), `cw/telegram_bot.py`, `ClaudeLoginPanel.jsx`, `static/index.html` (build), `test_claude_locator.py` (+2 linhas); novos `cw/anthropic_auth.py`, `test_p1_anthropic_auth.py`, `frontend/e2e/brain-p1/`, `docs/brain/P1_*.md`, `docs/brain/p1-prints/`. Os docs do P0 (`docs/brain/*`) seguem **não rastreados** (não commitados) e as seções P1 estão sob "Atualização Brain-P1".
+- **Git:** alterados `claude_web.py`, `cw/claude_locator.py` (aditivo), `cw/telegram_bot.py`, `ClaudeLoginPanel.jsx`, `static/index.html` (build), `test_claude_locator.py` (+2 linhas); novos `cw/anthropic_auth.py`, `test_p1_anthropic_auth.py`, `frontend/e2e/brain-p1/`, `docs/brain/P1_*.md`, `docs/brain/p1-prints/`. Os docs do P0 (`docs/brain/*`) seguem **não rastreados** (não commitados) e as seções P1 estão sob "Atualização Órbita P1".
 
 ---
-## Atualização Brain-P1a (2026-12-08) — erro "limite de uso" no WhatsApp
+## Atualização Órbita P1a (2026-12-08) — erro "limite de uso" no WhatsApp
 - **Causa [C]:** a frase vem do **eng-iazan** (`motor-claude-code.ts`, `claude -p` no host com `CLAUDE_CODE_OAUTH_TOKEN`), **não** do Órbita. O gateway do Órbita registrou 0 requisições desde 07/12 22:09 UTC. O motor do eng-iazan falha (`codigo 1`) em todas as execuções desde 07/12 11:27 UTC (antes do deploy do P1); a última com sucesso foi 04/12. **Erro original: não registrado [?]** — exige 1 chamada de teste autorizada (`P1A_GATEWAY_AUTH.md` §6).
 - **Órbita em produção [C]:** `799fbaa`, container `Up`, `claude.ai` (max) autenticado; login concluído pelo fluxo P1 às 22:35 UTC de 07/12 (primeira evidência real do P1). Porta 8765, `.env`, volumes e outros containers intactos.
 - **Defeitos reais corrigidos em dev (não implantados):** gateway ignorava `returncode` (falha virava `ok:true`), erros sem categoria, timeout sem matar o processo, sem log por requisição, **CLI do gateway (2.1.270) ≠ CLI das sessões (2.1.337)**.
 - **Testes [C]:** `pytest -q` → **1031 passed, 3 skipped, 5 failed** (baseline pós-P1: 978/3/5; +53 do P1a em `test_p1a_gateway_errors.py`). Os 5 falhos são os mesmos preexistentes.
 - **Git:** não commitado. Alterados `claude_web.py`; novos `cw/gateway_errors.py`, `test_p1a_gateway_errors.py`, `docs/brain/P1A_GATEWAY_AUTH.md`.
 
-## Brain-P1b (08/12/2026)
+## Órbita P1b (08/12/2026)
 Gateway de agentes implementado em desenvolvimento, testado com cliente falso (39 testes; suíte 1070/3/5). Não implantado, não homologado com modelo/ERP reais. Bloqueio de decisão: conformidade de usar assinatura claude.ai para gateway compartilhado. Commits P1a (`f3e30a9`) e P1b ainda locais.
 
-## Brain-P1c (09/12/2026) — prompts longos pelo Telegram
+## Órbita P1c (09/12/2026) — prompts longos pelo Telegram
 
 - Causa raiz confirmada (log de auditoria + transcript da aba): cada mensagem do Telegram era uma execução independente; a parte 1 rodava sozinha; as partes seguintes interrompiam o turno ("⏹ Interrompido") e cada fim de turno gerava um aviso "terminou" lendo a *última* fala da aba (a intermediária "Vou começar a imersão...").
 - Corrigido em desenvolvimento (não publicado). Suíte: 1104 passed; as mesmas 5 falhas pré-existentes (test_p34, test_p35, test_queue, 2x test_sessions) ocorrem sem as mudanças.
 - Pendente: homologação com sessão real descartável e teste real de 50 mil+ caracteres no motor (ver P1C_TELEGRAM_LONG_PROMPTS.md §Limites).
 
-## Brain-P2 / P2.1 (09/12/2026) — Brain Connect (executado originalmente como P1d)
+## Órbita P2 / P2.1 (09/12/2026) — Brain Connect (executado originalmente como P1d)
 - Implementado e **commitado localmente** (sem push/deploy). O ChatGPT **não** pode ser embutido (CSP `frame-ancestors`); usados painel Brain + janela externa + transferência assistida (prompt vira rascunho; relatório é copiado).
 - P2.1: validador conferido com a URL real do dono (aceita `/g/g-p-…/c/<uuid>`); revisão de segurança (rotas só para administrador, `report-sent` com mesma origem, arquivo 0600); UX (rascunho, colar em 1 clique, copiar última resposta e abrir Brain, pop-up/área de transferência).
 - Testes finais: ver `P2_BRAIN_CONNECT.md` §10. Suíte completa: 5 falhas, todas pré-existentes (test_p34, test_p35, test_queue, 2× test_sessions).
 - **Não verificado:** fluxo com a conversa real, app instalado, PWA, macOS/Linux, Android/iPhone reais, VPS.
 
-## Brain-P2.2 — Deploy e homologação (2026-12-09)
+## Órbita P2.2 — Deploy e homologação (2026-12-09)
 - Produção em `6251b22` (P1c + P2 + P2.1). Serviço no ar, `/api/ping` OK, Claude Max logado, gateways e Agent Gateway inalterados.
 - Rollback: imagem `orbita-claude-web:pre-brain-p2` + backups em `/root/orbita/backups`; código por `git revert` (sem `reset --hard`).
 - Homologado: P1c (20/21, a restante por desenho) e Brain Connect no servidor (25/25). **Não homologado (pessoal):** conversa real do ChatGPT, Telegram real, app instalado/PWA, Android/iPhone reais.
 - Compatibilidade: **real** = API/servidor na VPS; **emulado** = Chromium desktop e viewport móvel (Playwright, API simulada); **não verificado** = navegador desktop real do usuário, acesso remoto à VPS pelo navegador, PWA, app instalado, Android, iPhone, macOS/Linux.
+
+## Órbita P1.1 — Runtime Claude e recuperação de sessão (desenvolvimento, não publicado)
+- Causa do erro da Marina identificada e corrigida em código (CLI externo 2.1.251 < 2.1.280 exigido pelo Opus 5.5; app instalado não embute o CLI). Verificação pré-envio, erros classificados, estados reais de mensagem, recuperação de sessão, painel Motor Claude, diagnóstico sem dados sensíveis, checagem do pacote no CI.
+- Testes: `test_p1_1_runtime.py` 45/45; e2e de interface 11/11; build do frontend OK; suíte completa: apenas falhas pré-existentes (test_p34/p63_compare, test_p35, test_queue, 2× test_sessions).
+- **Não homologado:** Windows instalado novo, macOS Apple Silicon/Intel, VPS, computador da Marina. Release corretiva separada recomendada (ver o documento §11).
+

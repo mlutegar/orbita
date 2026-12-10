@@ -253,7 +253,20 @@ O texto da seção vira o item "Novidades" das notas do Release.
 
 ## 0.2.0-rc16
 
-- **Brain-P1c · prompts longos pelo Telegram.** Modo `/longo`: envie o prompt em várias mensagens ou como arquivo `.md`/`.txt` (até 512 KB, 200 mil caracteres) e execute com um botão. Execução única, aviso de conclusão único só no fim real, cancelamento com `/cancelar` e recuperação da resposta completa. O bot nativo continua opcional (precisa do token configurado).
-- **Brain-P2 · Brain Connect.** Cada projeto pode ser associado a uma conversa do ChatGPT (só administrador). O botão Brain abre a conversa em janela/aba externa (o ChatGPT não permite incorporação); o prompt colado vira rascunho no chat, com contagem de caracteres e confirmação antes de executar, e a resposta do Claude pode ser copiada de volta. A URL fica só no seu computador (`claude_web_brain.json`, permissão 0600), nunca é enviada a terceiros, e só aceita `https` de `chatgpt.com`/`chat.openai.com`.
+- **Órbita P1c · prompts longos pelo Telegram.** Modo `/longo`: envie o prompt em várias mensagens ou como arquivo `.md`/`.txt` (até 512 KB, 200 mil caracteres) e execute com um botão. Execução única, aviso de conclusão único só no fim real, cancelamento com `/cancelar` e recuperação da resposta completa. O bot nativo continua opcional (precisa do token configurado).
+- **Órbita P2 · Brain Connect.** Cada projeto pode ser associado a uma conversa do ChatGPT (só administrador). O botão Brain abre a conversa em janela/aba externa (o ChatGPT não permite incorporação); o prompt colado vira rascunho no chat, com contagem de caracteres e confirmação antes de executar, e a resposta do Claude pode ser copiada de volta. A URL fica só no seu computador (`claude_web_brain.json`, permissão 0600), nunca é enviada a terceiros, e só aceita `https` de `chatgpt.com`/`chat.openai.com`.
 - **P2.1 · estabilização.** Rotas do Brain exigem administrador e mesma origem; várias correções de UX e de validação de URL.
 - **Atualização:** seus dados, configurações e sessões não são tocados. Nenhuma mudança no atualizador, nas credenciais ou nos gateways.
+
+## 0.2.0-rc17
+
+**Versão corretiva (Órbita P1.1.1)** — resolve o travamento de sessões com Claude Code desatualizado.
+
+- **Claude Code desatualizado não trava mais a sessão.** O Órbita confere se o Claude Code instalado no computador aceita o modelo da aba (ex.: o Claude Opus 5.5 exige a versão 2.1.280 ou mais nova) **antes** de enviar ou retomar. Se não aceitar, a mensagem não é enviada, o histórico fica preservado e aparece uma explicação clara com o que fazer.
+- **Novo painel "Motor Claude"** (Configurações > Diagnóstico): mostra qual Claude Code o Órbita está usando, a versão, de onde vem e a compatibilidade com cada modelo. Botões para verificar compatibilidade e atualizações, **Atualizar Claude Code** (só no próprio computador, só por administrador, com confirmação e sem sessões em execução) e copiar o diagnóstico.
+- **Mensagens com estado real.** Uma faixa acima do campo de texto mostra Enviando, Recebido, Na fila, Em execução, Compactando, Concluído, Falha, Cancelado, Conexão interrompida ou Resultado desconhecido. Uma mensagem só parece enviada depois que o Órbita confirma o recebimento; se for recusada, o texto volta ao campo.
+- **Sem mensagens duplicadas** ao repetir o envio depois de uma falha de rede, e **nenhuma tarefa é reexecutada sozinha** depois que o Claude já usou ferramentas.
+- **Recuperar sessão**: mostra o estado real, retoma a conversa, cancela uma execução travada (com confirmação) ou cria uma sessão de recuperação com contexto que você revisa. O histórico nunca é apagado.
+- **Erros em português claro**, separados por tipo (versão incompatível, contexto esgotado, compactação, autenticação, limite de uso, rede, tempo esgotado, processo, modelo indisponível), com detalhes técnicos opcionais.
+- **Copiar diagnóstico da sessão** para suporte, sem tokens, senhas, e-mails, caminhos pessoais nem conteúdo de conversas.
+- Configurações, login, projetos e sessões das versões anteriores são preservados.

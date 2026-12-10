@@ -17,12 +17,12 @@ Convenção: o P0 passa a registrar prompts a partir daqui. **Prompts anteriores
 - **Pendências:** corrigir 5 testes; confirmar hipóteses [H] da autenticação (precedência API key × OAuth, `--console`, binário SDK × CLI).
 - **Próximo passo:** **P1 — correção da autenticação Anthropic** (ver ORBITA_BACKLOG, seção Autenticação).
 
-### Brain-P1 — Correção definitiva da autenticação Anthropic
-(identificador `Brain-P1`; não confundir com a numeração P08–P64 do repositório)
+### Órbita P1 — Correção definitiva da autenticação Anthropic
+(identificador `Órbita P1`; não confundir com a numeração P08–P64 do repositório)
 - **Objetivo:** configurar/trocar a conta Anthropic pela interface (assinatura ou API key), sem fallback faturado calado, com fonte única de verdade, autorização server-side e testes.
 - **Data:** 2026-12-07
 - **Status:** **Implementado em desenvolvimento; homologação com conta real PENDENTE** (proprietário). Não commitado, sem push/deploy.
-- **Arquivos:** novos `cw/anthropic_auth.py`, `test_p1_anthropic_auth.py`, `frontend/e2e/brain-p1/check.py`, `docs/brain/P1_ANTHROPIC_AUTH.md`, `docs/brain/P1_AUTH_TEST_MATRIX.md`, `docs/brain/p1-prints/*`; alterados `claude_web.py`, `cw/claude_locator.py` (aditivo), `cw/telegram_bot.py`, `frontend/src/components/chat/ClaudeLoginPanel.jsx`, `static/index.html`, `test_claude_locator.py` (+2 linhas intencionais), e as seções "Atualização Brain-P1" dos 5 docs `docs/brain/ORBITA_*`.
+- **Arquivos:** novos `cw/anthropic_auth.py`, `test_p1_anthropic_auth.py`, `frontend/e2e/brain-p1/check.py`, `docs/brain/P1_ANTHROPIC_AUTH.md`, `docs/brain/P1_AUTH_TEST_MATRIX.md`, `docs/brain/p1-prints/*`; alterados `claude_web.py`, `cw/claude_locator.py` (aditivo), `cw/telegram_bot.py`, `frontend/src/components/chat/ClaudeLoginPanel.jsx`, `static/index.html`, `test_claude_locator.py` (+2 linhas intencionais), e as seções "Atualização Órbita P1" dos 5 docs `docs/brain/ORBITA_*`.
 - **Decisões:** `--claudeai` no lugar de `--console`; overrides de env em vez de mutar `os.environ`; DPAPI (Windows) / 0600; admin = `is_admin` (token único = admin sintético, como já era); reautenticar sem logout prévio; isolamento de perfil adiado; sem dependências novas; sem refatoração geral de `claude_web.py`.
 - **Testes:** 978 passed / 3 skipped / 5 failed (mesmos 5 do P0) vs. baseline 883/2/5; build OK; e2e de UI OK.
 - **Evidências:** `docs/brain/p1-prints/` (14 prints), medições do CLI (precedência), `P1_AUTH_TEST_MATRIX.md`.
@@ -30,7 +30,7 @@ Convenção: o P0 passa a registrar prompts a partir daqui. **Prompts anteriores
 - **Pendências:** homologação real (§12 do P1_ANTHROPIC_AUTH); itens "Novos" do backlog.
 - **Próximo passo:** P2 — homologar + isolamento opcional de perfil + Codex login + auditoria de rotas globais.
 
-### Brain-P1a — Erro "limite de uso" na integração do WhatsApp
+### Órbita P1a — Erro "limite de uso" na integração do WhatsApp
 - **Objetivo:** descobrir por que a "API" falhava com a interface web funcionando; corrigir o gateway.
 - **Data:** 2026-12-08
 - **Status:** **Diagnóstico concluído; correção em dev; deploy aguardando autorização; erro original [?] aguardando chamada de teste autorizada.**
@@ -75,31 +75,31 @@ Convenção: o P0 passa a registrar prompts a partir daqui. **Prompts anteriores
 
 Lacunas: P50–P53 e P58 não aparecem como prefixo de commit (podem ter sido absorvidos por outros commits ou não commitados) [?]. P01–P07, P09–P11, P13–P14, P16–P31 pertencem a fases anteriores; só P08/P12/P15 e P32+ têm menção explícita no `git log` consultado.
 
-## Brain-P1a.1 — Restabelecimento do agente IAZAN e homologação (08/12/2026)
+## Órbita P1a.1 — Restabelecimento do agente IAZAN e homologação (08/12/2026)
 - **Causa raiz confirmada:** limite semanal real da assinatura (429; renova 09/12 13:00 BRT). A origem da mensagem é o eng-iazan, não a API do Órbita.
 - **Agente voltou?** Não — incidente aberto. Correção do eng-iazan em branch local separada (ver PROMPTS.md do eng-iazan).
 - **Órbita P1a:** commit preparado localmente; deploy NÃO realizado (exige autorização específica). Plano: tag `orbita-claude-web:pre-brain-p1a`, `.\deploy-orbita.ps1 -UseCache`, verificar ping/auth/claude-home; rollback via `git revert` + imagem pre-brain-p1a.
 - **Homologação:** web/gateway com mensagens sintéticas; motor e WhatsApp real só após o reset.
 
-## Brain-P1b — Órbita Agent Gateway (08/12/2026)
+## Órbita P1b — Órbita Agent Gateway (08/12/2026)
 - **Pedido:** API de agentes com ferramentas MCP para o IAZAN Assistente (reutilizável).
 - **Entrega:** `cw/agent_gateway.py`, rotas `/api/v1/agents/*`, `scripts/agent_integration.py`, 39 testes, `docs/ORBITA_AGENT_API.md`, `docs/brain/P1B_AGENT_GATEWAY.md`. Arquitetura: tool use executado pelo consumidor + MCP in-process (sem URL de MCP, sem SSRF).
 - **Suíte:** 1070 passed / 3 skipped / 5 failed (mesmas 5 pré-existentes).
 - **Pendências:** decisão de conformidade da autenticação (assinatura vs API key); homologação real; deploy (não autorizado).
 
-## Brain-P1b.1 — Autorização e homologação (08/12/2026)
+## Órbita P1b.1 — Autorização e homologação (08/12/2026)
 - **Decisão registrada:** o Órbita e o IAZAN Assistente são de **uso pessoal**. Decide-se usar o **Claude Code já autenticado na VPS (assinatura Claude Max, `claude.ai`)** pelo mecanismo oficial. **Sem API Key faturada, sem fallback automático**, sem troca de conta. Ressalva: uso restrito ao titular; proibido oferecer a terceiros.
 - **Autorizado e feito:** commit; push; deploy `799fbaa -> 71e30b3` (P1a + P1b) com `deploy-orbita.ps1 -UseCache`; chamadas reais mínimas (haiku) com MCP sintético; integração `iazan-assistente` criada (catálogo vazio, aguarda o ERP).
 - **Evidências:** `docs/brain/P1B_AGENT_GATEWAY.md` §8.
 
-## Brain-P1c — Órbita Telegram Long Prompts (09/12/2026)
+## Órbita P1c — Órbita Telegram Long Prompts (09/12/2026)
 
 - **Incidente:** prompt P0 do CharloteRio (3937 + 4000 + 1285 caracteres) enviado ao bot virou 3 `send_prompt` separados; a parte 1 executou sozinha, as partes 2 e 3 interromperam o trabalho e geraram avisos "terminou" duplicados com a mesma fala inicial.
 - **Entrega:** modo prompt longo (`/longo`, botões Prompt longo / Executar / Visualizar / Limpar / Cancelar), segura mensagens grandes (>= 3500) como possível texto dividido, aceita `.md`/`.txt` como prompt, uma execução por prompt, aviso terminal único por execução, respostas longas completas (.md/.txt).
 - **Documento:** `docs/brain/P1C_TELEGRAM_LONG_PROMPTS.md`. Código: `cw/telegram_longprompt.py`, integração em `cw/telegram_bot.py`, backend em `claude_web.py`. Testes: `test_p1c_longprompt.py` (34).
 - **Sem push/deploy** até autorização. Autenticação Anthropic e Agent Gateway não foram alterados.
 
-## Brain-P2 — Órbita Brain Connect (09/12/2026)
+## Órbita P2 — Órbita Brain Connect (09/12/2026)
 
 > **Numeração:** executado originalmente sob o identificador **P1d**; o Brain o oficializou como **P2** (P2.1 = revisão/estabilização). Código, testes e documento usam P2; o histórico (conversa/relatório inicial) cita P1d. **P3 está reservado para o Tailscale Connect** (não iniciado).
 
@@ -111,8 +111,20 @@ Lacunas: P50–P53 e P58 não aparecem como prefixo de commit (podem ter sido ab
 - **Não alterados:** Claude Code/Codex/Gemini, Telegram e prompts longos (P1c), gateways, autenticação Anthropic, IAZAN Assistente.
 - **Git:** commits locais separados (P1c, P2, P2.1). Sem push/deploy até autorização. URL real **não** versionada.
 
-## Brain-P2.2 — Deploy e homologação (2026-12-09)
+## Órbita P2.2 — Deploy e homologação (2026-12-09)
 - Entrega: deploy de `cf64de7`, `82ef95c`, `6251b22` (produção `251cb96` → `6251b22`), rollback `orbita-claude-web:pre-brain-p2`, homologação P1c (20/21) e Brain Connect no servidor (25/25), uma única chamada real mínima por cenário necessário. Pendente: testes pessoais (conversa real do ChatGPT, Telegram real, celular). Detalhes em `P2_BRAIN_CONNECT.md` §16 e `P1C_TELEGRAM_LONG_PROMPTS.md`.
 
-## Brain-P2.3 — Publicação da nova versão (2026-12-09)
+## Órbita P2.3 — Publicação da nova versão (2026-12-09)
 - A última release (v0.2.0-rc15, 2026-12-04) **não** incluía P1c, P2 e P2.1. Versão elevada para `0.2.0-rc16` (VERSION + CHANGELOG); tag `v0.2.0-rc16` dispara `release.yml` (Windows + .dmg arm64/Intel, latest.json assinado). Dados e sessões preservados (o instalador/atualizador não toca `DATA_DIR`). P3 não iniciado.
+
+## Órbita P1.1 — Runtime do Claude Code, estados de mensagem e recuperação (2026-12-09)
+- **Incidente:** Marina (Mac, `lavmac-sistema`, Opus 5.5): `Prompt is too long · automatic compaction failed ... Claude Code 2.1.251 does not support this model; version 2.1.280 or newer is required`. Causa: o app instalado **não embute** o Claude Code e usa o do computador (2.1.251); Opus 5.5 exige ≥ 2.1.280; a compactação falhou pelo mesmo 400.
+- **Entrega:** verificação de compatibilidade CLI×modelo antes de enviar/retomar (só requisito confirmado bloqueia; mínimo aprendido da API), classificação de erros em português, `msg_id`/`run_id` + envio idempotente, 404 explícito (antes `ok:true` silencioso), estados reais de mensagem, sem reexecução automática após ferramentas, painel **Motor Claude**, **Recuperar sessão**, **Copiar diagnóstico da sessão**, checagem do pacote no CI (`scripts/check_runtime_package.py`).
+- **Documento:** `docs/brain/P1_1_CLAUDE_RUNTIME_RECOVERY.md`. Código: `cw/claude_runtime.py`, `cw/run_tracker.py`, `claude_web.py`. Testes: `test_p1_1_runtime.py` (45) + `frontend/e2e/p1-1/check.py`. Capturas: `docs/brain/p1-1-prints/`.
+- **Sem commit/push/deploy/release.** Autenticação, Brain Connect, Telegram P1c, Tailscale, gateways e atualizador não foram alterados em comportamento.
+
+## Órbita P1.1.1 — Revisão e publicação da versão corretiva (2026-12-09)
+- **Nomenclatura:** o projeto se chama **Órbita**. Os prompts antes identificados como `Brain-Pn` passam a ser `Órbita Pn` (numeração e histórico preservados; "Brain Connect" continua sendo o nome do recurso). Código antigo mantém comentários históricos `Brain-P…`.
+- **Escopo:** a release `v0.2.0-rc17` contém **somente** o P1.1 sobre a rc16 (ramo `release/p1.1.1`). Ficaram **fora**, preservados na árvore de trabalho: P1c.1 (comandos de gerenciamento pelo Telegram), P3 (Tailscale Connect) e P3.1 (homologação do Tailscale). Tailscale Connect fica para a rc18.
+- **Revisão técnica:** atualização do Claude Code agora exige requisição **local** (loopback, nunca em servidor/VPS), administrador, confirmação explícita e nenhuma sessão ativa, e bloqueia novos envios enquanto roda; reconciliação do navegador não marca "desconhecido" uma requisição ainda em andamento; CI lê o PYZ do pacote compilado e exige os módulos de recuperação.
+- **Documento:** `docs/brain/P1_1_CLAUDE_RUNTIME_RECOVERY.md` (seção "P1.1.1"). Resultados de testes e do workflow: ver o documento e o Release.

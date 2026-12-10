@@ -1,4 +1,4 @@
-# Brain-P1 — Matriz de testes da autenticação Anthropic
+# Órbita P1 — Matriz de testes da autenticação Anthropic
 
 Arquivo: `test_p1_anthropic_auth.py` (96 testes: 95 passam, 1 pulado — modo `0600` só existe em POSIX). E2E de interface: `frontend/e2e/brain-p1/check.py` (35 conferências). Todos usam CLI, rede e processo **falsos**; nenhum toca a conta real. Legenda: [C] executado e passou.
 

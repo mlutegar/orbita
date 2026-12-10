@@ -55,7 +55,7 @@ Dados do app: `%APPDATA%\Orbita` / `~/Library/Application Support/Orbita` (insta
 SPA → `POST /api/send` → fila da aba → `ClaudeSDKClient.query` (processo `claude` filho, `cwd` do projeto) → mensagens do SDK → `emit()` → SSE `/api/events` → SPA; transcritos em memória + flush periódico para JSON; `claude_session_id` guardado em `session_meta` para `resume`.
 
 ---
-## Atualização Brain-P1 — módulo `cw/anthropic_auth.py` (substitui, nesta área, o §7 "chaves em texto puro" e o login por globais)
+## Atualização Órbita P1 — módulo `cw/anthropic_auth.py` (substitui, nesta área, o §7 "chaves em texto puro" e o login por globais)
 - **Fonte única de verdade** da autenticação Anthropic: método configurado (`anthropic_auth.json` em `DATA_DIR`), armazenamento da API key (**DPAPI no Windows**, arquivo 0600 nos demais; legado `.anthropic_api_key` só lido), política de ambiente (`build_env` / `env_overrides`), resolução de estado (`AnthropicAuth.resolve`) e `LoginManager` (uma sessão por vez, dona, timeout, verificação por `auth status`).
 - **Consumidores** passam a usar o ambiente decidido: SDK (`_sdk_kwargs()` → `ClaudeAgentOptions.env`), subprocessos `claude --print` do gateway/melhorar prompt/`/usage` (`env=_claude_env()`), Telegram (`ClaudeInterpreter(env_fn=…)`), `/api/models` (usa a chave só no método API key), diagnóstico e painel (`_session_cli()` = mesmo CLI das sessões). O `lifespan` **não** despeja mais a chave em `os.environ`.
 - **Rotas** `/api/claude-login/*` ficaram finas em `claude_web.py` (autorização `_admin_gate` + `_same_origin` + ligação ao CLI): `check`, `state` (alias `status`), `start`, `submit-code`, `cancel`, `logout`, `set-method`, `set-key`, `remove-key`, `probe`.
@@ -64,16 +64,16 @@ SPA → `POST /api/send` → fila da aba → `ClaudeSDKClient.query` (processo `
 Diagramas antes/depois: `P1_ANTHROPIC_AUTH.md` §2–3.
 
 ---
-## Atualização Brain-P1a — gateway
+## Atualização Órbita P1a — gateway
 - `cw/gateway_errors.py`: `classify()` (código de saída + stdout/stderr + timeout → categoria estável), `error_body()`, `redact()`, `log_detail()`. Usado por `/api/ask`, `/api/ask/stream`, `/api/ask-image` via `_gw_fail`/`_gw_log` (log estruturado com `req`, `auth`, `code`, `origem`).
 - `get_claude_cmd()` e `_tg_cli_path()` usam `_session_cli()` (CLI embutido do SDK = sessões web).
 - **Fora do Órbita:** o agente do WhatsApp (eng-iazan, PM2 no host) tem **motor próprio** (`claude -p` + `CLAUDE_CODE_OAUTH_TOKEN`) e não passa pelo gateway. Tabela comparativa A/B/C/D em `P1A_GATEWAY_AUTH.md` §3.
 
-## Brain-P1b — Gateway de agentes
+## Órbita P1b — Gateway de agentes
 `cw/agent_gateway.py` + `/api/v1/agents/*`: integrações cadastradas (chave `orb_agt_` própria, hash em `data/agent_integrations.json`), catálogo de ferramentas por integração, agente via Claude Agent SDK com MCP in-process (`mcp__tools__*`), sem ferramentas nativas, cwd vazio, `setting_sources=[]`; pausa em `requires_action` e retomada por `tool-results`. Sessões por (integração, usuário, conversa) em `data/agent_sessions.json`. Detalhes: `P1B_AGENT_GATEWAY.md`.
 
 ---
-## Atualização Brain-P2 — Brain Connect (executado originalmente como P1d; renumerado P2)
+## Atualização Órbita P2 — Brain Connect (executado originalmente como P1d; renumerado P2)
 - `cw/brain_connect.py` (puro, sem rede): validação estrita de URL do ChatGPT (conversa comum, de projeto `/g/g-p-…/c/<uuid>` ou de GPT), store por projeto (`DATA_DIR/claude_web_brain.json`, atômico, 0600, ignorado pelo git), análise de prompt (tamanho, `Pn`, nome sugerido, sensíveis), vínculos (só metadados), relatório do transcript.
 - 8 rotas em `claude_web.py`: `GET/POST /api/brain-connect`, `/remove`, `/analyze`, `/confirm-import` (idempotente por `import_id`; o envio continua sendo `/api/send`), `GET /report`, `POST /report-sent`, `GET /links`. Autorização: `authed` + **administrador** (`_is_admin_req`) + projeto conhecido/dentro das pastas permitidas; mutações com `_same_origin`.
 - Frontend: layout `.brain-split` (screens | painel Brain) em `App.jsx`; estado de UI em `brainStore.js`; `useBrain` segue o projeto ativo; o prompt importado vira **rascunho** do `InputBar` via evento `orbita-draft-insert` (acrescenta, nunca envia).

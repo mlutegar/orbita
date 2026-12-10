@@ -1,7 +1,7 @@
-# Brain-P1 — Autenticação Anthropic (correção)
+# Órbita P1 — Autenticação Anthropic (correção)
 
 Legenda: **[C]** confirmado (executado/lido nesta intervenção) · **[H]** hipótese · **[?]** não verificado.
-Base: `master` @ `a7b68ec`, `0.2.0-rc15`. Identificador: `Brain-P1` (não confundir com a numeração P08–P64 do repositório).
+Base: `master` @ `a7b68ec`, `0.2.0-rc15`. Identificador: `Órbita P1` (não confundir com a numeração P08–P64 do repositório).
 Código novo: `cw/anthropic_auth.py`. Testes: `test_p1_anthropic_auth.py` (+ e2e `frontend/e2e/brain-p1/check.py`). Matriz: `P1_AUTH_TEST_MATRIX.md`.
 
 ## 1. Causa raiz (confirmada no código e no CLI)

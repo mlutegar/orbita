@@ -1,4 +1,4 @@
-# Brain-P1c — Órbita Telegram Long Prompts
+# Órbita P1c — Órbita Telegram Long Prompts
 
 Data: 09/12/2026 · Estado: **implementado em desenvolvimento, sem push e sem deploy**.
 
@@ -112,9 +112,9 @@ Reverter o commit (arquivos do §7). Dados: `orbita_telegram_compose.json` pode 
 
 ## 12. Pendências
 
-Ver `ORBITA_BACKLOG.md` (Brain-P1c): homologação real de tamanho; origem do `⏹ Interrompido`; deep link por aba; voz fora do modo longo; duas partes enviadas *antes* do primeiro `/longo` por um cliente que reordena mensagens não são detectadas (o rascunho segurado cobre o caso comum).
+Ver `ORBITA_BACKLOG.md` (Órbita P1c): homologação real de tamanho; origem do `⏹ Interrompido`; deep link por aba; voz fora do modo longo; duas partes enviadas *antes* do primeiro `/longo` por um cliente que reordena mensagens não são detectadas (o rascunho segurado cobre o caso comum).
 
-## Brain-P2.2 — Deploy e homologação (2026-12-09)
+## Órbita P2.2 — Deploy e homologação (2026-12-09)
 
 - **Commit:** `cf64de7`, em produção desde o deploy `251cb96` → `6251b22`.
 - **Homologação em produção:** código real do bot + transporte Telegram **falso** contra sessão Órbita real (o bot nativo **não está configurado** na VPS: `token_set:false`). 20/21 verificações OK; a restante é desenho: a quebra de linha final do `.md` é aparada (122 vs 123 caracteres; igual após `strip`). Cobertos: mensagens curtas, modo longo, simulação de 3 partes (9222 caracteres), execução única, importação `.md`/`.txt`, cancelamento, sem duplicidade, aviso de conclusão só no fim real, recuperação da resposta completa. O P0 real do Charlote não foi repetido.

@@ -1,4 +1,4 @@
-# Órbita Agent API · `/api/v1/agents/*` (Brain-P1b)
+# Órbita Agent API · `/api/v1/agents/*` (Órbita P1b)
 
 Executa um **agente Claude com ferramentas do consumidor**. Serve ao IAZAN Assistente (Telegram do eng-iazan)
 e a qualquer outro projeto. O núcleo não conhece nenhum ERP. `/api/ask` e `/api/ask-image` não mudaram.
@@ -103,7 +103,7 @@ Duas integrações ou dois `user_ref` com o mesmo `conversation_id` **nunca** co
 não sobrevivem a reinício (o consumidor recebe `run_not_found`).
 
 ## 8. Autenticação Anthropic e conformidade
-Decisão do proprietário (Brain-P1b.1, 08/12/2026): o Órbita e o IAZAN Assistente são ferramentas de **uso pessoal**; o agente
+Decisão do proprietário (Órbita P1b.1, 08/12/2026): o Órbita e o IAZAN Assistente são ferramentas de **uso pessoal**; o agente
 usa o Claude Code já autenticado na VPS com a assinatura Claude Max (`authMethod: claude.ai`), pelo CLI/SDK oficial, sem API key
 e sem cobrança por token. Método efetivo verificado em produção: `claude_ai` (`ANTH.effective`), sem `ANTHROPIC_API_KEY` no
 ambiente do container. **Sem fallback automático** para outra conta/método; se o limite do plano acabar, a API devolve

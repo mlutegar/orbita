@@ -110,3 +110,9 @@ pmset -g assertions | grep caffeinate                          # conferir se est
 - "Não abre na rua": confira se o Tailscale está **ligado** no celular E no Mac,
   e se o servidor está no ar (`curl -sI http://127.0.0.1:8765/`).
 - Logs em `claude_web.log` (app) e `launchagent.log` (serviço), na mesma pasta.
+
+### Suporte: mensagem não executa / "Claude Code desatualizado" (Órbita P1.1)
+1. Abra a aba → faixa de estado acima do campo (Enviando, Na fila, Em execução, Falha, Resultado desconhecido...).
+2. Em falha/desconhecido: **Recuperar sessão** (mostra o estado real; nada é reenviado sozinho).
+3. Configurações → Diagnóstico → **Motor Claude** mostra qual Claude Code está em uso e a compatibilidade por modelo.
+4. Para pedir ajuda: **Copiar diagnóstico da sessão** (sem conversa, tokens ou arquivos). Guia completo em `docs/brain/P1_1_CLAUDE_RUNTIME_RECOVERY.md`.

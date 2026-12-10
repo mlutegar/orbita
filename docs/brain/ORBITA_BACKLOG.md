@@ -34,7 +34,7 @@ Prioridade: A (alta) · M (média) · B (baixa). Itens vindos do levantamento P0
 - B — Higiene da pasta raiz (logs, .tmp, .bak locais).
 
 ---
-## Atualização Brain-P1 — status dos itens de autenticação
+## Atualização Órbita P1 — status dos itens de autenticação
 - ✅ "Trocar conta" real (reautenticação oficial + logout separado, com confirmação e admin).
 - ✅ Unificar o binário/ambiente (UI = sessões = gateway = Telegram) e exibir CLI/método/origem; aviso de `ANTHROPIC_API_KEY` ignorada.
 - ✅ `set-key` valida de verdade, só admin, preserva a anterior; DPAPI no Windows e 0600 nos demais.
@@ -53,7 +53,7 @@ Prioridade: A (alta) · M (média) · B (baixa). Itens vindos do levantamento P0
 - B — Corrigir os 5 testes preexistentes (continuam fora do escopo do P1).
 
 ---
-## Atualização Brain-P1a
+## Atualização Órbita P1a
 - A — **Autorizar e executar** a chamada de teste do motor do eng-iazan para obter o erro original (`P1A_GATEWAY_AUTH.md` §6); se for token expirado/revogado, renovar (`claude setup-token`) — ação do proprietário.
 - A — Deploy do P1a (plano em `P1A_GATEWAY_AUTH.md` §8) após autorização.
 - A — **Projeto eng-iazan (outro repositório, não alterado):** trocar `/limit|usage|quota/` por frases específicas e **logar o motivo redigido** do erro do Claude Code.
@@ -67,14 +67,14 @@ Prioridade: A (alta) · M (média) · B (baixa). Itens vindos do levantamento P0
 - Homologação real do `/run` (1 chamada controlada) e do P22.2 no ERP.
 - SSE para `/run` (streaming), UI admin de integrações, métricas de uso por integração, persistência de execuções pendentes.
 
-## Brain-P1c — pendências
+## Órbita P1c — pendências
 
 - Homologar em sessão real descartável: prompt de 20k/50k/100k caracteres, `.md` real e aviso único no celular.
 - Origem exata do "⏹ Interrompido" no incidente não está nos logs (não há `stop_tab` no audit): hipótese é o próprio fluxo de envio concorrente; investigar se a UI web ou o SDK interrompe o turno ao receber `/api/send` durante o trabalho.
 - Link direto para a aba no Órbita (hoje o botão abre a raiz do Órbita, sem deep link por aba).
 - Mensagens de voz continuam pelo fluxo normal (não entram no modo longo).
 
-## Brain-P2 — pendências e futuro
+## Órbita P2 — pendências e futuro
 - **P3 reservado: Tailscale Connect** (acesso/pareamento remoto do Órbita via Tailscale). Não iniciado; não havia registro anterior no backlog.
 - Homologação pessoal do Brain Connect (roteiro em `P2_BRAIN_CONNECT.md` §14): conversa real, app instalado, PWA, macOS/Linux, Android/iPhone reais, VPS.
 - "Enviar para Brain" por mensagem (hoje: atalho da última resposta + seleção + modal) e importação de prompt vinda do Telegram para o rascunho do Órbita.
@@ -83,9 +83,18 @@ Prioridade: A (alta) · M (média) · B (baixa). Itens vindos do levantamento P0
 - Tela de Brain fora do chat; ACL por usuário em projetos (hoje o Brain é restrito ao administrador).
 - `test_pairing::test_bandeja_copia_link_de_pareamento` falhou uma vez na suíte completa (rodada de 286 s) e não reproduziu depois; suspeita: timeout de 8 s do `fetch_pair_link` sob carga. Monitorar.
 
-## Pendências pós Brain-P2.2
+## Pendências pós Órbita P2.2
 - Teste pessoal do Brain Connect com a conversa real (roteiro em `P2_BRAIN_CONNECT.md` §14) e do Telegram real (configurar token do bot na VPS).
 - Validar em iPhone/Android reais e PWA: janela externa, área de transferência.
 - `.md` importado perde a quebra de linha final (por desenho); decidir se preserva.
 - Monitorar `test_pairing` (instável uma vez sob carga). Falhas pré-existentes: test_p34, test_p35, test_queue, 2× test_sessions.
 - P3 continua reservado para Tailscale Connect (não iniciado).
+
+## Pendências Órbita P1.1
+- Confirmar no changelog oficial os mínimos de Sonnet 5.5 / Haiku 5.5 / Fable 5.x (hoje só avisam).
+- Validar `check_runtime_package.py` em build real macOS/Windows (detecção do módulo `claude_runtime` no pacote).
+- Persistir `RUNS` (estado de execuções) para sobreviver a reinício do Órbita; hoje vira "Resultado desconhecido".
+- Teste real de suspensão do computador / troca de aplicativo / queda de SSE (só lógica de reconciliação e backend testados).
+- Procedimento da Marina (§10 do documento P1.1) a executar por ela; homologar em Mac real.
+- Decidir release corretiva separada (rc16 → rc17/patch) vs. junto das demais funcionalidades.
+

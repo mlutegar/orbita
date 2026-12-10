@@ -220,7 +220,7 @@ O que o código e os testes não permitem afirmar:
 - **Ambientes:** não há staging/dev conhecido; teste local consome o mesmo gateway/cota.
 - O Mnemo tem um segundo caminho de visão via API Anthropic direta (`ANTHROPIC_API_KEY`), fora do escopo deste guia.
 
-## 10. API de agentes com ferramentas (Brain-P1b)
+## 10. API de agentes com ferramentas (Órbita P1b)
 
 Além de `/api/ask` e `/api/ask-image` (inalterados), existe `POST /api/v1/agents/run` para agentes com ferramentas do
 consumidor (tool use executado por ele). Autenticação **separada**: `Authorization: Bearer orb_agt_...` por integração
