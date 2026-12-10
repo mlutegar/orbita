@@ -149,3 +149,5 @@ Plano de publicação da rc19 (só com autorização): 1) revisar diff e rodar s
 
 ## Órbita — P3.4 · Homologação e publicação da atualização remota (2026-12-10)
 Feito: autorização por aparelho, revisão de segurança (transporte, escopo, estado persistido, saúde pós-boot), porta de execução em todos os caminhos, coordenação local/remoto, recuperação, UI de dispositivos/histórico/cancelar, 47 testes novos, suíte 1471/5/5, e2e 0 falhas, docs. **Homologação real NÃO realizada** (somente testes automatizados). Publicação rc19 (canal Teste) conforme autorização do prompt. P4 não iniciado.
+
+**Resultado P3.4:** v0.2.0-rc19 publicada (pré-lançamento, canal Teste): https://github.com/mlutegar/orbita/releases/tag/v0.2.0-rc19. latest.json verificado com a chave embutida; SHA256 e tamanhos conferidos (exe, dmg arm64, dmg intel). Homologação real da instalação remota pendente. P4 não iniciado.
