@@ -290,6 +290,7 @@ def get_codex_cmd():
     if sys.platform == "win32":
         return shutil.which("codex.exe") or shutil.which("codex.cmd") or shutil.which("codex") or "codex"
     return shutil.which("codex") or "codex"
+import hashlib
 import json
 import base64
 import socket
@@ -2522,6 +2523,54 @@ class State:
 
 S = State()
 
+# ── Órbita P3.3: porta atômica da atualização remota ────────────────────────────────
+# Toda execução (run_send*, one-shots /api/ask*) passa por `UPDATE_GATE.admit()` e libera no fim. Durante a instalação
+# (gate congelado) nenhuma execução nova nasce; ver cw/remote_update.py::UpdateGate.
+from cw import remote_update as _ru
+UPDATE_GATE = _ru.UpdateGate()
+
+
+class UpdateFrozen(Exception):
+    """A atualização do Órbita está em andamento: nenhuma execução nova pode começar."""
+
+
+UPDATE_FROZEN_MSG = "O Órbita está se atualizando. Sua mensagem não foi perdida: tente de novo em instantes."
+
+
+def _gated_http(fn):
+    """Handler HTTP que inicia execução: passa pela porta da atualização (503 durante a instalação)."""
+    import functools
+
+    @functools.wraps(fn)
+    async def wrapper(request, *a, **k):
+        if not UPDATE_GATE.admit():
+            return JSONResponse({"error": UPDATE_FROZEN_MSG, "code": "update_in_progress", "retryable": True},
+                                status_code=503, headers={"Retry-After": "30"})
+        try:
+            return await fn(request, *a, **k)
+        finally:
+            UPDATE_GATE.release()
+    return wrapper
+
+
+class _GatedSem:
+    """Semáforo dos one-shots (/api/ask*) que também passa pela porta da atualização."""
+
+    def __init__(self, n):
+        self._s = asyncio.Semaphore(n)
+
+    async def __aenter__(self):
+        await self._s.acquire()
+        if not UPDATE_GATE.admit():
+            self._s.release()
+            raise UpdateFrozen()
+        return self
+
+    async def __aexit__(self, *exc):
+        UPDATE_GATE.release()
+        self._s.release()
+        return False
+
 
 def norm(p):
     return os.path.normcase(os.path.abspath(p))
@@ -3031,7 +3080,7 @@ async def open_session_antigravity(cwd, session_id=None, reset=False):
         log.exception("erro open_session_antigravity")
         broadcast(_open_failed_event(key if 'key' in dir() else norm(cwd), cwd, e, provider="antigravity"))
 
-async def run_send_antigravity(text, key, display_text=None, file_names=None, attachments=None):
+async def _run_send_antigravity_impl(text, key, display_text=None, file_names=None, attachments=None):
     """Enfileira a mensagem para a sessão persistente do Gemini."""
     client_state = S.clients.get(key)
     if not client_state or client_state.get("type") != "antigravity":
@@ -3625,7 +3674,7 @@ async def api_tab_activate(request):
     return JSONResponse({"ok": True, "woke": woke, "suspended": isinstance(S.clients.get(key), SuspendedClaude)})
 
 
-async def run_send(text, key, display_text=None, file_names=None, attachments=None, resend=False, extra_emit=None):
+async def _run_send_impl(text, key, display_text=None, file_names=None, attachments=None, resend=False, extra_emit=None):
     if _refresh_missing(key):
         emit(key, {"type": "error", "text": "A pasta desta aba não foi encontrada (%s). Use \"Reapontar\" ou \"Tentar de novo\" no aviso da aba." % MISSING_TABS.get(key, "")})
         _run_state(key, (extra_emit or {}).get("msg_id"), "failed", "folder_missing")
@@ -3636,6 +3685,43 @@ async def run_send(text, key, display_text=None, file_names=None, attachments=No
         await _run_send_locked(text, key, display_text=display_text,
                                file_names=file_names, attachments=attachments, resend=resend,
                                extra_emit=extra_emit)
+
+
+def _update_frozen_reject(key, extra_emit=None):
+    """Execução recusada porque o Órbita está instalando uma atualização: a mensagem NÃO é perdida nem reexecutada sozinha."""
+    emit(key, {"type": "error", "text": UPDATE_FROZEN_MSG, "recoverable": True,
+               "msg_id": (extra_emit or {}).get("msg_id") or ""})
+    _run_state(key, (extra_emit or {}).get("msg_id"), "failed", "update_in_progress")
+
+
+async def run_send(text, key, display_text=None, file_names=None, attachments=None, resend=False, extra_emit=None):
+    if not UPDATE_GATE.admit():
+        return _update_frozen_reject(key, extra_emit)
+    try:
+        return await _run_send_impl(text, key, display_text=display_text, file_names=file_names,
+                                    attachments=attachments, resend=resend, extra_emit=extra_emit)
+    finally:
+        UPDATE_GATE.release()
+
+
+async def run_send_codex(text, key, display_text=None, file_names=None, attachments=None):
+    if not UPDATE_GATE.admit():
+        return _update_frozen_reject(key)
+    try:
+        return await _run_send_codex_impl(text, key, display_text=display_text, file_names=file_names,
+                                          attachments=attachments)
+    finally:
+        UPDATE_GATE.release()
+
+
+async def run_send_antigravity(text, key, display_text=None, file_names=None, attachments=None):
+    if not UPDATE_GATE.admit():
+        return _update_frozen_reject(key)
+    try:
+        return await _run_send_antigravity_impl(text, key, display_text=display_text, file_names=file_names,
+                                                attachments=attachments)
+    finally:
+        UPDATE_GATE.release()
 
 
 def _build_context_prefix(key: str) -> str:
@@ -3956,7 +4042,7 @@ def _codex_item_dict(payload):
     return data, item if isinstance(item, dict) else {}
 
 
-async def run_send_codex(text, key, display_text=None, file_names=None, attachments=None):
+async def _run_send_codex_impl(text, key, display_text=None, file_names=None, attachments=None):
     lock = S.send_locks.setdefault(key, asyncio.Lock())
     async with lock:
         thread = S.clients.get(key)
@@ -4649,6 +4735,8 @@ async def api_devices_revoke(request):
     sid = str(body.get("id") or "")
     ok = bool(sid) and await _db.delete_device_session(user["id"], sid)
     _SEEN.pop(sid, None)
+    if ok:
+        _ru_coordinator().store.device_revoke(sid)        # P3.4: apagar o dispositivo também remove a autorização de atualizar
     return JSONResponse({"ok": ok}, status_code=200 if ok else 404)
 
 
@@ -4656,6 +4744,8 @@ async def api_devices_revoke_all(request):
     user = getattr(request.state, "user", None)
     if not user or not user.get("id"):
         return JSONResponse({"error": "forbidden"}, status_code=403)
+    for _r in await _db.list_device_sessions(user["id"]):
+        _ru_coordinator().store.device_revoke(_r["id"])
     n = await _db.delete_device_sessions(user["id"])
     _SEEN.clear()
     return JSONResponse({"ok": True, "removed": n})
@@ -5727,6 +5817,15 @@ _ANSI_RE = re.compile(r"\x1b\[[0-9;?]*[A-Za-z]|\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)
 
 
 async def run_shell_cmd(cmd: str, path: str, key: str = None):
+    if not UPDATE_GATE.admit():
+        return emit(key if key is not None else norm(path), {"type": "error", "text": UPDATE_FROZEN_MSG, "recoverable": True})
+    try:
+        return await _run_shell_cmd_impl(cmd, path, key)
+    finally:
+        UPDATE_GATE.release()
+
+
+async def _run_shell_cmd_impl(cmd: str, path: str, key: str = None):
     """Executa um comando shell e faz streaming da saída ao vivo via SSE."""
     if key is None:
         key = norm(path)
@@ -5841,6 +5940,15 @@ def term_push(key, slot, stream, text, replace=False):
 
 
 async def run_terminal_cmd(cmd: str, path: str, key: str, slot: str = "main"):
+    if not UPDATE_GATE.admit():
+        return term_push(key, slot, "exit", "⚠️ " + UPDATE_FROZEN_MSG)
+    try:
+        return await _run_terminal_cmd_impl(cmd, path, key, slot)
+    finally:
+        UPDATE_GATE.release()
+
+
+async def _run_terminal_cmd_impl(cmd: str, path: str, key: str, slot: str = "main"):
     """Roda um comando no terminal do projeto, streamando a saida ao vivo.
     Diferente de run_shell_cmd: registra o processo (permite parar) e usa o
     canal 'term' (nao polui o chat nem marca a aba como busy do Claude).
@@ -7505,6 +7613,7 @@ async def api_shutdown(request):
     return JSONResponse({"ok": True})
 
 
+@_gated_http
 async def api_improve_prompt(request):
     """Melhora um prompt usando 'claude --print' (mesmo CLI configurado localmente).
     Útil para limpar transcrições de voz ou clarear mensagens rascunhadas."""
@@ -7549,7 +7658,7 @@ async def api_improve_prompt(request):
 
 
 # ── /api/ask — semáforo para limitar chamadas paralelas ───────────────────────
-_ask_semaphore = asyncio.Semaphore(3)
+_ask_semaphore = _GatedSem(3)
 
 # ── Histórico de conversas one-shot (conversation_id → lista de turnos) ───────
 _ask_conversations: dict = {}   # conv_id → [{"role": "user"|"assistant", "text": str}, ...]
@@ -7820,6 +7929,8 @@ async def api_ask(request):
             result["turn"] = len(_ask_conversations.get(params["conv_id"], [])) // 2
         return JSONResponse(result)
 
+    except UpdateFrozen:
+        return JSONResponse({"error": UPDATE_FROZEN_MSG, "code": "update_in_progress", "retryable": True}, status_code=503, headers={"Retry-After": "30"})
     except asyncio.TimeoutError:
         if proc is not None and proc.returncode is None:      # nao deixa o processo orfao consumindo limite
             try:
@@ -7920,6 +8031,10 @@ async def api_ask_stream(request):
                 await proc.wait()
                 stderr_txt = (await proc.stderr.read()).decode("utf-8", errors="replace").strip()
 
+        except UpdateFrozen:
+            yield {"data": _json.dumps({"type": "error", "error": UPDATE_FROZEN_MSG, "code": "update_in_progress",
+                                        "retryable": True, "request_id": rid})}
+            return
         except Exception as e:
             log.exception("erro api_ask_stream")
             cls = _gwe.classify(None, spawn_error=e)
@@ -7966,7 +8081,7 @@ _ASK_IMAGE_PROMPT = (
 
 # Semáforo próprio (independente do /api/ask) — visão é pesada e não deve
 # competir com as chamadas de texto pela mesma cota de concorrência.
-_ask_image_semaphore = asyncio.Semaphore(3)
+_ask_image_semaphore = _GatedSem(3)
 
 
 def _strip_code_fences(text: str) -> str:
@@ -8021,6 +8136,7 @@ def _agents_reply(res, integ=None, endpoint="/api/v1/agents/run"):
     return JSONResponse(body, status_code=http, headers=headers)
 
 
+@_gated_http
 async def api_agents_run(request):
     integ, bad = _agents_auth(request)
     if bad:
@@ -8032,6 +8148,7 @@ async def api_agents_run(request):
     return _agents_reply(await AGENTS.start(integ, body), integ)
 
 
+@_gated_http
 async def api_agents_tool_results(request):
     integ, bad = _agents_auth(request)
     if bad:
@@ -8169,6 +8286,9 @@ async def api_ask_image(request):
         return JSONResponse({"ok": True, "response": response, "elapsed_ms": elapsed_ms, "images": len(saved_paths),
                              "model": model, "request_id": rid})
 
+    except UpdateFrozen:
+        return JSONResponse({"error": UPDATE_FROZEN_MSG, "code": "update_in_progress", "retryable": True},
+                            status_code=503, headers={"Retry-After": "30"})
     except asyncio.TimeoutError:
         if proc is not None and proc.returncode is None:
             try:
@@ -8198,6 +8318,7 @@ async def api_usage(request):
     })
 
 
+@_gated_http
 async def api_usage_plan(request):
     """Roda 'echo /usage | claude --print' e devolve os limites do plano."""
     if not authed(request):
@@ -10615,17 +10736,375 @@ async def api_update_install(request):
         body = {}
     from cw import updater
     u = _upd()
-    busy = sum(1 for v in S.busy.values() if v)
-    if busy and not body.get("force"):
-        return JSONResponse({"error": "abas ocupadas", "busy": busy}, status_code=409)
-    try:
-        u.install(_quit_for_update)
-    except updater.UpdateError as e:
-        return JSONResponse({"error": str(e)}, status_code=400)
+    if not u.supported:
+        return JSONResponse({"error": updater.GIT_HINT}, status_code=400)
+    # P3.4: o atualizador LOCAL usa a mesma coordenação do remoto (porta atômica, operação persistida, reconciliação).
+    # Com `force` (confirmação explícita do usuário NO computador) congela mesmo com abas ocupadas; estado desconhecido nunca instala.
+    status, payload = await asyncio.get_running_loop().run_in_executor(
+        None, lambda: _ru_coordinator().local_install(bool(body.get("force"))))
+    if status != 202:
+        return JSONResponse(payload, status_code=status)
     st = _update_status_payload(u)
     st["local"] = True
     return JSONResponse(st)
 
+
+# ── Órbita P3.3: atualização remota (cw/remote_update.py; reutiliza o Updater acima) ──────────────────
+_RU_LOOP = None            # loop principal (a thread da espera consulta o banco por ele)
+_RU = None
+
+
+def _ru_activity() -> dict:
+    """O que impede instalar agora: execuções ativas, prompts na fila, ferramentas e operações pendentes.
+    Qualquer erro => known=False (e o coordenador NUNCA instala com estado desconhecido)."""
+    try:
+        busy_keys = [k for k, v in list(S.busy.items()) if v]
+        queued_total = sum(len(q or []) for q in list(S.queues.values()))
+        queued_blocking = sum(len(S.queues.get(k) or []) for k in busy_keys)
+        tools = sum(1 for v in list(S.current_tool.values()) if v)
+        tools += sum(1 for p in list(S.term_procs.values()) if getattr(p, "returncode", None) is None)
+        tools += sum(len(BG.active(k)) for k in list(BG.tasks))
+        tools += sum(1 for k, c in list(S.clients.items()) if isinstance(c, dict) and c.get("type") == "antigravity"
+                     and getattr(c.get("queue"), "qsize", lambda: 0)())
+        tools += sum(1 for r in list(AGENTS.runs.values()) if getattr(r, "status", "") not in ("completed", "failed", "cancelled"))
+        pending = len(S.pending_info) + len(S.pending)
+        pending += sum(1 for j in list(_CLONE_JOBS.values()) if getattr(j, "status", "") == "running")
+        extra = []
+        if UPDATE_GATE.admitted:
+            extra.append(f"{UPDATE_GATE.admitted} execução(ões) em andamento (gateway/Telegram/prompt)")
+        return _ru.summarize(len(busy_keys), queued_blocking, queued_total - queued_blocking, tools, pending,
+                             known=True, extra_reasons=extra)
+    except Exception:
+        log.exception("atualização remota: não foi possível consultar as execuções")
+        return _ru.summarize(0, 0, 0, 0, 0, known=False)
+
+
+def _ru_identity_valid(req) -> bool:
+    """A sessão que pediu a atualização ainda existe e continua sendo de um administrador (revogação de dispositivo)."""
+    loop = _RU_LOOP
+    sid = (req or {}).get("sid") or ""
+    if loop is None or not sid or not _db.db_enabled():
+        return False
+    fut = asyncio.run_coroutine_threadsafe(_db.get_session_user(sid), loop)
+    user = fut.result(timeout=8)
+    return bool(user and user.get("is_admin") and user.get("id") == req.get("uid"))
+
+
+def _ru_coordinator():
+    global _RU
+    if _RU is None or _RU.u is not _upd():
+        from cw import updater as _updater
+        from cw.version import __version__ as _ver
+        u = _upd()
+        kind = _ru.instance_kind(_FROZEN, is_server_instance(), _updater.normalize_platform())
+        _RU = _ru.Coordinator(_ru.Store(DATA_DIR), u, UPDATE_GATE, _ru_activity, _quit_for_update,
+                              host=_server_host_name(), kind=kind, running_version=_ver,
+                              identity_valid_fn=_ru_identity_valid)
+    return _RU
+
+
+async def _ru_health():
+    """O backend recém-subido funciona de verdade? (banco responde, pasta de dados gravável). Sucesso da atualização exige isto."""
+    try:
+        if _db.db_enabled():
+            await _db.count_users()
+        probe = os.path.join(DATA_DIR, ".orbita_health")
+        with open(probe, "w", encoding="utf-8") as f:
+            f.write("ok")
+        os.remove(probe)
+        return True, ""
+    except Exception as e:
+        return False, type(e).__name__
+
+
+async def _ru_boot():
+    """Na subida: reconcilia a operação deixada pelo processo anterior e retoma a espera persistida."""
+    global _RU_LOOP
+    _RU_LOOP = asyncio.get_running_loop()
+    try:
+        co = _ru_coordinator()
+        ok, why = await _ru_health()
+        co.reconcile_on_boot(healthy=ok, health_reason=why)
+        co.resume_waiting()
+    except Exception:
+        log.exception("atualização remota: falha ao retomar a operação")
+
+
+def _ru_ident(request):
+    """Identidade de uma conta administradora REAL (sessão do banco). Token legado/sem login não autoriza instalar."""
+    user = getattr(request.state, "user", None) or {}
+    sid = request.cookies.get("auth_sid", "")
+    if not (user.get("id") and sid and user.get("is_admin")):
+        return None
+    return {"uid": int(user["id"]), "email": user.get("email") or "", "sid": sid,
+            "sid_hash": hashlib.sha256(sid.encode()).hexdigest()[:16]}
+
+
+def _ru_deny(error, code, status=403, **extra):
+    return JSONResponse({"error": error, "code": code, **extra}, status_code=status)
+
+
+_TS_NETS = None
+
+
+def _ru_tailscale_peer(host: str) -> bool:
+    """Par TCP dentro da faixa do Tailscale (100.64.0.0/10, fd7a:115c:a1e0::/48): o tráfego já é cifrado pela VPN (WireGuard).
+    Usado SÓ para decidir se o transporte é protegido; nunca como identidade ou autorização."""
+    global _TS_NETS
+    import ipaddress
+    if _TS_NETS is None:
+        _TS_NETS = [ipaddress.ip_network("100.64.0.0/10"), ipaddress.ip_network("fd7a:115c:a1e0::/48")]
+    try:
+        ip = ipaddress.ip_address((host or "").strip())
+    except ValueError:
+        return False
+    return any(ip in n for n in _TS_NETS)
+
+
+def _ru_secure_transport(request) -> bool:
+    """Senha e tickets só trafegam por canal protegido: https direto, https atrás de proxy CONFIÁVEL (Cloudflare Tunnel),
+    VPN Tailscale ou loopback. HTTP puro na rede local é recusado. X-Forwarded-Proto de um par não confiável é ignorado."""
+    c = getattr(request, "client", None)
+    peer = getattr(c, "host", "") or ""
+    if getattr(getattr(request, "url", None), "scheme", "") == "https":
+        return True
+    if peer in _LOOPBACK_HOSTS and not _ci.request_is_https(request) and _is_local_request(request):
+        return True
+    if _ci.is_trusted_peer(peer) and _ci.request_is_https(request):
+        return True
+    return _ru_tailscale_peer(peer)
+
+
+def _ru_gate(request, mutate=False, need_enabled=True, need_device=True, sensitive=False):
+    """(resposta_de_erro|None, identidade, coordenador). Leitura: administrador. Ação: + origem + CSRF + permissão local
+    + dispositivo pareado AUTORIZADO individualmente. `sensitive` (senha/ticket/instalar): exige transporte protegido."""
+    if not authed(request):
+        return _ru_deny("forbidden", "forbidden"), None, None
+    if not _is_admin_req(request):
+        return _ru_deny("Apenas o administrador do Órbita atualiza o Órbita.", "admin_only"), None, None
+    co = _ru_coordinator()
+    ident = _ru_ident(request)
+    if not mutate:
+        return None, ident, co
+    if not _same_origin(request):
+        return _ru_deny("origem inválida", "bad_origin"), None, None
+    if ident is None:
+        return _ru_deny("Entre com a conta de administrador (o acesso só por token/link não autoriza atualizar).",
+                        "needs_account"), None, None
+    if not co.store.csrf_ok(ident["sid"], request.headers.get("x-orbita-csrf", "")):
+        return _ru_deny("proteção CSRF: recarregue a tela e tente de novo", "bad_csrf"), None, None
+    if need_enabled and not co.store.enabled:
+        return _ru_deny("A atualização remota está desativada neste computador. Ative em Configurações → Atualizações, no próprio computador.",
+                        "remote_disabled"), None, None
+    if need_device and not co.store.device_authorized(ident["sid"], ident["uid"]):
+        co.store.audit("denied", actor=f"uid:{ident['uid']}", reason="device_not_authorized", session=ident["sid_hash"],
+                       path=request.url.path)
+        return _ru_deny("Este dispositivo não foi autorizado a atualizar o Órbita. Autorize-o no computador "
+                        "(Configurações → Atualizações → Dispositivos autorizados).", "device_not_authorized"), None, None
+    if sensitive and not _ru_secure_transport(request):
+        return _ru_deny("Conexão sem proteção (HTTP na rede local). Use o endereço Tailscale ou HTTPS para operações sensíveis.",
+                        "insecure_transport"), None, None
+    if need_device:
+        co.store.device_touch(ident["sid"])
+    return None, ident, co
+
+
+async def api_ru_status(request):
+    deny, ident, co = _ru_gate(request)
+    if deny:
+        return deny
+    local = _strict_local(request)
+    v = await asyncio.get_running_loop().run_in_executor(None, lambda: co.view(ident["sid"] if ident else "", local=local))
+    v["local"] = local
+    v["secure_transport"] = _ru_secure_transport(request)
+    v["can_act"] = bool(ident and co.store.enabled and co.supported() and v["device_authorized"])
+    v["account_required"] = ident is None
+    v["audit"] = co.store.audit_tail(10) if v["local"] else []
+    return JSONResponse(v, headers={"Cache-Control": "no-store"})
+
+
+async def api_ru_check(request):
+    deny, ident, co = _ru_gate(request, mutate=True)
+    if deny:
+        return deny
+    if not co.supported():
+        return _ru_deny(co.unsupported_reason(), "unsupported", 409, kind=co.kind)
+    await asyncio.get_running_loop().run_in_executor(None, lambda: co.check(f"uid:{ident['uid']}"))
+    v = await asyncio.get_running_loop().run_in_executor(None, lambda: co.view(ident["sid"]))
+    return JSONResponse(v, headers={"Cache-Control": "no-store"})
+
+
+async def api_ru_authorize(request):
+    """Reautentica (senha digitada AGORA) e devolve um ticket de uso único, preso a sessão + versão + SHA256 + computador."""
+    deny, ident, co = _ru_gate(request, mutate=True, sensitive=True)
+    if deny:
+        return deny
+    if not co.supported():
+        return _ru_deny(co.unsupported_reason(), "unsupported", 409, kind=co.kind)
+    body = await _json_body(request)
+    password = str(body.get("password") or "")
+    key = "ru|%s|%s" % (ident["uid"], _ci.client_ip(request) or "?")
+    locked = _login_locked_for(key)
+    if locked > 0:
+        return JSONResponse({"error": f"muitas tentativas — tente novamente em {int(locked)}s", "code": "rate_limited"},
+                            status_code=429, headers={"Retry-After": str(int(locked) + 1)})
+    user = await _db.verify_password(ident["email"], password) if password else None
+    if not user or user.get("id") != ident["uid"]:
+        _login_register_fail(key)
+        co.store.audit("authorize_denied", actor=f"uid:{ident['uid']}", reason="bad_password", session=ident["sid_hash"])
+        return _ru_deny("Senha incorreta.", "bad_password", 401)
+    _login_reset(key)
+    t = co.issue_ticket(ident["sid"], ident["uid"], f"uid:{ident['uid']}")
+    if not t:
+        return _ru_deny("Nenhuma atualização disponível. Busque atualizações primeiro.", "no_update", 409)
+    return JSONResponse(t, headers={"Cache-Control": "no-store"})
+
+
+async def api_ru_install(request):
+    deny, ident, co = _ru_gate(request, mutate=True, sensitive=True)
+    if deny:
+        return deny
+    tkey = "ru-t|%s" % ident["sid_hash"]
+    if _login_locked_for(tkey) > 0:
+        return JSONResponse({"error": "muitas tentativas inválidas — aguarde", "code": "rate_limited"}, status_code=429)
+    body = await _json_body(request)
+    if request.headers.get("idempotency-key") and not body.get("idempotency_key"):
+        body["idempotency_key"] = request.headers.get("idempotency-key")
+    # o cliente NUNCA envia URL, arquivo, comando ou caminho: só confirma o alvo que o servidor conhece
+    status, payload = await asyncio.get_running_loop().run_in_executor(None, lambda: co.request_install(ident, body))
+    if payload.get("code") in ("ticket_invalid", "ticket_expired", "ticket_mismatch", "replay", "confirm_mismatch"):
+        _login_register_fail(tkey)          # tentativas inválidas de instalar também têm limite
+    return JSONResponse(payload, status_code=status, headers={"Cache-Control": "no-store"})
+
+
+async def api_ru_cancel(request):
+    deny, ident, co = _ru_gate(request, mutate=True, need_enabled=False)
+    if deny:
+        return deny
+    status, payload = co.cancel(f"uid:{ident['uid']}")
+    return JSONResponse(payload, status_code=status)
+
+
+async def api_ru_ack(request):
+    deny, ident, co = _ru_gate(request, mutate=True, need_enabled=False)
+    if deny:
+        return deny
+    co.ack()
+    return JSONResponse({"ok": True})
+
+
+async def api_ru_permission(request):
+    """Habilitar/revogar a atualização remota: SÓ no próprio computador (mesmas provas do P3.2) e só administrador."""
+    if not authed(request):
+        return _ru_deny("forbidden", "forbidden")
+    if not _is_admin_req(request):
+        return _ru_deny("Apenas o administrador do Órbita altera esta permissão.", "admin_only")
+    if not _same_origin(request):
+        return _ru_deny("origem inválida", "bad_origin")
+    if not _strict_local(request):
+        return _ru_deny("A permissão só pode ser alterada no próprio computador onde o Órbita está instalado.", "not_local")
+    co = _ru_coordinator()
+    body = await _json_body(request)
+    if not isinstance(body.get("enabled"), bool):
+        return _ru_deny("informe enabled true/false", "bad_request", 400)
+    if body["enabled"]:
+        if not co.supported():
+            return _ru_deny(co.unsupported_reason(), "unsupported", 409, kind=co.kind)
+        co.store.enable()
+    else:
+        co.revoke()
+    return JSONResponse({"ok": True, "enabled": co.store.enabled})
+
+
+async def _ru_admin_ids() -> list:
+    try:
+        return [u["id"] for u in await _db.list_users() if u.get("is_admin")]
+    except Exception:
+        return []
+
+
+async def _ru_live_devices() -> dict:
+    """ref (hash público) -> sessão de dispositivo pareado viva de algum administrador. O id da sessão nunca sai do servidor."""
+    out = {}
+    for uid in await _ru_admin_ids():
+        for r in await _db.list_device_sessions(uid):
+            k = hashlib.sha256(str(r["id"]).encode()).hexdigest()[:10]
+            out[k] = {"sid": r["id"], "uid": uid, "name": _pairing.device_name(r.get("user_agent") or ""),
+                      "paired_at": _iso_or_none(r.get("created_at")), "last_seen_at": _iso_or_none(r.get("last_seen_at"))}
+    return out
+
+
+def _ru_local_admin_gate(request):
+    if not authed(request):
+        return _ru_deny("forbidden", "forbidden")
+    if not _is_admin_req(request):
+        return _ru_deny("Apenas o administrador do Órbita gerencia dispositivos.", "admin_only")
+    if not _same_origin(request):
+        return _ru_deny("origem inválida", "bad_origin")
+    if not _strict_local(request):
+        return _ru_deny("Dispositivos só podem ser autorizados no próprio computador onde o Órbita está instalado.", "not_local")
+    return None
+
+
+async def api_ru_devices(request):
+    """Local: dispositivos pareados (QR) + se cada um está autorizado a atualizar + última utilização."""
+    deny = _ru_local_admin_gate(request)
+    if deny:
+        return deny
+    co = _ru_coordinator()
+    live = await _ru_live_devices()
+    auth = {d["id"]: d for d in co.store.devices_list()}
+    rows = []
+    for ref, d in live.items():
+        a = auth.get(ref)
+        rows.append({"ref": ref, "name": d["name"], "paired_at": d["paired_at"], "last_seen_at": d["last_seen_at"],
+                     "authorized": bool(a), "authorized_at": a and a["authorized_at"], "last_used": a and a["last_used"]})
+    for ref, a in auth.items():            # autorizado cuja sessão pareada já não existe (sem validade; só limpar)
+        if ref not in live:
+            rows.append({"ref": ref, "name": a["name"] or "Dispositivo", "paired_at": a["paired_at"], "last_seen_at": None,
+                         "authorized": True, "authorized_at": a["authorized_at"], "last_used": a["last_used"], "orphan": True})
+    return JSONResponse({"devices": rows}, headers={"Cache-Control": "no-store"})
+
+
+async def api_ru_device_authorize(request):
+    deny = _ru_local_admin_gate(request)
+    if deny:
+        return deny
+    co = _ru_coordinator()
+    if not co.supported():
+        return _ru_deny(co.unsupported_reason(), "unsupported", 409, kind=co.kind)
+    body = await _json_body(request)
+    d = (await _ru_live_devices()).get(str(body.get("ref") or ""))
+    if not d:
+        return _ru_deny("Dispositivo pareado não encontrado. Pareie o celular por QR primeiro (Configurações → Dispositivos).",
+                        "device_not_found", 404)
+    co.store.device_authorize(d["sid"], d["uid"], d["name"], d["paired_at"])
+    return JSONResponse({"ok": True})
+
+
+async def api_ru_device_revoke(request):
+    deny = _ru_local_admin_gate(request)
+    if deny:
+        return deny
+    body = await _json_body(request)
+    ok = _ru_coordinator().store.device_revoke(str(body.get("ref") or ""))
+    return JSONResponse({"ok": ok}, status_code=200 if ok else 404)
+
+
+async def api_ru_device_revoke_all(request):
+    deny = _ru_local_admin_gate(request)
+    if deny:
+        return deny
+    return JSONResponse({"ok": True, "removed": _ru_coordinator().store.devices_revoke_all()})
+
+
+async def api_ru_audit(request):
+    deny, ident, co = _ru_gate(request)
+    if deny:
+        return deny
+    if not _strict_local(request):
+        return _ru_deny("A auditoria só é exibida no próprio computador.", "not_local")
+    return JSONResponse({"events": co.store.audit_tail(50)})
 
 
 async def api_claude_cli(request):
@@ -13198,6 +13677,18 @@ routes = [
     Route("/api/telegram/memory/clear-all", api_telegram_memory_clear_all, methods=["POST"]),
     Route("/api/telegram/memory/settings", api_telegram_memory_settings, methods=["POST"]),
     Route("/api/telegram/memory/import", api_telegram_memory_import, methods=["POST"]),
+    Route("/api/update/remote/status", api_ru_status),
+    Route("/api/update/remote/check", api_ru_check, methods=["POST"]),
+    Route("/api/update/remote/authorize", api_ru_authorize, methods=["POST"]),
+    Route("/api/update/remote/install", api_ru_install, methods=["POST"]),
+    Route("/api/update/remote/cancel", api_ru_cancel, methods=["POST"]),
+    Route("/api/update/remote/ack", api_ru_ack, methods=["POST"]),
+    Route("/api/update/remote/permission", api_ru_permission, methods=["POST"]),
+    Route("/api/update/remote/audit", api_ru_audit),
+    Route("/api/update/remote/devices", api_ru_devices),
+    Route("/api/update/remote/devices/authorize", api_ru_device_authorize, methods=["POST"]),
+    Route("/api/update/remote/devices/revoke", api_ru_device_revoke, methods=["POST"]),
+    Route("/api/update/remote/devices/revoke-all", api_ru_device_revoke_all, methods=["POST"]),
     Route("/api/devices",       api_devices),
     Route("/api/devices/revoke", api_devices_revoke, methods=["POST"]),
     Route("/api/devices/revoke-all", api_devices_revoke_all, methods=["POST"]),
@@ -13648,6 +14139,7 @@ async def lifespan(app):
     await restore_open_tabs()
     # Banco de dados (opcional — só conecta se DATABASE_URL estiver definida)
     await _db.init_db()
+    await _ru_boot()      # P3.3: reconcilia a atualização remota deixada pelo processo anterior
     task = asyncio.create_task(_autosave_loop())
     _idle_task = asyncio.create_task(_idle_suspend_loop())
     flush_task = asyncio.create_task(_flush_transcripts_loop())

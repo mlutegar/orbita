@@ -730,6 +730,16 @@ class Updater:
                 "dismissed": bool(av and self._settings["dismissed"] == av["version"]),
             }
 
+    def target(self):
+        """Alvo atual (versão, canal, SHA256, tamanho, notas) para a atualização remota confirmar; None se não há."""
+        with self._lock:
+            av = self.available
+            if not av:
+                return None
+            f = av["file"]
+            return {"version": av["version"], "channel": av["channel"], "date": av["date"], "notes": av["notes"],
+                    "sha256": f["sha256"], "size": f["size"], "name": f["name"], "platform": self.plat, "arch": self.arch}
+
     def _notify(self, title, text) -> None:
         cb = self.notifier
         if cb:
@@ -878,9 +888,12 @@ class Updater:
                 self.progress = progress
         log.info("updater: etapa -> %s", STAGE_LABELS.get(state, state))
 
-    def install(self, quit_cb) -> None:
+    def install(self, quit_cb, expect_version: str = None, expect_sha256: str = None) -> None:
         """Baixa, confere e entrega ao script auxiliar (em thread). Erro -> state=error
-        com motivo e link manual; o app atual segue funcionando."""
+        com motivo e link manual; o app atual segue funcionando.
+
+        `expect_version`/`expect_sha256` (P3.3, atualização remota): o alvo que o usuário confirmou. Se o manifesto
+        mudou entre a confirmação e agora, NADA é baixado. Nunca instala versão que não seja mais nova que a atual."""
         with self._lock:
             if not self.supported:
                 raise UpdateError(GIT_HINT)
@@ -888,6 +901,12 @@ class Updater:
                 raise UpdateError("já há uma atualização em andamento")
             if not self.available:
                 raise UpdateError("nenhuma atualização disponível")
+            if not is_newer(self.available["version"], self.current):
+                raise UpdateError("a versão disponível não é mais nova que a instalada (downgrade recusado)")
+            if expect_version is not None and self.available["version"] != expect_version:
+                raise UpdateError("a versão disponível mudou; confirme de novo")
+            if expect_sha256 is not None and self.available["file"]["sha256"] != str(expect_sha256).lower():
+                raise UpdateError("o instalador oficial mudou; confirme de novo")
             self.state, self.progress, self.error = "downloading", 0.0, ""
             self.last_result = None
             self._cancel.clear()

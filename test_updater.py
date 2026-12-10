@@ -689,6 +689,8 @@ def test_endpoints_status_busy_e_local(tmp_path, monkeypatch):
         cl.cookies.set("sid", cw.TOKEN)
         return cl
 
+    cw._RU = None
+    cw._ru_coordinator().started = 0          # P3.4: logo após subir o estado das execuções é "desconhecido"; aqui já subiu
     c = client("127.0.0.1")
     st = c.get("/api/update/status").json()
     assert st["supported"] and st["busy_tabs"] == 1 and st["local"] is True
