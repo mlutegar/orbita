@@ -2,6 +2,7 @@ import React, { useRef, useState, useEffect, useLayoutEffect, useCallback } from
 import { useApp } from '../../context/AppContext'
 import { api, T } from '../../api'
 import { haptic } from '../../utils/haptics'
+import { newMsgId, setMsgState } from '../../utils/msgStates'
 import { withShortcut } from '../../hooks/shortcuts'
 import { uploadWithProgress, registerUpload, finishUpload } from '../../utils/uploads'
 import { Paperclip, ArrowUp, Terminal as TerminalIcon, Sparkles, ListPlus, Maximize2, Minimize2 } from 'lucide-react'
@@ -522,20 +523,38 @@ export default function InputBar() {
       dispatch({ type: 'PIPELINE_KICKOFF_DONE', key: activeKey })
     }
     haptic()
+    // Órbita P1.1: msg_id estável (o retry HTTP do api() reaproveita o mesmo id -> o backend não duplica).
+    const msgId = newMsgId()
+    const sendKey = activeKey
+    body.msg_id = msgId
+    setMsgState(msgId, sendKey, 'sending')
+    const restore = (why) => {
+      try { localStorage.removeItem(`pending_send_${sendKey}`) } catch {}
+      setText(t)
+      try { localStorage.setItem(`draft_${sendKey}`, t) } catch {}
+      setTimeout(() => autoResize(), 0)
+      dispatch({ type: 'SET_FLASH', flash: { text: why, kind: 'err' } })
+    }
     api('/api/send', body)
-      .then(r => {
-        // Servidor confirmou — remove o backup pendente
-        if (r && r.ok) {
-          try { localStorage.removeItem(`pending_send_${activeKey}`) } catch {}
+      .then(async r => {
+        let j = null
+        try { j = await r.json() } catch { j = null }
+        if (r.ok && j && j.ok) {
+          // Só agora o Órbita CONFIRMOU o recebimento.
+          try { localStorage.removeItem(`pending_send_${sendKey}`) } catch {}
+          setMsgState(msgId, sendKey, j.state || 'received')
+          return
         }
+        // Recusada pelo backend (sessão inexistente, vazia...): nunca parece enviada; texto volta ao campo.
+        setMsgState(msgId, sendKey, 'failed', (j && j.error) || 'recusada')
+        restore((j && j.error) || 'O Órbita recusou a mensagem — ela NÃO foi enviada (texto restaurado).')
       })
       .catch(() => {
-        // Falha de rede — restaura o texto no input
-        try { localStorage.removeItem(`pending_send_${activeKey}`) } catch {}
-        setText(t)
-        try { localStorage.setItem(`draft_${activeKey}`, t) } catch {}
-        setTimeout(() => autoResize(), 0)
-        dispatch({ type: 'SET_FLASH', flash: { text: 'Falha ao enviar — mensagem restaurada', kind: 'err' } })
+        // Sem resposta: o backend pode ter recebido. NÃO reenviamos sozinhos; a faixa mostra o estado real
+        // e a reconexão consulta /api/runs. O texto fica no rascunho para o usuário decidir.
+        setMsgState(msgId, sendKey, 'disconnected', 'sem resposta')
+        try { localStorage.setItem(`draft_${sendKey}`, t) } catch {}
+        dispatch({ type: 'SET_FLASH', flash: { text: 'Sem resposta do Órbita — verificando se a mensagem chegou…', kind: 'err' } })
       })
   }
 

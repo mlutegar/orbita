@@ -1187,6 +1187,17 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
     }
 
     case MSG_TYPE.ERROR:
+      if (item.kind && item.title) {
+        // Órbita P1.1: erro classificado (versão, contexto, compactação, auth, limite, rede...)
+        return (
+          <div ref={ref} className="msg err-card" data-testid="err-card" data-kind={item.kind}>
+            <h4>{item.title}</h4>
+            <div>{String(item.text || '').replace(item.title + ' — ', '')}</div>
+            {item.next_step && <div style={{ marginTop: 4 }}><b>O que fazer:</b> {item.next_step}</div>}
+            {item.details && <details><summary>Detalhes técnicos</summary>{item.details}</details>}
+          </div>
+        )
+      }
       return <div ref={ref} className="msg err"><IconText text={item.text} /></div>
 
     default:

@@ -6317,3 +6317,18 @@ body.light .au-card { box-shadow: 0 12px 40px rgba(60,50,120,.14); }
   .brain-btn { min-height: 44px; }
   .brain-lbl input, .brain-lbl select, .brain-newname { font-size: 16px; }
 }
+
+/* ── Órbita P1.1: estado das mensagens, recuperação e motor Claude ───────────────────────── */
+.run-strip { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 6px 12px; font-size: 12px; border-top: 1px solid var(--border); background: var(--bg-elev, transparent); }
+.run-strip--warn { color: var(--red); background: var(--red-dim); }
+.run-strip--ok { color: var(--green); }
+.run-strip--live { color: var(--blue); }
+.run-strip-hint { opacity: .8; }
+.recover-facts { margin: 8px 0; padding-left: 18px; font-size: 13px; }
+.recover-warn { font-size: 13px; color: var(--red); }
+.recover-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.st-banner { padding: 8px 10px; border-radius: 8px; font-size: 13px; margin-bottom: 8px; }
+.st-banner--err { background: var(--red-dim); color: var(--red); }
+.err-card { border: 1px solid var(--red); border-radius: 10px; padding: 10px 12px; background: var(--red-dim); font-size: 13px; }
+.err-card h4 { margin: 0 0 4px; }
+.err-card details { margin-top: 6px; font-size: 11px; opacity: .85; word-break: break-word; }

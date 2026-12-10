@@ -33,6 +33,7 @@ import MissingFolderCard from '../chat/MissingFolderCard'
 import QuickPromptsBar from '../chat/QuickPromptsBar'
 import StagedFileChip from '../chat/StagedFileChip'
 import InputBar from '../chat/InputBar'
+import RunStatusStrip from '../chat/RunStatusStrip'
 import useSwipeClose from '../../hooks/useSwipeClose'
 import { withShortcut } from '../../hooks/shortcuts'
 import { PortOpenModal } from '../chat/ProjectPortsBar'
@@ -1420,6 +1421,7 @@ export default function ChatScreen({ active }) {
       />}
       <QuickPromptsBar />
       <StagedFileChip />
+      <RunStatusStrip />
       <InputBar />
       <FilePreviewModal />
 

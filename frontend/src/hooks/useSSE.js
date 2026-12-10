@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
-import { T } from '../api'
+import { T, apiFetch } from '../api'
+import { setMsgState, reconcile } from '../utils/msgStates'
 import { useApp } from '../context/AppContext'
 
 // connectionStatus: 'connected' | 'reconnecting' | 'disconnected'
@@ -32,6 +33,11 @@ export default function useSSE() {
         everConnected = true
         setConnectionStatus('connected')
         dispatch({ type: 'SET_DISCONNECTED', value: false })
+        // Órbita P1.1: ao (re)conectar, o estado REAL das execuções vem do backend (nada é reenviado).
+        reconcile(async (key) => {
+          const r = await apiFetch('/api/runs?key=' + encodeURIComponent(key), { timeout: 10000 })
+          return r.ok ? r.json() : null
+        })
         if (wasReconnecting) {
           // Flash de reconexão bem-sucedida (auto-dismiss em 3s)
           dispatch({ type: 'SET_FLASH', flash: { text: 'Reconectado', kind: 'ok', duration: 3000 } })
@@ -44,6 +50,11 @@ export default function useSSE() {
         if (m.type === 'hello') {
           dispatch({ type: 'HANDLE_HELLO', m })
           if (Array.isArray(m.closed_tabs)) dispatch({ type: 'SET_CLOSED_TABS', items: m.closed_tabs })
+          return
+        }
+
+        if (m.type === 'msg_state') {
+          setMsgState(m.msg_id, m.key, m.state)
           return
         }
 
@@ -88,9 +99,22 @@ export default function useSSE() {
       }
     }
 
+    // Volta do segundo plano / suspensão / troca de aplicativo: confere o estado real no backend.
+    function onVisible() {
+      if (document.visibilityState !== 'visible') return
+      reconcile(async (key) => {
+        const r = await apiFetch('/api/runs?key=' + encodeURIComponent(key), { timeout: 10000 })
+        return r.ok ? r.json() : null
+      })
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    window.addEventListener('online', onVisible)
+
     connect()
 
     return () => {
+      document.removeEventListener('visibilitychange', onVisible)
+      window.removeEventListener('online', onVisible)
       cancelled = true
       clearTimeout(retryTimer.current)
       esRef.current?.close()
