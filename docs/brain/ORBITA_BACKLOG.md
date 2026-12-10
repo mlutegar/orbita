@@ -117,3 +117,17 @@ Prioridade: A (alta) · M (média) · B (baixa). Itens vindos do levantamento P0
 - Ampliar a lista de navegadores/WebViews reconhecidos em `cw/local_proof.py` conforme relatos (apps Electron e navegadores raros são recusados por segurança).
 - Avaliar mover o guia de firewall para dentro do painel (hoje só no documento).
 - Avaliar assinatura/notarização do app macOS (fora do escopo).
+
+## Órbita P3.3 — pendências
+- Homologação real da atualização remota: Windows instalado (rc19 → rc20), macOS arm64/Intel, iPhone/Safari/PWA, Android/Chrome, Tailscale e rede local (roteiro em `P3_3_REMOTE_UPDATE.md` §10).
+- Descobrir de qual instância veio a “rc16” do celular (painel novo: host + versão do servidor).
+- Instalador real em máquina/VM descartável (Windows e macOS) para validar `restarting → done` ponta a ponta.
+- Autorização **por dispositivo** (hoje: qualquer sessão de administrador com senha confirmada; revogar o dispositivo ou a permissão corta).
+- Opcional: política para terminais/dev servers que bloqueiam a espera (hoje contam como atividade e nunca são encerrados).
+- Atualização da VPS segue **fora de escopo** (deploy próprio) — avaliar em prompt separado.
+- Atualizar `ci` para rodar `frontend/e2e/p3-3/check.py`.
+
+## Órbita P3.4 — pendências
+- Homologar a instalação remota real (rc19 → rc20 legítima ou VM/perfil descartável), macOS arm64/Intel, iPhone/Safari, Telegram e Tailscale reais.
+- Corrigir as 5 falhas pré-existentes (`test_p34` em `scripts/p63_compare.py`, `test_p35`, `test_queue`, `test_sessions` ×2).
+- P4 não iniciado.

@@ -89,3 +89,17 @@ Diagramas antes/depois: `P1_ANTHROPIC_AUTH.md` §2–3.
 - **"Local" para o Tailscale Connect** (`_ts_is_local`): par TCP em loopback **e** Host local **e** sem cabeçalhos de proxy/túnel **e** Origin==Host **e** não ser instância de servidor. Loopback sozinho não prova que o navegador está no mesmo PC (cloudflared/ngrok/`tailscale serve`/nginx chegam por 127.0.0.1).
 - Diagnóstico/ping serializados (`_TS_PROBE_LOCK`), porta sempre a do Órbita, alvo só entre pares listados pelo próprio Tailscale.
 - Telegram: rascunho guarda `final`+`final_fp`; qualquer parte nova invalida `final`/`route`/`routed`; `_exec` revalida a impressão digital antes de enviar.
+
+## Órbita P3.3 — decisões de arquitetura (atualização remota)
+- **Um atualizador só.** `cw/updater.py` continua executando consulta/validação/download/instalação; `cw/remote_update.py` só autoriza, coordena e persiste (`Store`, `UpdateGate`, `Coordinator`, `reconcile`). `Updater.install` ganhou `expect_version/expect_sha256` e recusa downgrade; `Updater.target()` expõe o alvo ao servidor (o SHA256 não vai ao navegador).
+- **Autorização:** opt-in local único (gate `_strict_local` do P3.2) com `epoch`; remoto = sessão real de administrador + senha na hora ⇒ ticket HMAC de uso único preso a sessão/versão/SHA256/computador + CSRF HMAC + nonce + idempotência. Tailscale/IP nunca autorizam. Rotas locais antigas `/api/update/{check,settings,install}` inalteradas.
+- **Porta atômica:** `UPDATE_GATE.admit()/release()` em `run_send`, `run_send_codex`, `run_send_antigravity` (wrappers das `_run_send*_impl`) e `_GatedSem` nos one-shots `/api/ask*`; `try_freeze()` consulta a atividade e congela sob o mesmo lock. Atividade desconhecida ⇒ não congela.
+- **Operação persistida** (`orbita_remote_update.json`): estado gravado antes do `quit`; no processo novo `reconcile()` conclui (`done` só com versão em execução == alvo). Espera `when_idle` vive no servidor (thread) e é retomada na subida.
+- **Front:** `__APP_VERSION__` (Vite, do `VERSION`) permite detectar interface ≠ servidor; reconexão com recuo e limpeza de caches da PWA (`utils/remoteUpdate.js`, `hooks/useRemoteUpdate.js`, `RemoteUpdatePanel.jsx`).
+- **Instância:** `instance_kind` = `desktop` | `server` (Docker/VPS) | `source` | `unsupported_platform`; só `desktop` instala.
+
+## Órbita P3.4 — decisões de arquitetura
+- Identidade do aparelho = sessão de dispositivo pareado (hash SHA-256; ref pública de 10 hex); autorização guardada no `Store` da atualização remota, sem novo pareamento.
+- `UpdateGate` (admit/release/try_freeze atômico) em todos os pontos que executam trabalho; o atualizador local usa `Coordinator.local_install`.
+- Transporte sensível: https, proxy confiável com https, Tailscale ou loopback.
+- `reconcile_on_boot(healthy)`: DONE exige versão esperada e backend saudável; `validate_request` cancela estado incoerente.
