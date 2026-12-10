@@ -82,6 +82,9 @@ HELP_TEXT = (
     "/abas  /projetos  /status <aba>  /ultima <aba>\n"
     "/nova <projeto> <prompt>  /enviar <aba> <prompt>  /parar <aba>\n"
     "/tarefas [aba]  /pararbg [aba]  /celular  /arquivo <caminho>\n\n"
+    "Comandos em português (P1c.1): “crie uma aba pro lowtax”, “manda isso pro maia”, “continua na última aba do erp”, "
+    "“quais abas estão executando?”. Junto de um prompt, mostro a interpretação e peço confirmação; só o prompt "
+    "técnico vai ao Claude. Apelidos: /apelido <apelido> <projeto>, /apelidos.\n"
     "Prompt grande (colado do ChatGPT ou arquivo .md/.txt): /longo escolhe a aba e junta todas as partes; "
     "só executa quando você toca em Executar prompt. /cancelar descarta.\n\n"
     "Também entendo: fecha a maia 126 / fecha todas as abas da maia / fecha as finalizadas / reabre a última "
@@ -542,6 +545,7 @@ class TelegramBot:
         self.queue = None
         self._tasks = set()
         self._chat_lock = asyncio.Lock()
+        self.cur_mid = None                 # P1c.2: id estável da mensagem em curso (idempotência no /api/send)
         self.lp = tlp.LongPrompt(self, os.path.dirname(os.path.abspath(store.path)))     # Brain-P1c
 
     # -- utilidades ----------------------------------------------------------------------
@@ -647,6 +651,7 @@ class TelegramBot:
             return                       # mensagem velha (o Órbita estava desligado): não executa
         if msg.get("message_id") is not None and self.lp.seen_updates.hit((u.get("update_id"), msg["message_id"])):
             return                       # Brain-P1c: o mesmo update entregue duas vezes
+        self.cur_mid = f"tg-u{u.get('update_id')}" if u.get("update_id") is not None else None
         async with self._chat_lock:
             if msg.get("document"):
                 return await self.lp.on_document(msg)
@@ -725,6 +730,8 @@ class TelegramBot:
             if not rest:
                 return await self.say("Uso: /arquivo <caminho do arquivo>  (ex.: /arquivo docs/relatorio.pdf)")
             return await self.run_tool("file_link", {"path": rest})
+        if cmd in ("apelido", "apelidos"):
+            return await self.lp.rt.alias_command(cmd, rest)       # P1c.1
         if cmd in ("longo", "cancelar"):
             return await self.lp.command(cmd, rest)
         if cmd == "nova":
@@ -916,7 +923,7 @@ class TelegramBot:
         self.store.audit("create_tab", project=pick.get("label") or pick["id"], with_prompt=bool(prompt),
                          prompt_chars=len(prompt), via=via)
         if prompt:
-            await self.backend.send_prompt(key, prompt)
+            await self.lp._send(self.backend, key, prompt, self.cur_mid)
             await self.say(f"✅ Criei a aba e enviei o prompt ({len(prompt)} caracteres). Aviso quando terminar.")
         else:
             await self.say("✅ Aba criada.")
@@ -930,7 +937,7 @@ class TelegramBot:
         tab = await self._tab_of("send_prompt", args, target, pick)
         if not tab:
             return
-        await self.backend.send_prompt(tab["key"], prompt)
+        await self.lp._send(self.backend, tab["key"], prompt, self.cur_mid)
         self.store.audit("send_prompt", tab=tab["name"], prompt_chars=len(prompt), via=via)
         await self.say(f"✅ Enviado para “{tab['name']}” ({len(prompt)} caracteres).")
 
@@ -1021,6 +1028,7 @@ class TelegramBot:
         if self.chat_id is None or cid != self.chat_id or (cb.get("from") or {}).get("id") != self.chat_id:
             self.store.ignored((cb.get("from") or {}).get("id"))
             return
+        self.cur_mid = f"tg-q{cb.get('id')}" if cb.get("id") else None
         data = cb.get("data") or ""
         mid = msg.get("message_id")
         if data.startswith("p:"):

@@ -12444,12 +12444,15 @@ class OrbitaTgBackend:
             await asyncio.sleep(0.3)
         raise RuntimeError("a aba demorou demais para abrir")
 
-    async def send_prompt(self, key, text):
+    async def send_prompt(self, key, text, msg_id=None):
         if key not in S.paths:
             raise RuntimeError("a aba não está mais aberta")
         if text.lstrip().startswith("!"):
             raise RuntimeError("comandos de terminal não são enviados pelo Telegram")
-        st, r = await self._http("POST", "/api/send", {"key": key, "text": text})
+        body = {"key": key, "text": text}
+        if msg_id:                                   # P1c.1: o /api/send deduplica por msg_id (idempotência do rc17)
+            body["msg_id"] = str(msg_id)
+        st, r = await self._http("POST", "/api/send", body)
         if st != 200:
             raise RuntimeError(r.get("error") or f"HTTP {st}")
 

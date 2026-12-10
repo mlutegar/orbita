@@ -15,8 +15,11 @@ import asyncio
 import json
 import os
 import secrets
+import inspect
 import time
 from collections import OrderedDict
+
+from cw import telegram_router as trt
 
 COMPOSE_TTL = 2 * 3600            # rascunho abandonado expira
 MAX_PROMPT_CHARS = 200_000        # teto do Órbita (conservador; ver docs/brain/P1C_TELEGRAM_LONG_PROMPTS.md)
@@ -204,6 +207,8 @@ class ComposeStore:
         if self.chars(d) + len(JOIN) + len(text) > MAX_PROMPT_CHARS:
             return f"passaria do limite de {fmt_n(MAX_PROMPT_CHARS)} caracteres"
         d["parts"].append(text)
+        for k in ("final", "final_fp", "routed", "route", "tab_name"):   # P3.1: texto mudou → versão congelada/cartão antigos morrem
+            d.pop(k, None)
         d["updated"] = self.now()
         d["recovered"] = False
         self.save()
@@ -242,6 +247,7 @@ class LongPrompt:
         self.seen_updates = Seen(2000)
         self.turn_start = {}
         self._lock = asyncio.Lock()
+        self.rt = trt.RouteController(self)          # P1c.1: comandos de gerenciamento
 
     # -- utilidades ----------------------------------------------------------------------
     @property
@@ -258,7 +264,7 @@ class LongPrompt:
         reg = self.bot.reg
         b = lambda label, act, **kw: {"text": label, "callback_data": "c:" + reg({"lp": act, "d": d["id"], **kw})}
         rows = []
-        if d["target"]:
+        if d["target"] or self.rt.has_route(d):          # P1c.1: o destino pode vir do comando no texto
             rows.append([b("▶️ Executar como prompt" if d["source"] == "file" else "▶️ Executar prompt", "exec")])
         else:
             rows.append([b("📂 Escolher aba", "choose")])
@@ -285,6 +291,8 @@ class LongPrompt:
         return "\n".join(s)
 
     async def _ack(self, d, head=""):
+        if self.rt.has_route(d) and await self.rt.card(d, head=head):     # P1c.2: já mostra a interpretação
+            return
         await self.bot.say(self._status_text(d, head), self._panel(d))
 
     # -- entrada de texto ------------------------------------------------------------------
@@ -295,9 +303,12 @@ class LongPrompt:
             self.cs.expired.discard(str(self.cid))
             await self.bot.say("⌛ O prompt longo em composição expirou por inatividade e foi descartado.")
         raw = apply_entities(text, entities)
+        if d is not None and d.get("await_name") and d["state"] == "composing":
+            await self.rt.on_name(d, raw)                 # P1c.1: "Editar nome"
+            return True
         if d is None:
             if len(raw) < SPLIT_HINT:
-                return False
+                return await self.rt.try_message(raw) if raw.strip() else False
             d = self.cs.start(self.cid, None, [], source="hold")
             err = self.cs.add_part(d, raw)
             if err:
@@ -344,6 +355,10 @@ class LongPrompt:
             return await self.bot.say("🚫 Arquivo recusado: " + err + ".")
         target = d["target"] if d else None
         d = self.cs.start(self.cid, target, [text], source="file", filename=os.path.basename(name))
+        cap = (msg.get("caption") or "").strip()
+        if cap and trt.parse_line(cap) and trt.parse_line(cap)["intent"] in trt.ROUTING and "\n" not in cap:
+            d["cap"] = cap                               # P1c.1: "crie uma aba pra lowtax" na legenda do arquivo
+            self.cs.touch(d)
         self.bot.store.audit("longprompt_file", chars=len(text), ext=os.path.splitext(name)[1].lower())
         head = f"📄 Arquivo “{os.path.basename(name)}” lido em UTF-8 ({fmt_n(len(text))} caracteres). " \
                "Ele será usado COMO PROMPT (não como anexo) só se você confirmar."
@@ -386,10 +401,14 @@ class LongPrompt:
         if act == "ans":
             return await self._answer(p)
         d = self.active()
+        if act == "rpick" and d is None:
+            return await self.rt.pick_no_draft(p)
         if act == "target":
             if d is None:
                 d = self.cs.start(self.cid, None, [], source="text")
             d["target"] = {"kind": p["kind"], "id": p["id"], "name": p["name"]}
+            if p.get("proj"):
+                d["target"]["proj"] = p["proj"]
             self.cs.touch(d)
             self.bot.store.audit("longprompt_target", kind=p["kind"])
             if d["parts"]:
@@ -419,7 +438,11 @@ class LongPrompt:
             if held is None:
                 return await self.bot.say("Há mais de uma parte; use Prompt longo (juntar) ou Cancelar.")
             return await self.bot.handle_text_normal(held)
+        if act in ("rexec", "rcreate", "rview", "rraw", "rname", "rchg", "rpick"):
+            return await self.rt.on_button(act, p, d)
         if act == "exec":
+            if not d.get("route_off") and not d.get("routed") and await self.rt.card(d):
+                return                                    # P1c.1: confirma a interpretação antes de executar
             return await self._exec(d)
 
     async def _view(self, d):
@@ -442,6 +465,13 @@ class LongPrompt:
             if not any(x.strip() for x in d["parts"]):
                 return await self.bot.say("Não há conteúdo para executar.", self._panel(d))
             full = self.cs.text(d)
+            if d.get("final"):                           # P1c.1: sem a linha do comando de gerenciamento
+                if d.get("final_fp") != trt.fingerprint(full):     # P3.1: nunca executa versão congelada desatualizada
+                    for k in ("final", "final_fp", "routed", "route"):
+                        d.pop(k, None)
+                    self.cs.touch(d)
+                    return await self.bot.say("O prompt mudou depois da revisão; revise de novo antes de executar.", self._panel(d))
+                full = d["final"]
             if full.lstrip().startswith("!"):
                 return await self.bot.say("🚫 Não envio comandos de terminal (texto começado por “!”).", self._panel(d))
             if len(full) > MAX_PROMPT_CHARS:
@@ -461,10 +491,11 @@ class LongPrompt:
             run = None
             try:
                 if key is None:
-                    key = await be.create_tab(tgt["id"], "")
+                    tname = d.get("tab_name") or self.rt.auto_name(d, full)
+                    key = await be.create_tab(tgt["id"], tname)
                     name = next((t["name"] for t in await be.tabs() if t["key"] == key), name)
                 run = self.cs.new_run(self.cid, key, name, len(full), len(d["parts"]))   # "queued" até o busy=True da aba
-                await be.send_prompt(key, full)       # UMA chamada, texto inteiro
+                await self._send(be, key, full, d["id"])     # UMA chamada, texto inteiro
             except RuntimeError as e:                  # o Órbita recusou: sabemos que NÃO foi
                 d["state"] = "composing"
                 self.cs.touch(d)
@@ -487,6 +518,13 @@ class LongPrompt:
             await self.bot.say(f"▶️ Enviado como UM prompt para “{name}” — {fmt_n(len(full))} caracteres "
                                f"({run['parts']} parte(s)).\nExecução {run['id']} · {STATUS_PT['queued' if busy else 'running']}. "
                                "Aviso uma única vez quando terminar.")
+
+    @staticmethod
+    async def _send(be, key, full, mid):
+        """msg_id estável por rascunho: o /api/send do Órbita deduplica (idempotência do rc17)."""
+        if mid and "msg_id" in inspect.signature(be.send_prompt).parameters:
+            return await be.send_prompt(key, full, msg_id=mid if mid.startswith("tg-") else "tg-" + mid)
+        return await be.send_prompt(key, full)
 
     # -- eventos do Órbita (andamento e término) ---------------------------------------------------
     async def on_busy_start(self, key):

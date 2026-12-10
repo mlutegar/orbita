@@ -223,8 +223,19 @@ def test_texto_livre_vai_ao_modelo_e_executa_so_a_ferramenta_escolhida(env):
 
 
 def test_criar_aba_e_enviar_prompt(env):
+    # caminho do interpretador (frase fora dos padrões do roteador): comportamento original, inalterado
     env.model.reply = ("create_tab", {"project": "maia", "prompt": "corrige o bug do login"})
+    run(env.bot.handle_update(msg("cria uma conversa no projeto MAIA, depois manda corrige o bug do login")))
+    assert env.be.calls == [("create", "/p/maia", ""), ("send", "knew", "corrige o bug do login")]
+
+
+def test_criar_aba_e_enviar_prompt_pelo_roteador_pede_confirmacao(env):
+    # P1c.2: "…e manda: <prompt>" é reconhecido pelo roteador -> cartão -> só executa após o toque
     run(env.bot.handle_update(msg("cria uma conversa no projeto MAIA e manda: corrige o bug do login")))
+    assert env.be.calls == [] and env.model.seen == []
+    btn = next(b for m_ in reversed(env.api.sent) for row in (m_["buttons"] or []) for b in row
+               if "Criar aba e executar" in b["text"])
+    run(env.bot.handle_update(cb(btn["callback_data"])))
     assert env.be.calls == [("create", "/p/maia", ""), ("send", "knew", "corrige o bug do login")]
 
 

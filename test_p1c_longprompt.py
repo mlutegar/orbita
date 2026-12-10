@@ -109,7 +109,7 @@ def compose(env, parts, tab="lowtax"):
 # ── fluxo básico ──────────────────────────────────────────────────────────────────────────
 def test_mensagem_curta_fora_do_modo_segue_o_fluxo_normal(env):
     env.model.reply = ("help", {})
-    send(env, "quais abas estão rodando?")
+    send(env, "oi, tudo bem por aí?")
     assert env.model.seen and env.bot.lp.active() is None and sends(env) == []
 
 
