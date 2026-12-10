@@ -5125,6 +5125,174 @@ async def api_mobile_link(request):
         server_mode=is_server_instance()))
 
 
+# ── Brain-P3: Tailscale Connect (CLI oficial do computador LOCAL) ─────────────────────────────────
+from cw import tailscale_connect as _ts
+from cw import local_proof as _local_proof
+_TS_JOB = _ts.ConnectJob()
+_TS_PROBE_LOCK = asyncio.Lock()      # P3.1: no máximo UM ping/diagnóstico por vez (cada um roda subprocesso de até ~15 s)
+
+
+def _ts_busy():
+    return JSONResponse({"error": "Já há um teste em andamento. Aguarde terminar.", "code": "busy"}, status_code=429)
+
+
+# Cabeçalhos que só aparecem quando há proxy/túnel/serve na frente: loopback + algum deles ≠ navegador no próprio PC.
+_TS_PROXY_HEADERS = ("x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-port", "forwarded",
+                     "x-real-ip", "via", "cf-connecting-ip", "cf-ray", "cf-visitor", "cf-ipcountry", "true-client-ip",
+                     "x-original-forwarded-for", "tailscale-user-login", "tailscale-user-name", "x-tunnel", "ngrok-skip-browser-warning")
+
+
+def _peer_proven_local(request) -> bool:
+    """Prova final: o dono da ponta cliente da conexão loopback é navegador/janela do Órbita (cw/local_proof.py).
+    Só consultada quando o par é literalmente loopback; qualquer dúvida => False."""
+    c = getattr(request, "client", None)
+    host = getattr(c, "host", "") or ""
+    if host not in _LOOPBACK_HOSTS:
+        return True            # (par não-loopback já reprova em _is_local_request; mantém testes com cliente simulado)
+    sport = (request.scope.get("server") or (None, _RUN_PORT))[1] if hasattr(request, "scope") else _RUN_PORT
+    return _local_proof.peer_is_local_app(getattr(c, "port", 0), sport or _RUN_PORT)
+
+
+def _strict_local(request) -> bool:
+    """Local de verdade (controle de Tailscale e atualização do Claude Code): loopback + Host local + sem cabeçalhos de
+    proxy/túnel + Origin==Host + dono do socket é navegador/app local. Nunca em servidor/Docker."""
+    h = request.headers
+    if is_server_instance() or not _is_local_request(request):
+        return False
+    if not _pairing.host_is_local(h.get("host", "")):
+        return False
+    if any(h.get(k) is not None for k in _TS_PROXY_HEADERS):
+        return False
+    origin = h.get("origin")
+    if origin is not None:
+        from urllib.parse import urlparse as _up
+        if _up(origin).netloc.lower() != (h.get("host", "") or "").lower():
+            return False
+    return _peer_proven_local(request)
+
+
+def _ts_is_local(request) -> bool:
+    """True só quando o navegador está no MESMO computador que roda este Órbita instalado (nunca na VPS/Docker).
+    Loopback sozinho NÃO basta, e a ausência de cabeçalhos de proxy também não: ver `_strict_local`."""
+    return _strict_local(request)
+
+
+def _ts_gate(request, mutate=False):
+    """(None, local) se pode seguir; senão (resposta, False). Leitura: qualquer sessão admin; ações: só local + mesma origem."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403), False
+    if not _is_admin_req(request):
+        return JSONResponse({"error": "Apenas o administrador do Órbita usa o Tailscale Connect.", "code": "admin_only"}, status_code=403), False
+    local = _ts_is_local(request)
+    if mutate:
+        if not _same_origin(request):
+            return JSONResponse({"error": "origem inválida", "code": "bad_origin"}, status_code=403), False
+        if not local:
+            return JSONResponse({"error": "O Tailscale só pode ser controlado a partir do próprio computador onde o Órbita está instalado.",
+                                 "code": "not_local"}, status_code=403), False
+    return None, local
+
+
+def _ts_remote_view(request):
+    return {"state": _ts.UNSUPPORTED, "label": _ts.STATE_LABEL[_ts.UNSUPPORTED], "local": False, "installed": False,
+            "platform": "", "peers": [], "self": None, "links": _ts.OFFICIAL_LINKS, "port": _RUN_PORT,
+            "checked_at": time.time(),
+            "message": "Você está acessando o Órbita por um navegador/PWA ou por um servidor. O navegador não controla o Tailscale do computador: "
+                       "siga o guia e use o aplicativo oficial do Tailscale."}
+
+
+async def _ts_snapshot():
+    loop = asyncio.get_running_loop()
+    return await loop.run_in_executor(None, _ts.collect)
+
+
+def _ts_view(snap, local):
+    v = dict(snap)
+    v.update(label=_ts.STATE_LABEL.get(snap["state"], ""), local=local, links=_ts.OFFICIAL_LINKS, port=_RUN_PORT,
+             job=_TS_JOB.snapshot(), exe=os.path.basename(snap.get("exe") or ""),
+             address=_ts.access_address(snap, _RUN_PORT), address_dns=_ts.access_address(snap, _RUN_PORT, with_dns=True),
+             can_open_app=bool(_ts.open_app_argv()))
+    return v
+
+
+async def api_ts_status(request):
+    deny, local = _ts_gate(request)
+    if deny:
+        return deny
+    if not local:
+        return JSONResponse(_ts_remote_view(request))
+    return JSONResponse(_ts_view(await _ts_snapshot(), True))
+
+
+async def api_ts_connect(request):
+    deny, _ = _ts_gate(request, mutate=True)
+    if deny:
+        return deny
+    snap = await _ts_snapshot()
+    if not snap["installed"]:
+        return JSONResponse({"error": "Tailscale não instalado.", "code": "not_installed"}, status_code=409)
+    if snap["state"] in (_ts.CONNECTED,):
+        return JSONResponse({"ok": True, "already": True, "job": _TS_JOB.snapshot()})
+    if not _TS_JOB.start(snap["exe"]):
+        return JSONResponse({"ok": True, "already_running": True, "job": _TS_JOB.snapshot()})
+    log.info("tailscale-connect: conexão iniciada pelo usuário (up sem flags)")
+    return JSONResponse({"ok": True, "job": _TS_JOB.snapshot()})
+
+
+async def api_ts_connect_cancel(request):
+    deny, _ = _ts_gate(request, mutate=True)
+    if deny:
+        return deny
+    return JSONResponse({"ok": True, "cancelled": _TS_JOB.cancel()})
+
+
+async def api_ts_open_app(request):
+    deny, _ = _ts_gate(request, mutate=True)
+    if deny:
+        return deny
+    ok, err = _ts.open_app()
+    return JSONResponse({"ok": ok, "error": err}, status_code=200 if ok else 409)
+
+
+async def _ts_target(request, body):
+    """IP escolhido pelo usuário, validado contra os dispositivos que o PRÓPRIO Tailscale lista. Nunca varre a rede."""
+    ip = str(body.get("ip") or "").strip()
+    snap = await _ts_snapshot()
+    if snap["state"] != _ts.CONNECTED or not _ts.known_peer(snap, ip):
+        return snap, None
+    return snap, ip
+
+
+async def api_ts_ping(request):
+    deny, _ = _ts_gate(request, mutate=True)
+    if deny:
+        return deny
+    if _TS_PROBE_LOCK.locked():
+        return _ts_busy()
+    async with _TS_PROBE_LOCK:
+        snap, ip = await _ts_target(request, await _json_body(request))
+        if not ip:
+            return JSONResponse({"error": "Escolha um dispositivo da sua rede Tailscale (conectado).", "code": "peer_unknown"}, status_code=400)
+        r = await asyncio.get_running_loop().run_in_executor(None, _ts.ping_device, snap["exe"], ip)
+    return JSONResponse(r)
+
+
+async def api_ts_diagnose(request):
+    deny, _ = _ts_gate(request, mutate=True)
+    if deny:
+        return deny
+    body = await _json_body(request)
+    port = _RUN_PORT        # P3.1: a porta nunca vem do cliente (evita usar o diagnóstico como varredura de portas do par)
+    if _TS_PROBE_LOCK.locked():
+        return _ts_busy()
+    async with _TS_PROBE_LOCK:
+        snap = await _ts_snapshot()
+        ip = str(body.get("ip") or "").strip() or None
+        steps = await asyncio.get_running_loop().run_in_executor(
+            None, lambda: _ts.diagnose(snap, ip, port, exe=snap.get("exe")))
+    return JSONResponse({"steps": steps, "state": snap["state"], "checked_at": time.time()})
+
+
 def _allowed_open_roots():
     """Pastas em que o usuário pode abrir/navegar: pastas de projeto + raízes de
     busca + (no app local) o home. Em servidor, o home NÃO entra."""
@@ -13050,6 +13218,12 @@ routes = [
     Route("/api/admin/gateway", api_admin_gateway, methods=["GET"]),
     Route("/api/projects", api_projects),
     Route("/api/mobile-link", api_mobile_link),
+    Route("/api/tailscale/status", api_ts_status, methods=["GET"]),
+    Route("/api/tailscale/connect", api_ts_connect, methods=["POST"]),
+    Route("/api/tailscale/connect/cancel", api_ts_connect_cancel, methods=["POST"]),
+    Route("/api/tailscale/open-app", api_ts_open_app, methods=["POST"]),
+    Route("/api/tailscale/ping", api_ts_ping, methods=["POST"]),
+    Route("/api/tailscale/diagnose", api_ts_diagnose, methods=["POST"]),
     Route("/api/open", api_open, methods=["POST"]),
     Route("/api/provider", api_provider, methods=["POST"]),
     Route("/api/open_folder", api_open_folder, methods=["POST"]),

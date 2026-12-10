@@ -13,6 +13,7 @@ import ProjectRootsPanel from '../ProjectRootsPanel'
 import AccountPanel from '../AccountPanel'
 import UpdatePanel from '../UpdatePanel'
 import DevicesPanel from '../DevicesPanel'
+import TailscaleConnect from '../TailscaleConnect'
 import DuplicateTabsPanel from '../DuplicateTabsPanel'
 import { AdminUsersPanel, AdminSignupPanel, AdminGatewayPanel } from '../AdminPanels'
 import TelegramPanel from '../TelegramPanel'
@@ -112,6 +113,7 @@ const SECTIONS = [
   { id: 'diagnostico', icon: <Icon name="stethoscope" />, label: 'Diagnóstico' },
   { id: 'conta', icon: <Icon name="user" />, label: 'Conta', needsAuth: true },
   { id: 'dispositivos', icon: <Icon name="phone" />, label: 'Dispositivos', needsAuth: true },
+  { id: 'tailscale', icon: <Icon name="link" />, label: 'Tailscale Connect' },
   // P56: grupo "Administração" (só admin; o backend continua respondendo 403 aos demais)
   { id: 'admin-usuarios', icon: <Icon name="users" />, label: 'Usuários', needsAdmin: true },
   { id: 'admin-cadastro', icon: <Icon name="user" />, label: 'Cadastro', needsAdmin: true },
@@ -353,6 +355,7 @@ export default function SettingsScreen({ active }) {
       case 'diagnostico': return <><ClaudeRuntimePanel /><DiagnosticsPanel /></>
       case 'conta': return <AccountPanel />
       case 'dispositivos': return <DevicesPanel />
+      case 'tailscale': return <TailscaleConnect />
       case 'admin-usuarios': return isAdmin ? <AdminUsersPanel /> : null
       case 'admin-cadastro': return isAdmin ? <AdminSignupPanel /> : null
       case 'admin-gateway': return isAdmin ? <AdminGatewayPanel /> : null

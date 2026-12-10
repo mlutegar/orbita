@@ -70,7 +70,7 @@ apagados ao desinstalar nem ao atualizar.
 - **Claude CLI** — necessário para as sessões do Claude. Instale e autentique com `claude`.
 - **Codex CLI** *(opcional)* — para sessões do Codex (`codex login`).
 - **PostgreSQL** *(opcional)* — só para o login por e-mail+senha (veja o LEIA-ME).
-- **Tailscale** *(opcional)* — para acessar da rua pelo celular.
+- **Tailscale** *(opcional)* — para acessar da rua pelo celular. Em Configurações → **Tailscale Connect** o Órbita instalado mostra o status, conecta (por clique), lista seus dispositivos e diagnostica a conexão (veja `docs/brain/P3_TAILSCALE_CONNECT.md`).
 
 Configure sua `ANTHROPIC_API_KEY` criando um arquivo `.env` em `%APPDATA%\Orbita`:
 
