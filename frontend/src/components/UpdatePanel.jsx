@@ -1,6 +1,7 @@
 import React from 'react'
 import useUpdate, { stageText } from '../hooks/useUpdate'
 import Icon from './Icon'
+import RemoteUpdatePanel, { RemotePermission } from './RemoteUpdatePanel'
 
 function when(ts) {
   if (!ts) return 'nunca'
@@ -22,18 +23,13 @@ export default function UpdatePanel() {
   const av = st.available
   const cr = st.check_result
 
-  if (!st.supported || st.local === false) {
-    return (
-      <div id="settings-updates" className="st-card">
-        <h3 className="st-card-title"><Icon name="refresh" size="lg" /> Atualizações</h3>
-        <div style={{ fontSize: 13 }}>Versão <b>{st.version}</b></div>
-        <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 6 }}>{st.hint || 'A atualização é feita no computador onde o Órbita está instalado.'}</div>
-      </div>
-    )
-  }
+  // P3.3: fora do computador (celular, PWA, outro navegador) e em servidor/código-fonte: painel de atualização REMOTA
+  // (identifica o computador, busca, changelog, atualizar agora/depois, progresso real). Antes era só um aviso sem ação.
+  if (!st.supported || st.local === false) return <RemoteUpdatePanel fallbackVersion={st.version} />
 
   const ks = cr && KIND_STYLE[cr.kind]
   return (
+    <>
     <div id="settings-updates" className="st-card">
       <h3 className="st-card-title"><Icon name="refresh" size="lg" /> Atualizações</h3>
       <p className="st-desc">Versão atual <b>{st.version}</b> · Última busca: {when(st.last_check)}</p>
@@ -102,5 +98,7 @@ export default function UpdatePanel() {
         </label>
       </div>
     </div>
+    <RemotePermission />
+    </>
   )
 }

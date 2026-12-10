@@ -93,3 +93,8 @@ orbita_telegram.json
 orbita_telegram_audit.log
 orbita_telegram_memory.json*
 compare_out.json
+
+# P3.3: estado/segredo da atualização remota (runtime, nunca versionar)
+orbita_remote_update*.json
+orbita_remote_update*.jsonl
+orbita_update*.json

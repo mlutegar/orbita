@@ -82,7 +82,12 @@ export default function useUpdate({ poll = false } = {}) {
 
   const install = useCallback(async () => {
     let r = await post('/api/update/install', {})
-    if (r.status === 409) {
+    if (r.status === 409 && r.data.code === 'activity_unknown') {
+      // não sabemos se há trabalho em andamento: nada é instalado, nem com confirmação
+      if (alive.current) setSt(s => ({ ...(s || {}), error: r.data.error || 'Não foi possível saber se há execuções ativas. Tente de novo em instantes.' }))
+      return r
+    }
+    if (r.status === 409 && r.data.code !== 'already_active') {
       const n = r.data.busy || 1
       const ok = await invoke('confirm', {
         title: 'Claude trabalhando',
