@@ -117,8 +117,24 @@ Gateway de agentes implementado em desenvolvimento, testado com cliente falso (3
 - Homologado: P1c (20/21, a restante por desenho) e Brain Connect no servidor (25/25). **Não homologado (pessoal):** conversa real do ChatGPT, Telegram real, app instalado/PWA, Android/iPhone reais.
 - Compatibilidade: **real** = API/servidor na VPS; **emulado** = Chromium desktop e viewport móvel (Playwright, API simulada); **não verificado** = navegador desktop real do usuário, acesso remoto à VPS pelo navegador, PWA, app instalado, Android, iPhone, macOS/Linux.
 
+## Órbita P3 — Tailscale Connect (desenvolvimento, não publicado)
+- Configurações → **Tailscale Connect**: status/versão/IP/dispositivos, conectar (`tailscale up` sem flags, por clique), abrir app, ping/diagnóstico de dispositivo escolhido, guia integrado. Só no computador local; VPS/PWA/navegador remoto recebem guia. Detalhes: `P3_TAILSCALE_CONNECT.md`.
+- Testes: `test_p3_tailscale.py` 35/35; suíte 1239 passed, 5 skipped, 6 failed (5 pré-existentes + 1 intermitente `test_appwindow`). Build do frontend OK. **Não validado** em Windows/macOS/Linux reais nem com capturas de tela.
+
 ## Órbita P1.1 — Runtime Claude e recuperação de sessão (desenvolvimento, não publicado)
 - Causa do erro da Marina identificada e corrigida em código (CLI externo 2.1.251 < 2.1.280 exigido pelo Opus 5.5; app instalado não embute o CLI). Verificação pré-envio, erros classificados, estados reais de mensagem, recuperação de sessão, painel Motor Claude, diagnóstico sem dados sensíveis, checagem do pacote no CI.
 - Testes: `test_p1_1_runtime.py` 45/45; e2e de interface 11/11; build do frontend OK; suíte completa: apenas falhas pré-existentes (test_p34/p63_compare, test_p35, test_queue, 2× test_sessions).
 - **Não homologado:** Windows instalado novo, macOS Apple Silicon/Intel, VPS, computador da Marina. Release corretiva separada recomendada (ver o documento §11).
 
+## Órbita P1c.1 — Roteamento inteligente de comandos pelo Telegram (desenvolvimento, não publicado)
+- Implementado em `cw/telegram_router.py`; `test_p1c1_routing.py` 45/45; regressões P1c/Telegram verdes. Candidato a rc18 com Tailscale Connect. Falta homologar com Telegram real.
+
+## Órbita P3.1 — Homologação (2026-12-10, desenvolvimento; rc18 preparada, não publicada)
+- Suíte completa: **1378 passed, 5 skipped, 5 failed** (baseline 1356/5/5; as 5 falhas são as pré-existentes). `test_p3_tailscale.py` 50, `test_p1c1_routing.py` 50; build do frontend (eslint+vite) OK; e2e visual do Tailscale: 104 verificações, 40 capturas em `p3-prints/`.
+- Segurança: loopback via proxy/túnel deixou de contar como local; porta do diagnóstico fixa; 1 ping/diagnóstico por vez. Telegram: texto congelado (`final`) não é mais enviado depois de nova parte.
+- Máquina real (Windows 11, Tailscale 1.104.5): leitura confirmada; nada alterado. macOS/Linux não testados. Telegram real e celular real: pendentes de você. `VERSION` = `0.2.0-rc18`, `CHANGELOG` atualizado; **sem tag, push, release nem deploy**.
+
+## Órbita P3.2 — Segurança final e publicação da rc18 (2026-12-10)
+- Falha bloqueante corrigida antes de publicar: proxy/túnel local que limpa cabeçalhos passava como "local" (Tailscale **e** atualização do Claude Code). Agora `_strict_local` + `cw/local_proof.py` (prova do processo dono do socket; falha fechada). Detalhes em `P3_TAILSCALE_CONNECT.md` §14.
+- Dados privados removidos de docs/mocks/capturas (repo público). Roteiros de homologação (Telegram, iPhone) e rollback documentados. Resultado dos workflows e da publicação: ver relatório final do P3.2.
+- Homologação em dispositivo real (Telegram, iPhone) **pendente de execução do usuário**.

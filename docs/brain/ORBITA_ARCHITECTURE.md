@@ -78,3 +78,14 @@ Diagramas antes/depois: `P1_ANTHROPIC_AUTH.md` §2–3.
 - 8 rotas em `claude_web.py`: `GET/POST /api/brain-connect`, `/remove`, `/analyze`, `/confirm-import` (idempotente por `import_id`; o envio continua sendo `/api/send`), `GET /report`, `POST /report-sent`, `GET /links`. Autorização: `authed` + **administrador** (`_is_admin_req`) + projeto conhecido/dentro das pastas permitidas; mutações com `_same_origin`.
 - Frontend: layout `.brain-split` (screens | painel Brain) em `App.jsx`; estado de UI em `brainStore.js`; `useBrain` segue o projeto ativo; o prompt importado vira **rascunho** do `InputBar` via evento `orbita-draft-insert` (acrescenta, nunca envia).
 - Decisão: **sem iframe/proxy** (CSP `frame-ancestors` do ChatGPT). O ChatGPT abre em janela/aba externa com `noopener,noreferrer`. Detalhes: `P2_BRAIN_CONNECT.md`.
+
+---
+## Atualização Órbita P3 — Tailscale Connect
+- `cw/tailscale_connect.py` (puro, runner injetável): localiza a CLI em caminhos oficiais, `version`/`status --json` (lista branca de campos), `ConnectJob` (`tailscale up` sem flags, 1 por vez, 120 s), ping/sonda só para pares listados pelo status, diagnóstico por passos.
+- 6 rotas `/api/tailscale/{status,connect,connect/cancel,open-app,ping,diagnose}`; gate `_ts_gate` = admin + (ações) mesma origem + **máquina local** (`loopback` + Host local + não-servidor). A VPS nunca executa Tailscale.
+- Frontend: `TailscaleConnect.jsx` na seção “Tailscale Connect” de Configurações. Convive com Cloudflare Tunnel e pareamento QR (inalterados).
+
+## Órbita P3.1 — decisões de arquitetura
+- **"Local" para o Tailscale Connect** (`_ts_is_local`): par TCP em loopback **e** Host local **e** sem cabeçalhos de proxy/túnel **e** Origin==Host **e** não ser instância de servidor. Loopback sozinho não prova que o navegador está no mesmo PC (cloudflared/ngrok/`tailscale serve`/nginx chegam por 127.0.0.1).
+- Diagnóstico/ping serializados (`_TS_PROBE_LOCK`), porta sempre a do Órbita, alvo só entre pares listados pelo próprio Tailscale.
+- Telegram: rascunho guarda `final`+`final_fp`; qualquer parte nova invalida `final`/`route`/`routed`; `_exec` revalida a impressão digital antes de enviar.

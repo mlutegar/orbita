@@ -270,3 +270,13 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Erros em português claro**, separados por tipo (versão incompatível, contexto esgotado, compactação, autenticação, limite de uso, rede, tempo esgotado, processo, modelo indisponível), com detalhes técnicos opcionais.
 - **Copiar diagnóstico da sessão** para suporte, sem tokens, senhas, e-mails, caminhos pessoais nem conteúdo de conversas.
 - Configurações, login, projetos e sessões das versões anteriores são preservados.
+
+## 0.2.0-rc18
+
+**Roteamento inteligente pelo Telegram e Tailscale Connect.** Inclui tudo da rc17 (correção do Claude Code desatualizado, estados reais das mensagens, Recuperar sessão).
+
+- **Telegram · roteamento inteligente (P1c.1/P1c.2).** Um prompt longo que termina (ou começa) com uma instrução de gerenciamento, como "crie uma aba pra lowtax", não envia mais essa instrução ao Claude. O Órbita identifica o comando, mostra um cartão de confirmação (projeto, nome da aba, número do prompt, caracteres, partes e prévia) e só executa depois do seu toque. Botões: criar aba e executar, criar aba sem executar, alterar destino, editar nome, visualizar prompt, enviar tudo como prompt e cancelar. Apelidos de projeto (`/apelido charlote lowtax`). Frases ambíguas ou compostas nunca executam sozinhas.
+- **Sem versões antigas.** Se chegar uma parte nova depois do cartão, os botões antigos deixam de valer e o Órbita revisa antes de executar. Criar aba, sessão e execução continuam idempotentes (clique duplo não duplica).
+- **Tailscale Connect (P3)** em Configurações > Tailscale Connect: instalado ou não, versão, estado, conectar (`tailscale up` sem alterar seus ajustes, login pelo site oficial), abrir o aplicativo oficial, seus dispositivos, copiar o endereço de acesso ao Órbita, diagnóstico passo a passo (somente leitura) e guia de instalação. Só o administrador, só a partir do próprio computador onde o Órbita está instalado: acesso por navegador remoto, PWA, túnel/proxy ou servidor (VPS) vê apenas o guia. Não habilita SSH, Funnel, exit node, nem mexe em firewall, DNS ou rotas.
+- **Instaladores** Windows (.exe) e macOS (.dmg arm64 e Intel) com o **manifesto assinado** do atualizador, como nas versões anteriores. Seus dados, configurações e sessões são preservados.
+- **Segurança reforçada nas ações locais.** Controlar o Tailscale e atualizar o Claude Code só funcionam a partir do próprio computador: além de conexão local, o Órbita confere que quem está do outro lado é um navegador ou a janela do próprio Órbita, e não um proxy ou túnel (Cloudflare Tunnel, ngrok, nginx, SSH...) que apenas chega por 127.0.0.1. Celular, rede local, Tailscale e acesso remoto só veem o guia.

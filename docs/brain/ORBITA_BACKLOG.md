@@ -90,6 +90,8 @@ Prioridade: A (alta) · M (média) · B (baixa). Itens vindos do levantamento P0
 - Monitorar `test_pairing` (instável uma vez sob carga). Falhas pré-existentes: test_p34, test_p35, test_queue, 2× test_sessions.
 - P3 continua reservado para Tailscale Connect (não iniciado).
 
+- **P3 (feito em dev):** Tailscale Connect. Pendentes: teste real Windows/macOS/Linux; capturas e2e responsivas; registro de instâncias remotas do Órbita (exige modelo multi-instância); opção de `tailscale web` no Linux; investigar `up` quando há flags não-padrão.
+
 ## Pendências Órbita P1.1
 - Confirmar no changelog oficial os mínimos de Sonnet 5.5 / Haiku 5.5 / Fable 5.x (hoje só avisam).
 - Validar `check_runtime_package.py` em build real macOS/Windows (detecção do módulo `claude_runtime` no pacote).
@@ -98,3 +100,20 @@ Prioridade: A (alta) · M (média) · B (baixa). Itens vindos do levantamento P0
 - Procedimento da Marina (§10 do documento P1.1) a executar por ela; homologar em Mac real.
 - Decidir release corretiva separada (rc16 → rc17/patch) vs. junto das demais funcionalidades.
 
+## Órbita P1c.1 — pendências
+- Homologar com bot de teste real (cartão, botões, arquivo .md/.txt com legenda).
+- Analisar mensagens longas já na recepção (hoje o cartão aparece ao tocar em Executar prompt).
+- Avaliar intenções adicionais (renomear/fechar aba) sob o mesmo cartão de confirmação.
+
+## Órbita P3.1 — pendências
+- Homologação manual: Conectar real no Windows, celular via Tailscale (firewall), macOS real, Telegram real com prompt sintético (roteiros nos docs P3 §13 e P1C1 §9).
+- Atualizar o ambiente de CI/e2e para rodar `frontend/e2e/p3/check.py`.
+- Corrigir as 5 falhas pré-existentes (`test_p34`, `test_p35`, `test_queue`, 2× `test_sessions`) e a intermitência de `test_appwindow` com o app aberto.
+- Opcional: tom neutro (não vermelho) para o aviso "acesso sem integração local".
+- Publicação da rc18: ver plano em `ORBITA_PROMPT_CONTROL.md`.
+
+## Órbita P3.2 — pendências
+- Homologação real: roteiro do Telegram (P1C1 §10) e do iPhone/Tailscale (P3 §15).
+- Ampliar a lista de navegadores/WebViews reconhecidos em `cw/local_proof.py` conforme relatos (apps Electron e navegadores raros são recusados por segurança).
+- Avaliar mover o guia de firewall para dentro do painel (hoje só no documento).
+- Avaliar assinatura/notarização do app macOS (fora do escopo).

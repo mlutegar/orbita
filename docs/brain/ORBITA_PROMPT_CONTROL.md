@@ -117,6 +117,9 @@ Lacunas: P50–P53 e P58 não aparecem como prefixo de commit (podem ter sido ab
 ## Órbita P2.3 — Publicação da nova versão (2026-12-09)
 - A última release (v0.2.0-rc15, 2026-12-04) **não** incluía P1c, P2 e P2.1. Versão elevada para `0.2.0-rc16` (VERSION + CHANGELOG); tag `v0.2.0-rc16` dispara `release.yml` (Windows + .dmg arm64/Intel, latest.json assinado). Dados e sessões preservados (o instalador/atualizador não toca `DATA_DIR`). P3 não iniciado.
 
+## Órbita P3 — Tailscale Connect (2026-12-09)
+- Entrega: integração local com a CLI oficial do Tailscale, guia, dispositivos e diagnóstico (`P3_TAILSCALE_CONNECT.md`). Sem commit/push/deploy/release. Regras seguidas: sem comandos na VPS, sem execução arbitrária, `up` sem flags e só por clique, sem credenciais.
+
 ## Órbita P1.1 — Runtime do Claude Code, estados de mensagem e recuperação (2026-12-09)
 - **Incidente:** Marina (Mac, `lavmac-sistema`, Opus 5.5): `Prompt is too long · automatic compaction failed ... Claude Code 2.1.251 does not support this model; version 2.1.280 or newer is required`. Causa: o app instalado **não embute** o Claude Code e usa o do computador (2.1.251); Opus 5.5 exige ≥ 2.1.280; a compactação falhou pelo mesmo 400.
 - **Entrega:** verificação de compatibilidade CLI×modelo antes de enviar/retomar (só requisito confirmado bloqueia; mínimo aprendido da API), classificação de erros em português, `msg_id`/`run_id` + envio idempotente, 404 explícito (antes `ok:true` silencioso), estados reais de mensagem, sem reexecução automática após ferramentas, painel **Motor Claude**, **Recuperar sessão**, **Copiar diagnóstico da sessão**, checagem do pacote no CI (`scripts/check_runtime_package.py`).
@@ -128,3 +131,13 @@ Lacunas: P50–P53 e P58 não aparecem como prefixo de commit (podem ter sido ab
 - **Escopo:** a release `v0.2.0-rc17` contém **somente** o P1.1 sobre a rc16 (ramo `release/p1.1.1`). Ficaram **fora**, preservados na árvore de trabalho: P1c.1 (comandos de gerenciamento pelo Telegram), P3 (Tailscale Connect) e P3.1 (homologação do Tailscale). Tailscale Connect fica para a rc18.
 - **Revisão técnica:** atualização do Claude Code agora exige requisição **local** (loopback, nunca em servidor/VPS), administrador, confirmação explícita e nenhuma sessão ativa, e bloqueia novos envios enquanto roda; reconciliação do navegador não marca "desconhecido" uma requisição ainda em andamento; CI lê o PYZ do pacote compilado e exige os módulos de recuperação.
 - **Documento:** `docs/brain/P1_1_CLAUDE_RUNTIME_RECOVERY.md` (seção "P1.1.1"). Resultados de testes e do workflow: ver o documento e o Release.
+
+## Órbita P1c.1 — Roteamento de comandos pelo Telegram (desenvolvimento)
+- Comandos de gerenciamento em português (criar aba, mandar para projeto/aba, continuar, listar, cancelar) são separados do prompt técnico por um roteador determinístico; só o prompt segue ao Claude, íntegro, após confirmação. Documento: `docs/brain/P1C1_TELEGRAM_COMMAND_ROUTING.md`. Não publicado.
+
+## Órbita — P3.1 · Homologação do Tailscale Connect e preparação da rc18 (2026-12-10)
+Feito: revisão/ajustes de segurança do P3, fechamento do roteamento do Telegram (P1c.2), e2e visual com 40 capturas, leituras reais do Tailscale (sem alterar nada), regressão completa, `VERSION`/`CHANGELOG` da `v0.2.0-rc18`, commits locais. **Não iniciado:** P4. **Não feito:** push, tag, release, deploy, VPS.
+Plano de publicação da rc18 (só com autorização): 1) homologação manual pendente (P3 §13, P1C1 §9); 2) `git push origin master`; 3) `git tag v0.2.0-rc18 && git push origin v0.2.0-rc18` → `release.yml` (Windows + 2 .dmg, selftest, manifesto assinado com `UPDATE_SIGNING_KEY`); 4) conferir Release, SHA256 e manifesto; 5) atualizar o Órbita instalado pelo atualizador interno (o bot do Telegram passa a usar o roteador); 6) VPS: deploy opcional (`deploy-orbita.ps1` com imagem de rollback), pois o Tailscale Connect é inerte lá. Rollback: `git revert` dos commits P1c.1/P1c.2/P3/P3.1 e nova tag corretiva.
+
+## Órbita — P3.2 · Publicação da rc18 e homologação assistida (2026-12-10)
+Verificações pré-publicação, correção da prova de "local" (proxy/túnel), CI sem publicação em branch, depois push, tag `v0.2.0-rc18` e conferência do Release (hashes e assinatura). Atualização do PC do usuário e homologações reais ficam sob autorização/execução dele. VPS não tocada. P4 não iniciado.
