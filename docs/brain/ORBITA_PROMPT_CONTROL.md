@@ -141,3 +141,4 @@ Plano de publicação da rc18 (só com autorização): 1) homologação manual p
 
 ## Órbita — P3.2 · Publicação da rc18 e homologação assistida (2026-12-10)
 Verificações pré-publicação, correção da prova de "local" (proxy/túnel), CI sem publicação em branch, depois push, tag `v0.2.0-rc18` e conferência do Release (hashes e assinatura). Atualização do PC do usuário e homologações reais ficam sob autorização/execução dele. VPS não tocada. P4 não iniciado.
+**Resultado P3.2:** rc18 publicada em https://github.com/mlutegar/orbita/releases/tag/v0.2.0-rc18 (pré-lançamento). Próximo passo do usuário: autorizar a atualização do PC e executar os roteiros (P1C1 §10, P3 §15). P4 não iniciado.
