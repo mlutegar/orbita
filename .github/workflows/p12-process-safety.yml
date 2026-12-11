@@ -36,9 +36,5 @@ jobs:
         run: python -c "import os; os.makedirs('static/assets', exist_ok=True)"
       - name: Autoteste de isolamento de processos desta plataforma
         run: python -c "from cw import exec_recovery as er; r = er.force_capability(refresh=True); print(r); raise SystemExit(0 if r.get('ok') else 3)"
-      - name: Diagnóstico da árvore de processos (temporário)
-        continue-on-error: true
-        env: { PYTHONPATH: . }
-        run: python scripts/p12_debug_proc.py
       - name: Testes com subprocessos reais, diário persistente, permissões e corridas
         run: python -m pytest test_p1_2_exec_recovery.py test_p1_2_1.py test_p1_2_backend.py test_p1_1_runtime.py -q -p no:cacheprovider

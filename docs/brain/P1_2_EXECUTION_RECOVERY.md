@@ -149,14 +149,19 @@ Cada plataforma é validada **separadamente** com subprocessos descartáveis rea
 
 | Plataforma | Validação | Resultado |
 |---|---|---|
-| Windows x64 | local (Windows 11) e CI | local: autoteste ok, testes com processos reais ok · CI: ver 5.9 |
-| Linux x64 | CI (`ubuntu-latest`) | ver 5.9 |
-| macOS Apple Silicon | CI (`macos-15`) | ver 5.9 |
-| macOS Intel | CI (`macos-15-intel`) | ver 5.9 |
+| Windows x64 | local (Windows 11) e CI (`windows-latest`) | verde |
+| Linux x64 | CI (`ubuntu-latest`) | verde (depois das duas correções da seção 5.9) |
+| macOS Apple Silicon | CI (`macos-15`) | verde (depois das duas correções da seção 5.9) |
+| macOS Intel | CI (`macos-15-intel`) | verde (depois das duas correções da seção 5.9) |
 
 ### 5.9 Resultados de CI por plataforma
 
-(preenchido após o dry-run da rc20)
+O primeiro dry-run (branch de CI, workflow `p12-process-safety`) **achou defeitos reais que os mocks e o Windows não mostravam**, corrigidos antes de publicar:
+
+- **Linux e macOS:** um processo encerrado e ainda não colhido pelo pai (zumbi) era contado como vivo (`os.kill(pid, 0)` funciona em zumbi). Agora `exec_recovery.pid_alive` trata zumbi como morto (`/proc/<pid>/stat` no Linux, `ps -o stat` no macOS).
+- **macOS:** não existem `ss` nem `netstat -p`, então a lista de quem escuta em porta falhava e, por desenho, só a raiz podia ser encerrada (filhos ficavam "não comprovados"). Agora usa `lsof` (parser testado em todas as plataformas). A falha continua fechando para o lado seguro.
+
+Resultado final do workflow com o código da rc20: **Windows x64, Linux x64, macOS Apple Silicon (`macos-15`) e macOS Intel (`macos-15-intel`): todas verdes** (autoteste de isolamento `ok` + 128 testes, com subprocessos reais, em cada plataforma). Isso é homologação do isolamento de processos com processos descartáveis reais; **não** é homologação de uma sessão Claude presa de verdade nem da instalação remota.
 
 ### 5.10 Testes do P1.2.1
 
