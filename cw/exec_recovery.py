@@ -14,6 +14,7 @@ Peças puras/testáveis (sem depender do servidor):
 """
 import os
 import subprocess
+import sys
 import time
 
 from cw import lifecycle as _lc
@@ -351,8 +352,26 @@ def kill_verified(pid, token):
         return False
 
 
+def _parse_lsof_listen(out):
+    """Saída de `lsof -nP -iTCP -sTCP:LISTEN -Fpn` -> {pid: porta}."""
+    res, pid = {}, None
+    for line in (out or "").splitlines():
+        if line.startswith("p") and line[1:].isdigit():
+            pid = int(line[1:])
+        elif line.startswith("n") and pid is not None:
+            port = line.rsplit(":", 1)[-1].strip()
+            if port.isdigit():
+                res.setdefault(pid, int(port))
+    return res
+
+
 def _default_listeners():
-    """{pid: porta} dos processos que ESCUTAM portas TCP (servidores de desenvolvimento, bancos, serviços)."""
+    """{pid: porta} dos processos que ESCUTAM portas TCP (servidores de desenvolvimento, bancos, serviços).
+    macOS não tem `ss` nem `netstat -p`: usa `lsof` (vem com o sistema). Qualquer falha propaga (o chamador falha fechado)."""
+    if sys.platform == "darwin":
+        out = subprocess.run(["lsof", "-nP", "-iTCP", "-sTCP:LISTEN", "-Fpn"], capture_output=True, text=True,
+                             timeout=10, check=False, **NOWIN).stdout
+        return _parse_lsof_listen(out)
     from cw import procutils
     return {int(e["pid"]): int(e["port"]) for e in procutils.list_open_ports() if e.get("pid")}
 

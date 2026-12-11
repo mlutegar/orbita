@@ -558,3 +558,11 @@ def test_servico_compartilhado_em_escuta_nao_conta_como_execucao_do_atualizador(
     a = cw._ru_activity()
     assert a["busy_tabs"] == 0 and lc.pid_alive(srv.pid)                       # o atualizador não toca nem espera por ele
     lc.kill_pids(lc.descendants(srv.pid), force=True)
+
+
+def test_lsof_macos_saida_e_interpretada_e_falha_fecha():
+    """macOS não tem `ss`/`netstat -p`: a lista de quem escuta vem do `lsof` (o parser é testado em todas as plataformas;
+    o comportamento real é validado no runner macOS pelo teste do serviço em escuta)."""
+    out = "p101\nn*:3000\nn[::1]:3000\np202\nn127.0.0.1:5432\nf9\nn*:80\np303\nnlocalhost:abc\n"
+    assert er._parse_lsof_listen(out) == {101: 3000, 202: 5432}
+    assert er._parse_lsof_listen("") == {} and er._parse_lsof_listen(None) == {}
