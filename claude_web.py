@@ -2442,6 +2442,7 @@ class State:
         self.paths = {}            # key(cwd) -> caminho original da pasta
         self.busy = {}             # key(cwd) -> bool (ocupado por ABA)
         self.send_locks = {}       # key(cwd) -> asyncio.Lock (serializa run_send por aba)
+        self.queue_hold = {}       # key -> {reason, since}: fila RETIDA após recuperação (P1.2)
         self.subscribers = set()   # filas asyncio para SSE
         self.pending = {}          # id -> Future (permissoes)
         self.pending_info = {}     # id -> {name, summary, key} p/ reenviar
@@ -3239,6 +3240,8 @@ async def _reconnect_client(key):
     cwd = S.paths.get(key)
     if not cwd:
         return None
+    _EXEC.setdefault(key, {})["reconnects"] = _EXEC.setdefault(key, {}).get("reconnects", 0) + 1
+    _jr("reconnect", key, reconnects=_EXEC[key]["reconnects"])
     # Encerra o client morto (best-effort).
     old = S.clients.get(key)
     if old is not None and isinstance(old, ClaudeSDKClient):
@@ -3346,6 +3349,7 @@ def _claude_handle_msg(key, msg, st):
     """
     _mid = getattr(st, "msg_id", None)
     RUNS.touch(key)
+    _exec_note(key, type(msg).__name__)
     _apierr = _api_error_text(msg)
     if _apierr and not _mstatus.is_model_error(getattr(msg, "error", None), _apierr):
         _emit_classified_error(key, _apierr, msg_id=_mid, st=st)
@@ -3522,12 +3526,14 @@ async def _idle_listen(key):
             if not is_sys and not in_turn:
                 in_turn = True       # o Claude começou a reagir sozinho (ex.: leu a saída)
                 st = _new_turn_state()
+                _exec_begin(key)
                 S.busy[key] = True
                 broadcast({"type": "busy", "busy": True, "key": key})
             _claude_handle_msg(key, msg, st)
             if isinstance(msg, ResultMessage):
                 if in_turn:
                     in_turn = False
+                    _exec_end(key, "done")
                     S.busy[key] = False
                     S.current_tool.pop(key, None)
                     flush_transcripts(force=True)
@@ -3544,6 +3550,7 @@ async def _idle_listen(key):
         log.exception("ouvinte ocioso falhou (%s)", key)
     finally:
         if in_turn:                 # cancelado/erro no meio de um turno automático
+            _exec_end(key, "unknown", "ouvinte interrompido")
             S.busy[key] = False
             broadcast({"type": "busy", "busy": False, "key": key})
         if _IDLE_LISTENERS.get(key) is asyncio.current_task():
@@ -3823,6 +3830,7 @@ async def _run_send_locked(text, key, display_text=None, file_names=None, attach
         _run_state(key, _mid, "failed", _pf["kind"])
         return
     S.busy[key] = True
+    _exec_begin(key)
     broadcast({"type": "busy", "busy": True, "key": key})
     st = types.SimpleNamespace(last_text="", cost=None, cost_estimated=False, model_error=None,
                                msg_id=_mid, activity=False, runtime_error=None)
@@ -3834,9 +3842,14 @@ async def _run_send_locked(text, key, display_text=None, file_names=None, attach
         async for msg in cli.receive_response():
             _claude_handle_msg(key, msg, st)
 
+    async def _guarded(cli):
+        # P1.2: o receive_response() roda numa tarefa própria — assim o cancelamento/encerramento forçado consegue
+        # interrompê-lo e o processo morrer sem evento final não deixa a aba presa para sempre.
+        return await _await_drive(key, asyncio.ensure_future(_drive(cli)))
+
     try:
         try:
-            await _drive(client)
+            await _guarded(client)
         except Exception as e:
             if _is_dead_process_error(e) and not st.last_text and not st.activity:
                 # Processo do CLI morreu antes de responder — reconecta e tenta 1x.
@@ -3849,7 +3862,7 @@ async def _run_send_locked(text, key, display_text=None, file_names=None, attach
                 if new_client is None:
                     raise
                 try:
-                    await _drive(new_client)
+                    await _guarded(new_client)
                 except Exception as e2:
                     if _is_dead_process_error(e2):
                         log_crash(key, e2, "retry")
@@ -3859,6 +3872,8 @@ async def _run_send_locked(text, key, display_text=None, file_names=None, attach
                     log_crash(key, e, "mid-response")
                 raise
         completed = True
+    except _RunAborted:
+        log.info("execução interrompida à força (%s)", key)
     except Exception as e:
         log.exception("erro run_send")
         # Alguns CLIs levantam o erro de modelo como exceção em vez de mensagem.
@@ -3870,9 +3885,24 @@ async def _run_send_locked(text, key, display_text=None, file_names=None, attach
                 emit(key, {"type": "sys", "text": "⚠️ A execução foi interrompida depois de iniciar ferramentas. "
                                                     "Nada foi reenviado automaticamente: confira o projeto antes de repetir."})
     finally:
-        _end_state = "done" if (completed and not st.runtime_error) else             ("cancelled" if _mid and (RUNS.get(_mid) or {}).get("state") == "cancelled" else "failed")
+        _cancel_op = CANCELS.active(key)
+        # Corrida cancelamento x conclusão: se o pedido de interrupção já tinha sido ENVIADO quando a execução terminou,
+        # o fim é atribuído ao cancelamento; se o pedido nem chegou a sair, a execução concluiu por conta própria.
+        _cancelled = bool(_cancel_op is not None and _cancel_op.get("interrupt_sent_at")) or \
+                     bool(_mid and (RUNS.get(_mid) or {}).get("state") == "cancelled")
+        _end_state = "cancelled" if _cancelled else ("done" if (completed and not st.runtime_error) else "failed")
+        if _EXEC.get(key, {}).pop("forced", False):          # encerrada à força: o resultado é DESCONHECIDO, nunca "cancelada"
+            _end_state = "unknown"
+            if _cancel_op is not None:
+                CANCELS.finish(key, _er.UNKNOWN, "encerramento forçado")
+                _cancel_op = None
+        if _cancel_op is not None:
+            # A operação pertence a ESTA execução: termina junto. Uma mensagem nova (que esperava o lock) nunca herda o cancelamento.
+            CANCELS.finish(key, _er.CANCELLED, "" if _cancelled else "a execução terminou por conta própria antes do interrupt")
         _run_state(key, _mid, _end_state,
                    (st.runtime_error or {}).get("kind") if st.runtime_error else None)
+        _jr_cancel(key)
+        _exec_end(key, _end_state, (st.runtime_error or {}).get("kind", "") if st.runtime_error else "")
         if st.model_error:
             MODEL_STATUS.mark_unavailable(st.model_error)
             broadcast(_model_unavailable_event(key, st.model_error))
@@ -6884,7 +6914,7 @@ async def api_history(request):
 # ── Fila de mensagens sincronizada (por aba, no servidor) (BUG 2) ───────────
 def _queue_broadcast(key):
     broadcast({"type": "queue", "key": key, "queue": S.queues.get(key, []),
-               "version": S.queue_versions.get(key, 0)})
+               "version": S.queue_versions.get(key, 0), "held": S.queue_hold.get(key)})
 
 
 def _queue_persist_and_sync(key):
@@ -7003,6 +7033,10 @@ async def api_queue_send(request):
     item_id = (body.get("id") or "").strip()  # opcional; senão usa o primeiro
     if not key or key not in S.paths:
         return JSONResponse({"error": "aba nao encontrada"}, status_code=404)
+    if key in S.queue_hold:
+        return JSONResponse({"ok": False, "held": True, "sent": None, "queue": S.queues.get(key, []),
+                             "reason": S.queue_hold[key].get("reason", ""),
+                             "error": "A fila está retida depois de uma recuperação: decida se quer continuar."}, status_code=409)
     lock = S.send_locks.setdefault(key, asyncio.Lock())
     async with lock:
         q = S.queues.get(key, [])
@@ -7290,39 +7324,9 @@ async def api_clear(request):
 
 
 async def api_interrupt(request):
-    if not authed(request):
-        return JSONResponse({"error": "forbidden"}, status_code=403)
-    body = await request.json()
-    key = (body.get("key") or "").strip()
-    if not key:
-        cwd = (body.get("path") or "").strip()
-        key = norm(cwd) if cwd else None
-    if not key or key not in S.clients:
-        return JSONResponse({"error": "aba nao encontrada"}, status_code=400)
-    # 1) Nega permissoes pendentes desta aba (destrava o interrupt).
-    acted = _deny_pending(key)
-    # 2) Pede o interrupt de verdade (com timeout pra nao travar a resposta HTTP).
-    client = S.clients.get(key)
-    if client and S.busy.get(key):
-        try:
-            if provider_for_key(key) == "codex":
-                turn = S.codex_turns.get(key)
-                if turn is not None:
-                    await asyncio.wait_for(turn.interrupt(), timeout=8)
-            else:
-                await asyncio.wait_for(client.interrupt(), timeout=8)
-            acted = True
-        except Exception:
-            log.exception("erro interrupt")
-            acted = True
-    # 3) Da feedback e destrava a interface.
-    if acted:
-        for _r in RUNS.active_for_key(key):
-            _run_state(key, _r["msg_id"], "cancelled")
-        emit(key, {"type": "sys", "text": "⏹ Interrompido."})
-        S.busy[key] = False
-        broadcast({"type": "busy", "busy": False, "key": key})
-    return JSONResponse({"ok": True})
+    """Compatível (navegador, Telegram, gateway): agora é o cancelamento CONFIÁVEL do P1.2 — com prazos, estados e
+    operação única. Não marca a aba como livre só porque o pedido foi enviado; quem confirma é o fim real da execução."""
+    return await api_exec_cancel(request)
 
 
 def _closed_summary(rec):
@@ -8417,6 +8421,7 @@ async def api_events(request):
                         "draft": S.drafts.get(key, ""),
                         "queue": S.queues.get(key, []),
                         "queue_version": S.queue_versions.get(key, 0),
+                        "queue_held": S.queue_hold.get(key),
                     })
                 hello_payload = json.dumps({"type": "hello", "tabs": tabs,
                                            "auto": S.auto_on,
@@ -10758,12 +10763,24 @@ def _ru_activity() -> dict:
     """O que impede instalar agora: execuções ativas, prompts na fila, ferramentas e operações pendentes.
     Qualquer erro => known=False (e o coordenador NUNCA instala com estado desconhecido)."""
     try:
-        busy_keys = [k for k, v in list(S.busy.items()) if v]
+        busy_keys, dead_keys, unknown_n, stuck_n = [], [], 0, 0
+        for k, v in list(S.busy.items()):
+            if not v:
+                continue
+            a = _provider_alive(k)
+            if a is False and provider_for_key(k) == "claude":
+                dead_keys.append(k)           # P1.2: processo comprovadamente inexistente NÃO segura o atualizador
+                continue
+            busy_keys.append(k)
+            if a is None and provider_for_key(k) == "claude":
+                unknown_n += 1                # P1.2: execução de estado desconhecido nunca é ignorada
+            elif _exec_health(k).get("status") == _er.ST_STUCK:
+                stuck_n += 1
         queued_total = sum(len(q or []) for q in list(S.queues.values()))
         queued_blocking = sum(len(S.queues.get(k) or []) for k in busy_keys)
         tools = sum(1 for v in list(S.current_tool.values()) if v)
         tools += sum(1 for p in list(S.term_procs.values()) if getattr(p, "returncode", None) is None)
-        tools += sum(len(BG.active(k)) for k in list(BG.tasks))
+        tools += sum(len(BG.active(k)) for k in list(BG.tasks) if _provider_alive(k) is not False)
         tools += sum(1 for k, c in list(S.clients.items()) if isinstance(c, dict) and c.get("type") == "antigravity"
                      and getattr(c.get("queue"), "qsize", lambda: 0)())
         tools += sum(1 for r in list(AGENTS.runs.values()) if getattr(r, "status", "") not in ("completed", "failed", "cancelled"))
@@ -10772,8 +10789,10 @@ def _ru_activity() -> dict:
         extra = []
         if UPDATE_GATE.admitted:
             extra.append(f"{UPDATE_GATE.admitted} execução(ões) em andamento (gateway/Telegram/prompt)")
+        if stuck_n:
+            extra.append(f"{stuck_n} execução(ões) possivelmente travada(s): use Recuperar sessão / Forçar encerramento da aba antes de atualizar")
         return _ru.summarize(len(busy_keys), queued_blocking, queued_total - queued_blocking, tools, pending,
-                             known=True, extra_reasons=extra)
+                             known=(unknown_n == 0), extra_reasons=extra)
     except Exception:
         log.exception("atualização remota: não foi possível consultar as execuções")
         return _ru.summarize(0, 0, 0, 0, 0, known=False)
@@ -12982,7 +13001,7 @@ from cw import orbita_gateway as _og   # P46: também instala o mascaramento de 
 def _self_http(method, path, body=None, files=None, timeout=30):
     """Chama o PRÓPRIO backend por loopback com o token do servidor (a mesma API que a interface usa)."""
     url = f"http://127.0.0.1:{_RUN_PORT}{path}"
-    headers = {"Cookie": f"sid={TOKEN}"}
+    headers = {"Cookie": f"sid={TOKEN}", "X-Orbita-Internal": "agent"}   # P1.2.1: cliente interno não executa ações destrutivas
     data = None
     if files:
         boundary = secrets.token_hex(12)
@@ -13525,6 +13544,587 @@ async def api_claude_runtime_update(request):
                          "note": "Sessões abertas passam a usar a versão nova ao serem retomadas."})
 
 
+# ── Órbita P1.2: supervisão de execuções, cancelamento confiável e encerramento forçado (cw/exec_recovery.py) ──
+from cw import exec_recovery as _er
+from cw import exec_journal as _ej
+JOURNAL = _ej.Journal(DATA_DIR)
+CANCELS = _er.CancelOps()
+OWN = _er.Ownership()
+_EXEC: dict = {}                  # key -> {started, last_event, ts, reconnects}
+RUN_DRIVES: dict = {}             # key -> asyncio.Task do receive_response() em andamento
+_FORCE_LOCKS: dict = {}           # key -> asyncio.Lock (um encerramento forçado por vez)
+EXEC_POLL_S = 2.0                 # intervalo do vigia do processo durante receive_response()
+EXEC_DEAD_GRACE_S = 6.0           # processo morto há mais que isso e sem evento final => encerra a espera
+EXEC_STALE_RELEASE_S = 45.0       # processo morto + aba "ocupada" por mais que isso => libera (watchdog)
+
+
+class _RunAborted(Exception):
+    """A execução foi interrompida à força (encerramento forçado/cancelamento do receive_response)."""
+
+
+def _jr(ev, key, **kw):
+    """Diário persistente (sem conteúdo de conversas). Nunca levanta exceção."""
+    try:
+        e = _EXEC.get(key, {})
+        cwd = S.paths.get(key) or ""
+        prov = provider_for_key(key)
+        f = dict(run=e.get("run"), sess=(key.split("::")[-1] if "::" in key else ""), kh=_ej.key_hash(key),
+                 proj=os.path.basename(str(cwd).rstrip("\\/")), prov=prov,
+                 model=claude_model_for_key(key) if prov == "claude" else "")
+        f.update({k: v for k, v in kw.items() if v is not None})
+        JOURNAL.record(ev, **f)
+    except Exception:
+        log.exception("diário de execuções falhou")
+
+
+def _journal_startup():
+    """Depois de um reinício: execuções sem fim viram `unknown_after_restart` (NUNCA sucesso), filas com mensagens ficam
+    RETIDAS e nada é reexecutado. As retenções anteriores também sobrevivem ao reinício."""
+    try:
+        by_kh = {_ej.key_hash(k): k for k in S.paths}
+        prior = JOURNAL.held_keys()
+        found = JOURNAL.recover_after_restart()
+        for f in found:
+            key = by_kh.get(f["kh"])
+            if key:
+                emit(key, {"type": "sys", "text": "⚠️ O Órbita reiniciou durante uma execução desta aba. O resultado dela é DESCONHECIDO "
+                                                   "(pode ter alterado arquivos) e nada foi reexecutado. Confira o projeto antes de repetir."})
+                _hold_queue(key, "reinício do Órbita durante a execução")
+        for kh, why in prior.items():
+            key = by_kh.get(kh)
+            if key and S.queues.get(key) and key not in S.queue_hold:
+                S.queue_hold[key] = {"reason": why or "recuperação anterior", "since": time.time()}
+        return len(found)
+    except Exception:
+        log.exception("recuperação do diário de execuções falhou")
+        return 0
+
+
+def _jr_cancel(key):
+    """Registra o estado atual da operação de cancelamento (uma vez por estado)."""
+    op = CANCELS.get(key)
+    if op and op.get("_jr") != op["state"]:
+        op["_jr"] = op["state"]
+        _jr("cancel_state", key, state=op["state"], attempts=op["attempts"], reason=op.get("detail"))
+
+
+def _exec_begin(key):
+    now = time.time()
+    e = _EXEC.setdefault(key, {})
+    e.update(started=now, last_event="início da execução", ts=now, run="r_" + secrets.token_hex(5), stuck_logged=False)
+    _own_record(key)
+    _jr("run_start", key, queue=len(S.queues.get(key) or []))
+
+
+def _exec_end(key, outcome, reason=""):
+    e = _EXEC.get(key, {})
+    if not e.get("run"):
+        return
+    dur = (time.time() - e["started"]) if e.get("started") else None
+    _jr("run_end", key, outcome=outcome, reason=reason, duration=dur, last_event=e.get("last_event"),
+        tool=S.current_tool.get(key) or "", reconnects=e.get("reconnects", 0))
+    e.pop("run", None)
+
+
+def _exec_note(key, ev):
+    e = _EXEC.setdefault(key, {})
+    e["last_event"], e["ts"] = ev, time.time()
+
+
+def _cli_pid(key):
+    c = S.clients.get(key)
+    proc = getattr(getattr(c, "_transport", None), "_process", None) if isinstance(c, ClaudeSDKClient) else None
+    try:
+        return int(proc.pid) if proc is not None and proc.returncode is None else None
+    except Exception:
+        return None
+
+
+def _other_roots(key):
+    """Tudo que pertence a OUTRAS abas: raízes, descendentes vivos e processos registrados."""
+    out = set()
+    for k in list(S.clients):
+        if k == key:
+            continue
+        r = _cli_pid(k)
+        if r:
+            out.add(r)
+            out.update(_lc_descendants(r))
+    out.update(OWN.all_registered_pids(except_key=key))
+    return sorted(out)
+
+
+def _own_record(key):
+    pid = _cli_pid(key)
+    if pid:
+        try:
+            OWN.record(key, pid)
+        except Exception:
+            log.exception("registro de posse de processos falhou (%s)", key)
+
+
+async def _await_drive(key, task, poll=None, grace=None):
+    """Espera o receive_response(); se o PROCESSO do CLI morrer sem evento final, não fica esperando para sempre."""
+    poll = EXEC_POLL_S if poll is None else poll
+    grace = EXEC_DEAD_GRACE_S if grace is None else grace
+    RUN_DRIVES[key] = task
+    dead_since = None
+    try:
+        while True:
+            done, _p = await asyncio.wait({task}, timeout=poll)
+            if done:
+                break
+            if _process_alive(key) is False:
+                dead_since = dead_since or time.time()
+                if time.time() - dead_since >= grace:
+                    _jr("unexpected_exit", key, reason="processo encerrou sem enviar o fim da execução",
+                        last_event=_EXEC.get(key, {}).get("last_event"))
+                    task.cancel()
+                    await asyncio.wait({task}, timeout=3)
+                    raise CLIConnectionError("terminated process (o Claude Code encerrou sem enviar o fim da execução)")
+            else:
+                dead_since = None
+        if task.cancelled():
+            raise _RunAborted("execução interrompida")
+        return task.result()
+    finally:
+        if RUN_DRIVES.get(key) is task:
+            RUN_DRIVES.pop(key, None)
+        if not task.done():
+            task.cancel()
+
+
+def _provider_alive(key):
+    prov = provider_for_key(key)
+    if prov == "claude":
+        c = S.clients.get(key)
+        if isinstance(c, SuspendedClaude):
+            return False                      # suspensa/encerrada pelo Órbita: processo comprovadamente inexistente
+        return _process_alive(key)            # None = não dá para saber (ex.: cliente ausente) -> nunca presumir morte
+    if prov == "codex":
+        return True if S.codex_turns.get(key) is not None else None
+    return None
+
+
+def _exec_tree(key):
+    root = _cli_pid(key)
+    if not root:
+        return None, []
+    return root, _lc_descendants(root)
+
+
+def _lc_descendants(pid):
+    from cw import lifecycle as _lcm
+    try:
+        return _lcm.descendants(pid)
+    except Exception:
+        return []
+
+
+def _exec_health(key, detail=False):
+    now = time.time()
+    busy = bool(S.busy.get(key))
+    ex = _EXEC.get(key, {})
+    runs = RUNS.for_key(key)
+    active_runs = [r for r in runs if r["state"] not in ("done", "failed", "cancelled", "unknown")]
+    bg = BG.tasks.get(key, {})
+    bg_running = [t for t in bg.values() if t["status"] == "running"]
+    bg_lost = [t for t in bg.values() if t["status"] == "lost"]
+    acts = [r["updated"] for r in active_runs] + [ex.get("ts") or 0] + [t.get("updated") or 0 for t in bg_running]
+    last_act = max(acts or [0]) or None
+    alive = _provider_alive(key)
+    root, kids = _exec_tree(key)
+    op = CANCELS.tick(key, run_active=busy)
+    cstate = op["state"] if op else None
+    started = ex.get("started") or (min([r["created"] for r in active_runs]) if active_runs else None)
+    idle_s = (now - last_act) if last_act else None
+    cur_tool = S.current_tool.get(key) or ""
+    cls = _er.classify(busy, alive, idle_s, cancel_state=cstate, has_tool=bool(cur_tool),
+                       bg_running=len(bg_running), children_alive=len(kids))
+    prov = provider_for_key(key)
+    cap = _er.force_capability() if (detail and prov == "claude") else None
+    force_ok = prov == "claude" and (cap is None or cap["ok"])
+    plan = OWN.plan(key, root, exclude=_other_roots(key)) if (prov == "claude" and (detail or busy or bg_running)) \
+        else {"owned": [], "unproven": [], "preserved": []}
+    orphans = [o for o in plan["owned"] if not o.get("root") and o["pid"] not in set(kids)]
+    held = S.queue_hold.get(key)
+    out = {
+        "key": key, "now": now, "provider": provider_for_key(key), "busy": busy, **cls,
+        "status_label": _er.STATUS_LABEL.get(cls["status"], cls["status"]),
+        "started_at": started, "duration_s": (now - started) if (busy and started) else None,
+        "last_activity_at": last_act, "idle_s": idle_s,
+        "last_event": ex.get("last_event") or "", "current_tool": cur_tool,
+        "bg_running": len(bg_running), "bg_orphans": len(bg_lost) + (len(bg_running) if alive is False else 0),
+        "bg_total": len(bg),
+        "process": {"alive": alive, "pid": root, "children_alive": len(kids), "orphans": len(orphans)},
+        "connection": "backend ativo (a conexão SSE é monitorada pelo navegador)",
+        "reconnects": ex.get("reconnects", 0),
+        "cancel": _force_gate_cancel(_er.CancelOps.public(op, now), force_ok),
+        "cancel_supported": prov in ("claude", "codex"),
+        "queue": {"pending": len(S.queues.get(key) or []), "held": bool(held),
+                  "held_reason": (held or {}).get("reason", "")},
+        "pending_runs": len(active_runs),
+        "force": {"supported": force_ok, "provider": prov,
+                  "reason": ("" if force_ok else (("indisponível nesta plataforma: " + cap["reason"]) if (cap and prov == "claude")
+                                                  else "só existe para sessões Claude")),
+                  "allowed": bool(force_ok and (busy or plan["owned"] or bg_running)),
+                  "preserved": [{"pid": x["pid"], "name": x["name"], "reason": x["reason"]} for x in plan.get("preserved", [])],
+                  "owned": [{"pid": o["pid"], "name": o["name"], "proof": o["proof"]} for o in plan["owned"]],
+                  "unproven": [{"pid": u["pid"], "reason": u["reason"]} for u in plan["unproven"]]},
+        "note": "Interromper uma execução NÃO desfaz alterações que ela já fez nos arquivos.",
+    }
+    if not force_ok:
+        out["recommend"] = [r for r in out["recommend"] if r != "force"]
+    return out
+
+
+def _force_gate_cancel(c, force_ok):
+    if c is not None and not force_ok:
+        c = dict(c, force_available=False)
+    return c
+
+
+async def _cancel_worker(key, op):
+    """Cancelamento cooperativo com prazos. NÃO marca a execução como cancelada: quem confirma é o fim real da execução."""
+    try:
+        _deny_pending(key)
+        client = S.clients.get(key)
+        CANCELS.mark_interrupting(key)
+        ok, detail = True, ""
+        try:
+            if provider_for_key(key) == "codex":
+                turn = S.codex_turns.get(key)
+                if turn is not None:
+                    await asyncio.wait_for(turn.interrupt(), timeout=CANCELS.interrupt_timeout)
+            elif isinstance(client, ClaudeSDKClient):
+                await asyncio.wait_for(client.interrupt(), timeout=CANCELS.interrupt_timeout)
+            else:
+                ok, detail = False, "não há processo desta aba para interromper"
+        except Exception as e:  # noqa: BLE001
+            ok, detail = False, "o pedido de interrupção falhou ou não respondeu (%s)" % type(e).__name__
+            log.warning("interrupt sem resposta (%s): %r", key, e)
+        CANCELS.mark_interrupt_returned(key, ok, detail)
+        # Sem processo para responder: nada vai terminar a execução sozinho -> resultado desconhecido, libera a aba.
+        if not ok and provider_for_key(key) == "claude" and _provider_alive(key) is False and S.busy.get(key):
+            _release_busy(key, "unknown", "processo ausente ao cancelar")
+            CANCELS.finish(key, _er.UNKNOWN, "não havia processo vivo para confirmar o cancelamento")
+    except Exception:
+        log.exception("worker de cancelamento falhou (%s)", key)
+    finally:
+        # Acompanha os prazos até a operação terminar (cancelada ou com encerramento forçado disponível).
+        for _ in range(int((CANCELS.interrupt_timeout + CANCELS.wait_grace) / 1) + 5):
+            cur = CANCELS.tick(key, run_active=bool(S.busy.get(key)))
+            if cur is None or cur["state"] in (_er.CANCEL_TERMINAL + (_er.FORCE_AVAILABLE,)):
+                break
+            await asyncio.sleep(1.0)
+        cur = CANCELS.get(key)
+        _jr_cancel(key)
+        if cur and cur["state"] == _er.CANCELLED:
+            for r in RUNS.active_for_key(key):
+                _run_state(key, r["msg_id"], "cancelled")
+            emit(key, {"type": "sys", "text": "⏹ Execução cancelada."})
+        elif cur and cur["state"] == _er.FORCE_AVAILABLE:
+            broadcast({"type": "exec_cancel", "key": key, "cancel": _er.CancelOps.public(cur)})
+            emit(key, {"type": "sys", "text": "⚠️ O agente não respondeu ao cancelamento. Use “Forçar encerramento desta execução” (só esta aba)."})
+
+
+def _release_busy(key, run_state="unknown", why=""):
+    """Libera a aba (sem apagar histórico). As execuções ativas viram `unknown`: nunca são repetidas sozinhas."""
+    RUNS.finish_key(key, run_state)
+    _exec_end(key, "unknown" if run_state != "cancelled" else "cancelled", why)
+    S.busy[key] = False
+    S.current_tool.pop(key, None)
+    for ev in BG.reconcile(key, _provider_alive(key)):
+        broadcast(dict(ev, key=key))
+    broadcast(_bg_state_event(key))
+    broadcast({"type": "busy", "busy": False, "key": key})
+    log.info("aba liberada (%s): %s", why, key)
+
+
+def _hold_queue(key, reason):
+    if S.queues.get(key):
+        S.queue_hold[key] = {"reason": reason, "since": time.time()}
+        _jr("queue_hold", key, reason=reason, queue=len(S.queues.get(key) or []))
+        _queue_broadcast(key)
+
+
+async def _destructive_gate(request):
+    """Encerramento forçado e encerramento de processo órfão: só administrador, mesma origem, nunca por cliente interno
+    (Telegram/gateway) e — com o token legado (id 0) — só no próprio computador. Pelo celular: aparelho pareado (login)."""
+    if request.headers.get("x-orbita-internal"):
+        return JSONResponse({"error": "Esta ação não está disponível por este canal (Telegram/integrações).", "code": "internal_client"}, status_code=403)
+    u = _req_user(request)
+    if not u.get("is_admin"):
+        return JSONResponse({"error": "Apenas o administrador pode encerrar processos.", "code": "admin_only"}, status_code=403)
+    if not _same_origin(request):
+        return JSONResponse({"error": "origem não permitida", "code": "bad_origin"}, status_code=403)
+    if u.get("id") == 0 and not await asyncio.to_thread(_strict_local, request):
+        return JSONResponse({"error": "Pelo celular, entre com um aparelho pareado (login) ou faça isto no computador.",
+                             "code": "device_not_authorized"}, status_code=403)
+    return None
+
+
+async def api_exec_health(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    key = (request.query_params.get("key") or "").strip()
+    if key not in S.paths:
+        return JSONResponse({"error": "sessão não encontrada", "code": "session_not_found"}, status_code=404)
+    return JSONResponse(await asyncio.to_thread(_exec_health, key, True))
+
+
+async def api_exec_cancel(request):
+    """Pede o cancelamento (cooperativo, com prazos). Idempotente: cliques repetidos devolvem a MESMA operação."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await _json_body(request)
+    key = str(body.get("key") or "").strip()
+    if not key and body.get("path"):
+        key = norm(str(body.get("path")))
+    if not key or key not in S.paths:
+        return JSONResponse({"error": "aba nao encontrada"}, status_code=400)
+    busy = bool(S.busy.get(key))
+    if provider_for_key(key) not in ("claude", "codex"):
+        return JSONResponse({"error": "Este provedor não oferece cancelamento seguro. Aguarde terminar ou feche a aba.",
+                             "code": "unsupported_provider"}, status_code=409)
+    acted = _deny_pending(key)
+    if not busy and not acted and not CANCELS.active(key):
+        return JSONResponse({"ok": True, "note": "Nada em execução.", "cancel": None})
+    op, created = CANCELS.request(key)
+    if created:
+        _jr("cancel_request", key, attempts=1)
+        _lk = S.send_locks.get(key)
+        if S.clients.get(key) is None and not (_lk is not None and _lk.locked()):   # sem processo e sem execução em curso
+            _release_busy(key, "unknown", "cancelamento sem processo")
+            CANCELS.mark_interrupt_returned(key, False)
+            CANCELS.finish(key, _er.UNKNOWN, "a aba não tinha processo; execução marcada como desconhecida")
+        else:
+            asyncio.create_task(_cancel_worker(key, op))
+        broadcast({"type": "exec_cancel", "key": key, "cancel": _er.CancelOps.public(op)})
+    return JSONResponse({"ok": True, "created": created, "cancel": _er.CancelOps.public(CANCELS.get(key))})
+
+
+async def _do_force(key):
+    """Encerramento forçado SÓ desta execução. Devolve o resultado (inclusive do que NÃO foi encerrado e por quê)."""
+    lock = _FORCE_LOCKS.setdefault(key, asyncio.Lock())
+    if lock.locked():                                   # clique duplicado: nunca uma segunda operação concorrente
+        return {"ok": False, "in_progress": True, "released": False, "killed": [], "survivors": [], "unproven": [],
+                "error": "Já existe um encerramento forçado em andamento para esta execução."}
+    async with lock:
+        # Revalida DENTRO da operação: a execução pode ter terminado sozinha (corrida conclusão x encerramento).
+        h = await asyncio.to_thread(_exec_health, key, True)
+        was_busy = bool(S.busy.get(key))
+        if not (was_busy or h["bg_running"] or h["process"]["orphans"]):
+            return {"ok": True, "noop": True, "released": True, "killed": [], "survivors": [], "unproven": [],
+                    "note": "A execução já terminou por conta própria; nada foi encerrado."}
+        root = _cli_pid(key)
+        if was_busy:
+            _EXEC.setdefault(key, {})["forced"] = True
+        res = await asyncio.to_thread(OWN.force_kill, key, root, _other_roots(key), 3.0, time.sleep, None, not was_busy)
+        _jr("force", key, killed=len(res["killed"]), survivors=len(res["survivors"]),
+            orphans=h["process"]["orphans"], reason="com a aba ocupada" if was_busy else "só órfãos; a sessão ociosa foi preservada")
+        if not was_busy:                                # execução já tinha terminado: NÃO derruba o Claude da aba
+            return {"ok": not res["survivors"], "released": True, **res}
+        for t in (RUN_DRIVES.get(key), _IDLE_LISTENERS.get(key)):
+            if t is not None and not t.done():
+                t.cancel()
+        client = S.clients.get(key)
+        if isinstance(client, ClaudeSDKClient):
+            try:
+                await asyncio.wait_for(client.disconnect(), timeout=5)
+            except BaseException:  # noqa: BLE001
+                log.warning("disconnect após encerramento forçado falhou (%s)", key)
+        root_dead = (root is None) or (root not in res["survivors"])
+        if root_dead:
+            S.clients[key] = SuspendedClaude("forced")     # volta sozinho (resume) na próxima mensagem
+            for _ in range(50):                            # o `finally` da execução libera o lock/UPDATE_GATE
+                if not S.busy.get(key):
+                    break
+                await asyncio.sleep(0.1)
+            if S.busy.get(key) or (S.send_locks.get(key) and S.send_locks[key].locked()):
+                log.warning("execução não largou o lock após o encerramento forçado (%s); abandonando o lock", key)
+                S.send_locks[key] = asyncio.Lock()
+                _release_busy(key, "unknown", "encerramento forçado")
+            else:
+                RUNS.finish_key(key, "unknown")
+                for ev in BG.reconcile(key, False):
+                    broadcast(dict(ev, key=key))
+                broadcast(_bg_state_event(key))
+            CANCELS.finish(key, _er.UNKNOWN, "encerramento forçado")
+            _jr_cancel(key)
+            _hold_queue(key, "execução encerrada à força")
+            emit(key, {"type": "sys", "text": "⛔ Execução encerrada à força (só esta aba). Interromper NÃO desfaz alterações que ela já fez; "
+                                               "confira o projeto. Nada foi reenviado e a fila está retida até você decidir."})
+            broadcast({"type": "busy", "busy": False, "key": key})
+        return {"ok": root_dead and not res["survivors"], "released": root_dead, **res}
+
+
+async def api_exec_force(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await _json_body(request)
+    key = str(body.get("key") or "").strip()
+    if key not in S.paths:
+        return JSONResponse({"error": "sessão não encontrada", "code": "session_not_found"}, status_code=404)
+    _g = await _destructive_gate(request)
+    if _g is not None:
+        return _g
+    if body.get("confirm") is not True:
+        return JSONResponse({"error": "confirmação necessária", "code": "confirm_required"}, status_code=400)
+    if provider_for_key(key) != "claude":
+        return JSONResponse({"error": "O encerramento forçado só está disponível para sessões Claude. Use Parar.",
+                             "code": "unsupported_provider"}, status_code=409)
+    _cap = await asyncio.to_thread(_er.force_capability)
+    if not _cap["ok"]:
+        return JSONResponse({"error": "Encerramento forçado indisponível nesta plataforma: " + _cap["reason"],
+                             "code": "platform_unsupported"}, status_code=409)
+    h = await asyncio.to_thread(_exec_health, key, True)
+    if not h["force"]["allowed"]:
+        return JSONResponse({"ok": True, "note": "Não há execução nem processos desta aba para encerrar."})
+    res = await _do_force(key)
+    return JSONResponse({**res, "health": await asyncio.to_thread(_exec_health, key, True)},
+                        status_code=200 if res["ok"] else (409 if res.get("in_progress") else 207))
+
+
+async def api_exec_kill_orphan(request):
+    """Encerra UM processo órfão, só se a posse for comprovada (mesma prova do encerramento forçado). Confirmação obrigatória."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    _g = await _destructive_gate(request)
+    if _g is not None:
+        return _g
+    body = await _json_body(request)
+    key = str(body.get("key") or "").strip()
+    if key not in S.paths or provider_for_key(key) != "claude":
+        return JSONResponse({"error": "sessão não encontrada ou sem suporte", "code": "session_not_found"}, status_code=404)
+    if body.get("confirm") is not True:
+        return JSONResponse({"error": "confirmação necessária", "code": "confirm_required"}, status_code=400)
+    try:
+        pid = int(body.get("pid"))
+    except (TypeError, ValueError):
+        return JSONResponse({"error": "pid inválido"}, status_code=400)
+    cap = await asyncio.to_thread(_er.force_capability)
+    if not cap["ok"]:
+        return JSONResponse({"error": "Indisponível nesta plataforma: " + cap["reason"], "code": "platform_unsupported"}, status_code=409)
+    root = _cli_pid(key)
+    pl = await asyncio.to_thread(OWN.plan, key, root, _other_roots(key))
+    tgt = next((o for o in pl["owned"] if o["pid"] == pid), None)
+    if tgt is None or tgt.get("root"):
+        return JSONResponse({"error": "Não é possível comprovar que este processo pertence só a esta execução. Nada foi encerrado.",
+                             "code": "ownership_not_proven"}, status_code=409)
+    res = await asyncio.to_thread(OWN.force_kill, key, root, _other_roots(key), 3.0, time.sleep, pid)
+    _jr("force_kill_orphan", key, killed=len(res["killed"]), survivors=len(res["survivors"]), reason="processo órfão individual")
+    return JSONResponse({"ok": res["verified"] and bool(res["killed"]), **res}, status_code=200 if res["verified"] else 207)
+
+
+async def api_exec_incidents(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    inc = await asyncio.to_thread(JOURNAL.incidents)
+    return JSONResponse({"incidents": inc, "retention_days": _ej.RETENTION_DAYS, "max": _ej.MAX_INCIDENTS,
+                         "corrupt_lines": JOURNAL.corrupt_lines, "force": await asyncio.to_thread(_er.force_capability)})
+
+
+async def api_exec_incidents_diagnostic(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    return JSONResponse({"text": await asyncio.to_thread(JOURNAL.diagnostic_text)})
+
+
+async def api_bg_task_dismiss(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await _json_body(request)
+    key, tid = str(body.get("key") or "").strip(), str(body.get("id") or "").strip()
+    if not BG.dismiss(key, tid):
+        return JSONResponse({"error": "tarefa não encontrada ou ainda rodando"}, status_code=404)
+    broadcast(_bg_state_event(key))
+    return JSONResponse({"ok": True, "removed_from_list_only": True,
+                         "note": "A tarefa foi removida da lista. Isto NÃO encerra nenhum processo."})
+
+
+async def api_queue_hold_release(request):
+    """O usuário decide: `continue` libera a fila retida; `discard` descarta os itens (nada é executado sozinho)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await _json_body(request)
+    key, action = str(body.get("key") or "").strip(), str(body.get("action") or "continue")
+    if key not in S.paths:
+        return JSONResponse({"error": "aba nao encontrada"}, status_code=404)
+    if S.queue_hold.pop(key, None) is not None:
+        _jr("queue_release", key, reason=action)
+    if action == "discard":
+        S.queues.pop(key, None)
+        _queue_persist_and_sync(key)
+    else:
+        _queue_broadcast(key)
+    return JSONResponse({"ok": True, "queue": S.queues.get(key, [])})
+
+
+async def api_queue_edit(request):
+    """Edita o texto de um item AINDA NÃO EXECUTADO da fila (preserva id/ordem; sem duplicar)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await _json_body(request)
+    key, item_id = str(body.get("key") or "").strip(), str(body.get("id") or "").strip()
+    text = str(body.get("text") or "").strip()
+    if not text:
+        return JSONResponse({"error": "texto vazio"}, status_code=400)
+    for it in S.queues.get(key, []):
+        if it.get("id") == item_id:
+            it["text"], it["edited_at"] = text, time.time()
+            _queue_persist_and_sync(key)
+            return JSONResponse({"ok": True, "queue": S.queues.get(key, [])})
+    return JSONResponse({"error": "item não está mais na fila (já executado ou removido)"}, status_code=404)
+
+
+async def _exec_monitor_once():
+    """Mantém o estado coerente com a realidade: registra posse de processos, sincroniza tarefas em 2º plano e libera
+    abas 'ocupadas' cujo processo já não existe (nunca mata nada)."""
+    now = time.time()
+    for key in list(S.paths):
+        try:
+            alive = _provider_alive(key)
+            if provider_for_key(key) == "claude" and alive:
+                await asyncio.to_thread(_own_record, key)
+            if S.busy.get(key) and _EXEC.get(key, {}).get("run"):
+                h = await asyncio.to_thread(_exec_health, key)
+                JOURNAL.heartbeat(key, last_event=h["last_event"], tool=h["current_tool"], children=h["process"]["children_alive"],
+                                  orphans=h["process"]["orphans"], bg_running=h["bg_running"], bg_lost=h["bg_orphans"],
+                                  queue=h["queue"]["pending"], state=(h["cancel"] or {}).get("state") or h["status"],
+                                  alive={True: "sim", False: "nao", None: "?"}[alive], idle=h["idle_s"], duration=h["duration_s"],
+                                  run=_EXEC[key]["run"], sess=key.split("::")[-1], prov=provider_for_key(key))
+                if h["status"] == "possibly_stuck" and not _EXEC[key].get("stuck_logged"):
+                    _EXEC[key]["stuck_logged"] = True
+                    _jr("stuck", key, reason=h["reason"], idle=h["idle_s"], duration=h["duration_s"])
+            tasks = BG.tasks.get(key)
+            if tasks and any(t["status"] == "running" for t in tasks.values()):
+                client = S.clients.get(key)
+                dead = (alive is False) or isinstance(client, SuspendedClaude)
+                for ev in BG.reconcile(key, False if dead else alive):
+                    _jr("bg_lost", key, reason="processo do Claude terminou")
+                    broadcast(dict(ev, key=key))
+                    emit(key, {"type": "sys", "text": "⚠️ Tarefa em segundo plano perdida (o processo do Claude terminou): %s" % ev["task"]["description"]})
+                broadcast(_bg_state_event(key))
+            if S.busy.get(key) and alive is False:
+                since = _EXEC.setdefault(key, {}).setdefault("dead_since", now)
+                if now - since >= EXEC_STALE_RELEASE_S and not RUN_DRIVES.get(key):
+                    _jr("unexpected_exit", key, reason="processo morto com a aba ocupada", last_event=_EXEC.get(key, {}).get("last_event"))
+                    _release_busy(key, "unknown", "processo morto sem evento final")
+                    _hold_queue(key, "execução com resultado desconhecido")
+                    emit(key, {"type": "sys", "text": "⚠️ O processo do Claude terminou sem avisar. A aba foi liberada; o resultado da execução é desconhecido e nada foi repetido."})
+            else:
+                _EXEC.get(key, {}).pop("dead_since", None)
+        except Exception:
+            log.exception("monitor de execuções falhou (%s)", key)
+
+
+async def _exec_monitor_loop():
+    while True:
+        await asyncio.sleep(15)
+        await _exec_monitor_once()
+
+
 def _runs_payload(key):
     busy = bool(S.busy.get(key))
     runs = RUNS.for_key(key)
@@ -13561,6 +14161,9 @@ def _session_diag_text(key):
         "last_error_kind": le.get("kind", ""), "last_error": le.get("details", ""),
         "compat": {m["model"]: m["status"] for m in snap["models"] if m["model"] == claude_model_for_key(key)},
         "generated_at": time.strftime("%Y-%m-%d %H:%M:%S"),
+        "execucao": _er.build_exec_diag_lines(_exec_health(key)),
+        "cancelamentos": [{"estado": h["state"], "em": time.strftime("%H:%M:%S", time.localtime(h["at"]))}
+                          for h in ((_er.CancelOps.public(CANCELS.get(key)) or {}).get("history") or [])],
     }
     return _rt.build_session_diagnostic(info)
 
@@ -13585,18 +14188,26 @@ async def api_session_recover(request):
     if key not in S.paths:
         return JSONResponse({"error": "sessão não encontrada", "code": "session_not_found"}, status_code=404)
     pl = _runs_payload(key)
-    if action == "inspect":
+    if action in ("inspect", "recheck"):
         pf = await _runtime_preflight(key)
         opts = []
         if pf:
             opts.append({"id": "update_runtime", "label": "Atualizar o Claude Code", "kind": pf["kind"]})
-        if pl["stuck"]:
-            opts.append({"id": "cancel", "label": "Cancelar a execução travada", "needs_confirm": True})
+        hl = await asyncio.to_thread(_exec_health, key, True)
+        opts.append({"id": "recheck", "label": "Verificar novamente"})
+        if pl["busy"] and hl["cancel_supported"]:
+            opts.append({"id": "cancel", "label": "Solicitar cancelamento", "needs_confirm": True})
+        if hl["force"]["allowed"] and (pl["busy"] or hl["bg_running"] or hl["process"]["orphans"]):   # só provedores/plataformas com suporte real
+            opts.append({"id": "force", "label": "Forçar encerramento desta execução", "needs_confirm": True,
+                         "recommended": hl["status"] in (_er.ST_STUCK, _er.ST_UNKNOWN)})
+        if pl["busy"] and hl["status"] in (_er.ST_DEAD, _er.ST_UNKNOWN) and hl["provider"] == "claude":
+            opts.append({"id": "recover_state", "label": "Recuperar estado da sessão (libera a aba; resultado desconhecido)",
+                         "needs_confirm": True})
         if pl["process_alive"] is False or not pl["busy"]:
             opts.append({"id": "reconnect", "label": "Retomar a conversa (mantém o histórico)"})
         opts.append({"id": "draft", "label": "Criar sessão de recuperação com contexto revisado por você"})
         le = _LAST_ERROR.get(key) or {}
-        return JSONResponse({"ok": True, **pl, "incompatible": pf, "last_error_kind": le.get("kind", ""),
+        return JSONResponse({"ok": True, **pl, "health": hl, "incompatible": pf, "last_error_kind": le.get("kind", ""),
                              "options": opts,
                              "warning": ("Há execuções com resultado desconhecido: podem ter alterado arquivos. "
                                          "O Órbita NÃO as repete sozinho.") if any(
@@ -13615,24 +14226,47 @@ async def api_session_recover(request):
             return JSONResponse({"error": "Não foi possível retomar. O histórico continua preservado.", "code": "reconnect_failed"}, status_code=502)
         emit(key, {"type": "sys", "text": "♻️ Sessão retomada. Nenhuma mensagem foi reenviada; envie de novo se precisar."})
         return JSONResponse({"ok": True, **_runs_payload(key)})
-    if action == "cancel":
+    if action in ("cancel", "force", "recover_state"):
         if body.get("confirm") is not True:
             return JSONResponse({"error": "confirmação necessária", "code": "confirm_required"}, status_code=400)
-        if not pl["busy"]:
-            return JSONResponse({"ok": True, "note": "Nada em execução."})
-        client = S.clients.get(key)
-        if pl["process_alive"] and isinstance(client, ClaudeSDKClient):
-            try:
-                await asyncio.wait_for(client.interrupt(), timeout=8)
-            except Exception:
-                log.warning("interrupt falhou na recuperacao (%s)", key)
-        _deny_pending(key)
-        for r in RUNS.active_for_key(key):
-            _run_state(key, r["msg_id"], "cancelled")
-        S.busy[key] = False
-        broadcast({"type": "busy", "busy": False, "key": key})
-        emit(key, {"type": "sys", "text": "⏹ Execução cancelada pela recuperação de sessão. Confira o projeto antes de repetir."})
-        return JSONResponse({"ok": True, **_runs_payload(key)})
+        if action == "cancel":
+            if not pl["busy"] and not CANCELS.active(key):
+                return JSONResponse({"ok": True, "note": "Nada em execução."})
+            op, created = CANCELS.request(key)
+            if created and _provider_alive(key) is False:
+                # processo já inexistente: nada para esperar; a execução nunca vai concluir
+                _deny_pending(key)
+                _release_busy(key, "cancelled", "cancelamento com processo morto")
+                CANCELS.mark_interrupt_returned(key, False)
+                CANCELS.finish(key, _er.UNKNOWN, "o processo já não existia; resultado da execução desconhecido")
+                _hold_queue(key, "execução com resultado desconhecido")
+                emit(key, {"type": "sys", "text": "⏹ Execução cancelada pela recuperação de sessão. Confira o projeto antes de repetir."})
+            elif created:
+                asyncio.create_task(_cancel_worker(key, op))
+            return JSONResponse({"ok": True, "cancel": _er.CancelOps.public(CANCELS.get(key)),
+                                 "health": await asyncio.to_thread(_exec_health, key, True)})
+        if action == "force":
+            _g = await _destructive_gate(request)
+            if _g is not None:
+                return _g
+            if provider_for_key(key) != "claude":
+                return JSONResponse({"error": "O encerramento forçado só está disponível para sessões Claude.", "code": "unsupported_provider"}, status_code=409)
+            if not _er.force_capability()["ok"]:
+                return JSONResponse({"error": "Encerramento forçado indisponível nesta plataforma: " + _er.force_capability()["reason"],
+                                     "code": "platform_unsupported"}, status_code=409)
+            res = await _do_force(key)
+            return JSONResponse({**res, "health": await asyncio.to_thread(_exec_health, key, True)},
+                                status_code=200 if res["ok"] else 207)
+        # recover_state: só quando o processo não existe (ou não dá para confirmar); NUNCA com processo vivo.
+        if provider_for_key(key) != "claude":
+            return JSONResponse({"error": "A recuperação de estado só existe para sessões Claude. Feche e reabra a aba (o histórico é preservado).", "code": "unsupported_provider"}, status_code=409)
+        if _provider_alive(key) is True:
+            return JSONResponse({"error": "O processo ainda está vivo. Use Solicitar cancelamento ou Forçar encerramento.", "code": "process_alive"}, status_code=409)
+        _jr("recovered", key, reason="recuperação de estado pelo usuário")
+        _release_busy(key, "unknown", "recuperação de estado")
+        _hold_queue(key, "execução com resultado desconhecido")
+        emit(key, {"type": "sys", "text": "♻️ Estado da sessão recuperado. O resultado da última execução é desconhecido: confira o projeto. Nada foi reenviado."})
+        return JSONResponse({"ok": True, **_runs_payload(key), "health": await asyncio.to_thread(_exec_health, key, True)})
     if action == "draft":
         # Rascunho para o USUARIO revisar (nada e' enviado nem truncado em silencio: informa o corte).
         turns = [i for i in S.transcripts.get(key, []) if i.get("type") in ("user", "assistant")]
@@ -13776,6 +14410,15 @@ routes = [
     Route("/api/edit_switch", api_edit_switch, methods=["POST"]),
     Route("/api/close", api_close, methods=["POST"]),
     Route("/api/interrupt", api_interrupt, methods=["POST"]),
+    Route("/api/exec/health", api_exec_health, methods=["GET"]),
+    Route("/api/exec/cancel", api_exec_cancel, methods=["POST"]),
+    Route("/api/exec/force", api_exec_force, methods=["POST"]),
+    Route("/api/bg_tasks/dismiss", api_bg_task_dismiss, methods=["POST"]),
+    Route("/api/exec/kill_orphan", api_exec_kill_orphan, methods=["POST"]),
+    Route("/api/exec/incidents", api_exec_incidents, methods=["GET"]),
+    Route("/api/exec/incidents/diagnostic", api_exec_incidents_diagnostic, methods=["GET"]),
+    Route("/api/queue/hold", api_queue_hold_release, methods=["POST"]),
+    Route("/api/queue/edit", api_queue_edit, methods=["POST"]),
     Route("/api/usage", api_usage),
     Route("/api/usage_plan", api_usage_plan),
     Route("/api/shutdown", api_shutdown, methods=["POST"]),
@@ -14137,6 +14780,7 @@ async def lifespan(app):
             except Exception as _e:
                 log.warning("Erro ao carregar %s: %s", _fname, _e)
     await restore_open_tabs()
+    _journal_startup()
     # Banco de dados (opcional — só conecta se DATABASE_URL estiver definida)
     await _db.init_db()
     await _ru_boot()      # P3.3: reconcilia a atualização remota deixada pelo processo anterior
@@ -14145,6 +14789,7 @@ async def lifespan(app):
     flush_task = asyncio.create_task(_flush_transcripts_loop())
     watch_task = asyncio.create_task(_frontend_watch_loop())
     cleanup_task = asyncio.create_task(_session_cleanup_loop())
+    exec_monitor_task = asyncio.create_task(_exec_monitor_loop())
     try:
         await TG.start()
     except Exception:
@@ -14160,7 +14805,8 @@ async def lifespan(app):
         flush_task.cancel()
         watch_task.cancel()
         cleanup_task.cancel()
-        for t in (task, flush_task, watch_task, cleanup_task):
+        exec_monitor_task.cancel()
+        for t in (task, flush_task, watch_task, cleanup_task, exec_monitor_task):
             try:
                 await t
             except asyncio.CancelledError:

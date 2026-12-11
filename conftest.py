@@ -10,3 +10,18 @@ collect_ignore = [
     "test_register_api.py",
     "test_register_simple.py",
 ]
+
+
+import sys as _sys
+
+import pytest as _pytest
+
+
+@_pytest.fixture(autouse=True)
+def _journal_isolado(tmp_path, monkeypatch):
+    """P1.2.1: os testes nunca gravam no diário de execuções REAL (DATA_DIR)."""
+    cw = _sys.modules.get("claude_web")
+    if cw is not None and hasattr(cw, "JOURNAL"):
+        from cw.exec_journal import Journal
+        monkeypatch.setattr(cw, "JOURNAL", Journal(str(tmp_path / "journal")))
+    yield

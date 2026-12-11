@@ -23,7 +23,8 @@ _EXIT_RE = re.compile(r"exit code\s+(-?\d+)", re.I)
 OUTPUT_TAIL_BYTES = 24_000
 KEEP_FINISHED = 20
 
-STATUS_LABEL = {"running": "Rodando", "completed": "Concluída", "failed": "Falhou", "stopped": "Parada"}
+STATUS_LABEL = {"running": "Rodando", "completed": "Concluída", "failed": "Falhou", "stopped": "Parada",
+                "lost": "Órfã (processo encerrado)"}
 
 
 def summarize_command(cmd, limit=70):
@@ -122,7 +123,7 @@ class BgTasks:
                 "id": tid, "tool_use_id": tu, "kind": data.get("task_type") or "task",
                 "description": data.get("description") or command_label(cmd) or tid,
                 "command": summarize_command(cmd, 160), "status": "running",
-                "started": self._clock(), "ended": None, "exit_code": None,
+                "started": self._clock(), "ended": None, "exit_code": None, "updated": self._clock(),
                 "output_file": self._outs.get((key, tu)), "tokens": None,
             }
             bucket[tid] = t
@@ -134,6 +135,7 @@ class BgTasks:
                 "command": "", "status": "running", "started": self._clock(), "ended": None,
                 "exit_code": None, "output_file": data.get("output_file"), "tokens": None,
             }
+        t["updated"] = self._clock()
         if sub == "task_progress":
             usage = data.get("usage") or {}
             t["tokens"] = usage.get("total_tokens", t.get("tokens"))
@@ -176,8 +178,8 @@ class BgTasks:
 
     def public(self, t):
         return {k: t.get(k) for k in ("id", "kind", "description", "command", "status", "started",
-                                      "ended", "exit_code", "tokens", "summary")} | {
-            "has_output": bool(t.get("output_file"))}
+                                      "ended", "exit_code", "tokens", "summary", "updated", "last_tool")} | {
+            "has_output": bool(t.get("output_file")), "orphan": t.get("status") == "lost"}
 
     def waiting_label(self, key, busy, current_tool=None):
         """'Aguardando: <tarefa>' quando o Claude só espera uma tarefa; senão None.
@@ -193,6 +195,28 @@ class BgTasks:
         extra = f" (+{len(act) - 1})" if len(act) > 1 else ""
         return f"{summarize_command(t['description'], 60)}{extra}"
 
+    def reconcile(self, key, process_alive):
+        """Sincroniza com o estado REAL: se o processo do Claude desta aba não existe mais, nenhuma tarefa pode
+        continuar 'rodando' (ninguém vai enviar o término) -> 'lost' (órfã). Devolve os eventos. Com `process_alive`
+        None (não dá para saber) NÃO altera nada."""
+        if process_alive is not False:
+            return []
+        out = []
+        for t in self.tasks.get(key, {}).values():
+            if t["status"] == "running":
+                self._finish(t, "lost")
+                t["summary"] = t.get("summary") or "O processo do Claude terminou sem avisar o fim desta tarefa."
+                out.append(self._event("end", t))
+        return out
+
+    def dismiss(self, key, task_id):
+        """Remove da lista uma tarefa que NÃO está rodando (concluída/falha/órfã)."""
+        t = self.tasks.get(key, {}).get(task_id)
+        if t is None or t["status"] == "running":
+            return False
+        self.tasks[key].pop(task_id, None)
+        return True
+
     def clear(self, key):
         self.tasks.pop(key, None)
         for d in (self._cmds, self._outs):
@@ -201,7 +225,7 @@ class BgTasks:
 
     # -- internos -------------------------------------------------------------
     def _finish(self, t, status):
-        t["status"] = status if status in ("completed", "failed", "stopped") else "completed"
+        t["status"] = status if status in ("completed", "failed", "stopped", "lost") else "completed"
         t["ended"] = self._clock()
 
     def _prune(self, key):

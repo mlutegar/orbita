@@ -98,3 +98,4 @@ compare_out.json
 orbita_remote_update*.json
 orbita_remote_update*.jsonl
 orbita_update*.json
+orbita_exec_journal*

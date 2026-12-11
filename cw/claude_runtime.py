@@ -13,6 +13,7 @@ Evidencias dos requisitos de versao (ver docs/brain/P1_1_CLAUDE_RUNTIME_RECOVERY
   * Por isso o minimo e' APRENDIDO tambem do texto do erro da API (`learn_from_error`): vale para
     qualquer modelo, sem chutar uma versao unica.
 """
+import json
 import re
 
 # modelo (prefixo normalizado) -> {min, level}; level: "confirmado" bloqueia; "reportado" so avisa.
@@ -221,6 +222,13 @@ def build_session_diagnostic(info):
                 import json
                 v = json.dumps(v, ensure_ascii=False)
             lines.append("%s: %s" % (k, sanitize(v)))
+    ex = info.get("execucao")
+    if ex:                                   # P1.2: saúde da execução (já sem comandos nem conversa)
+        lines.append("## Execução")
+        lines.extend(sanitize(x) for x in ex)
+    cx = info.get("cancelamentos")
+    if cx:
+        lines.append("cancelamento_historico: " + sanitize(json.dumps(cx, ensure_ascii=False)))
     lines.append("(sem conteúdo de conversas, tokens ou arquivos)")
     return "\n".join(lines)
 
