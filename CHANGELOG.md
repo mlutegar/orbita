@@ -296,3 +296,18 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Senha só em conexão protegida.** A confirmação por senha é recusada em HTTP puro na rede local; vale em HTTPS, Tailscale ou no próprio computador.
 - **Nada novo começa durante a instalação.** A trava de atualização agora cobre chat, terminais, Agent Gateway, Telegram, melhorar prompt e plano de uso; o botão Atualizar do computador usa a mesma coordenação e nunca instala se o estado for desconhecido.
 - **Recuperação mais rígida.** Estado salvo incoerente cancela a atualização; só conta como concluída com a versão esperada e o servidor funcionando.
+
+## 0.2.0-rc20
+
+- **Execuções travadas não prendem mais o Órbita (P1.2).** Parar agora é uma operação com estados e prazos (solicitado, interrompendo, aguardando, não respondido, encerramento forçado disponível, cancelado ou resultado desconhecido); o "parando…" infinito acabou e cliques repetidos reutilizam a mesma operação.
+- **Forçar encerramento desta execução**: com confirmação, encerra só os processos comprovadamente da execução (e filhos/órfãos registrados), confere se morreram, libera a aba e preserva histórico e fila. Nunca encerra processos por nome nem de outras abas.
+- Monitor de saúde da execução (tempo, última atividade, ferramenta, tarefas em segundo plano, processo, cancelamento) que distingue execução longa legítima de possível travamento, sem encerrar nada sozinho.
+- "Em segundo plano": tarefas de processos que já não existem viram "órfã" em vez de ficar "rodando"; última atividade por tarefa e remoção individual.
+- "Recuperar sessão" ampliada (verificar novamente, cancelar, forçar, recuperar estado, retomar, sessão de recuperação, copiar diagnóstico) e fila retida após recuperação, com Continuar/Descartar/Editar; nada é reexecutado sozinho.
+- Atualização do Órbita: processo comprovadamente inexistente não bloqueia mais; execução ativa, travada ou de estado desconhecido continua bloqueando (UpdateGate inalterado).
+- **Diário persistente de execuções (P1.2.1):** o Órbita agora registra, só com dados técnicos (sem conversas, comandos, saídas, tokens ou senhas), o ciclo de cada execução e dos cancelamentos. O registro sobrevive ao reinício do Órbita e do computador; depois de um reinício a execução aparece como "resultado desconhecido", a fila fica retida e nada é reexecutado sozinho.
+- **Configurações > Diagnóstico > Histórico de execuções e incidentes**, com cópia de um diagnóstico sanitizado para suporte e retenção limitada (30 dias).
+- **Encerramento forçado mais seguro:** só com posse comprovada (token de início conferido no instante de encerrar), nunca serviços que escutam em porta, outras abas ou o próprio Órbita; exige administrador e confirmação (o Telegram não pode acionar) e fica indisponível na plataforma em que o autoteste de isolamento falhar.
+- Tarefas em segundo plano: "remover da lista" não encerra processo (e diz isso); encerrar órfã só individualmente, com confirmação e posse comprovada.
+- Codex e Antigravity: só aparecem as ações que realmente funcionam.
+- Corrigido: mensagem enviada durante um cancelamento pendente herdava o cancelamento.

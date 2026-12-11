@@ -153,3 +153,14 @@ Gateway de agentes implementado em desenvolvimento, testado com cliente falso (3
 - Autorização individual por aparelho (sessão pareada), transporte protegido para senha/ticket, UpdateGate em todos os caminhos de execução, atualizador local coordenado com o remoto, estado persistido validado, sucesso = versão + backend saudável. Detalhes: `P3_3_REMOTE_UPDATE.md` (seções A–J).
 - Testes: +47 (`test_p3_4_remote_update.py`); suíte 1471 passed / 5 skipped / 5 failed (mesmas 5 pré-existentes); e2e 0 falhas; 60 capturas.
 - **Homologação real da instalação remota NÃO feita** (sem Inno Setup/VM descartável; Órbita em uso não tocado). Só mocks/testes automatizados. Versão publicada: rc19 (canal Teste).
+
+## Órbita P1.2 — Execuções travadas e recuperação (2026-12-11)
+- Base: rc19 publicada; este trabalho está **não commitado** e preparado como 0.2.0-rc20 (VERSION e CHANGELOG atualizados).
+- Testes: 32 novos Python (processos reais) + 1 Node + E2E visual (desktop/390 px); suíte completa 1503 ok, 5 falhas pré-existentes idênticas ao HEAD (`test_p34` p63_compare, `test_p35`, `test_queue`, 2× `test_sessions`).
+- Pendente: validação em macOS/Linux e homologação real com uma sessão Claude presa de verdade; publicação aguarda autorização.
+- Sessão atual presa: procedimento em `P1_2_EXECUTION_RECOVERY.md` (seção de entrega) e abaixo no relatório final.
+
+## Órbita P1.2.1 — Revisão de segurança, diagnóstico persistente e rc20 (2026-12-11)
+- Revisão do encerramento forçado (posse comprovada, reúso de PID, serviços preservados, autorização/Telegram), diário persistente (`cw/exec_journal.py`), histórico de incidentes (Configurações > Diagnóstico), tarefas em segundo plano sem enganar, fila retida, provedores e plataformas. Detalhes e resultados: `P1_2_EXECUTION_RECOVERY.md` seção 5.
+- Testes: ~35 novos (`test_p1_2_1.py`) com processos reais; suíte Python 1542 ok + 5 falhas pré-existentes idênticas; Node 36/36 (as 2 falhas de `bgTasks.test.mjs` eram testes desatualizados, corrigidos sem afrouxar); E2E 25 checagens (desktop e 390 px); lint e build ok.
+- Validação por plataforma: workflow `p12-process-safety` (Windows, Linux, macOS arm64 e Intel). P3.4: homologação real da instalação remota **ainda pendente**. P4 não iniciado.

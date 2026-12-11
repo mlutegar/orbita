@@ -131,3 +131,17 @@ Prioridade: A (alta) · M (média) · B (baixa). Itens vindos do levantamento P0
 - Homologar a instalação remota real (rc19 → rc20 legítima ou VM/perfil descartável), macOS arm64/Intel, iPhone/Safari, Telegram e Tailscale reais.
 - Corrigir as 5 falhas pré-existentes (`test_p34` em `scripts/p63_compare.py`, `test_p35`, `test_queue`, `test_sessions` ×2).
 - P4 não iniciado.
+
+## Órbita P1.2 — itens abertos
+- Validar encerramento forçado/tokens de início em macOS e Linux com sessões reais.
+- Registrar em disco (JSONL sanitizado) o último evento/execução por aba para que o próximo incidente seja diagnosticável mesmo após reinício.
+- Encerramento forçado para sessões Codex/Antigravity.
+- Amostragem de filhos por evento de ferramenta (hoje a cada 15 s) para registrar órfãos de vida curta.
+- Corrigir falhas pré-existentes: `test_p34` (`scripts/p63_compare.py` sem NOWIN), `test_p35`, `test_queue`, `test_sessions`, `bgTasks.test.mjs`.
+
+## Órbita P1.2.1 — itens abertos
+- Homologação real do encerramento forçado e da instalação remota (P3.4) com sessão e aparelho reais.
+- Encerramento forçado seguro para Codex/Antigravity (hoje indisponível por desenho).
+- macOS: eliminar a janela residual entre conferir o token e o SIGKILL (sem `pidfd`).
+- Corrigir as 5 falhas pré-existentes (`test_p34` em `scripts/p63_compare.py`, `test_p35`, `test_queue`, 2× `test_sessions`).
+- Já resolvido no P1.2.1: diário persistente da execução (item do P1.2) e as 2 falhas de `bgTasks.test.mjs`.

@@ -103,3 +103,18 @@ Diagramas antes/depois: `P1_ANTHROPIC_AUTH.md` §2–3.
 - `UpdateGate` (admit/release/try_freeze atômico) em todos os pontos que executam trabalho; o atualizador local usa `Coordinator.local_install`.
 - Transporte sensível: https, proxy confiável com https, Tailscale ou loopback.
 - `reconcile_on_boot(healthy)`: DONE exige versão esperada e backend saudável; `validate_request` cancela estado incoerente.
+
+## Órbita P1.2 — decisões de arquitetura (execuções)
+- **Execução ≠ interface.** `busy` só é liberado pelo fim real da execução, por recuperação explícita ou pelo monitor quando o processo comprovadamente não existe; nunca por um pedido de cancelamento.
+- **Cancelamento = operação** (`cw/exec_recovery.CancelOps`): uma por aba, prazos explícitos, estados públicos, idempotente.
+- **Encerramento forçado só com prova de posse** (`Ownership`): descendência viva do `claude` da aba ou órfão registrado com token de início igual. Sem prova, não mata. Nunca por nome de processo.
+- **Receive em tarefa própria** (`_await_drive`) com vigia do processo: libera lock e `UPDATE_GATE` mesmo sem evento final.
+- **Tarefas em segundo plano** sincronizadas com o processo real (`lost`).
+- **Fila retida** após resultado desconhecido: nada reexecuta sozinho. UpdateGate e remote_update inalterados; só a leitura de atividade (`_ru_activity`) distingue estados.
+
+## Órbita P1.2.1 — decisões de arquitetura (diagnóstico e segurança)
+- **Posse de processo é prova, não heurística:** token de início + cadeia de pais + registro do monitor; reconferência no instante do encerramento (handle no Windows, `pidfd` no Linux). Falha na prova ⇒ não encerra (falha segura).
+- **Autoteste por plataforma** (`force_capability`) liga/desliga o encerramento forçado; nenhuma plataforma é "homologada" por mock.
+- **Diário JSONL** (`cw/exec_journal.py`): lista fechada de campos, rotação e retenção, quarentena de corrupção; o reinício nunca presume sucesso e nunca reexecuta. Fonte do histórico de incidentes e do diagnóstico copiável.
+- **`_destructive_gate`:** ações destrutivas exigem admin + confirmação + Origin válida; o cliente interno do Telegram é recusado por cabeçalho.
+- **UpdateGate intocado:** apenas a classificação de atividade (`_ru_activity`) distingue vivo, morto, desconhecido e travado.
