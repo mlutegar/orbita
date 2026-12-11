@@ -32,6 +32,8 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: python -m pip install -r requirements.txt pytest
+      - name: Pasta static/assets (não versionada; o servidor exige que exista)
+        run: python -c "import os; os.makedirs('static/assets', exist_ok=True)"
       - name: Autoteste de isolamento de processos desta plataforma
         run: python -c "from cw import exec_recovery as er; r = er.force_capability(refresh=True); print(r); raise SystemExit(0 if r.get('ok') else 3)"
       - name: Testes com subprocessos reais, diário persistente, permissões e corridas
