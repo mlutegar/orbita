@@ -1,0 +1,34 @@
+[
+ {
+  "id": "b1",
+  "kind": "local_bash",
+  "description": "npm run dev (servidor)",
+  "command": "",
+  "status": "running",
+  "started": 1796964793.9699128,
+  "ended": null,
+  "exit_code": null,
+  "tokens": null,
+  "summary": null,
+  "updated": 1796965513.9699128,
+  "last_tool": null,
+  "has_output": false,
+  "orphan": false
+ },
+ {
+  "id": "b2",
+  "kind": "local_bash",
+  "description": "npm run dev (servidor)",
+  "command": "",
+  "status": "running",
+  "started": 1796964793.9699128,
+  "ended": null,
+  "exit_code": null,
+  "tokens": null,
+  "summary": null,
+  "updated": 1796965513.9699128,
+  "last_tool": null,
+  "has_output": false,
+  "orphan": false
+ }
+]

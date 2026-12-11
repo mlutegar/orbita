@@ -1,0 +1,81 @@
+{
+ "incidents": [
+  {
+   "run": "r_c1",
+   "sess": "s3",
+   "kh": "k3",
+   "proj": "projeto-exemplo",
+   "prov": "codex",
+   "model": "",
+   "started": 1796993593.955,
+   "ended": 1796993593.957,
+   "duration_s": 0.0,
+   "outcome": "failed",
+   "kinds": [
+    "failed"
+   ],
+   "labels": [
+    "Execução com falha"
+   ],
+   "last_event": "",
+   "tool": "",
+   "reason": "timeout"
+  },
+  {
+   "run": "r_b1",
+   "sess": "s2",
+   "kh": "k2",
+   "proj": "outro-projeto",
+   "prov": "claude",
+   "model": "claude-sonnet-5-5",
+   "started": 1796993593.951,
+   "ended": 1796993593.955,
+   "duration_s": 0.0,
+   "outcome": "unknown_after_restart",
+   "kinds": [
+    "unknown_after_restart"
+   ],
+   "labels": [
+    "Interrompida por reinício do Órbita"
+   ],
+   "last_event": "ToolUse",
+   "tool": "Bash",
+   "reason": "o Órbita reiniciou ou foi encerrado durante a execução; resultado desconhecido"
+  },
+  {
+   "run": "r_a1",
+   "sess": "s1",
+   "kh": "k1",
+   "proj": "projeto-exemplo",
+   "prov": "claude",
+   "model": "claude-sonnet-5-5",
+   "started": 1796993593.942,
+   "ended": 1796993593.951,
+   "duration_s": 0.0,
+   "outcome": "unknown",
+   "kinds": [
+    "stuck",
+    "cancel_unanswered",
+    "force",
+    "unknown"
+   ],
+   "labels": [
+    "Possível travamento",
+    "Cancelamento sem resposta",
+    "Encerramento forçado",
+    "Resultado desconhecido"
+   ],
+   "last_event": "ToolResult",
+   "tool": "Bash",
+   "reason": "encerramento forçado"
+  }
+ ],
+ "retention_days": 30,
+ "max": 200,
+ "corrupt_lines": 0,
+ "force": {
+  "ok": true,
+  "reason": "",
+  "platform": "win32"
+ }
+}

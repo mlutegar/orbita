@@ -1,0 +1,64 @@
+{
+ "key": "C:/proj-e2e::s1",
+ "now": 1796993595.5263097,
+ "provider": "claude",
+ "busy": true,
+ "status": "long_running",
+ "reason": "sem texto há bastante tempo, mas há processo(s) filho(s)/tarefa(s) em andamento",
+ "recommend": [
+  "cancel",
+  "diagnostic"
+ ],
+ "status_label": "Execução longa (ferramenta em andamento)",
+ "started_at": 1796988193.9699128,
+ "duration_s": 5401.556396961212,
+ "last_activity_at": 1796991793.9699128,
+ "idle_s": 1801.5563969612122,
+ "last_event": "ToolUse (pytest)",
+ "current_tool": "Bash",
+ "bg_running": 0,
+ "bg_orphans": 0,
+ "bg_total": 0,
+ "process": {
+  "alive": true,
+  "pid": 12760,
+  "children_alive": 2,
+  "orphans": 0
+ },
+ "connection": "backend ativo (a conexão SSE é monitorada pelo navegador)",
+ "reconnects": 0,
+ "cancel": null,
+ "cancel_supported": true,
+ "queue": {
+  "pending": 2,
+  "held": false,
+  "held_reason": ""
+ },
+ "pending_runs": 0,
+ "force": {
+  "supported": true,
+  "provider": "claude",
+  "reason": "",
+  "allowed": true,
+  "preserved": [],
+  "owned": [
+   {
+    "pid": 9312,
+    "name": "python.exe",
+    "proof": "descendente do processo desta execução (cadeia verificada)"
+   },
+   {
+    "pid": 51428,
+    "name": "conhost.exe",
+    "proof": "descendente do processo desta execução (cadeia verificada)"
+   },
+   {
+    "pid": 12760,
+    "name": "python.exe",
+    "proof": "processo do Claude iniciado por este Órbita"
+   }
+  ],
+  "unproven": []
+ },
+ "note": "Interromper uma execução NÃO desfaz alterações que ela já fez nos arquivos."
+}

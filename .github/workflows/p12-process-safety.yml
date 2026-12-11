@@ -1,0 +1,38 @@
+name: p12-process-safety
+
+# Órbita P1.2/P1.2.1: valida em CADA plataforma, com subprocessos descartáveis reais, o isolamento de
+# processos usado pelo "Forçar encerramento" (posse comprovada, token de identidade, serviço preservado)
+# e o diário persistente de execuções. Se a verificação de uma plataforma falhar, o encerramento forçado
+# fica indisponível nela (force_capability) — este workflow mostra isso por plataforma.
+on:
+  push:
+    branches: [master, "ci/**"]
+    paths: ["cw/exec_recovery.py", "cw/exec_journal.py", "cw/procutils.py", "claude_web.py", "test_p1_2*.py", "test_p1_1_runtime.py", ".github/workflows/p12-process-safety.yml"]
+  pull_request:
+    paths: ["cw/**", "claude_web.py", "test_p1_2*.py", ".github/workflows/p12-process-safety.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  process-isolation:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64,      runner: windows-latest }
+          - { name: linux-x64,        runner: ubuntu-latest }
+          - { name: macos-arm64,      runner: macos-15 }
+          - { name: macos-intel,      runner: macos-15-intel }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python -m pip install -r requirements.txt pytest
+      - name: Autoteste de isolamento de processos desta plataforma
+        run: python -c "from cw import exec_recovery as er; r = er.force_capability(refresh=True); print(r); raise SystemExit(0 if r.get('ok') else 3)"
+      - name: Testes com subprocessos reais, diário persistente, permissões e corridas
+        run: python -m pytest test_p1_2_exec_recovery.py test_p1_2_1.py test_p1_2_backend.py test_p1_1_runtime.py -q -p no:cacheprovider

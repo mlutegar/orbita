@@ -1,0 +1,114 @@
+{
+ "ok": true,
+ "key": "C:/proj-e2e::s1",
+ "known": true,
+ "busy": true,
+ "stuck": "",
+ "process_alive": true,
+ "runs": [],
+ "pending": [],
+ "health": {
+  "key": "C:/proj-e2e::s1",
+  "now": 1796993594.8144877,
+  "provider": "claude",
+  "busy": true,
+  "status": "possibly_stuck",
+  "reason": "o agente não respondeu ao pedido de cancelamento",
+  "recommend": [
+   "force",
+   "diagnostic"
+  ],
+  "status_label": "Possível execução travada",
+  "started_at": 1796964673.9699128,
+  "duration_s": 28920.844574928284,
+  "last_activity_at": 1796965513.9699128,
+  "idle_s": 28080.844574928284,
+  "last_event": "ToolResult",
+  "current_tool": "Bash",
+  "bg_running": 2,
+  "bg_orphans": 0,
+  "bg_total": 2,
+  "process": {
+   "alive": true,
+   "pid": null,
+   "children_alive": 0,
+   "orphans": 0
+  },
+  "connection": "backend ativo (a conexão SSE é monitorada pelo navegador)",
+  "reconnects": 1,
+  "cancel": {
+   "id": "cx_1a2652a3271",
+   "state": "force_available",
+   "label": "Encerramento forçado disponível",
+   "attempts": 3,
+   "requested_at": 1796966593.9699128,
+   "since_s": 27000,
+   "detail": "o agente não respondeu ao pedido de interrupção no prazo",
+   "force_available": true,
+   "terminal": false,
+   "history": [
+    {
+     "state": "requested",
+     "at": 1796993593.9699128
+    },
+    {
+     "state": "interrupting",
+     "at": 1796993593.9699128
+    },
+    {
+     "state": "waiting",
+     "at": 1796993593.9699128
+    },
+    {
+     "state": "unanswered",
+     "at": 1796993593.9699128
+    },
+    {
+     "state": "force_available",
+     "at": 1796993593.9699128
+    }
+   ]
+  },
+  "cancel_supported": true,
+  "queue": {
+   "pending": 2,
+   "held": false,
+   "held_reason": ""
+  },
+  "pending_runs": 0,
+  "force": {
+   "supported": true,
+   "provider": "claude",
+   "reason": "",
+   "allowed": true,
+   "preserved": [],
+   "owned": [],
+   "unproven": []
+  },
+  "note": "Interromper uma execução NÃO desfaz alterações que ela já fez nos arquivos."
+ },
+ "incompatible": null,
+ "last_error_kind": "",
+ "options": [
+  {
+   "id": "recheck",
+   "label": "Verificar novamente"
+  },
+  {
+   "id": "cancel",
+   "label": "Solicitar cancelamento",
+   "needs_confirm": true
+  },
+  {
+   "id": "force",
+   "label": "Forçar encerramento desta execução",
+   "needs_confirm": true,
+   "recommended": true
+  },
+  {
+   "id": "draft",
+   "label": "Criar sessão de recuperação com contexto revisado por você"
+  }
+ ],
+ "warning": ""
+}
