@@ -265,6 +265,24 @@ def _ancestors(pid, table):
     return out
 
 
+def pid_alive(pid):
+    """Vivo de verdade: um ZUMBI (já morto, só não colhido pelo pai) conta como morto (Linux/macOS)."""
+    if not _lc.pid_alive(pid):
+        return False
+    if os.name == "nt":
+        return True
+    try:
+        pid = int(pid)
+        if os.path.exists("/proc/%d/stat" % pid):
+            with open("/proc/%d/stat" % pid, "rb") as f:
+                return f.read().decode("utf-8", "replace").rsplit(")", 1)[1].split()[0] != "Z"
+        out = subprocess.run(["ps", "-o", "stat=", "-p", str(pid)], capture_output=True, text=True,
+                             timeout=4, **NOWIN).stdout.strip()
+        return not out.startswith("Z") if out else False
+    except Exception:
+        return True
+
+
 def _num(tok):
     try:
         return int(tok)
@@ -296,7 +314,7 @@ def kill_verified(pid, token):
         k32.CloseHandle.argtypes = [wintypes.HANDLE]
         h = k32.OpenProcess(0x1 | 0x1000 | 0x100000, False, pid)      # TERMINATE | QUERY_LIMITED | SYNCHRONIZE
         if not h:
-            return not _lc.pid_alive(pid)
+            return not pid_alive(pid)
         try:
             c, e, k, u = (wintypes.FILETIME() for _ in range(4))
             if not k32.GetProcessTimes(h, ctypes.byref(c), ctypes.byref(e), ctypes.byref(k), ctypes.byref(u)):
@@ -312,14 +330,14 @@ def kill_verified(pid, token):
         try:
             fd = os.pidfd_open(pid)
         except OSError:
-            return not _lc.pid_alive(pid)
+            return not pid_alive(pid)
         try:
             if proc_start_token(pid) != token:
                 return False
             signal.pidfd_send_signal(fd, signal.SIGKILL)
             return True
         except OSError:
-            return not _lc.pid_alive(pid)
+            return not pid_alive(pid)
         finally:
             os.close(fd)
     if proc_start_token(pid) != token:
@@ -354,7 +372,7 @@ class Ownership:
         self._reg = {}                       # key -> {pid: token}
         self._table = table_fn or _lc._process_table
         self._token = token_fn or proc_start_token
-        self._alive = alive_fn or _lc.pid_alive
+        self._alive = alive_fn or pid_alive
         self._listen = listen_fn or _default_listeners
 
     def record(self, key, root_pid):

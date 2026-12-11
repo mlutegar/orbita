@@ -35,9 +35,9 @@ def spawn(code):
 
 def dead(pid, t=6):
     end = time.time() + t
-    while time.time() < end and lc.pid_alive(pid):
+    while time.time() < end and er.pid_alive(pid):     # zumbi (morto, não colhido pelo pai) conta como morto
         time.sleep(0.05)
-    return not lc.pid_alive(pid)
+    return not er.pid_alive(pid)
 
 
 class Req:

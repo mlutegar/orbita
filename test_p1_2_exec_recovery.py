@@ -37,10 +37,10 @@ def _spawn(code):
 def _wait_dead(pid, t=5):
     end = time.time() + t
     while time.time() < end:
-        if not lc.pid_alive(pid):
+        if not er.pid_alive(pid):            # zumbi (morto, não colhido pelo pai) conta como morto
             return True
         time.sleep(0.05)
-    return not lc.pid_alive(pid)
+    return not er.pid_alive(pid)
 
 
 @pytest.fixture
