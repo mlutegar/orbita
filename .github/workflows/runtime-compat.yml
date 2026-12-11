@@ -21,4 +21,5 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
       - run: python -m pip install -r requirements.txt pytest
+      - run: python -c "import os; os.makedirs('static/assets', exist_ok=True)"   # pasta não versionada; o servidor exige que exista
       - run: python -m pytest test_p1_1_runtime.py -q
