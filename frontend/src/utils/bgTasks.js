@@ -1,6 +1,6 @@
 // Utilitários puros da barra "Em segundo plano" (testáveis em Node, sem React).
 
-export const BG_STATUS = { running: 'Rodando', completed: 'Concluída', failed: 'Falhou', stopped: 'Parada' }
+export const BG_STATUS = { running: 'Rodando', completed: 'Concluída', failed: 'Falhou', stopped: 'Parada', lost: 'Órfã (processo encerrado)' }
 
 export function formatElapsed(sec) {
   sec = Math.max(0, Math.floor(sec))
@@ -109,10 +109,15 @@ export function splitToasts(list, max = MAX_TOASTS) {
 
 /** Contador do cabeçalho do painel: "2 rodando · 3 concluídas". */
 export function bgCounts(tasks) {
-  const running = (tasks || []).filter(t => t.status === 'running').length
-  const done = (tasks || []).length - running
+  const list = tasks || []
+  const running = list.filter(t => t.status === 'running').length
+  const lost = list.filter(t => t.status === 'lost').length
+  const failed = list.filter(t => t.status === 'failed').length
+  const done = list.length - running - lost - failed
   const parts = []
   if (running) parts.push(`${running} rodando`)
+  if (lost) parts.push(lost === 1 ? '1 órfã' : `${lost} órfãs`)
+  if (failed) parts.push(failed === 1 ? '1 com erro' : `${failed} com erro`)
   if (done) parts.push(done === 1 ? '1 concluída' : `${done} concluídas`)
   return parts.join(' · ')
 }

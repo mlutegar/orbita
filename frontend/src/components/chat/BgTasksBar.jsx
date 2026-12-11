@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useApp } from '../../context/AppContext'
 import { api, apiFetch } from '../../api'
 import { BG_STATUS as STATUS, formatElapsed, shortCommand, bgCounts } from '../../utils/bgTasks'
+import { fmtDur } from '../../utils/execHealth'
 import { useUiActions } from '../../context/UiActionsContext'
 import useIsMobile from '../../hooks/useIsMobile'
 import Icon from '../Icon'
@@ -131,7 +132,9 @@ export default function BgTasksBar() {
               <span className={`bg-dot ${t.status}`} title={STATUS[t.status] || t.status} />
               <span className="bg-cmd" title={t.description || t.command}>{shortCommand(t, 60)}</span>
               <span className="bg-meta">
+                {t.status === 'lost' ? 'órfã · ' : t.status === 'failed' ? 'erro · ' : ''}
                 {!run && t.exit_code != null && t.exit_code !== 0 ? `cód. ${t.exit_code} · ` : ''}{formatElapsed(secs)}
+                {t.updated ? ` · ativ. há ${fmtDur(((run ? now : (t.ended || t.updated) * 1000) - t.updated * 1000) / 1000)}` : ''}
               </span>
               {t.has_output && (
                 <button className="bg-mini" onClick={() => setOpen(o => ({ ...o, [t.id]: !o[t.id] }))}>
@@ -140,8 +143,9 @@ export default function BgTasksBar() {
               )}
               {run
                 ? <button className="bg-mini bg-stop" onClick={() => stopTask(t)}>Parar</button>
-                : <button className="bg-x" onClick={() => setHidden(h => ({ ...h, [t.id]: true }))} aria-label="Dispensar" title="Dispensar"><Icon name="x" /></button>}
+                : <button className="bg-x" onClick={() => { setHidden(h => ({ ...h, [t.id]: true })); api('/api/bg_tasks/dismiss', { key, id: t.id }, { noRetry: true }).catch(() => {}) }} aria-label="Remover da lista" title="Remover da lista (não encerra nenhum processo)"><Icon name="x" /></button>}
             </div>
+            {t.status === 'lost' && <div className="bg-orphan" data-testid="bg-orphan">O processo do Claude terminou sem avisar o fim desta tarefa. Remover da lista NÃO encerra processos; se algo ficou rodando, use Recuperar sessão (só processos com posse comprovada podem ser encerrados).</div>}
             {open[t.id] && <OutputPanel tabKey={key} task={t} />}
           </div>
         )

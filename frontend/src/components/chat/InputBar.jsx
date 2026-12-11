@@ -74,6 +74,7 @@ export default function InputBar() {
   const uploadIdRef = useRef(0)
   // Fila vem do servidor (sync entre dispositivos). Itens: {id, text, ...}
   const queue = activeTab?.queue || []
+  const queueHeld = activeTab?.queueHeld || null     // P1.2: fila retida após recuperação (nada roda sozinho)
   // ── Voz (MediaRecorder → Whisper) ────────────────────────────────────────
   const [voiceActive, setVoiceActive]       = useState(false)
   const [voiceTranscribing, setVoiceTranscribing] = useState(false)
@@ -417,7 +418,7 @@ export default function InputBar() {
   const [queuePaused, setQueuePaused] = useState(false)
   const autoDrainRef = useRef(false)
   function sendWholeQueue() {
-    if (!activeKey || queuePaused) return
+    if (!activeKey || queuePaused || queueHeld) return
     autoDrainRef.current = true
     if (!busy) {
       const first = queue[0]
@@ -427,7 +428,7 @@ export default function InputBar() {
   // Drena o próximo item quando a aba fica ociosa (só após "enviar fila inteira").
   useEffect(() => {
     if (queue.length === 0) { autoDrainRef.current = false; return }
-    if (queuePaused || busy || !activeKey || !autoDrainRef.current) return
+    if (queuePaused || queueHeld || busy || !activeKey || !autoDrainRef.current) return
     const first = queue[0]
     if (first?.id) api('/api/queue/send', { key: activeKey, id: first.id }).catch(() => {})
   }, [busy, queuePaused, activeKey, queue.length]) // eslint-disable-line react-hooks/exhaustive-deps
@@ -439,6 +440,18 @@ export default function InputBar() {
     setText(item.text)
     if (item.id) api('/api/queue/remove', { key: activeKey, id: item.id }).catch(() => {})
     setTimeout(() => { autoResize(); textareaRef.current?.focus() }, 0)
+  }
+
+  function releaseHold(action) {
+    api('/api/queue/hold', { key: activeKey, action }, { noRetry: true }).catch(() => {})
+  }
+  function editQueued(idx) {
+    const item = queue[idx]
+    if (!item?.id) return
+    const next = window.prompt('Editar mensagem ainda não executada:', item.text)
+    if (next && next.trim() && next.trim() !== item.text) {
+      api('/api/queue/edit', { key: activeKey, id: item.id, text: next.trim() }, { noRetry: true }).catch(() => {})
+    }
   }
 
   function removeFromQueue(idx) {
@@ -477,7 +490,7 @@ export default function InputBar() {
     dispatch({ type: 'SET_FLASH', flash: { text: msg, duration: 2500 } })
 
     // Drena a fila via envio ATÔMICO no servidor (evita envio duplo entre dispositivos).
-    if (qLen > 0 && !busy && activeTab) {
+    if (qLen > 0 && !busy && activeTab && !queueHeld) {
       const first = queue[0]
       if (first?.id) api('/api/queue/send', { key: activeKey, id: first.id }).catch(() => {})
     }
@@ -707,6 +720,16 @@ export default function InputBar() {
       {queue.length > 0 && (
         <div className="prompt-queue">
           <span className="prompt-queue-label">Fila</span>
+          {queueHeld && (
+            <div className="queue-hold" role="alert" data-testid="queue-hold">
+              <b>Fila retida:</b> {queueHeld.reason || 'houve uma recuperação'}. As {queue.length} mensagem(ns) NÃO serão enviadas sozinhas,
+              porque o resultado da execução anterior é desconhecido. Confira o projeto e decida.
+              <span className="queue-hold-actions">
+                <button className="st-btn st-btn--sm st-btn--primary" data-testid="queue-hold-continue" onClick={() => releaseHold('continue')}>Continuar fila</button>
+                <button className="st-btn st-btn--sm st-btn--danger" data-testid="queue-hold-discard" onClick={() => { if (window.confirm('Descartar as mensagens pendentes?')) releaseHold('discard') }}>Descartar fila</button>
+              </span>
+            </div>
+          )}
           {queue.length > 0 && (
             <>
               <button
@@ -748,7 +771,8 @@ export default function InputBar() {
               <button className="prompt-queue-use" onClick={() => dequeue(i)}>
                 <span className="prompt-queue-text">{item.text}</span>
               </button>
-              <button className="prompt-queue-remove" onClick={() => removeFromQueue(i)} title="Remover">×</button>
+              <button className="prompt-queue-remove" onClick={() => editQueued(i)} title="Editar (ainda não executada)" data-testid="queue-edit">✎</button>
+              <button className="prompt-queue-remove" onClick={() => removeFromQueue(i)} title="Cancelar esta mensagem">×</button>
             </div>
           ))}
         </div>

@@ -18,6 +18,7 @@ import DuplicateTabsPanel from '../DuplicateTabsPanel'
 import { AdminUsersPanel, AdminSignupPanel, AdminGatewayPanel } from '../AdminPanels'
 import TelegramPanel from '../TelegramPanel'
 import DiagnosticsPanel from '../DiagnosticsPanel'
+import ExecIncidentsPanel from '../ExecIncidentsPanel'
 import ClaudeRuntimePanel from '../ClaudeRuntimePanel'
 import QuickPromptsPanel from '../QuickPromptsPanel'
 import useIsMobile from '../../hooks/useIsMobile'
@@ -352,7 +353,7 @@ export default function SettingsScreen({ active }) {
         </Card>
       )
       case 'telegram': return <TelegramPanel />
-      case 'diagnostico': return <><ClaudeRuntimePanel /><DiagnosticsPanel /></>
+      case 'diagnostico': return <><ClaudeRuntimePanel /><DiagnosticsPanel /><ExecIncidentsPanel /></>
       case 'conta': return <AccountPanel />
       case 'dispositivos': return <DevicesPanel />
       case 'tailscale': return <TailscaleConnect />

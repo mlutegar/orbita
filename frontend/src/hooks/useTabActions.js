@@ -68,9 +68,19 @@ export default function useTabActions() {
   function interrupt(key) {
     const tb = tabs[key]
     if (!tb) return
+    // P1.2: o pedido vira UMA operação de cancelamento no servidor (cliques repetidos reutilizam a mesma). O painel
+    // "ExecHealthPanel" mostra os estados reais e os prazos; não existe mais um "parando..." sem fim.
     const base = tb.permId ? { ...tb, permId: null } : tb
-    dispatch({ type: 'UPSERT_TAB', tab: { ...base, items: [...(tb.items || []), { type: 'sys', text: 'parando...' }] } })
-    api('/api/interrupt', { key }).catch(() => flashErr('Erro ao interromper o Claude. Tente novamente.'))
+    dispatch({ type: 'UPSERT_TAB', tab: { ...base, cancelRequested: true } })
+    api('/api/exec/cancel', { key }, { noRetry: true, timeout: 15000 })
+      .then(async r => {
+        if (!r.ok) {
+          const d = await r.json().catch(() => ({}))
+          dispatch({ type: 'UPSERT_TAB', tab: { ...base, cancelRequested: false } })
+          flashErr(d.error || 'Não foi possível pedir o cancelamento. Tente novamente.')
+        }
+      })
+      .catch(() => flashErr('Erro ao interromper o Claude. Tente novamente.'))
   }
 
   function openTerminal(key) {

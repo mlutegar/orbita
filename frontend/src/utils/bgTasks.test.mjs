@@ -56,10 +56,10 @@ test('ponto de aviso: verde com código 0, vermelho se falhou; vermelho não é 
 
 test('notificação ao terminar: nome da aba, comando resumido e resultado', () => {
   const ok = finishNotice('Meu app', { status: 'completed', exit_code: 0, command: 'pytest -q' })
-  assert.equal(ok.title, '✅ Meu app')
+  assert.equal(ok.title, 'Concluída · Meu app')
   assert.equal(ok.body, 'pytest -q — concluída (código 0)')
   const bad = finishNotice('Meu app', { status: 'failed', exit_code: 2, command: 'x'.repeat(200) })
-  assert.match(bad.title, /^❌/)
+  assert.match(bad.title, /^Falhou · Meu app$/)
   assert.ok(bad.body.length < 120 && bad.body.includes('…') && bad.body.includes('código 2'))
 })
 
@@ -93,8 +93,8 @@ test('P40: shortCommand nunca devolve heredoc/várias linhas', () => {
   assert.equal(shortCommand({ command: 'pytest -q' }, 40), 'pytest -q')
 })
 test('P40: toastText e pilha', () => {
-  assert.equal(toastText({ command: 'pytest -q', status: 'completed', exit_code: 0 }), '✓ Concluída · pytest -q · código 0')
-  assert.ok(toastText({ command: 'make', status: 'failed', exit_code: 2 }).startsWith('✗ Falhou'))
+  assert.equal(toastText({ command: 'pytest -q', status: 'completed', exit_code: 0 }), 'Concluída · pytest -q · código 0')
+  assert.ok(toastText({ command: 'make', status: 'failed', exit_code: 2 }).startsWith('Falhou · make'))
   assert.deepEqual(splitToasts([1, 2, 3, 4, 5]), { visible: [1, 2, 3], extra: 2 })
   assert.equal(bgCounts([{ status: 'running' }, { status: 'running' }, { status: 'completed' }]), '2 rodando · 1 concluída')
 })

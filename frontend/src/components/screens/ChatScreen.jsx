@@ -34,6 +34,7 @@ import QuickPromptsBar from '../chat/QuickPromptsBar'
 import StagedFileChip from '../chat/StagedFileChip'
 import InputBar from '../chat/InputBar'
 import RunStatusStrip from '../chat/RunStatusStrip'
+import ExecHealthPanel from '../chat/ExecHealthPanel'
 import useSwipeClose from '../../hooks/useSwipeClose'
 import { withShortcut } from '../../hooks/shortcuts'
 import { PortOpenModal } from '../chat/ProjectPortsBar'
@@ -1422,6 +1423,7 @@ export default function ChatScreen({ active }) {
       <QuickPromptsBar />
       <StagedFileChip />
       <RunStatusStrip />
+      <ExecHealthPanel />
       <InputBar />
       <FilePreviewModal />
 
