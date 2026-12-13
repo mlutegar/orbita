@@ -145,3 +145,10 @@ Prioridade: A (alta) · M (média) · B (baixa). Itens vindos do levantamento P0
 - macOS: eliminar a janela residual entre conferir o token e o SIGKILL (sem `pidfd`).
 - Corrigir as 5 falhas pré-existentes (`test_p34` em `scripts/p63_compare.py`, `test_p35`, `test_queue`, 2× `test_sessions`).
 - Já resolvido no P1.2.1: diário persistente da execução (item do P1.2) e as 2 falhas de `bgTasks.test.mjs`.
+
+## Órbita P1.3 — itens abertos
+- Homologar a rc21 no computador de casa (Tailscale real, várias sessões) e só então fechar o incidente.
+- `/api/ports/detect` ainda usa PowerShell (≈0,5–1 s em thread): trocar por leitura direta da linha de comando só dos PIDs em escuta.
+- Fechar aba leva ≈0,7 s (encerramento do CLI): poderia ser fechado na hora e encerrado em segundo plano.
+- Frontend: medir renderização (React Profiler) com 20 abas; `AppContext` é um estado global único. Sem otimização especulativa feita.
+- Corrigir as 5 falhas preexistentes e os testes `test_p44`/`test_p45` no Windows.

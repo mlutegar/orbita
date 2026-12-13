@@ -311,3 +311,15 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - Tarefas em segundo plano: "remover da lista" não encerra processo (e diz isso); encerrar órfã só individualmente, com confirmação e posse comprovada.
 - Codex e Antigravity: só aparecem as ações que realmente funcionam.
 - Corrigido: mensagem enviada durante um cancelamento pendente herdava o cancelamento.
+
+## 0.2.0-rc21
+
+- **Estabilidade e velocidade (P1.3):** o Órbita travava porque trabalho pesado rodava no "coração" do servidor (event loop) e, enquanto isso, nada respondia: nem abas, nem prompts, nem o acesso pelo Tailscale. Isso foi retirado do caminho.
+- Reconectar a tela (celular, Tailscale, janela) não monta mais o histórico inteiro de todas as abas: com 20 abas longas caiu de ~2 s para ~0,2 s (com 3 telas ao mesmo tempo, de ~6 s para ~0,5 s).
+- Consultar o IP do Tailscale a cada reconexão não congela mais o servidor se o Tailscale estiver lento; as telas de portas e processos não bloqueiam mais as demais.
+- Enviar prompt, digitar rascunho, mexer na fila e abrir/fechar abas não esperam mais o disco; os dados são gravados em segundo plano e confirmados antes de qualquer encerramento.
+- Fechar uma aba tem prazo: se o Claude demorar a encerrar, a aba fecha e o processo termina em segundo plano (nada é abandonado).
+- "Aguardando ferramenta" volta para "Em execução" assim que a ferramenta termina (inclusive com ferramentas em paralelo).
+- A conexão em tempo real que ficava "conectada" mas parada agora é detectada e refeita sozinha (servidor e navegador).
+- **Vigia do event loop:** `/api/health/loop` (administrador) mostra o atraso do servidor; se ele ficar mais de 5 s sem responder, a pilha de threads (sem conversas) é guardada em `diag/` para investigação. O vigia só observa: nunca reinicia nada.
+- Sem mudança de formato de dados e sem novas funcionalidades.

@@ -118,3 +118,11 @@ Diagramas antes/depois: `P1_ANTHROPIC_AUTH.md` §2–3.
 - **Diário JSONL** (`cw/exec_journal.py`): lista fechada de campos, rotação e retenção, quarentena de corrupção; o reinício nunca presume sucesso e nunca reexecuta. Fonte do histórico de incidentes e do diagnóstico copiável.
 - **`_destructive_gate`:** ações destrutivas exigem admin + confirmação + Origin válida; o cliente interno do Telegram é recusado por cabeçalho.
 - **UpdateGate intocado:** apenas a classificação de atividade (`_ru_activity`) distingue vivo, morto, desconhecido e travado.
+
+## Regra de arquitetura (P1.3): o event loop não faz I/O pesado
+- Rotas `async` nunca chamam `subprocess`, PowerShell, `netstat`, varredura de JSONL ou gravação com fsync diretamente: usam `asyncio.to_thread`.
+- Gravações de estado: `flush_transcripts_async` (retrato + thread), `_CoalescedSaver` (rascunhos, fila, prompts, uso), `save_open_tabs` (thread coalescida). Antes de `os._exit`, `_final_flush` (registrado em `lifecycle.register_pre_exit`).
+- Histórico: leitura do fim do JSONL (`_history_tail_fast`, `_history_last_seq_fast`, `_history_count` por blocos).
+- Segurança de encerramento: `procutils.list_listeners()` é sempre fresco e nunca lista todos os processos; a prova de "local" (`_strict_local`) não tem cache.
+- `cw/loop_monitor.py`: vigia independente (thread) que só observa e guarda pilhas em `<dados>/diag/`.
+- Auditoria: `python scripts/p13_soak.py` (soak) e o teste `test_p13.py` (regressão de cada causa).
