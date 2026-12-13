@@ -16,6 +16,10 @@ export default function useSSE() {
     // Rastreia se já conectou ao menos uma vez para diferenciar
     // 'reconnecting' (reconexão após queda) de 'disconnected' (nunca conectou).
     let everConnected = false
+    // P1.3: conexão "meio aberta" (Tailscale/rede móvel que some sem fechar o socket) nunca dispara onerror: a tela parecia
+    // conectada e parava de atualizar. O servidor manda um evento "ping" a cada 25 s; sem NADA por 70 s, reconecta.
+    let lastMsgAt = Date.now()
+    const SILENCE_MS = 70000
 
     function connect() {
       if (cancelled) return
@@ -26,6 +30,7 @@ export default function useSSE() {
       }
       const es = new EventSource('/api/events?t=' + encodeURIComponent(T))
       esRef.current = es
+      lastMsgAt = Date.now()
 
       es.onopen = () => {
         retryDelay.current = 2000   // reset backoff ao conectar
@@ -45,6 +50,7 @@ export default function useSSE() {
       }
 
       es.onmessage = (e) => {
+        lastMsgAt = Date.now()
         const m = JSON.parse(e.data)
 
         if (m.type === 'hello') {
@@ -110,12 +116,26 @@ export default function useSSE() {
     document.addEventListener('visibilitychange', onVisible)
     window.addEventListener('online', onVisible)
 
+    const watchdog = setInterval(() => {
+      if (cancelled || document.visibilityState === 'hidden') return   // aba em segundo plano: o navegador pausa timers/eventos
+      const es = esRef.current
+      if (es && es.readyState !== EventSource.CLOSED && Date.now() - lastMsgAt > SILENCE_MS) {
+        es.close()
+        clearTimeout(retryTimer.current)
+        retryDelay.current = 2000
+        lastMsgAt = Date.now()
+        setConnectionStatus(everConnected ? 'reconnecting' : 'disconnected')
+        connect()
+      }
+    }, 10000)
+
     connect()
 
     return () => {
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('online', onVisible)
       cancelled = true
+      clearInterval(watchdog)
       clearTimeout(retryTimer.current)
       esRef.current?.close()
     }
