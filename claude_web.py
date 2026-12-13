@@ -999,15 +999,92 @@ def ephemeral_warning(path):
             "Use %s para o que você quer guardar." % projects_dir())
 
 
-def _atomic_write_json(path, data):
+def _atomic_write_json(path, data, indent=2):
     """Grava JSON de forma atomica: escreve em .tmp e faz os.replace().
     Evita corromper o arquivo se o processo morrer no meio da escrita."""
     tmp = f"{path}.{os.getpid()}.tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump(data, f, ensure_ascii=False, indent=2)
+        json.dump(data, f, ensure_ascii=False, indent=indent)
         f.flush()
         os.fsync(f.fileno())
     os.replace(tmp, path)
+
+
+class _CoalescedSaver:
+    """P1.3: gravação JSON atômica FORA do event loop, fundindo pedidos seguidos (vence o retrato mais novo).
+
+    Rascunhos, fila, histórico de prompts e uso eram gravados (open + json + fsync) dentro do handler da requisição, no
+    event loop: enviar um prompt ou digitar em uma aba esperava o disco (e o antivírus). Agora o handler só tira um retrato
+    barato e volta; uma thread grava. `flush()` grava o retrato pendente na hora (encerramento e testes)."""
+
+    def __init__(self, path_fn, indent=2):
+        self._path_fn, self._indent = path_fn, indent
+        self._pending, self._lock, self._running = None, threading.Lock(), False
+        self._mu = threading.Lock()
+
+    def submit(self, snapshot):
+        with self._mu:
+            self._pending = snapshot
+            if self._running:
+                return                       # o worker em andamento pega o retrato mais novo ao terminar o atual
+            self._running = True             # decidido sob o mesmo lock em que o worker decide sair: nada fica sem gravar
+        threading.Thread(target=self._run, name="saver", daemon=True).start()
+
+    def _take(self):
+        with self._mu:
+            cur, self._pending = self._pending, None
+            if cur is None:
+                self._running = False
+            return cur
+
+    def _run(self):
+        while True:
+            cur = self._take()
+            if cur is None:
+                return
+            self._write(cur)
+
+    def _write(self, snap):
+        with self._lock:
+            try:
+                _atomic_write_json(self._path_fn(), snap, indent=self._indent)
+            except Exception:  # noqa: BLE001
+                log.exception("falha ao gravar %s", self._path_fn())
+
+    def flush(self):
+        """Grava o que estiver pendente agora e espera uma gravação em andamento terminar."""
+        with self._mu:
+            cur, self._pending = self._pending, None
+        if cur is not None:
+            self._write(cur)
+        with self._lock:
+            pass
+
+
+_SAVERS = []
+
+
+def _saver(path_fn, indent=2):
+    sv = _CoalescedSaver(path_fn, indent)
+    _SAVERS.append(sv)
+    return sv
+
+
+def _final_flush():
+    """Tudo que está pendente em disco, antes de qualquer os._exit (nada se perde por gravar em thread)."""
+    for fn in (lambda: flush_transcripts(force=True), lambda: save_open_tabs(sync=True), lambda: flush_savers()):
+        try:
+            fn()
+        except Exception:  # noqa: BLE001
+            log.exception("gravação final falhou")
+
+
+def flush_savers():
+    for sv in list(_SAVERS):
+        try:
+            sv.flush()
+        except Exception:  # noqa: BLE001
+            log.exception("flush de gravações pendentes")
 
 
 def save_config(cfg):
@@ -1087,6 +1164,34 @@ LAN_IP = lan_ip()
 TS_IP = tailscale_ip()
 PHONE_HOST = TS_IP or LAN_IP   # endereco que o celular deve usar
 PHONE_URL = f"http://{PHONE_HOST}:{PORT}/?t={TOKEN}"  # link p/ abrir ao tocar no push
+
+
+_IPS_CHECKED = [0.0]
+_IPS_INFLIGHT = [None]
+IPS_TTL_S = 20.0            # com Tailscale detectado
+IPS_TTL_MISS_S = 5.0        # sem Tailscale ainda: tenta de novo logo (ele pode conectar depois do boot)
+IPS_WAIT_S = 1.5            # o hello do SSE nunca espera o `tailscale ip` mais que isso
+
+
+async def _refresh_ips_async():
+    """P1.3: `_refresh_ips()` (subprocess `tailscale ip -4`, até 4 s por tentativa se o daemon estiver travado) rodava NO event
+    loop a CADA conexão SSE: com o Tailscale doente, cada reconexão congelava o Órbita inteiro (inclusive /api/ping), e o
+    navegador reconectava de novo. Agora: thread + cache curto + uma consulta por vez + prazo; no prazo, segue com os IPs antigos."""
+    now = time.monotonic()
+    ttl = IPS_TTL_S if TS_IP else IPS_TTL_MISS_S
+    if now - _IPS_CHECKED[0] < ttl:
+        return
+    fut = _IPS_INFLIGHT[0]
+    if fut is None or fut.done():
+        fut = asyncio.ensure_future(asyncio.to_thread(_refresh_ips))
+        _IPS_INFLIGHT[0] = fut
+        _IPS_CHECKED[0] = now
+    try:
+        await asyncio.wait_for(asyncio.shield(fut), IPS_WAIT_S)
+    except asyncio.TimeoutError:
+        log.warning("consulta de IPs (Tailscale) demorou mais que %.1fs; seguindo com os IPs anteriores", IPS_WAIT_S)
+    except Exception:
+        log.exception("falha ao atualizar IPs")
 
 
 def _refresh_ips():
@@ -1228,7 +1333,7 @@ def save_transcripts(transcripts):
                 shutil.copy2(TRANSCRIPTS_FILE, TRANSCRIPTS_FILE + ".bak")
             except Exception as e:
                 log.warning(f"Não foi possível criar backup de transcrições: {e}")
-        _atomic_write_json(TRANSCRIPTS_FILE, out)
+        _atomic_write_json(TRANSCRIPTS_FILE, out, indent=None)
     except Exception as e:
         log.error(f"Erro ao salvar transcrições: {e}")
 
@@ -1296,14 +1401,48 @@ def _history_iter_raw(key):
         yield rec
 
 
+def _history_last_seq_fast(key, tail_bytes=256 * 1024):
+    """P1.3: o último `seq` está no FIM do JSONL (monotônico). Ler só a cauda evita reler o histórico inteiro dentro do event
+    loop (0,7 s para 23 MB, medido). None = não achou na cauda (o chamador faz a varredura completa)."""
+    try:
+        path = _history_path(key)
+        size = os.path.getsize(path)
+        if size == 0:
+            return 0
+        with open(path, "rb") as f:
+            f.seek(max(0, size - tail_bytes))
+            data = f.read()
+        lines = data.split(b"\n")
+        if size > tail_bytes:
+            lines = lines[1:]                      # primeira linha pode estar cortada
+        best = None
+        for ln in lines:
+            ln = ln.strip()
+            if not ln:
+                continue
+            try:
+                sq = json.loads(ln.decode("utf-8", "replace")).get("seq")
+            except Exception:  # noqa: BLE001
+                continue
+            if isinstance(sq, int) and (best is None or sq > best):
+                best = sq
+        return best
+    except FileNotFoundError:
+        return 0
+    except Exception:  # noqa: BLE001
+        return None
+
+
 def _history_next_seq(key):
     with _history_seq_lock:
         if key not in _history_seq:
-            last = 0
-            for it in _history_iter(key, raw=True):
-                s = it.get("seq")
-                if isinstance(s, int) and s > last:
-                    last = s
+            last = _history_last_seq_fast(key)
+            if last is None:                       # sem cauda utilizável: varredura completa (caminho antigo)
+                last = 0
+                for it in _history_iter(key, raw=True):
+                    s = it.get("seq")
+                    if isinstance(s, int) and s > last:
+                        last = s
             _history_seq[key] = last
         _history_seq[key] += 1
         return _history_seq[key]
@@ -1338,9 +1477,46 @@ def flush_history():
             log.warning("falha ao gravar historico duravel (%s): %s", key, e)
 
 
+def _history_tail_fast(key, n):
+    """P1.3: últimos `n` itens lendo só o FIM do JSONL (dobra a janela até achar n). Antes o hello/load varria e decodificava
+    o arquivo INTEIRO por aba (180 ms/aba com 2,3 MB; 3,4 s com 20 abas, no event loop, a cada reconexão do SSE)."""
+    path = _history_path(key)
+    got = []
+    try:
+        size = os.path.getsize(path) if os.path.exists(path) else 0
+        window = 128 * 1024
+        while size:
+            start = max(0, size - window)
+            with open(path, "rb") as f:
+                f.seek(start)
+                data = f.read(size - start)
+            lines = data.split(b"\n")
+            if start > 0:
+                lines = lines[1:]                  # primeira linha da janela pode estar cortada
+            got = []
+            for ln in lines:
+                ln = ln.strip()
+                if not ln:
+                    continue
+                try:
+                    got.append(json.loads(ln.decode("utf-8", "replace")))
+                except (ValueError, TypeError):
+                    continue
+            if len(got) >= n or start == 0:
+                break
+            window *= 4
+    except OSError:
+        got = []
+    with _history_buffer_lock:
+        pending = list(_history_buffer.get(key, []))
+    return (got + pending)[-n:]
+
+
 def _history_tail(key, n):
     """Últimos n itens (memória O(n) via deque, não guarda o arquivo inteiro). (#6)"""
     from collections import deque
+    if n and not _edit_hidden_segs(key):
+        return _history_tail_fast(key, n)
     dq = deque(maxlen=n) if n else None
     if dq is None:
         return list(_history_iter(key))
@@ -1412,8 +1588,38 @@ def _history_first_user(key):
     return None
 
 
+_HISTORY_COUNT_CACHE = {}      # key -> (tamanho, mtime_ns, linhas)
+
+
 def _history_count(key):
-    return sum(1 for _ in _history_iter(key))
+    """Itens do histórico. Sem edições ocultas, conta linhas por blocos (bytes; ~ms) com cache por (tamanho, mtime): antes
+    decodificava o JSON do arquivo inteiro a cada hello. Com edições ocultas mantém a contagem exata de antes."""
+    if _edit_hidden_segs(key):
+        return sum(1 for _ in _history_iter(key))
+    path = _history_path(key)
+    n = 0
+    try:
+        st = os.stat(path)
+        hit = _HISTORY_COUNT_CACHE.get(key)
+        if hit and hit[0] == st.st_size and hit[1] == st.st_mtime_ns:
+            n = hit[2]
+        else:
+            last = b"\n"
+            with open(path, "rb") as f:
+                while True:
+                    chunk = f.read(1 << 20)
+                    if not chunk:
+                        break
+                    n += chunk.count(b"\n")
+                    last = chunk[-1:]
+            if last != b"\n":
+                n += 1
+            _HISTORY_COUNT_CACHE[key] = (st.st_size, st.st_mtime_ns, n)
+    except OSError:
+        n = 0
+    with _history_buffer_lock:
+        n += len(_history_buffer.get(key, []))
+    return n
 
 
 def migrate_history(transcripts, archive=None):
@@ -1469,7 +1675,7 @@ def load_session_meta():
 def save_session_meta(meta):
     """Persiste metadados de sessoes em disco."""
     try:
-        _atomic_write_json(SESSION_META_FILE, meta)
+        _atomic_write_json(SESSION_META_FILE, meta, indent=None)
     except Exception:
         pass
 
@@ -1483,13 +1689,16 @@ def load_prompt_history():
         return {}
 
 
+_PROMPT_HISTORY_SAVER = _saver(lambda: PROMPT_HISTORY_FILE)
+
+
 def save_prompt_history(history):
-    """Persiste o historico de prompts em disco (trunca cada projeto)."""
+    """Persiste o historico de prompts em disco (trunca cada projeto). P1.3: gravação em thread (retrato + coalescência)."""
     try:
         out = {}
         for key, items in history.items():
-            out[key] = items[-MAX_PROMPT_HISTORY_ITEMS:]
-        _atomic_write_json(PROMPT_HISTORY_FILE, out)
+            out[key] = list(items[-MAX_PROMPT_HISTORY_ITEMS:])
+        _PROMPT_HISTORY_SAVER.submit(out)
     except Exception:
         pass
 
@@ -1503,10 +1712,13 @@ def load_drafts():
         return {}
 
 
+_DRAFTS_SAVER = _saver(lambda: DRAFTS_FILE)
+
+
 def save_drafts(drafts):
-    """Persiste rascunhos em disco."""
+    """Persiste rascunhos em disco (P1.3: em thread, com retrato)."""
     try:
-        _atomic_write_json(DRAFTS_FILE, drafts)
+        _DRAFTS_SAVER.submit(dict(drafts))
     except Exception:
         pass
 
@@ -1521,9 +1733,13 @@ def load_queues():
         return {}
 
 
+_QUEUES_SAVER = _saver(lambda: QUEUES_FILE)
+
+
 def save_queues(queues):
+    """P1.3: em thread, com retrato (a fila é cópia por item: editar um item depois não corrompe a gravação em curso)."""
     try:
-        _atomic_write_json(QUEUES_FILE, queues)
+        _QUEUES_SAVER.submit({k: [dict(i) if isinstance(i, dict) else i for i in (v or [])] for k, v in queues.items()})
     except Exception:
         pass
 
@@ -2180,9 +2396,13 @@ def load_usage():
         return {"total_usd": 0.0, "by_project": {}, "by_day": {}}
 
 
+_USAGE_SAVER = _saver(lambda: USAGE_FILE)
+
+
 def save_usage(data):
     try:
-        _atomic_write_json(USAGE_FILE, data)
+        import copy as _copy
+        _USAGE_SAVER.submit(_copy.deepcopy(data))
     except Exception:
         pass
 
@@ -2587,8 +2807,17 @@ def broadcast(ev):
         try:
             q.put_nowait(ev)
         except asyncio.QueueFull:
-            # Subscriber nao esta consumindo — remove para evitar memory leak
+            # Subscriber nao esta consumindo — remove para evitar memory leak.
+            # P1.3: e AVISA o stream a se encerrar (antes ele ficava aberto, mandando só "ping", sem receber nenhum evento:
+            # a tela parecia conectada e congelava). O navegador reconecta, recebe novo hello e o replay (Last-Event-ID).
             dead.append(q)
+            try:
+                while True:
+                    q.get_nowait()
+                    break
+                q.put_nowait({"type": "_drop"})
+            except Exception:  # noqa: BLE001
+                pass
         except Exception:
             dead.append(q)
     for q in dead:
@@ -2632,16 +2861,49 @@ def mark_session_meta_dirty():
     _session_meta_dirty = True
 
 
+_FLUSH_LOCK = threading.Lock()    # P1.3: uma gravação por vez (laço assíncrono em thread x flush síncrono do encerramento)
+
+
 def flush_transcripts(force=False):
     """Grava os transcripts e session_meta em disco se houver mudanca pendente."""
     global _transcripts_dirty, _session_meta_dirty
-    if _transcripts_dirty or force:
-        _transcripts_dirty = False
-        flush_history()                 # grava o buffer do histórico durável (#1)
-        save_transcripts(S.transcripts)
-    if _session_meta_dirty or force:
-        _session_meta_dirty = False
-        save_session_meta(S.session_meta)
+    with _FLUSH_LOCK:
+        if _transcripts_dirty or force:
+            _transcripts_dirty = False
+            flush_history()                 # grava o buffer do histórico durável (#1)
+            save_transcripts(S.transcripts)
+        if _session_meta_dirty or force:
+            _session_meta_dirty = False
+            save_session_meta(S.session_meta)
+
+
+async def flush_transcripts_async():
+    """P1.3: o flush periódico rodava NO event loop (JSON de todas as abas + fsync + cópia .bak a cada 2 s durante qualquer
+    streaming: 120 ms com 5 abas, ~500 ms com 20, medido) e travava rotas, SSE e /api/ping. Agora o loop só tira um retrato
+    barato (listas copiadas) e a gravação roda em thread. Falha na gravação marca como sujo de novo (nada se perde)."""
+    global _transcripts_dirty, _session_meta_dirty
+    do_t, do_m = _transcripts_dirty, _session_meta_dirty
+    if not (do_t or do_m):
+        return
+    _transcripts_dirty = _session_meta_dirty = False
+    snap_t = {k: list(v) for k, v in S.transcripts.items()} if do_t else None
+    snap_m = {k: dict(v) if isinstance(v, dict) else v for k, v in S.session_meta.items()} if do_m else None
+
+    def _write():
+        with _FLUSH_LOCK:
+            if snap_t is not None:
+                flush_history()
+                save_transcripts(snap_t)
+            if snap_m is not None:
+                save_session_meta(snap_m)
+    try:
+        await asyncio.to_thread(_write)
+    except Exception:
+        if do_t:
+            _transcripts_dirty = True
+        if do_m:
+            _session_meta_dirty = True
+        raise
 
 
 def emit(key, ev):
@@ -3376,6 +3638,9 @@ def _claude_handle_msg(key, msg, st):
                 st.activity = True          # P1.1: ja houve ferramenta -> nunca reenviar sozinho
                 _run_state(key, _mid, "waiting_tool")
                 S.current_tool[key] = block.name
+                _ot = getattr(st, "open_tools", None)
+                if _ot is not None and getattr(block, "id", None):
+                    _ot[block.id] = block.name          # P1.3: ferramentas abertas (em paralelo) deste turno
                 BG.note_tool_use(key, block)
                 if block.name == "Agent":
                     # Subagente: cria bloco visual e lança em background
@@ -3402,6 +3667,17 @@ def _claude_handle_msg(key, msg, st):
     elif UserMessage and isinstance(msg, UserMessage):
         for block in (getattr(msg, "content", None) or []):
             if isinstance(block, ToolResultBlock):
+                # P1.3: a ferramenta TERMINOU. Antes o estado ficava em "Aguardando ferramenta" (e current_tool preenchido)
+                # até o próximo texto ou o fim do turno, mesmo com o Claude já pensando/respondendo. Só volta a "running"
+                # quando NENHUMA ferramenta do turno continua aberta (chamadas em paralelo).
+                _ot = getattr(st, "open_tools", None)
+                if _ot is not None:
+                    _ot.pop(getattr(block, "tool_use_id", None), None)
+                    if _ot:
+                        S.current_tool[key] = list(_ot.values())[-1]
+                    else:
+                        S.current_tool.pop(key, None)
+                        _run_state(key, getattr(st, "msg_id", None), "running")
                 txt = _result_text(block.content)
                 for ev in BG.note_tool_result(key, block.tool_use_id, txt):
                     broadcast(dict(ev, key=key))
@@ -3497,7 +3773,7 @@ IDLE_GRACE_SECONDS = 15   # espera pela reação do Claude depois que a última 
 
 
 def _new_turn_state():
-    return types.SimpleNamespace(last_text="", cost=None, cost_estimated=False, model_error=None)
+    return types.SimpleNamespace(last_text="", cost=None, cost_estimated=False, model_error=None, open_tools={})
 
 
 async def _idle_listen(key):
@@ -3833,7 +4109,7 @@ async def _run_send_locked(text, key, display_text=None, file_names=None, attach
     _exec_begin(key)
     broadcast({"type": "busy", "busy": True, "key": key})
     st = types.SimpleNamespace(last_text="", cost=None, cost_estimated=False, model_error=None,
-                               msg_id=_mid, activity=False, runtime_error=None)
+                               msg_id=_mid, activity=False, runtime_error=None, open_tools={})
     _run_state(key, _mid, "running")
     completed = False
 
@@ -5270,6 +5546,8 @@ def _peer_proven_local(request) -> bool:
     if host not in _LOOPBACK_HOSTS:
         return True            # (par não-loopback já reprova em _is_local_request; mantém testes com cliente simulado)
     sport = (request.scope.get("server") or (None, _RUN_PORT))[1] if hasattr(request, "scope") else _RUN_PORT
+    # P1.3: a prova NÃO é guardada em cache (decisão de segurança do P3.2; porta de origem pode ser reaproveitada por outro
+    # processo). O custo (netstat/tasklist) saiu do event loop: os chamadores async usam asyncio.to_thread(_strict_local, ...).
     return _local_proof.peer_is_local_app(getattr(c, "port", 0), sport or _RUN_PORT)
 
 
@@ -5297,13 +5575,13 @@ def _ts_is_local(request) -> bool:
     return _strict_local(request)
 
 
-def _ts_gate(request, mutate=False):
+async def _ts_gate(request, mutate=False):
     """(None, local) se pode seguir; senão (resposta, False). Leitura: qualquer sessão admin; ações: só local + mesma origem."""
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403), False
     if not _is_admin_req(request):
         return JSONResponse({"error": "Apenas o administrador do Órbita usa o Tailscale Connect.", "code": "admin_only"}, status_code=403), False
-    local = _ts_is_local(request)
+    local = await asyncio.to_thread(_ts_is_local, request)
     if mutate:
         if not _same_origin(request):
             return JSONResponse({"error": "origem inválida", "code": "bad_origin"}, status_code=403), False
@@ -5336,7 +5614,7 @@ def _ts_view(snap, local):
 
 
 async def api_ts_status(request):
-    deny, local = _ts_gate(request)
+    deny, local = await _ts_gate(request)
     if deny:
         return deny
     if not local:
@@ -5345,7 +5623,7 @@ async def api_ts_status(request):
 
 
 async def api_ts_connect(request):
-    deny, _ = _ts_gate(request, mutate=True)
+    deny, _ = await _ts_gate(request, mutate=True)
     if deny:
         return deny
     snap = await _ts_snapshot()
@@ -5360,14 +5638,14 @@ async def api_ts_connect(request):
 
 
 async def api_ts_connect_cancel(request):
-    deny, _ = _ts_gate(request, mutate=True)
+    deny, _ = await _ts_gate(request, mutate=True)
     if deny:
         return deny
     return JSONResponse({"ok": True, "cancelled": _TS_JOB.cancel()})
 
 
 async def api_ts_open_app(request):
-    deny, _ = _ts_gate(request, mutate=True)
+    deny, _ = await _ts_gate(request, mutate=True)
     if deny:
         return deny
     ok, err = _ts.open_app()
@@ -5384,7 +5662,7 @@ async def _ts_target(request, body):
 
 
 async def api_ts_ping(request):
-    deny, _ = _ts_gate(request, mutate=True)
+    deny, _ = await _ts_gate(request, mutate=True)
     if deny:
         return deny
     if _TS_PROBE_LOCK.locked():
@@ -5398,7 +5676,7 @@ async def api_ts_ping(request):
 
 
 async def api_ts_diagnose(request):
-    deny, _ = _ts_gate(request, mutate=True)
+    deny, _ = await _ts_gate(request, mutate=True)
     if deny:
         return deny
     body = await _json_body(request)
@@ -5496,10 +5774,31 @@ async def _detach_provider_client(key):
             await queue.put(None)
         return
     if client is not None:
-        try:
-            await client.disconnect()
-        except Exception:
-            log.exception("erro ao desconectar provedor key=%s", key)
+        # P1.3: disconnect() de uma sessão no meio de um turno (ferramenta presa, CLI sem resposta) não tem prazo próprio e
+        # segurava o fechamento da aba para sempre. A aba fecha dentro do prazo; o encerramento segue em segundo plano
+        # (nunca é abandonado nem repetido) e o atraso fica no diário de execuções.
+        task = asyncio.ensure_future(_disconnect_quietly(client, key))
+        done, _pending = await asyncio.wait({task}, timeout=CLOSE_DISCONNECT_WAIT_S)
+        if not done:
+            _BG_DISCONNECTS.add(task)
+            task.add_done_callback(_BG_DISCONNECTS.discard)
+            log.warning("encerramento do provedor demorou mais que %.0fs (key=%s); a aba foi fechada e ele termina em segundo plano",
+                        CLOSE_DISCONNECT_WAIT_S, key)
+            try:
+                _jr("close_slow", key, reason="o encerramento do processo passou do prazo; segue em segundo plano")
+            except Exception:  # noqa: BLE001
+                pass
+
+
+CLOSE_DISCONNECT_WAIT_S = 4.0
+_BG_DISCONNECTS = set()
+
+
+async def _disconnect_quietly(client, key):
+    try:
+        await client.disconnect()
+    except Exception:
+        log.exception("erro ao desconectar provedor key=%s", key)
 
 
 MISSING_TABS = {}        # P62: key -> caminho que sumiu (aba mantida, sem processo)
@@ -7427,7 +7726,7 @@ async def _close_tab_state(key, force_snapshot=False):
     # Só mata o terminal se não restar outra aba aberta no mesmo projeto
     proj = _proj(key)
     if not any(_proj(k) == proj for k in S.paths if k != key):
-        term_kill(key)
+        await asyncio.to_thread(term_kill, key)        # P1.3: taskkill /T bloqueava o event loop
         for tk in [k for k in list(S.term_output) if k == proj or k.startswith(proj + "##")]:
             S.term_output.pop(tk, None)
     broadcast({"type": "closed", "key": key})
@@ -7611,6 +7910,7 @@ async def api_shutdown(request):
     async def _bye():
         # Da um tempinho pra resposta HTTP chegar no celular/navegador antes de matar.
         await asyncio.sleep(0.4)
+        await asyncio.to_thread(_final_flush)
         os._exit(0)
 
     asyncio.create_task(_bye())
@@ -8365,6 +8665,7 @@ async def api_restart(request):
 
     async def _restart():
         await asyncio.sleep(0.4)
+        await asyncio.to_thread(_final_flush)
         subprocess.Popen([sys.executable] + sys.argv, **NOWIN)
         os._exit(0)
 
@@ -8393,7 +8694,7 @@ async def api_events(request):
                     pass  # ID inválido — ignora e envia hello normalmente
 
             # Recomputa IPs — detecta Tailscale que conectou após o boot do servidor
-            _refresh_ips()
+            await _refresh_ips_async()
 
             # Restaura TODAS as abas abertas (cada projeto com seu historico),
             # pra reconexao/relogar no celular reconstruir o navegador de abas.
@@ -8475,8 +8776,13 @@ async def api_events(request):
                 try:
                     item = await asyncio.wait_for(q.get(), timeout=25)
                 except asyncio.TimeoutError:
+                    if q not in S.subscribers:          # removido por outro caminho: não finge estar conectado
+                        return
                     yield {"data": json.dumps({"type": "ping"})}
                     continue
+                if item.get("type") == "_drop":
+                    log.warning("assinante SSE lento removido; encerrando o stream para o navegador reconectar")
+                    return
                 ev_id = item.get("_id")
                 ev_data = {k: v for k, v in item.items() if k != "_id"}
                 if ev_id:
@@ -9402,7 +9708,7 @@ async def api_ports(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     try:
-        return JSONResponse({"ports": list_open_ports(PORT), "self_port": PORT})
+        return JSONResponse({"ports": await asyncio.to_thread(list_open_ports, PORT), "self_port": PORT})
     except Exception as e:
         log.exception("erro api_ports")
         return JSONResponse({"error": str(e)}, status_code=500)
@@ -9412,7 +9718,7 @@ async def api_ports_orphans(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     try:
-        return JSONResponse({"orphans": list_orphan_dev_processes()})
+        return JSONResponse({"orphans": await asyncio.to_thread(list_orphan_dev_processes)})
     except Exception as e:
         log.exception("erro api_ports_orphans")
         return JSONResponse({"error": str(e)}, status_code=500)
@@ -9613,7 +9919,7 @@ async def api_ports_detect(request):
         return JSONResponse({"ports": [], "key": key})
     from cw.procutils import list_open_ports
     try:
-        all_ports = list_open_ports(PORT)
+        all_ports = await asyncio.to_thread(list_open_ports, PORT)
     except Exception:
         return JSONResponse({"ports": [], "key": key})
     norm_cwd = cwd.lower().replace("\\", "/")
@@ -9650,7 +9956,7 @@ async def api_ports_conflict_info(request):
 
     # Encontra o processo que está usando a porta
     try:
-        all_ports = list_open_ports(PORT)
+        all_ports = await asyncio.to_thread(list_open_ports, PORT)
     except Exception as e:
         log.exception("erro conflict_info list_open_ports")
         return JSONResponse({"error": str(e)}, status_code=500)
@@ -10557,6 +10863,19 @@ async def api_ping(request):
     return JSONResponse({"ok": True, "ts": time.time()})
 
 
+LOOP_MON = None
+
+
+async def api_health_loop(request):
+    """P1.3: atraso do event loop (p50/p95/máx), travamentos registrados e carga das sessões. Só leitura; não toca no loop."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    out = {"ok": True, "ts": time.time(), "loop": LOOP_MON.snapshot() if LOOP_MON else None,
+           "tabs": len(S.paths), "busy": sum(1 for v in S.busy.values() if v),
+           "sse_subscribers": len(S.subscribers), "threads": threading.active_count()}
+    return JSONResponse(out)
+
+
 async def api_app_show(request):
     """POST /api/app/show - instancia unica do app instalado: quem abre o Orbita
     uma segunda vez pede aqui para a instancia que ja roda mostrar a janela.
@@ -10932,7 +11251,7 @@ async def api_ru_status(request):
     deny, ident, co = _ru_gate(request)
     if deny:
         return deny
-    local = _strict_local(request)
+    local = await asyncio.to_thread(_strict_local, request)
     v = await asyncio.get_running_loop().run_in_executor(None, lambda: co.view(ident["sid"] if ident else "", local=local))
     v["local"] = local
     v["secure_transport"] = _ru_secure_transport(request)
@@ -11020,7 +11339,7 @@ async def api_ru_permission(request):
         return _ru_deny("Apenas o administrador do Órbita altera esta permissão.", "admin_only")
     if not _same_origin(request):
         return _ru_deny("origem inválida", "bad_origin")
-    if not _strict_local(request):
+    if not await asyncio.to_thread(_strict_local, request):
         return _ru_deny("A permissão só pode ser alterada no próprio computador onde o Órbita está instalado.", "not_local")
     co = _ru_coordinator()
     body = await _json_body(request)
@@ -11053,21 +11372,21 @@ async def _ru_live_devices() -> dict:
     return out
 
 
-def _ru_local_admin_gate(request):
+async def _ru_local_admin_gate(request):
     if not authed(request):
         return _ru_deny("forbidden", "forbidden")
     if not _is_admin_req(request):
         return _ru_deny("Apenas o administrador do Órbita gerencia dispositivos.", "admin_only")
     if not _same_origin(request):
         return _ru_deny("origem inválida", "bad_origin")
-    if not _strict_local(request):
+    if not await asyncio.to_thread(_strict_local, request):
         return _ru_deny("Dispositivos só podem ser autorizados no próprio computador onde o Órbita está instalado.", "not_local")
     return None
 
 
 async def api_ru_devices(request):
     """Local: dispositivos pareados (QR) + se cada um está autorizado a atualizar + última utilização."""
-    deny = _ru_local_admin_gate(request)
+    deny = await _ru_local_admin_gate(request)
     if deny:
         return deny
     co = _ru_coordinator()
@@ -11086,7 +11405,7 @@ async def api_ru_devices(request):
 
 
 async def api_ru_device_authorize(request):
-    deny = _ru_local_admin_gate(request)
+    deny = await _ru_local_admin_gate(request)
     if deny:
         return deny
     co = _ru_coordinator()
@@ -11102,7 +11421,7 @@ async def api_ru_device_authorize(request):
 
 
 async def api_ru_device_revoke(request):
-    deny = _ru_local_admin_gate(request)
+    deny = await _ru_local_admin_gate(request)
     if deny:
         return deny
     body = await _json_body(request)
@@ -11111,7 +11430,7 @@ async def api_ru_device_revoke(request):
 
 
 async def api_ru_device_revoke_all(request):
-    deny = _ru_local_admin_gate(request)
+    deny = await _ru_local_admin_gate(request)
     if deny:
         return deny
     return JSONResponse({"ok": True, "removed": _ru_coordinator().store.devices_revoke_all()})
@@ -11121,7 +11440,7 @@ async def api_ru_audit(request):
     deny, ident, co = _ru_gate(request)
     if deny:
         return deny
-    if not _strict_local(request):
+    if not await asyncio.to_thread(_strict_local, request):
         return _ru_deny("A auditoria só é exibida no próprio computador.", "not_local")
     return JSONResponse({"events": co.store.audit_tail(50)})
 
@@ -11167,7 +11486,7 @@ async def api_claude_cli_test(request):
         body = {}
     path = (body.get("path") or "").strip()
     if path:
-        resolved = loc.find_claude(path)
+        resolved = await asyncio.to_thread(loc.find_claude, path)
         path = resolved["path"] if resolved and resolved["source"] == "configurado" else path
     else:
         eff = claude_cli_effective()
@@ -11193,7 +11512,7 @@ async def api_claude_cli_set(request):
     path = (body.get("path") or "").strip().strip('"')
     cfg = _claude_cli_cfg()
     if path:
-        found = loc.find_claude(path)
+        found = await asyncio.to_thread(loc.find_claude, path)
         if not found or found["source"] != "configurado":
             return JSONResponse({"ok": False, "error": "Esse arquivo não existe ou não é um Claude Code utilizável."
                                  + (" No Windows use o claude.exe (não o claude.cmd do npm)." if sys.platform == "win32" else "")},
@@ -11683,7 +12002,7 @@ _last_saved_at: str = ""
 
 async def api_save_state(request):
     """Força o save do estado atual e retorna o timestamp."""
-    save_open_tabs()
+    await asyncio.to_thread(save_open_tabs, True)
     return JSONResponse({"ok": True, "saved_at": _last_saved_at})
 
 
@@ -13499,7 +13818,7 @@ async def api_claude_runtime_update(request):
     nunca sem confirmacao explicita; nao mexe em login/assinatura."""
     # 1) SO no proprio computador (loopback) e nunca em servidor/VPS: um usuario remoto (celular, Tailscale,
     #    navegador na rede) NAO atualiza o Claude Code da maquina de outra pessoa. 2) administrador local.
-    if not _strict_local(request):
+    if not await asyncio.to_thread(_strict_local, request):
         return JSONResponse({"error": "A atualização do Claude Code só pode ser feita neste computador, no próprio Órbita.",
                              "code": "local_only"}, status_code=403)
     gate = _admin_gate(request)
@@ -13518,7 +13837,7 @@ async def api_claude_runtime_update(request):
     if origin != "externo" or not path:
         return JSONResponse({"error": "Este Claude Code faz parte do aplicativo: atualize o Órbita (Configurações > Atualizações).",
                              "code": "bundled_runtime"}, status_code=409)
-    before = _cli_version(path, fresh=True)
+    before = await asyncio.to_thread(_cli_version, path, fresh=True)
     kw = dict(NOWIN) if isinstance(NOWIN, dict) else {}
     # Bloqueia NOVOS envios durante a atualizacao (o preflight consulta a flag) e reconfere sessoes ativas.
     _RUNTIME_STATE["updating"] = True
@@ -13643,13 +13962,17 @@ def _cli_pid(key):
 def _other_roots(key):
     """Tudo que pertence a OUTRAS abas: raízes, descendentes vivos e processos registrados."""
     out = set()
+    table = None
     for k in list(S.clients):
         if k == key:
             continue
         r = _cli_pid(k)
         if r:
             out.add(r)
-            out.update(_lc_descendants(r))
+            if table is None:                 # P1.3: UMA leitura da tabela de processos (antes: uma por aba aberta)
+                from cw import lifecycle as _lcm
+                table = _lcm._process_table()
+            out.update(_lc_descendants(r, table))
     out.update(OWN.all_registered_pids(except_key=key))
     return sorted(out)
 
@@ -13713,10 +14036,10 @@ def _exec_tree(key):
     return root, _lc_descendants(root)
 
 
-def _lc_descendants(pid):
+def _lc_descendants(pid, table=None):
     from cw import lifecycle as _lcm
     try:
-        return _lcm.descendants(pid)
+        return _lcm.descendants(pid, table)
     except Exception:
         return []
 
@@ -14496,6 +14819,7 @@ routes = [
     Route("/api/save_state", api_save_state, methods=["POST"]),
     Route("/api/last_saved", api_last_saved, methods=["GET"]),
     Route("/api/ping", api_ping, methods=["GET"]),
+    Route("/api/health/loop", api_health_loop, methods=["GET"]),
     Route("/api/app/show", api_app_show, methods=["POST"]),
     Route("/api/claude/cli", api_claude_cli),
     Route("/api/claude/cli/detect", api_claude_cli_detect, methods=["POST"]),
@@ -14545,7 +14869,43 @@ routes = [
 _zero_tabs_skip_count = 0
 
 
-def save_open_tabs():
+_OT_LOCK = threading.Lock()          # uma gravação por vez
+_OT_PENDING = [None]                 # último retrato pedido (o mais novo vence; pedidos intermediários se fundem)
+_OT_WORKER = [False]
+_OT_MU = threading.Lock()
+
+
+def save_open_tabs(sync=False):
+    """P1.3: abrir/fechar aba esperava ler o config, copiar .bak, gravar JSON e fsync NO event loop (70-470 ms por chamada,
+    medido). Agora tira o retrato das abas na hora (barato) e a gravação roda em thread, fundindo pedidos seguidos.
+    `sync=True` (encerramento, /api/state/save) grava antes de voltar."""
+    snap = [{"path": path, "key": key, "provider": provider_for_key(key)} for key, path in list(S.paths.items())]
+    if sync:
+        with _OT_MU:
+            _OT_PENDING[0] = None                    # o retrato síncrono é o mais novo: pedidos antigos pendentes não o sobrescrevem
+        _save_open_tabs_write(snap)
+        return
+    with _OT_MU:
+        _OT_PENDING[0] = snap
+        if _OT_WORKER[0]:
+            return                                   # o worker em andamento pega o retrato mais novo ao terminar o atual
+        _OT_WORKER[0] = True
+
+    def _run():
+        while True:
+            with _OT_MU:
+                cur, _OT_PENDING[0] = _OT_PENDING[0], None
+                if cur is None:
+                    _OT_WORKER[0] = False            # decidido sob o lock: um pedido novo nunca fica sem worker
+                    return
+            try:
+                _save_open_tabs_write(cur)
+            except Exception:  # noqa: BLE001
+                log.exception("erro save_open_tabs (thread)")
+    threading.Thread(target=_run, name="save-open-tabs", daemon=True).start()
+
+
+def _save_open_tabs_write(new_tabs):
     """Persiste a lista de abas abertas no config para restaurar apos reinicio.
 
     Guarda um backup (.bak) do config anterior antes de sobrescrever, e evita
@@ -14559,6 +14919,12 @@ def save_open_tabs():
     global _last_saved_at, _zero_tabs_skip_count
     cfg_path = os.path.join(DATA_DIR, "claude_web_config.json")
     bak_path = cfg_path + ".bak"
+    with _OT_LOCK:
+        _save_open_tabs_locked(cfg_path, bak_path, new_tabs)
+
+
+def _save_open_tabs_locked(cfg_path, bak_path, new_tabs):
+    global _last_saved_at, _zero_tabs_skip_count
     try:
         try:
             with open(cfg_path, "r", encoding="utf-8") as f:
@@ -14566,10 +14932,6 @@ def save_open_tabs():
         except Exception:
             cfg = {}
         prev_tabs = cfg.get("open_tabs") or []
-        new_tabs = [
-            {"path": path, "key": key, "provider": provider_for_key(key)}
-            for key, path in S.paths.items()
-        ]
         # Estado suspeito: tinhamos abas salvas e agora ficariam zero —
         # normalmente sinal de instabilidade/reinicio no meio do processo de
         # restauracao, nao um fechamento deliberado de todas as abas. Nao
@@ -14693,7 +15055,7 @@ async def _flush_transcripts_loop():
     while True:
         await asyncio.sleep(2)
         try:
-            flush_transcripts()
+            await flush_transcripts_async()
         except Exception:
             log.exception("erro no flush de transcripts")
 
@@ -14790,6 +15152,13 @@ async def lifespan(app):
     watch_task = asyncio.create_task(_frontend_watch_loop())
     cleanup_task = asyncio.create_task(_session_cleanup_loop())
     exec_monitor_task = asyncio.create_task(_exec_monitor_loop())
+    try:                                   # P1.3: vigia leve do loop (só observa e guarda evidência; nunca reinicia nada)
+        global LOOP_MON
+        from cw.loop_monitor import LoopMonitor
+        LOOP_MON = LoopMonitor(os.path.join(DATA_DIR, "diag"))
+        LOOP_MON.start()
+    except Exception:
+        log.exception("vigia do event loop não iniciou")
     try:
         await TG.start()
     except Exception:
@@ -14803,6 +15172,8 @@ async def lifespan(app):
             pass
         task.cancel()
         flush_task.cancel()
+        if LOOP_MON:
+            LOOP_MON.stop()
         watch_task.cancel()
         cleanup_task.cancel()
         exec_monitor_task.cancel()
@@ -14814,7 +15185,8 @@ async def lifespan(app):
         # Garante que nenhum transcript pendente se perca no shutdown
         try:
             flush_transcripts(force=True)
-            save_open_tabs()
+            save_open_tabs(sync=True)
+            flush_savers()
         except Exception:
             log.exception("erro no flush final")
         if S.codex is not None:
@@ -15025,6 +15397,7 @@ def main():
             log.exception("updater: auto-check nao iniciou")
 
         lifecycle.write_lock(DATA_DIR, _port)
+        lifecycle.register_pre_exit(_final_flush)
         lifecycle.bind_children_to_job()
 
         def _stop_server():

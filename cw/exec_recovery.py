@@ -373,7 +373,7 @@ def _default_listeners():
                              timeout=10, check=False, **NOWIN).stdout
         return _parse_lsof_listen(out)
     from cw import procutils
-    return {int(e["pid"]): int(e["port"]) for e in procutils.list_open_ports() if e.get("pid")}
+    return procutils.list_listeners()      # P1.3: só netstat/ss, sempre fresco (antes listava TODOS os processos via PowerShell, ~1,3 s)
 
 
 class Ownership:

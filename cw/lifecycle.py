@@ -217,7 +217,24 @@ def bind_children_to_job() -> bool:
 
 # ── encerramento ─────────────────────────────────────────────────────────────
 
+_pre_exit = []
+
+
+def register_pre_exit(fn) -> None:
+    """P1.3: gravações que agora rodam em thread (rascunhos, fila, abas) precisam terminar antes do os._exit."""
+    _pre_exit.append(fn)
+
+
+def run_pre_exit() -> None:
+    for fn in list(_pre_exit):
+        try:
+            fn()
+        except Exception:
+            log.exception("lifecycle: gravação final falhou")
+
+
 def hard_exit(code: int = 0) -> None:
+    run_pre_exit()
     try:
         logging.shutdown()
     except Exception:

@@ -94,7 +94,7 @@ def test_pasta_sumida_nao_descarta_a_aba(env):
     key = _restore(tmp, gone)
     assert cw.S.paths[key] == gone and key in cw.MISSING_TABS
     assert isinstance(cw.S.clients[key], cw.SuspendedClaude)
-    cw.save_open_tabs()                               # continua na lista salva: sobrevive a novo reinício
+    cw.save_open_tabs(sync=True)                             # continua na lista salva: sobrevive a novo reinício
     saved = json.loads((tmp / "claude_web_config.json").read_text())["open_tabs"]
     assert [t["key"] for t in saved] == [key]
 
