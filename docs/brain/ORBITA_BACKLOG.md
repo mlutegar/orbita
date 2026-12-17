@@ -161,3 +161,10 @@ Prioridade: A (alta) · M (média) · B (baixa). Itens vindos do levantamento P0
 - Título da janela do SO com o nome da conversa e atalho para alternar janelas (Ctrl+`).
 - "Copiar link da conversa" (não existia): só com link sem token (ex.: deep link `orbita://`).
 - Testar atualização real (instalador) com várias janelas abertas e restauração ligada.
+
+## Órbita P10.1 — itens abertos / próximos
+- Homologar o Brain com o Claude real (conta do proprietário) e com um repositório GitHub privado real.
+- **P10.2:** múltiplas bases por escopo com permissões, aprovação/revisão de conhecimento (PR), conflitos Git assistidos, backup agendado, sincronização corporativa.
+- **P10.3:** enviar prompts às sessões de execução, retorno automático de relatórios, atualização do controle.
+- **P10.4:** outros motores (Codex com sandbox somente-leitura verificado), troca de provedor, importação avançada de contexto.
+- Anexos do Brain; FTS5/embeddings; streaming da resposta; atualização em tempo real entre janelas; soak do Brain; teste em celular/Tailscale reais.

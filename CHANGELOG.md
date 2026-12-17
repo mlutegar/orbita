@@ -333,3 +333,10 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - Opção "Restaurar as janelas da última utilização" (desligada por padrão): reabre as janelas, nas mesmas conversas e posições (monitor desconectado não deixa janela fora da tela), sem reenviar nada.
 - Segurança: só o app neste computador abre e controla janelas; celular, Tailscale e páginas externas não podem. Limite de 5 janelas.
 - Um único backend (um servidor, um Telegram, um Gateway, um atualizador) para todas as janelas; o acesso pelo celular/Tailscale não muda.
+
+## Não lançado — P10.1 Órbita Brain
+
+- **Órbita Brain:** cada projeto ganha um Brain permanente (planejamento, conhecimento, prompts numerados, decisões e pendências) e há um Brain global. Conversas ficam só neste computador; o conhecimento vive numa pasta/repositório Git privado seu (modelo "Adapt Brain" em `docs/brain/adapt-brain-template`).
+- Configurações > Órbita Brain: escolher/inicializar/clonar bases (sem sobrescrever arquivos), associar projetos, ver o estado do Git (buscar, atualizar por fast-forward, commit dos arquivos escolhidos e push com confirmação), autorizar motores, backup e restauração.
+- O Brain só gera texto (sem ferramentas, não executa comandos nem faz deploy); documentos da base são tratados como dados não confiáveis. Se o motor atingir o limite, a conversa é preservada.
+

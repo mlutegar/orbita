@@ -134,3 +134,6 @@ Diagramas antes/depois: `P1_ANTHROPIC_AUTH.md` §2–3.
 - **Estado visual por janela:** `windowScope.js` prefixa (`w:<id>:`) as chaves visuais do `localStorage` nas janelas `?w=<id>`; principal/navegador/celular inalterados.
 - **API de janelas é local e fechada:** loopback + autenticação + Origin == Host + só o id/chave de conversa existente; a URL é montada no servidor. O `js_api` do pywebview não ganha métodos de janela.
 - **Restauração** (`orbita_windows.json`, desligada por padrão): só visualização (ids, chaves, geometria sanitizada); nunca texto, prompt ou execução.
+
+## Atualização P10.1 — Órbita Brain [C]
+Pacote `cw/obrain/` (módulos puros): `kb` (formato `orbita-brain-kb` v1, `safe_join`), `store` (SQLite WAL em `DATA_DIR/orbita_brain/brain.sqlite3`, fora do Git), `context` (recuperação seletiva com origem), `engine` (interface de motores), `git` (subprocessos assíncronos sem shell), `service`, `routes` (`/api/obrain/*`). `claude_web.py` só injeta o motor Claude (`claude --print --tools ""`, atrás da porta de atualização `_OB_GATE`), a lista de projetos e as rotas. Frontend: `components/obrain/*` e `screens/ObrainScreen.jsx` (lazy). Conversas = locais; conhecimento = base externa (Git privado). Detalhes: `P10_1_ORBITA_BRAIN.md`.

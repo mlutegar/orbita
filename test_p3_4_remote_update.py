@@ -314,7 +314,7 @@ def test_atividade_inclui_agentes_terminais_e_execucoes_do_gateway(monkeypatch):
 def test_inventario_de_subprocessos_todo_novo_caminho_precisa_ser_classificado():
     """Falha se surgir um create_subprocess_* fora de função já classificada (protegida pela porta ou isenta de propósito)."""
     gated = {"api_ask", "api_ask_stream", "api_ask_image", "api_improve_prompt", "api_usage_plan", "_run_shell_cmd_impl",
-             "_run_terminal_cmd_impl"}
+             "_run_terminal_cmd_impl", "_obrain_claude_runner"}
     exempt = {"_frontend_watch_loop"}                   # observa o build do front em desenvolvimento; não executa trabalho do usuário
     src = open(os.path.join(os.path.dirname(cw.__file__), "claude_web.py"), encoding="utf-8").read().splitlines()
     found, cur = set(), None

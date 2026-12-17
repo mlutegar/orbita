@@ -1,0 +1,13 @@
+# Adapt Brain / Órbita Brain: nunca versionar segredos, bancos nem anexos
+.env
+.env.*
+*.pem
+*.key
+id_rsa*
+id_ed25519*
+*.sqlite
+*.sqlite3
+*.db
+*.log
+attachments/
+backups/

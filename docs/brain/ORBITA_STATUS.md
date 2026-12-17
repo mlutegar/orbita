@@ -179,3 +179,10 @@ Gateway de agentes implementado em desenvolvimento, testado com cliente falso (3
 - Testes [C]: `test_p14.py` (49 testes, sem GUI) + `test_appwindow.py` (existentes, intactos) passam; E2E com **janelas WebView2 reais** (`scripts/p14_e2e.py`): 49/49; resultados de desempenho e do soak de 60 min em `P1_4_MULTI_WINDOW.md`.
 - Limite conhecido [C]: no máximo 5 janelas (Chromium: 6 conexões HTTP/1.1 por host compartilhadas pelo perfil; cada janela mantém 1 SSE).
 - **Não verificado [?]:** macOS (Apple Silicon e Intel), Linux (não há janela nativa no Linux nesta arquitetura), múltiplos monitores reais, DPI diferentes, instalador/atualizador real com várias janelas. Só simulação (geometria) e Windows 11 real.
+
+## Atualização P10.1 — Órbita Brain (2026-12-17) [C]
+- Branch `p10.1-orbita-brain` sobre `p1.4-multi-window` (P1.4 completo; `master` não o contém). VERSION **não alterada** (0.2.0-rc22); sem release.
+- Entregue: `cw/obrain/*` + rotas `/api/obrain/*` (admin, mesma origem), UI (Configurações → Órbita Brain; tela Órbita Brain; atalho na barra lateral), modelo `adapt-brain-template/`, documentação em `docs/brain/`.
+- Testes [C]: `test_p10_1_brain.py` 46/46 (Git real em repositórios descartáveis); E2E Playwright 38/38 (backend real + **motor MOCK**); eslint/vite OK. Suíte completa: 1663 passam; falham as 5 históricas + `test_pairing` (intermitente, passa isolado).
+- **Não verificado [?]:** resposta real do Claude pelo Brain (flag `--tools ""` conferida só no `--help`), celular físico/Tailscale, soak longo, macOS/Linux, repositório GitHub real.
+- Brain Connect (P2) inalterado.

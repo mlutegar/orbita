@@ -1,0 +1,444 @@
+"""Persistência local (SQLite) do Órbita Brain. Uma conexão curta por operação; WAL; escritas em transação
+IMMEDIATE (várias janelas/processos não colidem). Chamadas síncronas: o chamador usa asyncio.to_thread.
+
+Este banco NUNCA vai para o Git. Ele guarda conversas privadas, por isso fica em DATA_DIR/orbita_brain/.
+"""
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import sqlite3
+import time
+import uuid
+from contextlib import contextmanager
+
+from . import prompt_ids
+
+SCHEMA_VERSION = 2
+GLOBAL_KEY = "__global__"
+MEMORY_KINDS = ("fact", "hypothesis", "decision", "plan", "result", "pending")
+MEMORY_STATUS = ("proposed", "active", "done", "rejected", "superseded")
+PROMPT_STATUS = ("draft", "ready", "sent", "running", "done", "failed", "cancelled")
+MAX_MSG_CHARS = 200_000
+
+
+class StoreError(Exception):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+def _now():
+    return time.time()
+
+
+def _id(prefix):
+    return f"{prefix}_{uuid.uuid4().hex[:16]}"
+
+
+MIGRATIONS = {
+    1: """
+    CREATE TABLE conversations(id TEXT PRIMARY KEY, project_key TEXT NOT NULL, kind TEXT NOT NULL,
+        title TEXT NOT NULL, engine TEXT, created_at REAL NOT NULL, updated_at REAL NOT NULL,
+        UNIQUE(project_key, kind));
+    CREATE TABLE messages(id TEXT PRIMARY KEY, conv_id TEXT NOT NULL REFERENCES conversations(id),
+        seq INTEGER NOT NULL, role TEXT NOT NULL, content TEXT NOT NULL, engine TEXT, model TEXT,
+        status TEXT NOT NULL DEFAULT 'ok', sources TEXT, created_at REAL NOT NULL, UNIQUE(conv_id, seq));
+    CREATE INDEX idx_msg_conv ON messages(conv_id, seq);
+    CREATE TABLE memory(id TEXT PRIMARY KEY, project_key TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
+        status TEXT NOT NULL, source_msg TEXT, created_at REAL NOT NULL, updated_at REAL NOT NULL);
+    CREATE INDEX idx_mem_proj ON memory(project_key, kind, status);
+    CREATE TABLE prompts(id TEXT PRIMARY KEY, project_key TEXT NOT NULL, code TEXT NOT NULL, objective TEXT NOT NULL,
+        body TEXT NOT NULL, status TEXT NOT NULL, dependencies TEXT, decisions TEXT, report TEXT, commits TEXT,
+        pending TEXT, source_msg TEXT, sha TEXT, rev INTEGER NOT NULL DEFAULT 1, created_at REAL NOT NULL,
+        updated_at REAL NOT NULL, UNIQUE(project_key, code));
+    CREATE TABLE changelog(id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, entity TEXT NOT NULL,
+        entity_id TEXT NOT NULL, action TEXT NOT NULL, before TEXT, after TEXT);
+    """,
+    2: """
+    CREATE TABLE promotions(id TEXT PRIMARY KEY, project_key TEXT NOT NULL, base_id TEXT, source_rel TEXT,
+        title TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, created_at REAL NOT NULL,
+        reviewed_at REAL, target_rel TEXT);
+    """,
+}
+
+
+class Store:
+    def __init__(self, path: str):
+        self.path = path
+        os.makedirs(os.path.dirname(path), exist_ok=True)
+        self._migrate()
+
+    # ── conexão ─────────────────────────────────────────────────────────────
+    def _connect(self):
+        c = sqlite3.connect(self.path, timeout=15, isolation_level=None)
+        c.row_factory = sqlite3.Row
+        c.execute("PRAGMA journal_mode=WAL")
+        c.execute("PRAGMA foreign_keys=ON")
+        c.execute("PRAGMA busy_timeout=15000")
+        return c
+
+    @contextmanager
+    def tx(self, write=True):
+        c = self._connect()
+        try:
+            c.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            yield c
+            c.execute("COMMIT")
+        except BaseException:
+            try:
+                c.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise
+        finally:
+            c.close()
+
+    def _migrate(self):
+        c = self._connect()
+        try:
+            c.execute("BEGIN IMMEDIATE")
+            cur = c.execute("PRAGMA user_version").fetchone()[0]
+            if cur > SCHEMA_VERSION:
+                c.execute("ROLLBACK")
+                raise StoreError("db_too_new", "Banco criado por versão mais nova do Órbita.")
+            for v in range(cur + 1, SCHEMA_VERSION + 1):
+                for stmt in [s for s in MIGRATIONS[v].split(";") if s.strip()]:
+                    c.execute(stmt)
+                c.execute(f"PRAGMA user_version={v}")
+            c.execute("COMMIT")
+        except StoreError:
+            raise
+        except BaseException:
+            try:
+                c.execute("ROLLBACK")
+            except sqlite3.Error:
+                pass
+            raise
+        finally:
+            c.close()
+
+    def integrity(self) -> bool:
+        with self.tx(write=False) as c:
+            return c.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+
+    @staticmethod
+    def _log(c, entity, eid, action, before=None, after=None):
+        c.execute("INSERT INTO changelog(at,entity,entity_id,action,before,after) VALUES(?,?,?,?,?,?)",
+                  (_now(), entity, eid, action, before, after))
+
+    # ── conversas ───────────────────────────────────────────────────────────
+    def get_or_create_conversation(self, project_key: str, title: str, engine: str = "") -> dict:
+        kind = "global" if project_key == GLOBAL_KEY else "project"
+        with self.tx() as c:
+            r = c.execute("SELECT * FROM conversations WHERE project_key=? AND kind=?", (project_key, kind)).fetchone()
+            if not r:
+                cid = _id("cv")
+                t = _now()
+                c.execute("INSERT INTO conversations VALUES(?,?,?,?,?,?,?)", (cid, project_key, kind, title[:80], engine, t, t))
+                self._log(c, "conversation", cid, "create", None, title)
+                r = c.execute("SELECT * FROM conversations WHERE id=?", (cid,)).fetchone()
+            return dict(r)
+
+    def get_conversation(self, cid):
+        with self.tx(write=False) as c:
+            r = c.execute("SELECT * FROM conversations WHERE id=?", (cid,)).fetchone()
+            return dict(r) if r else None
+
+    def set_conversation_engine(self, cid, engine):
+        with self.tx() as c:
+            c.execute("UPDATE conversations SET engine=?, updated_at=? WHERE id=?", (engine, _now(), cid))
+
+    def add_message(self, cid, role, content, *, engine="", model="", status="ok", sources=None) -> dict:
+        if role not in ("user", "assistant", "system"):
+            raise StoreError("bad_role", "Papel inválido.")
+        if not isinstance(content, str) or not content.strip():
+            raise StoreError("empty", "Mensagem vazia.")
+        if len(content) > MAX_MSG_CHARS:
+            raise StoreError("too_long", "Mensagem acima do limite.")
+        with self.tx() as c:
+            if not c.execute("SELECT 1 FROM conversations WHERE id=?", (cid,)).fetchone():
+                raise StoreError("no_conv", "Conversa inexistente.")
+            seq = c.execute("SELECT COALESCE(MAX(seq),0)+1 FROM messages WHERE conv_id=?", (cid,)).fetchone()[0]
+            mid = _id("m")
+            t = _now()
+            c.execute("INSERT INTO messages VALUES(?,?,?,?,?,?,?,?,?,?)",
+                      (mid, cid, seq, role, content, engine, model, status,
+                       json.dumps(sources, ensure_ascii=False) if sources else None, t))
+            c.execute("UPDATE conversations SET updated_at=? WHERE id=?", (t, cid))
+            return {"id": mid, "conv_id": cid, "seq": seq, "role": role, "content": content, "engine": engine,
+                    "model": model, "status": status, "sources": sources or [], "created_at": t}
+
+    @staticmethod
+    def _msg(r):
+        d = dict(r)
+        d["sources"] = json.loads(d["sources"]) if d.get("sources") else []
+        return d
+
+    def messages(self, cid, *, limit=200, before_seq=None) -> list[dict]:
+        limit = max(1, min(int(limit), 500))
+        with self.tx(write=False) as c:
+            if before_seq:
+                rows = c.execute("SELECT * FROM messages WHERE conv_id=? AND seq<? ORDER BY seq DESC LIMIT ?",
+                                 (cid, int(before_seq), limit)).fetchall()
+            else:
+                rows = c.execute("SELECT * FROM messages WHERE conv_id=? ORDER BY seq DESC LIMIT ?", (cid, limit)).fetchall()
+        return [self._msg(r) for r in reversed(rows)]
+
+    def get_message(self, mid):
+        with self.tx(write=False) as c:
+            r = c.execute("SELECT * FROM messages WHERE id=?", (mid,)).fetchone()
+            return self._msg(r) if r else None
+
+    def search(self, q: str, project_key: str | None = None, limit=50) -> list[dict]:
+        q = (q or "").strip()
+        if not q:
+            return []
+        like = "%" + q.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+        out = []
+        with self.tx(write=False) as c:
+            sql = ("SELECT m.id, m.conv_id, m.seq, m.role, m.content, m.created_at, v.project_key FROM messages m "
+                   "JOIN conversations v ON v.id=m.conv_id WHERE m.content LIKE ? ESCAPE '\\'")
+            args = [like]
+            if project_key:
+                sql += " AND v.project_key=?"
+                args.append(project_key)
+            for r in c.execute(sql + " ORDER BY m.created_at DESC LIMIT ?", args + [limit]).fetchall():
+                out.append({"type": "message", "id": r["id"], "conv_id": r["conv_id"], "seq": r["seq"],
+                            "project_key": r["project_key"], "role": r["role"], "snippet": _snippet(r["content"], q),
+                            "at": r["created_at"]})
+            sql = "SELECT * FROM memory WHERE text LIKE ? ESCAPE '\\'" + (" AND project_key=?" if project_key else "")
+            for r in c.execute(sql + " ORDER BY updated_at DESC LIMIT ?", args + [limit]).fetchall():
+                out.append({"type": "memory", "id": r["id"], "project_key": r["project_key"], "kind": r["kind"],
+                            "snippet": _snippet(r["text"], q), "at": r["updated_at"]})
+            sql = "SELECT * FROM prompts WHERE (body LIKE ? ESCAPE '\\' OR objective LIKE ? ESCAPE '\\')" + \
+                  (" AND project_key=?" if project_key else "")
+            a2 = [like, like] + ([project_key] if project_key else [])
+            for r in c.execute(sql + " ORDER BY updated_at DESC LIMIT ?", a2 + [limit]).fetchall():
+                out.append({"type": "prompt", "id": r["id"], "code": r["code"], "project_key": r["project_key"],
+                            "snippet": _snippet(r["objective"] + " — " + r["body"], q), "at": r["updated_at"]})
+        out.sort(key=lambda x: -x["at"])
+        return out[:limit]
+
+    # ── memória estruturada ─────────────────────────────────────────────────
+    def add_memory(self, project_key, kind, text, *, status="active", source_msg=None) -> dict:
+        if kind not in MEMORY_KINDS:
+            raise StoreError("bad_kind", "Tipo de memória inválido.")
+        if status not in MEMORY_STATUS:
+            raise StoreError("bad_status", "Status inválido.")
+        text = (text or "").strip()
+        if not text or len(text) > 4000:
+            raise StoreError("bad_text", "Texto vazio ou longo demais (máx. 4000).")
+        with self.tx() as c:
+            mid, t = _id("mem"), _now()
+            c.execute("INSERT INTO memory VALUES(?,?,?,?,?,?,?,?)", (mid, project_key, kind, text, status, source_msg, t, t))
+            self._log(c, "memory", mid, "create", None, f"{kind}:{text[:200]}")
+            return dict(c.execute("SELECT * FROM memory WHERE id=?", (mid,)).fetchone())
+
+    def list_memory(self, project_key, *, kind=None, status=None, limit=500) -> list[dict]:
+        sql, args = "SELECT * FROM memory WHERE project_key=?", [project_key]
+        if kind:
+            sql += " AND kind=?"
+            args.append(kind)
+        if status:
+            sql += " AND status=?"
+            args.append(status)
+        with self.tx(write=False) as c:
+            return [dict(r) for r in c.execute(sql + " ORDER BY updated_at DESC LIMIT ?", args + [limit]).fetchall()]
+
+    def update_memory(self, mid, *, text=None, kind=None, status=None, confirm_fact=False) -> dict:
+        """Edição/correção. Hipótese -> fato só com `confirm_fact=True` (ação explícita do usuário)."""
+        with self.tx() as c:
+            r = c.execute("SELECT * FROM memory WHERE id=?", (mid,)).fetchone()
+            if not r:
+                raise StoreError("not_found", "Item inexistente.")
+            new_kind = kind or r["kind"]
+            if new_kind not in MEMORY_KINDS:
+                raise StoreError("bad_kind", "Tipo inválido.")
+            if new_kind == "fact" and r["kind"] != "fact" and not confirm_fact:
+                raise StoreError("needs_confirmation", "Transformar em fato exige confirmação explícita.")
+            new_status = status or r["status"]
+            if new_status not in MEMORY_STATUS:
+                raise StoreError("bad_status", "Status inválido.")
+            new_text = (text if text is not None else r["text"]).strip()
+            if not new_text or len(new_text) > 4000:
+                raise StoreError("bad_text", "Texto inválido.")
+            c.execute("UPDATE memory SET text=?, kind=?, status=?, updated_at=? WHERE id=?",
+                      (new_text, new_kind, new_status, _now(), mid))
+            self._log(c, "memory", mid, "update", f"{r['kind']}/{r['status']}:{r['text'][:200]}",
+                      f"{new_kind}/{new_status}:{new_text[:200]}")
+            return dict(c.execute("SELECT * FROM memory WHERE id=?", (mid,)).fetchone())
+
+    def delete_memory(self, mid):
+        with self.tx() as c:
+            r = c.execute("SELECT * FROM memory WHERE id=?", (mid,)).fetchone()
+            if not r:
+                raise StoreError("not_found", "Item inexistente.")
+            c.execute("DELETE FROM memory WHERE id=?", (mid,))
+            self._log(c, "memory", mid, "delete", r["text"][:200], None)
+
+    # ── prompts ─────────────────────────────────────────────────────────────
+    def next_prompt_code(self, project_key, parent=None) -> str:
+        with self.tx(write=False) as c:
+            codes = [r[0] for r in c.execute("SELECT code FROM prompts WHERE project_key=?", (project_key,))]
+        return prompt_ids.next_code(codes, parent)
+
+    def create_prompt(self, project_key, objective, body, *, code=None, parent=None, status="draft",
+                      dependencies="", source_msg=None) -> dict:
+        """Numeração atômica por projeto (transação IMMEDIATE): duas janelas nunca recebem o mesmo código."""
+        if status not in PROMPT_STATUS:
+            raise StoreError("bad_status", "Status inválido.")
+        objective, body = (objective or "").strip(), (body or "").strip()
+        if not objective or not body:
+            raise StoreError("empty", "Objetivo e prompt completo são obrigatórios.")
+        if code and prompt_ids.parse(code) is None:
+            raise StoreError("bad_code", "Código inválido (ex.: P1, P1.2).")
+        from .kb import sha256
+        with self.tx() as c:
+            codes = [r[0] for r in c.execute("SELECT code FROM prompts WHERE project_key=?", (project_key,))]
+            if code:
+                if code in codes:
+                    raise StoreError("code_taken", f"{code} já existe neste projeto.")
+            else:
+                code = prompt_ids.next_code(codes, parent)
+            pid, t = _id("pr"), _now()
+            c.execute("INSERT INTO prompts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      (pid, project_key, code, objective[:300], body, status, dependencies, "", "", "", "",
+                       source_msg, sha256(body), 1, t, t))
+            self._log(c, "prompt", pid, "create", None, code)
+            return dict(c.execute("SELECT * FROM prompts WHERE id=?", (pid,)).fetchone())
+
+    def list_prompts(self, project_key) -> list[dict]:
+        with self.tx(write=False) as c:
+            rows = [dict(r) for r in c.execute("SELECT * FROM prompts WHERE project_key=?", (project_key,))]
+        rows.sort(key=lambda r: prompt_ids.sort_key(r["code"]))
+        return rows
+
+    def get_prompt(self, project_key, code):
+        with self.tx(write=False) as c:
+            r = c.execute("SELECT * FROM prompts WHERE project_key=? AND code=?", (project_key, code)).fetchone()
+            return dict(r) if r else None
+
+    def update_prompt(self, project_key, code, expected_rev=None, **fields) -> dict:
+        allowed = {"objective", "body", "status", "dependencies", "decisions", "report", "commits", "pending"}
+        bad = set(fields) - allowed
+        if bad:
+            raise StoreError("bad_field", "Campo não editável: " + ",".join(sorted(bad)))
+        if "status" in fields and fields["status"] not in PROMPT_STATUS:
+            raise StoreError("bad_status", "Status inválido.")
+        from .kb import sha256
+        with self.tx() as c:
+            r = c.execute("SELECT * FROM prompts WHERE project_key=? AND code=?", (project_key, code)).fetchone()
+            if not r:
+                raise StoreError("not_found", "Prompt inexistente.")
+            if expected_rev is not None and int(expected_rev) != r["rev"]:
+                raise StoreError("conflict", "O prompt mudou em outra janela; recarregue antes de salvar.")
+            sets = {k: (v or "") if isinstance(v, str) or v is None else str(v) for k, v in fields.items()}
+            if "body" in sets:
+                if not sets["body"].strip():
+                    raise StoreError("empty", "Prompt vazio.")
+                sets["sha"] = sha256(sets["body"])
+            if not sets:
+                return dict(r)
+            cols = ", ".join(f"{k}=?" for k in sets)
+            c.execute(f"UPDATE prompts SET {cols}, rev=rev+1, updated_at=? WHERE id=?", [*sets.values(), _now(), r["id"]])
+            self._log(c, "prompt", r["id"], "update", code, ",".join(sorted(sets)))
+            return dict(c.execute("SELECT * FROM prompts WHERE id=?", (r["id"],)).fetchone())
+
+    # ── promoções (projeto -> global, com revisão) ──────────────────────────
+    def add_promotion(self, project_key, base_id, source_rel, title, text) -> dict:
+        with self.tx() as c:
+            pid = _id("pm")
+            c.execute("INSERT INTO promotions VALUES(?,?,?,?,?,?,?,?,?,?)",
+                      (pid, project_key, base_id, source_rel, title[:120], text, "pending", _now(), None, None))
+            self._log(c, "promotion", pid, "request", None, title[:120])
+            return dict(c.execute("SELECT * FROM promotions WHERE id=?", (pid,)).fetchone())
+
+    def list_promotions(self, status=None):
+        with self.tx(write=False) as c:
+            sql = "SELECT * FROM promotions" + (" WHERE status=?" if status else "") + " ORDER BY created_at DESC"
+            return [dict(r) for r in c.execute(sql, ([status] if status else []))]
+
+    def get_promotion(self, pid):
+        with self.tx(write=False) as c:
+            r = c.execute("SELECT * FROM promotions WHERE id=?", (pid,)).fetchone()
+            return dict(r) if r else None
+
+    def resolve_promotion(self, pid, status, target_rel=None):
+        with self.tx() as c:
+            r = c.execute("SELECT * FROM promotions WHERE id=?", (pid,)).fetchone()
+            if not r or r["status"] != "pending":
+                raise StoreError("not_pending", "Promoção inexistente ou já resolvida.")
+            c.execute("UPDATE promotions SET status=?, reviewed_at=?, target_rel=? WHERE id=?", (status, _now(), target_rel, pid))
+            self._log(c, "promotion", pid, status, None, target_rel)
+
+    def history(self, entity=None, limit=100):
+        with self.tx(write=False) as c:
+            sql = "SELECT * FROM changelog" + (" WHERE entity=?" if entity else "") + " ORDER BY id DESC LIMIT ?"
+            return [dict(r) for r in c.execute(sql, ([entity] if entity else []) + [limit])]
+
+    # ── exportação / backup / restauração ───────────────────────────────────
+    def export(self, project_key=None) -> dict:
+        with self.tx(write=False) as c:
+            convs = [dict(r) for r in c.execute(
+                "SELECT * FROM conversations" + (" WHERE project_key=?" if project_key else ""), ([project_key] if project_key else []))]
+            for cv in convs:
+                cv["messages"] = [self._msg(r) for r in c.execute("SELECT * FROM messages WHERE conv_id=? ORDER BY seq", (cv["id"],))]
+            keys = [project_key] if project_key else None
+            mem = [dict(r) for r in c.execute("SELECT * FROM memory" + (" WHERE project_key=?" if keys else ""), keys or [])]
+            pr = [dict(r) for r in c.execute("SELECT * FROM prompts" + (" WHERE project_key=?" if keys else ""), keys or [])]
+        return {"format": "orbita-brain-export", "version": 1, "exported_at": _now(), "conversations": convs,
+                "memory": mem, "prompts": pr}
+
+    def backup_to(self, dest: str):
+        """Cópia consistente (API de backup do SQLite) — segura com o banco em uso."""
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        tmp = dest + ".part"
+        src = self._connect()
+        try:
+            dst = sqlite3.connect(tmp)
+            try:
+                src.backup(dst)
+            finally:
+                dst.close()
+        finally:
+            src.close()
+        os.replace(tmp, dest)
+
+    def restore_from(self, src: str, safety_dir: str) -> str:
+        """Valida o backup, guarda cópia de segurança do banco atual e troca. Devolve o caminho da cópia."""
+        chk = sqlite3.connect(f"file:{src}?mode=ro", uri=True)
+        try:
+            if chk.execute("PRAGMA integrity_check").fetchone()[0] != "ok":
+                raise StoreError("bad_backup", "Backup corrompido.")
+            tabs = {r[0] for r in chk.execute("SELECT name FROM sqlite_master WHERE type='table'")}
+            ver = chk.execute("PRAGMA user_version").fetchone()[0]
+        finally:
+            chk.close()
+        if not {"conversations", "messages", "memory", "prompts"} <= tabs:
+            raise StoreError("bad_backup", "Arquivo não é um backup do Órbita Brain.")
+        if ver > SCHEMA_VERSION:
+            raise StoreError("db_too_new", "Backup de versão mais nova.")
+        os.makedirs(safety_dir, exist_ok=True)
+        safety = os.path.join(safety_dir, time.strftime("pre-restore-%Y%m%d-%H%M%S.sqlite3"))
+        self.backup_to(safety)
+        tmp = self.path + ".restore"
+        shutil.copyfile(src, tmp)
+        for ext in ("-wal", "-shm"):
+            try:
+                os.unlink(self.path + ext)
+            except OSError:
+                pass
+        os.replace(tmp, self.path)
+        self._migrate()
+        return safety
+
+
+def _snippet(text, q, width=80):
+    i = text.lower().find(q.lower())
+    if i < 0:
+        return text[: width * 2]
+    a = max(0, i - width)
+    return ("…" if a else "") + text[a:i + len(q) + width].replace("\n", " ")

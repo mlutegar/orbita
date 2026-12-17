@@ -14736,6 +14736,89 @@ async def api_session_recover(request):
 
 
 
+# ── P10.1: Órbita Brain (conversa master por projeto + base de conhecimento externa) ────────────
+# Módulos puros em cw/obrain/. Aqui só a cola: motor Claude sem ferramentas, lista de projetos e permissões.
+from cw.obrain import engine as _obe, routes as _obroutes, service as _obsvc
+import tempfile as _obtmp
+
+
+_OB_GATE = _GatedSem(2)
+
+
+async def _obrain_claude_runner(provider, system, prompt, timeout):
+    """Motor do Brain: `claude --print` SEM ferramentas (--tools ""), em pasta temporária vazia. O Brain só gera texto."""
+    from cw import gateway_errors as _gwe
+    if provider != "claude":
+        return _obe.EngineResult(False, code="no_engine", message="Motor não suportado.")
+    cmd = [get_claude_cmd(), "--print", "--tools", "", "--append-system-prompt", system]
+    proc = None
+    try:
+        async with _OB_GATE:            # mesma porta da atualização remota dos one-shots (/api/ask*)
+            with _obtmp.TemporaryDirectory(prefix="orbita-brain-") as cwd:
+                proc = await asyncio.create_subprocess_exec(
+                    *cmd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+                    cwd=cwd, env=_claude_env(), **NOWIN)
+                out, err = await asyncio.wait_for(proc.communicate(prompt.encode("utf-8")), timeout=timeout)
+    except UpdateFrozen:
+        return _obe.EngineResult(False, code="update_in_progress", message="O Órbita está se atualizando; tente de novo em instantes.", retryable=True)
+    except asyncio.TimeoutError:
+        if proc is not None and proc.returncode is None:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+        cls = _gwe.classify(None, timed_out=True)
+        return _obe.EngineResult(False, code=cls["code"], message=cls["message"], retryable=cls["retryable"])
+    except Exception as e:
+        cls = _gwe.classify(None, spawn_error=e)
+        return _obe.EngineResult(False, code=cls["code"], message=cls["message"], retryable=cls["retryable"])
+    text = out.decode("utf-8", "replace").strip()
+    cls = _gwe.classify(proc.returncode, text, err.decode("utf-8", "replace"))
+    if cls:
+        return _obe.EngineResult(False, code=cls["code"], message=cls["message"], retryable=cls["retryable"])
+    return _obe.EngineResult(True, text=text, model="claude-cli")
+
+
+def _obrain_projects():
+    seen, out = set(), []
+    for p in list(S.paths.values()):
+        n = norm(p)
+        if n not in seen:
+            seen.add(n)
+            out.append({"path": p, "name": _brain_name_default(p)})
+    return sorted(out, key=lambda x: x["name"].lower())
+
+
+def _obrain_claude_available():
+    try:
+        return (True, "") if get_claude_cmd() else (False, "Claude CLI não encontrado.")
+    except Exception:
+        return (False, "Claude CLI não encontrado.")
+
+
+_OB_ENGINES = _obe.Registry()
+_OB_ENGINES.register(_obe.RunnerEngine("claude", "Claude (assinatura local)", "claude", _obrain_claude_runner,
+                                       _obrain_claude_available))
+_OB_SVC = None
+
+
+def _obrain_service():
+    global _OB_SVC
+    if _OB_SVC is None or _OB_SVC.dir != os.path.join(DATA_DIR, "orbita_brain"):
+        _OB_SVC = _obsvc.BrainService(DATA_DIR, _OB_ENGINES, norm=norm)
+    return _OB_SVC
+
+
+def _obrain_routes():
+    """Rotas resolvem o serviço a cada chamada (DATA_DIR pode mudar em testes)."""
+    class _Lazy:
+        def __getattr__(self, name):
+            return getattr(_obrain_service(), name)
+    # build_routes só usa atributos do serviço dentro dos handlers: o proxy preserva a resolução tardia.
+    return _obroutes.build_routes(_Lazy(), authed=authed, is_admin=_is_admin_req, same_origin=_same_origin,
+                                  projects=_obrain_projects, project_ok=_brain_project_ok, norm=norm, log=log)
+
+
 routes = [
     Route("/", home),
     # Swagger / OpenAPI (deve ficar ANTES do catch-all /{name:str})
@@ -14836,6 +14919,7 @@ routes = [
     Route("/api/brain-connect/report", api_brain_report, methods=["GET"]),
     Route("/api/brain-connect/report-sent", api_brain_report_sent, methods=["POST"]),
     Route("/api/brain-connect/links", api_brain_links, methods=["GET"]),
+    *_obrain_routes(),
     Route("/api/fixed-context-preview", api_fixed_context_preview, methods=["GET"]),
     Route("/api/contexts", api_contexts_get, methods=["GET"]),
     Route("/api/contexts", api_contexts_set, methods=["POST"]),

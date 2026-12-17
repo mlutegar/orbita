@@ -45,6 +45,7 @@ const SessionHistoryScreen   = lazy(() => import('./components/screens/SessionHi
 const TabHistoryScreen       = lazy(() => import('./components/screens/TabHistoryScreen'))
 const FileDownloadScreen     = lazy(() => import('./components/screens/FileDownloadScreen'))
 const ImageGenScreen         = lazy(() => import('./components/screens/ImageGenScreen'))
+const ObrainScreen           = lazy(() => import('./components/screens/ObrainScreen'))
 
 function SSEListener() {
   useSSE()
@@ -246,6 +247,7 @@ function AppInner() {
           <TabHistoryScreen active={state.screen === 'tab_history'} />
           <FileDownloadScreen active={state.screen === 'file_download'} />
           <ImageGenScreen        active={state.screen === 'image_gen'} />
+          <ObrainScreen          active={state.screen === 'obrain'} />
         </Suspense>
       </div>
       {!state.focusMode && <BrainPanel />}

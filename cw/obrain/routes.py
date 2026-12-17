@@ -1,0 +1,312 @@
+"""Rotas HTTP /api/obrain/*. Só administrador, mesma origem nas mutações. Fábrica com dependências injetadas."""
+from __future__ import annotations
+
+import asyncio
+import json
+
+from starlette.responses import JSONResponse, PlainTextResponse
+from starlette.routing import Route
+
+from . import git as ogit
+from .service import BrainService, ServiceError
+from .store import GLOBAL_KEY
+
+
+def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, project_ok, norm, log=None):
+    """projects() -> [{path, name}] conhecidos; project_ok(path) -> bool (pertence ao Órbita/pastas permitidas)."""
+
+    def guard(mutate=False):
+        def deco(fn):
+            async def inner(request):
+                if not authed(request):
+                    return JSONResponse({"error": "forbidden"}, status_code=403)
+                if not is_admin(request):
+                    return JSONResponse({"error": "Apenas o administrador do Órbita usa o Órbita Brain.", "code": "admin_only"},
+                                        status_code=403)
+                body = {}
+                if mutate:
+                    if not same_origin(request):
+                        return JSONResponse({"error": "origem inválida"}, status_code=403)
+                    try:
+                        body = await request.json()
+                    except Exception:
+                        body = {}
+                    if not isinstance(body, dict):
+                        return JSONResponse({"error": "JSON inválido"}, status_code=400)
+                try:
+                    return await fn(request, body)
+                except ServiceError as e:
+                    return JSONResponse({"ok": False, "error": e.message, "code": e.code, **e.extra}, status_code=e.status)
+                except ogit.GitError as e:
+                    return JSONResponse({"ok": False, "error": e.message, "code": e.code}, status_code=400)
+                except Exception:
+                    if log:
+                        log.exception("obrain: erro em %s", request.url.path)
+                    return JSONResponse({"ok": False, "error": "erro interno", "code": "internal_error"}, status_code=500)
+            return inner
+        return deco
+
+    def pkey(v):
+        """'global' -> chave global; caminho -> chave normalizada, só se o projeto for conhecido/permitido."""
+        if v in ("global", GLOBAL_KEY):
+            return GLOBAL_KEY
+        if not isinstance(v, str) or not v or not project_ok(v):
+            raise ServiceError("bad_project", "Projeto não permitido.", 403)
+        return norm(v)
+
+    def q(request, k, default=""):
+        return request.query_params.get(k, default)
+
+    t = asyncio.to_thread
+
+    @guard()
+    async def cfg_get(request, _):
+        c = svc.load_cfg()
+        known = projects()
+        assoc = c["associations"]
+        return JSONResponse({
+            "bases": c["bases"], "global_base_id": c["global_base_id"], "scopes": ["personal", "corporate", "project"],
+            "engines": svc.engines.describe(c["engines_allowed"]), "default_engine": c["default_engine"],
+            "projects": [{"path": p["path"], "name": p["name"], "key": norm(p["path"]), "association": assoc.get(norm(p["path"]))}
+                         for p in known],
+            "data_dir": svc.dir})
+
+    @guard(True)
+    async def base_add(request, b):
+        return JSONResponse({"ok": True, **await t(svc.add_base, b.get("path"), b.get("name", ""), b.get("scope", "personal"),
+                                                    bool(b.get("init")))})
+
+    @guard(True)
+    async def base_clone(request, b):
+        r = await svc.clone_base(b.get("url"), b.get("dest"), b.get("confirm"), b.get("name", ""), b.get("scope", "corporate"))
+        return JSONResponse({"ok": True, **r})
+
+    @guard(True)
+    async def base_remove(request, b):
+        await t(svc.remove_base, b.get("id"))
+        return JSONResponse({"ok": True})
+
+    @guard(True)
+    async def base_global(request, b):
+        await t(svc.set_global_base, b.get("id") or "")
+        return JSONResponse({"ok": True})
+
+    @guard(True)
+    async def engines_set(request, b):
+        await t(svc.set_engines, b.get("allowed") or [], b.get("default") or "")
+        return JSONResponse({"ok": True})
+
+    @guard(True)
+    async def associate(request, b):
+        path = b.get("project_path")
+        if not isinstance(path, str) or not project_ok(path):
+            raise ServiceError("bad_project", "Projeto não permitido.", 403)
+        if b.get("base_id") in (None, "") :
+            await t(svc.dissociate, path)
+            return JSONResponse({"ok": True, "removed": True})
+        made = await t(svc.associate, path, b.get("base_id"), b.get("project_id") or "", use_global=b.get("use_global", True),
+                       create=b.get("create", True), title=b.get("title", ""))
+        return JSONResponse({"ok": True, **(made or {})})
+
+    # ── conhecimento ──
+    @guard()
+    async def kb_tree(request, _):
+        return JSONResponse({"ok": True, **await t(svc.kb_tree, q(request, "base"))})
+
+    @guard()
+    async def kb_doc_get(request, _):
+        return JSONResponse({"ok": True, **await t(svc.kb_read, q(request, "base"), q(request, "rel"))})
+
+    @guard(True)
+    async def kb_doc_put(request, b):
+        return JSONResponse({"ok": True, **await t(svc.kb_write, b.get("base"), b.get("rel"), b.get("text"))})
+
+    @guard(True)
+    async def kb_import(request, b):
+        return JSONResponse({"ok": True, **await t(svc.kb_import, b.get("base"), b.get("project_id"), b.get("filename"), b.get("text"))})
+
+    @guard(True)
+    async def promo_request(request, b):
+        return JSONResponse({"ok": True, "promotion": await t(svc.promotion_request, pkey(b.get("project")), b.get("base"), b.get("rel") or "")})
+
+    @guard()
+    async def promo_list(request, _):
+        return JSONResponse({"promotions": await t(svc.store.list_promotions, q(request, "status") or None)})
+
+    @guard(True)
+    async def promo_approve(request, b):
+        return JSONResponse({"ok": True, **await t(svc.promotion_approve, b.get("id"), b.get("text"), b.get("confirm"))})
+
+    @guard(True)
+    async def promo_reject(request, b):
+        await t(svc.store.resolve_promotion, b.get("id"), "rejected")
+        return JSONResponse({"ok": True})
+
+    # ── git ──
+    async def base_dir(request, b=None):
+        bid = (b or {}).get("base") or q(request, "base")
+        return await t(svc.base_path, bid)
+
+    @guard()
+    async def git_status(request, _):
+        return JSONResponse({"ok": True, **await ogit.inspect(await base_dir(request))})
+
+    @guard()
+    async def git_diff(request, _):
+        return JSONResponse({"ok": True, **await ogit.diff(await base_dir(request), q(request, "rel") or None)})
+
+    @guard(True)
+    async def git_fetch(request, b):
+        return JSONResponse({"ok": True, **await ogit.fetch(await base_dir(request, b))})
+
+    @guard(True)
+    async def git_pull(request, b):
+        return JSONResponse({"ok": True, **await ogit.pull_ff(await base_dir(request, b))})
+
+    @guard(True)
+    async def git_commit(request, b):
+        if b.get("confirm") is not True:
+            raise ServiceError("needs_confirmation", "Commit exige revisão e confirmação explícitas.")
+        return JSONResponse({"ok": True, **await ogit.commit(await base_dir(request, b), b.get("files") or [], b.get("message"))})
+
+    @guard(True)
+    async def git_push(request, b):
+        return JSONResponse({"ok": True, **await ogit.push(await base_dir(request, b), b.get("confirm"))})
+
+    # ── conversa ──
+    @guard()
+    async def conv_open(request, _):
+        key = pkey(q(request, "project"))
+        name = next((p["name"] for p in projects() if norm(p["path"]) == key), "")
+        return JSONResponse({"ok": True, **await t(svc.open_conversation, key, name)})
+
+    @guard()
+    async def messages(request, _):
+        return JSONResponse({"messages": await t(svc.store.messages, q(request, "conv"), limit=int(q(request, "limit", "200") or 200),
+                                                 before_seq=int(q(request, "before", "0") or 0) or None)})
+
+    @guard(True)
+    async def send(request, b):
+        r = await svc.send(b.get("conv_id"), b.get("text") if not b.get("retry_message_id") else "", engine_id=b.get("engine"),
+                           retry_message_id=b.get("retry_message_id"))
+        return JSONResponse(r, status_code=200)
+
+    @guard(True)
+    async def conv_engine(request, b):
+        c = svc.load_cfg()
+        if b.get("engine") not in c["engines_allowed"]:
+            raise ServiceError("engine_not_allowed", "Motor não autorizado.", 403)
+        await t(svc.store.set_conversation_engine, b.get("conv_id"), b["engine"])
+        return JSONResponse({"ok": True})
+
+    @guard()
+    async def ctx_preview(request, _):
+        return JSONResponse({"ok": True, **await t(svc.preview_context, pkey(q(request, "project")), q(request, "q"))})
+
+    @guard()
+    async def search(request, _):
+        pk = q(request, "project")
+        return JSONResponse({"results": await t(svc.store.search, q(request, "q"), pkey(pk) if pk else None)})
+
+    # ── memória ──
+    @guard()
+    async def mem_list(request, _):
+        return JSONResponse({"items": await t(svc.store.list_memory, pkey(q(request, "project")), kind=q(request, "kind") or None,
+                                              status=q(request, "status") or None)})
+
+    @guard(True)
+    async def mem_add(request, b):
+        from .service import _wrap
+        return JSONResponse({"ok": True, "item": await t(_wrap, svc.store.add_memory, pkey(b.get("project")), b.get("kind"), b.get("text"),
+                                                         status=b.get("status", "active"))})
+
+    @guard(True)
+    async def mem_update(request, b):
+        from .service import _wrap
+        return JSONResponse({"ok": True, "item": await t(_wrap, svc.store.update_memory, b.get("id"), text=b.get("text"), kind=b.get("kind"),
+                                                         status=b.get("status"), confirm_fact=b.get("confirm_fact") is True)})
+
+    @guard(True)
+    async def mem_delete(request, b):
+        from .service import _wrap
+        await t(_wrap, svc.store.delete_memory, b.get("id"))
+        return JSONResponse({"ok": True})
+
+    # ── prompts ──
+    @guard()
+    async def prompts_list(request, _):
+        key = pkey(q(request, "project"))
+        return JSONResponse({"prompts": await t(svc.store.list_prompts, key), "conflicts": await t(svc.prompt_conflicts, key),
+                             "next": await t(svc.store.next_prompt_code, key)})
+
+    @guard(True)
+    async def prompt_create(request, b):
+        p = await t(svc.create_prompt, pkey(b.get("project")), b.get("objective"), b.get("body"), code=b.get("code") or None,
+                    parent=b.get("parent") or None, status=b.get("status", "draft"), dependencies=b.get("dependencies", ""),
+                    source_msg=b.get("source_msg"))
+        return JSONResponse({"ok": True, "prompt": p})
+
+    @guard(True)
+    async def prompt_update(request, b):
+        from .service import _wrap
+        fields = {k: b[k] for k in ("objective", "body", "status", "dependencies", "decisions", "report", "commits", "pending") if k in b}
+        p = await t(_wrap, svc.store.update_prompt, pkey(b.get("project")), b.get("code"), b.get("rev"), **fields)
+        return JSONResponse({"ok": True, "prompt": p})
+
+    @guard(True)
+    async def prompt_publish(request, b):
+        return JSONResponse({"ok": True, **await t(lambda: svc.publish_prompt(pkey(b.get("project")), b.get("code"),
+                                                                              overwrite=b.get("overwrite") is True))})
+
+    # ── backup / export ──
+    @guard()
+    async def backups(request, _):
+        return JSONResponse({"backups": await t(svc.list_backups)})
+
+    @guard(True)
+    async def backup_make(request, b):
+        return JSONResponse({"ok": True, **await t(svc.backup)})
+
+    @guard(True)
+    async def backup_restore(request, b):
+        return JSONResponse({"ok": True, **await t(svc.restore, b.get("name"), b.get("confirm"))})
+
+    @guard()
+    async def export(request, _):
+        pk = q(request, "project")
+        key = pkey(pk) if pk else None
+        if q(request, "format") == "md":
+            return PlainTextResponse(await t(svc.export_markdown, key), media_type="text/markdown; charset=utf-8",
+                                     headers={"Content-Disposition": 'attachment; filename="orbita-brain.md"'})
+        data = await t(svc.store.export, key)
+        return PlainTextResponse(json.dumps(data, ensure_ascii=False, indent=1), media_type="application/json",
+                                 headers={"Content-Disposition": 'attachment; filename="orbita-brain.json"'})
+
+    @guard()
+    async def history(request, _):
+        return JSONResponse({"history": await t(svc.store.history, q(request, "entity") or None)})
+
+    P = "/api/obrain"
+    return [
+        Route(f"{P}/config", cfg_get), Route(f"{P}/bases", base_add, methods=["POST"]),
+        Route(f"{P}/bases/clone", base_clone, methods=["POST"]), Route(f"{P}/bases/remove", base_remove, methods=["POST"]),
+        Route(f"{P}/bases/global", base_global, methods=["POST"]), Route(f"{P}/engines", engines_set, methods=["POST"]),
+        Route(f"{P}/associate", associate, methods=["POST"]),
+        Route(f"{P}/kb/tree", kb_tree), Route(f"{P}/kb/doc", kb_doc_get), Route(f"{P}/kb/doc", kb_doc_put, methods=["POST"]),
+        Route(f"{P}/kb/import", kb_import, methods=["POST"]),
+        Route(f"{P}/promotions", promo_list), Route(f"{P}/promotions/request", promo_request, methods=["POST"]),
+        Route(f"{P}/promotions/approve", promo_approve, methods=["POST"]), Route(f"{P}/promotions/reject", promo_reject, methods=["POST"]),
+        Route(f"{P}/git/status", git_status), Route(f"{P}/git/diff", git_diff),
+        Route(f"{P}/git/fetch", git_fetch, methods=["POST"]), Route(f"{P}/git/pull", git_pull, methods=["POST"]),
+        Route(f"{P}/git/commit", git_commit, methods=["POST"]), Route(f"{P}/git/push", git_push, methods=["POST"]),
+        Route(f"{P}/conversation", conv_open), Route(f"{P}/messages", messages), Route(f"{P}/send", send, methods=["POST"]),
+        Route(f"{P}/conversation/engine", conv_engine, methods=["POST"]), Route(f"{P}/context", ctx_preview),
+        Route(f"{P}/search", search),
+        Route(f"{P}/memory", mem_list), Route(f"{P}/memory", mem_add, methods=["POST"]),
+        Route(f"{P}/memory/update", mem_update, methods=["POST"]), Route(f"{P}/memory/delete", mem_delete, methods=["POST"]),
+        Route(f"{P}/prompts", prompts_list), Route(f"{P}/prompts", prompt_create, methods=["POST"]),
+        Route(f"{P}/prompts/update", prompt_update, methods=["POST"]), Route(f"{P}/prompts/publish", prompt_publish, methods=["POST"]),
+        Route(f"{P}/backups", backups), Route(f"{P}/backups/make", backup_make, methods=["POST"]),
+        Route(f"{P}/backups/restore", backup_restore, methods=["POST"]),
+        Route(f"{P}/export", export), Route(f"{P}/history", history),
+    ]

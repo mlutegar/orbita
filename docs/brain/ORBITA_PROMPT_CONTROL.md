@@ -166,3 +166,14 @@ Suspensas novas funcionalidades. Corrigidos 11 gargalos medidos (ver `P1_3_STABI
 
 ## Órbita — P1.4 · Múltiplas janelas nativas (2026-12-16)
 Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas nativas do app desktop sobre **um único backend**: "Nova janela" (menu ☰, Ctrl/Cmd+N), "Abrir em nova janela" / "Mover para nova janela" (menu da aba e da conversa), painel "Janelas" (listar, alternar, fechar) e restauração opcional. Estado visual por janela; sessões, execuções, fila, Telegram, Gateway, atualizador e acesso por celular/Tailscale são os mesmos. Fechar janela ≠ encerrar o Órbita. Janelas só controláveis pelo app local (loopback + Origin + autenticação); teto de 5 janelas (limite de 6 conexões por host do Chromium × 1 SSE por janela). VERSION preparada como 0.2.0-rc22, **não publicada**. Testes: `test_p14.py` (49) + E2E real `scripts/p14_e2e.py` (49 verificações) + benchmark e soak de 60 min. Detalhes, medições, limitações e rollback: `P1_4_MULTI_WINDOW.md`. Homologação em macOS Apple Silicon/Intel, Linux e vários monitores **pendente** (sem hardware nesta máquina). P4+ não iniciados.
+
+### Órbita — P10.1 — Órbita Brain e integração com Adapt Brain
+- **Objetivo:** conversa master permanente por projeto (Brain) + Brain global, memória local (SQLite), base de conhecimento externa (Adapt Brain, Git privado), numeração de prompts por projeto, Git básico seguro, sem executar nada no sistema.
+- **Data:** 2026-12-17
+- **Status:** Implementado e testado com **motor MOCK**; **homologação com Claude real PENDENTE** (proprietário). Sem release, sem VPS, sem dados corporativos reais.
+- **Branch:** `p10.1-orbita-brain` (a partir de `p1.4-multi-window`; a `master` ainda não tem o P1.4).
+- **Arquivos:** novos `cw/obrain/*` (kb, store, prompt_ids, context, engine, git, service, routes), `test_p10_1_brain.py`, `frontend/src/components/obrain/*`, `screens/ObrainScreen.jsx`, `scripts/p101_{server,e2e,bench}.py|p101_run.ps1`, `docs/brain/{P10_1_ORBITA_BRAIN,ADAPT_BRAIN_FORMAT,ORBITA_BRAIN_GUIA}.md`, `docs/brain/adapt-brain-template/`, `docs/brain/p10-1-prints/`; alterados `claude_web.py` (cola), `.gitignore`, `App.jsx`, `GlobalMenu.jsx`, `SettingsScreen.jsx`, `Sidebar.jsx`, `test_p3_4_remote_update.py` (classifica o novo caminho de execução), docs de controle, `CHANGELOG.md`.
+- **Decisões:** módulo isolado sem dependências novas; motor Claude CLI sem ferramentas; propostas do modelo nunca viram fato; promoção ao global com revisão; Git só ff-only/commit seletivo/push confirmado; conversas nunca no Git; sem SSE novo.
+- **Testes:** `test_p10_1_brain.py` 46/46; E2E de navegador 38/38 (backend real, motor mock); suíte completa e build — ver `P10_1_ORBITA_BRAIN.md` §11.
+- **Evidências:** `docs/brain/p10-1-prints/` (17 capturas), benchmark §12.
+- **Pendências:** homologação real; anexos; FTS/embeddings; P10.2 (colaboração), P10.3 (execução integrada), P10.4 (motores).

@@ -21,6 +21,8 @@ import MiddleEllipsis from './MiddleEllipsis'
 import Icon from './Icon'
 import TabTag, { tagRest } from './TabTag'
 import ProjectGroupHeader from './ProjectGroupHeader'
+import { obrainSet } from './obrain/obrainStore'
+import './obrain/obrain.css'
 import useHideEmptyGroups from '../hooks/useHideEmptyGroups'
 import { visibleGroupIds } from '../utils/emptyGroups'
 import useGroupByProject from '../hooks/useGroupByProject'
@@ -1605,6 +1607,12 @@ export default function Sidebar() {
                     return (
                       <div key={pg.id} data-testid="pg-section" style={{ marginBottom: 2 }}>
                         <ProjectGroupHeader group={pg} collapsed={isCol} onToggle={() => byProject.toggleCollapsed(pg.id)} />
+                        {!isCol && pg.path && (
+                          <button type="button" className="ob-sidebar-brain" data-testid="sidebar-brain" title="Brain permanente do projeto (planejamento, conhecimento e prompts)"
+                            onClick={() => { obrainSet({ project: pg.path, tab: 'chat' }); dispatch({ type: 'SET_SCREEN', screen: 'obrain' }) }}>
+                            <Icon name="brain" size="sm" /> <span>{pg.name} Brain</span>
+                          </button>
+                        )}
                         {!isCol && pg.keys.map(key => renderTab(key, { indented: true }))}
                       </div>
                     )

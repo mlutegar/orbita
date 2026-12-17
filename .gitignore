@@ -99,3 +99,6 @@ orbita_remote_update*.json
 orbita_remote_update*.jsonl
 orbita_update*.json
 orbita_exec_journal*
+
+# Órbita Brain (P10.1): banco de conversas e backups locais
+orbita_brain/

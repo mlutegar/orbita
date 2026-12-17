@@ -185,6 +185,7 @@ export default function GlobalMenu() {
         <button {...nav('project_ports')} onClick={() => go('project_ports')}><Icon name="copy" /> Portas dos projetos</button>
         <button {...nav('file_download')} onClick={() => go('file_download')}><Icon name="download" /> Baixar arquivo do PC</button>
         <button {...nav('image_gen')} onClick={() => go('image_gen')}><Icon name="palette" /> Gerar Imagem (DALL-E)</button>
+        <button {...nav('obrain')} onClick={() => go('obrain')} data-testid="menu-obrain"><Icon name="brain" /> Órbita Brain</button>
         <button {...nav('settings')} onClick={() => go('settings')}><Icon name="settings" /> Configurações</button>
         {/* P56: abre a seção Administração das Configurações (uma tela só) */}
         {dbEnabled && user?.is_admin && (
