@@ -327,13 +327,11 @@ class BrainService:
     def session_info(self, conv_id) -> dict:
         sess = self.store.list_sessions(conv_id)
         act = next((s for s in reversed(sess) if s["status"] == "active"), None)
-        cks = self.store.list_checkpoints(conv_id)
-        since = max([c.get("upto_seq") or 0 for c in cks] or [0])
-        last = self.store.messages(conv_id, limit=1)
-        last_seq = last[-1]["seq"] if last else 0
+        n_ck, since = self.store.checkpoint_stats(conv_id)
+        last_seq = self.store.last_seq(conv_id)
         needs = bool(act and (act["ctx_tokens"] > CTX_TOKENS_WARN or (last_seq - since) > MSGS_CHECKPOINT_WARN))
         return {"active": act, "sessions": len(sess), "lost": sum(1 for s in sess if s["status"] == "lost"),
-                "checkpoints": len(cks), "needs_checkpoint": needs, "running": bool(self.store.running_run(conv_id))}
+                "checkpoints": n_ck, "needs_checkpoint": needs, "running": bool(self.store.running_run(conv_id))}
 
     async def send(self, conv_id, text, *, engine_id=None, retry_message_id=None, client_msg_id=None) -> dict:
         """Envio SÍNCRONO (espera terminar). Usado por testes/clientes simples; a UI usa start_run + eventos."""
@@ -425,7 +423,7 @@ class BrainService:
         finally:
             self._tasks.pop(conv_id, None)
         await asyncio.to_thread(st.update_run, run["id"], status=status, ended_at=time.time(), error_code=code or None)
-        self.emit({"type": "obrain", "event": "run_end", "conv_id": conv_id, "run_id": run["id"], "ok": final["ok"], "code": code,
+        self.emit({"type": "obrain", "event": "run_end", "conv_id": conv_id, "run_id": run["id"], "ok": final["ok"], "code": code, "error": final.get("error", ""),
                    "assistant_message": final.get("assistant_message"), "prompt_drafts": final.get("prompt_drafts", []),
                    "memory_proposals": final.get("memory_proposals", [])})
         return final

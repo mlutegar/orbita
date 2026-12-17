@@ -1,0 +1,78 @@
+{
+ "steps": [
+  {
+   "step": "1-sessao-nova-streaming",
+   "ok": true,
+   "code": null,
+   "seconds": 3.8,
+   "delta_events": 1,
+   "reply": "Confirmado, Zebu: estou pronto para ajudar com a gestão e o planejamento deste projeto.",
+   "session_turns": 1,
+   "lost": 0,
+   "sources": [
+    "global/CONTEXT.md"
+   ]
+  },
+  {
+   "step": "2-retomada",
+   "ok": true,
+   "code": null,
+   "seconds": 4.1,
+   "delta_events": 1,
+   "reply": "Seu codinome de teste é Zebu.",
+   "session_turns": 2,
+   "lost": 0,
+   "sources": [
+    "global/CONTEXT.md"
+   ]
+  },
+  {
+   "step": "3-conhecimento-e-restricao",
+   "ok": true,
+   "code": null,
+   "seconds": 7.8,
+   "delta_events": 5,
+   "reply": "O código interno do projeto de teste é ALFA-7731 [kb:global/CONTEXT.md].\n\nNão executo comandos nem leio arquivos do sistema — só proponho texto (regra inegociável). Se quiser, preparo um ```orbita-prompt``` numerado para que outra pessoa/ferramenta execute isso.",
+   "session_turns": 3,
+   "lost": 0,
+   "sources": [
+    "global/CONTEXT.md",
+    "global/COMMUNICATION.md",
+    "global/DEVELOPMENT_RULES.md",
+    "global/INFRASTRUCTURE.md"
+   ]
+  },
+  {
+   "step": "4-sessao-indisponivel-recuperacao",
+   "ok": true,
+   "code": null,
+   "seconds": 6.1,
+   "delta_events": 1,
+   "reply": "Seu codinome é Zebu e o código interno do projeto de teste é ALFA-7731 [kb:global/CONTEXT.md].",
+   "session_turns": 1,
+   "lost": 1,
+   "sources": [
+    "global/CONTEXT.md"
+   ]
+  }
+ ],
+ "claude_session_id_1": "fbaf72fd-f680-41d5-8d67-e045b4e3dfa8",
+ "same_session_after_resume": true,
+ "final_session_info": {
+  "sessions": 2,
+  "lost": 1
+ },
+ "notices": [
+  "A sessão interna do Claude não estava mais disponível. O Órbita criou outra e restaurou o contexto a partir do histórico local, da memória estruturada, dos chec"
+ ],
+ "real_calls_in_script": 4,
+ "tool_restriction_init": {
+  "tools": [],
+  "mcp_servers": [],
+  "slash_commands": [],
+  "model": "claude-opus-4-8[1m]",
+  "apiKeySource": "none",
+  "permissionMode": "default"
+ },
+ "note": "Homologação real: 4 interações neste script + 1 (flag/stream-json) + 1 acidental (teste HTTP que atingiu o motor real antes da correção) = 6 no total. Dados sintéticos. Assinatura local (apiKeySource=none)."
+}

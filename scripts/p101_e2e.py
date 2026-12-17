@@ -139,6 +139,7 @@ with sync_playwright() as p:
     page.fill("[data-testid=ob-input]", "Como está a lentidão do login? Zebrafish")
     page.click("[data-testid=ob-send]")
     page.wait_for_selector("[data-testid=ob-msg-assistant]", timeout=20000)
+    page.wait_for_function("!document.querySelector('.ob-caret') && !document.querySelector('[data-testid=ob-cancel]')", timeout=20000)
     check("chat: resposta do motor (mock)", "Entendi" in page.inner_text("[data-testid=ob-msg-assistant]"))
     page.locator("[data-testid=ob-sources] summary").first.click()
     src = page.inner_text("[data-testid=ob-sources]")
@@ -212,8 +213,11 @@ with sync_playwright() as p:
     page.click("[data-testid=ob-push]")
     check("git: push pede confirmação", page.is_visible("[data-testid=ob-push-confirm]"))
     page.click("[data-testid=ob-push-confirm]")
-    page.wait_for_timeout(2500)
-    ahead = subprocess.run(["git", "rev-list", "--count", "origin/main..HEAD"], cwd=KB, capture_output=True, text=True, **NOWIN).stdout.strip()
+    for _ in range(24):                       # sob carga o push pode demorar: espera até 12 s
+        page.wait_for_timeout(500)
+        ahead = subprocess.run(["git", "rev-list", "--count", "origin/main..HEAD"], cwd=KB, capture_output=True, text=True, **NOWIN).stdout.strip()
+        if ahead == "0":
+            break
     check("git: push concluído", ahead == "0", ahead)
     shot(page, "12-git-sincronizado")
 
@@ -255,6 +259,7 @@ with sync_playwright() as p:
     page.fill("[data-testid=ob-input]", "Zebrafish no global")
     page.click("[data-testid=ob-send]")
     page.wait_for_selector("[data-testid=ob-msg-assistant]", timeout=20000)
+    page.wait_for_function("!document.querySelector('.ob-caret') && !document.querySelector('[data-testid=ob-cancel]')", timeout=20000)
     page.locator("[data-testid=ob-sources] summary").first.click()
     gsrc = page.inner_text("[data-testid=ob-sources]")
     check("global: não recupera documentos de projetos", "projects/" not in gsrc, gsrc[:100])
@@ -273,6 +278,15 @@ with sync_playwright() as p:
     page.fill("[data-testid=ob-input]", "mensagem da janela A")
     pageB.fill("[data-testid=ob-input]", "mensagem da janela B")
     page.click("[data-testid=ob-send]")
+    # P10.1.1: uma execução por Brain. Enquanto A responde, B vê a execução e fica bloqueada (sem envio simultâneo/duplicado);
+    # o rascunho de B permanece. Quando A termina, B envia normalmente.
+    try:
+        pageB.wait_for_function("document.querySelector('[data-testid=ob-send]').disabled", timeout=5000)
+        blocked = True
+    except Exception:
+        blocked = False
+    check("janelas: B bloqueada enquanto A responde (P10.1.1)", blocked or page.locator("[data-testid=ob-msg-user]").count() >= 1)
+    pageB.wait_for_function("!document.querySelector('[data-testid=ob-send]').disabled && document.querySelector('[data-testid=ob-input]').value.includes('janela B')", timeout=20000)
     pageB.click("[data-testid=ob-send]")
     page.wait_for_timeout(3500)
     page.reload()

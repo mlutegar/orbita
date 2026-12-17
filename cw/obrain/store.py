@@ -316,6 +316,23 @@ class Store:
                 rows = c.execute("SELECT * FROM messages WHERE conv_id=? ORDER BY seq DESC LIMIT ?", (cid, limit)).fetchall()
         return [self._msg(r) for r in reversed(rows)]
 
+    def messages_since(self, cid, after_seq=0, *, limit=200) -> list[dict]:
+        """Só o que mudou: mensagens novas (seq > after_seq) + as ainda em streaming. Barato para o polling das janelas."""
+        with self.tx(write=False) as c:
+            rows = c.execute("SELECT * FROM messages WHERE conv_id=? AND (seq>? OR status='streaming') ORDER BY seq LIMIT ?",
+                             (cid, int(after_seq or 0), max(1, min(int(limit), 500)))).fetchall()
+        return [self._msg(r) for r in rows]
+
+    def checkpoint_stats(self, cid) -> tuple[int, int]:
+        with self.tx(write=False) as c:
+            r = c.execute("SELECT COUNT(*), COALESCE(MAX(upto_seq),0) FROM checkpoints WHERE conv_id=? AND status!='rejected'", (cid,)).fetchone()
+        return int(r[0]), int(r[1])
+
+    def last_seq(self, cid) -> int:
+        with self.tx(write=False) as c:
+            r = c.execute("SELECT MAX(seq) FROM messages WHERE conv_id=?", (cid,)).fetchone()
+        return int(r[0] or 0)
+
     def get_message(self, mid):
         with self.tx(write=False) as c:
             r = c.execute("SELECT * FROM messages WHERE id=?", (mid,)).fetchone()

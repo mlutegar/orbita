@@ -50,6 +50,8 @@ class ClaudeCliSessionEngine:
 
     def __init__(self, cmd_fn, env_fn, workdir_root, *, gate=None, classify=None, avail=None):
         self._cmd_fn, self._env_fn, self.root, self._gate, self._classify, self._avail = cmd_fn, env_fn, workdir_root, gate, classify, avail
+        self.last_init = None
+        self.tool_use_seen = 0
         self.active = 0                       # processos em execução (métrica)
         self._procs: dict[str, asyncio.subprocess.Process] = {}
 
@@ -124,6 +126,7 @@ class ClaudeCliSessionEngine:
                     t = ev.get("type")
                     if t == "system" and ev.get("subtype") == "init":
                         res.init = ev
+                        self.last_init = {k: ev.get(k) for k in ("tools", "mcp_servers", "slash_commands", "model", "apiKeySource", "permissionMode")}
                         if ev.get("tools") or ev.get("mcp_servers") or ev.get("slash_commands"):
                             await _kill(proc)
                             res.code, res.message = RESTRICTION_FAILED, "Restrição de ferramentas não aplicada pelo CLI; execução abortada por segurança."
@@ -139,7 +142,13 @@ class ClaudeCliSessionEngine:
                                 text_parts.append(chunk)
                                 if on_delta:
                                     await on_delta(chunk)
-                    elif t == "assistant" and not text_parts:
+                    elif t == "assistant":
+                        if any(b.get("type") == "tool_use" for b in (ev.get("message") or {}).get("content") or []):
+                            self.tool_use_seen += 1
+                            await _kill(proc)
+                            res.code, res.message = RESTRICTION_FAILED, "O motor tentou usar uma ferramenta; execução abortada por segurança."
+                            return res
+                    if t == "assistant" and not text_parts:
                         for b in (ev.get("message") or {}).get("content") or []:
                             if b.get("type") == "text" and b.get("text"):
                                 text_parts.append(b["text"])

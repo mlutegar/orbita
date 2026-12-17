@@ -40,6 +40,10 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
   const convRef = useRef(null)
   const textRef = useRef('')
   textRef.current = text
+  const sendingRef = useRef(false)
+  const epoch = useRef(0)   // cada mudança local/evento invalida respostas de consulta que já estavam em voo
+  const msgsRef = useRef([])
+  msgsRef.current = msgs
   const draftKey = conv ? `obrain_draft_${conv.id}` : ''
 
   const load = useCallback(async () => {
@@ -57,9 +61,10 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
 
   // sincroniza com o servidor (execução, mensagens novas feitas por outra janela)
   const sync = useCallback(async () => {
-    const id = convRef.current; if (!id) return
-    const r = await oGet('run', { conv: id })
-    if (!r.ok || convRef.current !== id) return
+    const id = convRef.current; if (!id || sendingRef.current) return
+    const e0 = epoch.current
+    const r = await oGet('run', { conv: id, after_seq: Math.max(0, ...msgsRef.current.filter(m => typeof m.seq === 'number').map(m => m.seq)) })
+    if (!r.ok || convRef.current !== id || sendingRef.current || e0 !== epoch.current) return
     setRun(r.run || null); setSession(r.session || null)
     setMsgs(cur => {
       let out = cur
@@ -67,7 +72,7 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
       // mensagem local ainda "streaming" que o servidor já finalizou
       return out.map(m => (m.status === 'streaming' && !(r.messages || []).some(x => x.id === m.id && x.status === 'streaming') && !r.run ? { ...m, status: 'partial' } : m))
     })
-    if (!r.run) { const f = await oGet('conversation', { project }); if (f.ok && convRef.current === id) { setMsgs(f.messages); setSession(f.session || null) } }
+    if (!r.run) { const f = await oGet('conversation', { project }); if (f.ok && convRef.current === id && e0 === epoch.current) { setMsgs(f.messages); setSession(f.session || null) } }
   }, [project])
 
   useEffect(() => {
@@ -75,12 +80,14 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
       const m = e.detail || {}
       if (m.event === 'reconnected') { load(); return }
       if (!convRef.current || m.conv_id !== convRef.current) return
+      epoch.current++
       if (m.event === 'run_start') { setRun({ id: m.run_id, status: 'running' }); setMsgs(c => upsert(upsert(c, m.user_message), m.assistant_message)); setErr('') }
       else if (m.event === 'delta') setMsgs(c => c.map(x => (x.id === m.msg_id ? { ...x, content: m.content, status: 'streaming' } : x)))
       else if (m.event === 'run_end') {
         setRun(null)
+        if (m.assistant_message) setMsgs(c => upsert(c, m.assistant_message))   // sem janela em que a resposta pronta ainda aparece como "streaming"
         if (m.ok) { setDrafts(m.prompt_drafts || []); setProposals(m.memory_proposals || []); onSaved?.() }
-        else if (m.code && m.code !== 'cancelled') setErr('')
+        else if (m.code && m.code !== 'cancelled') setErr(`${m.error || 'Motor indisponível.'} A conversa foi preservada.`)
         sync()
       } else if (m.event === 'session' || m.event === 'checkpoint' || m.event === 'memory') sync()
     }
@@ -103,8 +110,12 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
     const t0 = text
     const body = retryId ? { conv_id: conv.id, retry_message_id: retryId, engine, client_msg_id: newId() } : { conv_id: conv.id, text, engine, client_msg_id: newId() }
     if (!retryId) setText('')
+    epoch.current++
     setRun({ id: 'pending', status: 'running' })
+    sendingRef.current = true
     const r = await oPost('send', body, 30000)
+    sendingRef.current = false
+    epoch.current++
     if (!r.ok) {
       setRun(null)
       if (!retryId) setText(cur => cur || t0)                 // nada foi enviado: devolve o rascunho
@@ -112,7 +123,8 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
       sync(); return
     }
     setMsgs(c => upsert(upsert(c, r.user_message), r.assistant_message))
-    if (r.duplicate) sync()
+    setRun(r.duplicate ? null : (r.run || { id: 'pending', status: 'running' }))
+    sync()
   }
   const cancel = async () => { await oPost('cancel', { conv_id: conv.id }); sync() }
 

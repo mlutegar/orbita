@@ -16,11 +16,23 @@ registry.json          índice e layout (fonte de verdade do formato)
 global/                conhecimento compartilhável (CONTEXT, INFRASTRUCTURE, INTEGRATIONS,
                        DEVELOPMENT_RULES, SECURITY, COMMUNICATION)
 projects/<id>/         um por projeto; <id> é estável
-  CONTEXT.md ARCHITECTURE.md PROMPTS.md STATUS.md DECISIONS.md BACKLOG.md
+  CONTEXT.md ARCHITECTURE.md MEMORY.md PROMPTS.md STATUS.md DECISIONS.md BACKLOG.md
   prompts/  P0.md P1.md P1.1.md …   (publicados pelo Órbita)
   reports/  imports/                (relatórios e documentos importados)
+  checkpoints/                      (checkpoints VALIDADOS e publicados — P10.1.1)
+global/integrations/               documentos por integração (Telegram, Tailscale, …)
 playbooks/             procedimentos reutilizáveis
 ```
+
+## Evolução P10.1.1 (compatível com o esquema 1)
+
+- **Novos itens**: `MEMORY.md` (memória consolidada), `checkpoints/`, `global/integrations/`. O esquema continua **1**: bases do P10.1
+  seguem válidas; o Órbita **soma** esses itens aos listados no registro (`kb._union`) e os cria só quando você confirma
+  "Completar estrutura" (nunca sobrescreve; o `registry.json` não é reescrito).
+- **Frontmatter YAML opcional** (`id`, `type`, `project`, `status`, `tags`) nos arquivos gerados; parser tolerante (`kb.parse_frontmatter`).
+- **Links**: wikilinks `[[Nota]]` e links Markdown relativos são extraídos (`kb.extract_links`) — só para navegação.
+- **Obsidian**: pastas ocultas (`.obsidian/`, `.trash/`) são ignoradas na listagem/recuperação e nunca modificadas.
+- Checkpoint publicado: `projects/<id>/checkpoints/AAAA-MM-DD-<id>.md` com frontmatter `type: checkpoint`, `status: validated`.
 
 ## `registry.json`
 

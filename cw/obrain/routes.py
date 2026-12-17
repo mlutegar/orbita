@@ -204,10 +204,9 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         if not cv:
             raise ServiceError("no_conv", "Conversa inexistente.", 404)
         after = int(q(request, "after_seq", "0") or 0)
-        msgs = await t(svc.store.messages, cid, limit=200)
         return JSONResponse({"ok": True, "run": await t(svc.store.running_run, cid), "session": await t(svc.session_info, cid),
-                             "messages": [m for m in msgs if m["seq"] > after or m["status"] == "streaming"],
-                             "last_seq": msgs[-1]["seq"] if msgs else 0})
+                             "messages": await t(svc.store.messages_since, cid, after),
+                             "last_seq": await t(svc.store.last_seq, cid)})
 
     @guard()
     async def ck_list(request, _):

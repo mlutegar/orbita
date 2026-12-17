@@ -50,7 +50,12 @@ def open_brain(pg, label):
     pg.wait_for_selector("[data-testid=menu-obrain]", timeout=8000)
     pg.click("[data-testid=menu-obrain]")
     pg.wait_for_selector("[data-testid=obrain-screen].on", timeout=10000)
-    pg.locator("[data-testid=ob-brain-proj]", has_text=label).first.click()
+    btn = pg.locator("[data-testid=ob-brain-proj]", has_text=label).first
+    try:
+        btn.wait_for(state="visible", timeout=4000)
+        btn.click()
+    except Exception:                                   # mobile: seletor no topo
+        pg.select_option("[data-testid=ob-select]", label=label + " Brain")
     pg.wait_for_selector("[data-testid=ob-input]:not([disabled])", timeout=10000)
 
 
@@ -103,7 +108,7 @@ with sync_playwright() as p:
     page.evaluate("localStorage.setItem('group-by-project','1')")
     page.reload(); page.wait_for_selector("#screens", timeout=30000); page.wait_for_timeout(1000)
     open_brain(page, "Charlote")
-    page.fill("[data-testid=ob-input]", "meu codinome é Zebu [[SLOW 40]]")
+    page.fill("[data-testid=ob-input]", "meu codinome é Zebu [[SLOW 150]]")
     page.click("[data-testid=ob-send]")
     page.wait_for_selector("[data-testid=ob-cancel]", timeout=8000)
     check("streaming: botão cancelar visível durante a execução", True)
@@ -141,7 +146,7 @@ with sync_playwright() as p:
     # ── continuidade (sessão retomada) e janela 2 envia ──
     pg2.fill("[data-testid=ob-input]", "qual é meu codinome?")
     pg2.click("[data-testid=ob-send]")
-    pg2.wait_for_function("document.querySelectorAll('[data-testid=ob-msg-assistant]').length >= 2 && !document.querySelector('[data-testid=ob-cancel]')", timeout=30000)
+    pg2.wait_for_function("document.querySelectorAll('[data-testid=ob-msg-assistant]').length >= 2 && !document.querySelector('[data-testid=ob-cancel]') && !document.querySelector('.ob-caret')", timeout=30000)
     last = pg2.locator("[data-testid=ob-msg-assistant] .ob-body").last.inner_text()
     check("sessão: resposta lembra o codinome (continuidade)", "Zebu" in last, last[:120])
     page.wait_for_function("document.querySelectorAll('[data-testid=ob-msg-assistant]').length >= 2", timeout=15000)
@@ -174,7 +179,11 @@ with sync_playwright() as p:
     page.click("[data-testid=ob-tab-chat]")
     page.fill("[data-testid=ob-input]", "qual é meu codinome?")
     page.click("[data-testid=ob-send]")
-    page.wait_for_function("document.querySelectorAll('[data-testid=ob-msg-assistant]').length >= 3 && !document.querySelector('[data-testid=ob-cancel]')", timeout=30000)
+    page.wait_for_function("document.querySelectorAll('[data-testid=ob-msg-assistant]').length >= 3 && !document.querySelector('[data-testid=ob-cancel]') && !document.querySelector('.ob-caret')", timeout=30000)
+    try:
+        page.wait_for_function("document.querySelector('[data-testid=ob-chat]').innerText.includes('sessão interna')", timeout=8000)
+    except Exception:  # noqa: BLE001
+        pass
     body = page.inner_text("[data-testid=ob-chat]")
     check("recuperação: usuário é avisado da sessão recriada", "sessão interna" in body)
     check("recuperação: contexto restaurado do histórico local", "Zebu" in page.locator("[data-testid=ob-msg-assistant] .ob-body").last.inner_text())
@@ -185,7 +194,7 @@ with sync_playwright() as p:
         f.write("\nFATO-SINTETICO editado no Obsidian com o Órbita aberto. Veja [[ARCHITECTURE]].\n")
     page.fill("[data-testid=ob-input]", "o que sabemos? FATO-SINTETICO")
     page.click("[data-testid=ob-send]")
-    page.wait_for_function("document.querySelectorAll('[data-testid=ob-msg-assistant]').length >= 4 && !document.querySelector('[data-testid=ob-cancel]')", timeout=30000)
+    page.wait_for_function("document.querySelectorAll('[data-testid=ob-msg-assistant]').length >= 4 && !document.querySelector('[data-testid=ob-cancel]') && !document.querySelector('.ob-caret')", timeout=30000)
     check("obsidian: edição externa entra no contexto sem reiniciar", "contexto recuperado" in page.locator("[data-testid=ob-msg-assistant] .ob-body").last.inner_text())
 
     # ── Brain Connect removido ──

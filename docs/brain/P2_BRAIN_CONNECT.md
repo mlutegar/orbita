@@ -1,3 +1,5 @@
+> **REMOVIDO no P10.1.1.** O Brain Connect (associação a conversas externas do ChatGPT, painel lateral, transferência de prompts/relatórios e as rotas `/api/brain-connect*`) foi retirado; o Brain agora funciona 100% dentro do Órbita (veja [P10_1_1_PERSISTENT_BRAIN.md](P10_1_1_PERSISTENT_BRAIN.md)). A configuração antiga (`claude_web_brain.json`) **não é apagada**: é copiada para `orbita_brain/legacy/`. Este documento fica só como registro histórico.
+
 # Órbita P2 — Órbita Brain Connect
 
 > **Rastreabilidade:** esta funcionalidade foi implementada originalmente sob o identificador **P1d** (09/12/2026) e oficializada pelo Brain como **P2**; a revisão/estabilização é o **P2.1**. Onde o histórico cita "P1d", leia P2. O **P3** está reservado ao Tailscale Connect.
