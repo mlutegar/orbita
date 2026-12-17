@@ -340,3 +340,13 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - Configurações > Órbita Brain: escolher/inicializar/clonar bases (sem sobrescrever arquivos), associar projetos, ver o estado do Git (buscar, atualizar por fast-forward, commit dos arquivos escolhidos e push com confirmação), autorizar motores, backup e restauração.
 - O Brain só gera texto (sem ferramentas, não executa comandos nem faz deploy); documentos da base são tratados como dados não confiáveis. Se o motor atingir o limite, a conversa é preservada.
 
+
+## Não lançado — P10.1.1 Brain persistente
+
+- **O Brain agora é uma conversa permanente de verdade**: uma por projeto (e a global), com o histórico completo salvo neste computador e a sessão do Claude Code **retomada** a cada mensagem. Se a sessão interna se perder (arquivo apagado, outro computador, outra conta), o Órbita cria outra, restaura o contexto (memória, checkpoints, mensagens recentes, conhecimento do projeto) e avisa — sem abrir conversa nova.
+- Resposta **ao vivo** (streaming), botão **Cancelar**, resposta parcial preservada em falhas, e **sem reenvio automático** de mensagens com resultado incerto. Várias janelas veem a mesma execução e o mesmo histórico (uma execução por Brain; rascunhos protegidos).
+- Nova aba **Sessão**: sessão ativa, **checkpoints** de recuperação (o resumo do modelo nasce como proposta; você valida antes de virar contexto confiável e pode publicá-lo na base) e **diretrizes permanentes** globais e por projeto.
+- Configurações > Órbita Brain: assistente "Qual é a pasta da sua base de conhecimento?" (seletor de pasta, verificação de Git/Obsidian/estrutura sem criar nada, completar estrutura sem sobrescrever) e **backup criptografado** do histórico para levar a outro computador.
+- Base compatível com **Obsidian** (Markdown puro, frontmatter, wikilinks); edições externas com o Órbita aberto entram no contexto.
+- **Removido o Brain Connect** (associação a conversas externas do ChatGPT); a configuração antiga não é apagada (cópia em `orbita_brain/legacy/`).
+- O Brain continua sem ferramentas: não executa comandos, não escreve em código, não faz deploy; a restrição é verificada a cada execução (não é só instrução de texto). Sem API paga e sem troca automática de motor.

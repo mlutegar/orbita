@@ -44,9 +44,9 @@ export default function ObrainScreen({ active }) {
   return (
     <div className={'scr' + (active ? ' on' : '')} id="obrain" data-testid="obrain-screen">
       <div className="top">
-        <button onClick={close} style={{ background: 'var(--gray)' }}>‹ Voltar</button>
+        <button onClick={close} style={{ background: 'var(--gray)', color: 'var(--fg)' }}>‹ Voltar</button>
         <div className="title">Órbita Brain</div>
-        <button onClick={openSettings} aria-label="Configurar bases" title="Configurar bases" style={{ background: 'var(--gray)' }}><Icon name="settings" /></button>
+        <button onClick={openSettings} aria-label="Configurar bases" title="Configurar bases" style={{ background: 'var(--gray)', color: 'var(--fg)' }}><Icon name="settings" /></button>
       </div>
       {denied ? <div className="pad"><div className="st-msg err" role="status">{denied}</div></div> : !cfg ? <div className="pad st-row-desc">Carregando…</div> : (
         <div className="ob-wrap">

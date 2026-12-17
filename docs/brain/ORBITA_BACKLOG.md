@@ -168,3 +168,11 @@ Prioridade: A (alta) · M (média) · B (baixa). Itens vindos do levantamento P0
 - **P10.3:** enviar prompts às sessões de execução, retorno automático de relatórios, atualização do controle.
 - **P10.4:** outros motores (Codex com sandbox somente-leitura verificado), troca de provedor, importação avançada de contexto.
 - Anexos do Brain; FTS5/embeddings; streaming da resposta; atualização em tempo real entre janelas; soak do Brain; teste em celular/Tailscale reais.
+
+## Órbita P10.1.1 — itens abertos / próximos
+- Homologar com **compactação real** do Claude Code e com **limite de uso real**; troca de conta real.
+- Compactação própria assistida (hoje: detecção + checkpoint do usuário); política automática de checkpoint (ex.: a cada N mensagens) com aprovação.
+- Rascunho compartilhado entre janelas (hoje por janela/navegador); indicador de "outra janela está digitando".
+- Publicação de memória aprovada em `MEMORY.md` da base (hoje: checkpoints e prompts publicáveis); índice incremental por inotify/watch (hoje: leitura por mtime a cada mensagem).
+- Pendências herdadas: macOS/Linux, Tailscale/Telegram reais, atualização real, GitHub real, celular físico.
+- `test_p35::test_duplicar_nunca_fecha_a_aba_original` e `test_sessions::test_provider_for_key_e_independente_por_aba` (falhas históricas fora do escopo do Brain).

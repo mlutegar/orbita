@@ -127,7 +127,9 @@ Resultados finais na seção 12 (preenchida com a execução final). Artefatos: 
 
 ## 12. Resultados
 
-(ver `docs/brain/p10-1-1-evidencias/RESULTADOS.md`)
+Resumo (detalhes e comandos em [`p10-1-1-evidencias/RESULTADOS.md`](p10-1-1-evidencias/RESULTADOS.md)): `test_p10_1_brain.py` 46 e `test_p10_1_1_persistent.py` 24 passam;
+suíte completa **1590 passam, 2 falhas históricas não relacionadas, 3 skips**; E2E do P10.1.1 28/28; E2E do P10.1 sem falhas; P1.4 com janelas reais 49/49;
+build do frontend OK; **soak de 60 min** (8 agentes) sem vazamento, sem execução presa e sem mensagem duplicada.
 
 ## 13. Limitações conhecidas
 

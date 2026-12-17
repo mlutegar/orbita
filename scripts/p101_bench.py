@@ -69,7 +69,7 @@ ROUTES = {
     "busca local": lambda: call(f"/api/obrain/search?q=migra%C3%A7%C3%A3o&project={urllib.request.quote(proj)}"),
     "kb/tree": lambda: call(f"/api/obrain/kb/tree?base={bid}"),
     "prompts": lambda: call(f"/api/obrain/prompts?project={urllib.request.quote(proj)}"),
-    "send (motor mock, c/ recuperação)": lambda: call("/api/obrain/send", {"conv_id": cid, "text": "deploy e migração, por favor"}),
+    "send (motor mock, c/ recuperação)": lambda: call("/api/obrain/send", {"conv_id": cid, "text": "deploy e migração, por favor", "wait": True}),
     "git/status": lambda: call(f"/api/obrain/git/status?base={bid}"),
 }
 print(f"docs={A.docs} msgs={A.msgs}\n{'rota':40s} {'p50 ms':>8s} {'p95 ms':>8s}")

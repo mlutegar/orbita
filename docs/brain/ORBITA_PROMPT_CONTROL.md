@@ -177,3 +177,14 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Testes:** `test_p10_1_brain.py` 46/46; E2E de navegador 38/38 (backend real, motor mock); suíte completa e build — ver `P10_1_ORBITA_BRAIN.md` §11.
 - **Evidências:** `docs/brain/p10-1-prints/` (17 capturas), benchmark §12.
 - **Pendências:** homologação real; anexos; FTS/embeddings; P10.2 (colaboração), P10.3 (execução integrada), P10.4 (motores).
+
+### Órbita — P10.1.1 — Brain persistente, Claude Code e integração com Adapt Brain
+- **Objetivo:** transformar o Brain numa conversa permanente por projeto com Claude Code como motor (sessão retomável), Adapt Brain como memória independente e versionável, streaming, recuperação, checkpoints, várias janelas, assistente de pasta e backup criptografado; remover o Brain Connect.
+- **Data:** 2026-12-17
+- **Status:** Implementado, testado (CLI falso + 6 interações reais) e com soak de 60 min. Sem release, sem VPS, sem merge.
+- **Branch:** `p10.1.1-brain-persistent` (de `p10.1-orbita-brain` @`0b2941d`).
+- **Arquivos:** novos `cw/obrain/claude_cli.py`, `test_p10_1_1_persistent.py`, `scripts/{fake_claude,p1011_server,p1011_e2e,p1011_soak,p1011_real}.py`, `scripts/p1011_run.ps1`, `frontend/src/components/obrain/ObrainSession.jsx`, `docs/brain/{P10_1_1_PERSISTENT_BRAIN,ADAPT_BRAIN_CONFIG_GUIDE,OBSIDIAN_GUIA,SESSION_RECOVERY_GUIA,BACKUP_RESTORE_GUIA}.md`, `docs/brain/p10-1-1-{prints,evidencias}/`; alterados `cw/obrain/{service,store,routes,kb,context,engine}.py`, `claude_web.py`, `useSSE.js`, `ObrainChat/ObrainSettings/ObrainScreen`, `FolderBrowserModal`, `ChatScreen`, `App.jsx`; removidos `cw/brain_connect.py`, `components/brain/*`, `test_p2_brain_connect.py`, rotas `/api/brain-connect*`.
+- **Decisões:** CLI por turno + `--resume`; SQLite = verdade do histórico; recuperação automática só com "sessão ausente" sem saída; deltas fora do ring SSE; esquema do registro continua 1; backup Fernet+scrypt; sem API paga/fallback.
+- **Testes:** ver `docs/brain/p10-1-1-evidencias/RESULTADOS.md`.
+- **Evidências:** `p10-1-1-prints/` (8 capturas), `p10-1-1-evidencias/` (soak, homologação real).
+- **Pendências:** compactação/limite reais, macOS/Linux, GitHub/Tailscale/Telegram reais; P10.2–P10.4 inalterados.
