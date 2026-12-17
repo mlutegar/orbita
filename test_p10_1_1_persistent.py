@@ -450,9 +450,7 @@ def test_checkpoint_com_sessao_perdida_recupera_do_historico(env):
 def test_checkpoint_falha_de_motor_tem_codigo_explicito_e_status_de_dependencia(env):
     svc, e, cid, ev, tp = env
     send(svc, cid, "oi")
-    svc.store.add_message(cid, "user", "continua [[LIMIT]]")       # a última linha do pedido aciona o limite no CLI falso
-    sess = svc.store.active_session(cid)
-    svc.store.update_session(sess["id"], turns=0)                   # força o caminho com histórico
+    svc.CHECKPOINT_ASK = svc.CHECKPOINT_ASK + " [[LIMIT]]"        # o pedido (última linha) aciona o limite no CLI falso
     with pytest.raises(svcmod.ServiceError) as ex:
         run(svc.create_checkpoint(cid))
     assert ex.value.code == "usage_limit" and ex.value.status == 503 and ex.value.extra["retryable"] is True
@@ -480,3 +478,109 @@ def test_seguranca_permission_mode_bare_ausente_e_env_endurecido(tmp_path):
     assert "--bare" not in a and "--plugin-dir" not in a and "--add-dir" not in a
     env = e._safe_env()
     assert env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1" and "ANTHROPIC_API_KEY" not in env
+
+
+def _novo_servico(tmp_path, nome, fakehome):
+    from cw import gateway_errors
+    os.environ["FAKE_CLAUDE_HOME"] = str(fakehome)
+    e = claude_cli.ClaudeCliSessionEngine(lambda: [sys.executable, FAKE], lambda: dict(os.environ), str(tmp_path / (nome + "-wd")),
+                                          classify=gateway_errors.classify)
+    reg = eng.Registry()
+    reg.register(e)
+    return svcmod.BrainService(str(tmp_path / nome), reg)
+
+
+def test_troca_de_maquina_backup_restaura_historico_identidade_e_checkpoints(env, monkeypatch):
+    """P10.1.2: dois diretórios de dados independentes (outro computador, sem sessões Claude)."""
+    svc, e, cid, ev, tp = env
+    send(svc, cid, "meu codinome é Zebu")
+    ck = run(svc.create_checkpoint(cid))
+    n_ck = len(svc.store.list_checkpoints(cid))
+    msgs_a = [(m["role"], m["content"]) for m in svc.store.messages(cid)]
+    b = svc.backup_encrypted("senha-forte-1")
+    outro = _novo_servico(tp, "maquina-b", tp / "fakehome-b")           # nada em comum com A
+    assert outro.store.messages(cid) == []
+    import shutil
+    os.makedirs(outro.backup_dir, exist_ok=True)
+    shutil.copy(os.path.join(svc.backup_dir, b["name"]), os.path.join(outro.backup_dir, b["name"]))
+    outro.restore_encrypted(b["name"], "senha-forte-1", True)
+    assert [(m["role"], m["content"]) for m in outro.store.messages(cid)] == msgs_a          # mesmo id lógico, mesmo histórico
+    cks = outro.store.list_checkpoints(cid)
+    assert len(cks) == n_ck and all(c["status"] in ("proposed", "validated", "rejected") for c in cks)
+    assert all(c["status"] != "validated" for c in cks if c["status"] == "proposed")        # nada vira fato sozinho
+    # sem sessão Claude na máquina nova: a conversa continua recriando o contexto a partir do histórico
+    r = send(outro, cid, "qual é meu codinome?")
+    assert r["ok"] and "Zebu" in r["assistant_message"]["content"]
+    assert outro.session_info(cid)["lost"] >= 1
+    raw = open(os.path.join(svc.backup_dir, b["name"]), "rb").read()
+    assert b"Zebu" not in raw
+
+
+def test_reabrir_app_mesmo_diretorio_preserva_conversa_e_retoma(env):
+    svc, e, cid, ev, tp = env
+    send(svc, cid, "meu codinome é Zebu")
+    svc2 = _novo_servico(tp, "data", tp / "fakehome")                    # "fechou e abriu" o Órbita (mesma pasta de dados)
+    assert [m["role"] for m in svc2.store.messages(cid)] == ["user", "assistant"]
+    assert svc2.store.running_run(cid) is None
+    r = send(svc2, cid, "qual é meu codinome?")
+    assert r["ok"] and "turno 2" in r["assistant_message"]["content"]   # retomou a MESMA sessão interna
+    assert len([m for m in svc2.store.messages(cid) if m["role"] == "user"]) == 2
+
+
+def test_rekey_projeto_apos_troca_de_maquina(env, tmp_path):
+    svc, e, cid, ev, tp = env
+    antigo, novo = str(tmp_path / "pc-a" / "meu-projeto"), str(tmp_path / "pc-b" / "meu-projeto")
+    pcv = svc.open_conversation(antigo)["conversation"]["id"]
+    send(svc, pcv, "decisão: usar SQLite")
+    svc.store.add_checkpoint(pcv, svc.norm(antigo), "decision", "usar SQLite")
+    r = svc.rekey_project(antigo, novo)
+    assert r["moved"] >= 2
+    cv2 = svc.open_conversation(novo)["conversation"]
+    assert cv2["id"] == pcv                                      # mesma conversa (identidade lógica preservada)
+    assert svc.store.list_checkpoints(pcv)[0]["project_key"] == svc.norm(novo)
+    with pytest.raises(svcmod.ServiceError):                      # nunca sobrescreve conversa existente
+        svc.rekey_project(str(tmp_path / "x"), novo)
+
+
+def _git(cwd, *a):
+    import subprocess
+    return subprocess.run(["git", "-c", "user.email=t@t", "-c", "user.name=t", *a], cwd=str(cwd), capture_output=True, text=True, check=True).stdout
+
+
+def test_fluxo_adapt_brain_obsidian_git_12_passos(env, tmp_path):
+    """P10.1.2 — repositório descartável (nunca o corporativo real): pasta existente com Git + Obsidian →
+    estrutura sem sobrescrever → projeto → Brain → consulta → memória → diff → commit/push autorizados."""
+    from cw.obrain import git as ogit
+    svc, e, cid, ev, tp = env
+    bare, repo = tmp_path / "remote.git", tmp_path / "adapt-brain"
+    _git(tmp_path, "init", "--bare", "-b", "main", str(bare))
+    os.makedirs(repo / ".obsidian"); os.makedirs(repo / "notas")
+    (repo / ".obsidian" / "app.json").write_text('{"vault":1}')
+    (repo / "notas" / "minha.md").write_text("NOTA-DO-USUARIO\n")
+    _git(repo, "init", "-b", "main"); _git(repo, "add", "-A"); _git(repo, "commit", "-m", "vault")
+    _git(repo, "remote", "add", "origin", str(bare)); _git(repo, "push", "-u", "origin", "main")
+    info = run(svc.kb_inspect(str(repo)))                                           # 3-4 identifica Git e Obsidian
+    assert info["git"]["is_repo"] and info["obsidian"] and not info["is_kb"]
+    b = svc.add_base(str(repo), "Adapt Brain", "corporate", init=True)["base"]       # 5 completa sem sobrescrever
+    assert (repo / "notas" / "minha.md").read_text() == "NOTA-DO-USUARIO\n" and (repo / ".obsidian" / "app.json").read_text() == '{"vault":1}'
+    proj = str(tmp_path / "meu-projeto"); os.makedirs(proj)
+    svc.associate(proj, b["id"], "meu-projeto", title="Meu Projeto")                  # 6 associa projeto
+    pcv = svc.open_conversation(proj)["conversation"]["id"]                            # 7 abre o Brain permanente
+    ctxfile = repo / "projects" / "meu-projeto" / "CONTEXT.md"
+    ctxfile.write_text(ctxfile.read_text(encoding="utf-8") + "\nCHAVE-ADAPT-123 prazo é sexta.\n", encoding="utf-8")   # edição externa (Obsidian)
+    r = send(svc, pcv, "qual o prazo? CHAVE-ADAPT-123")                                # 8 consulta conhecimento
+    assert r["ok"]
+    mem, chunks = svc._retrieve(svc.norm(proj), "CHAVE-ADAPT-123")
+    assert any("CHAVE-ADAPT-123" in c["text"] for c in chunks)
+    m = svc.store.add_memory(svc.norm(proj), "decision", "Prazo fechado para sexta.", status="proposed")   # 9 atualiza memória (proposta)
+    assert m["status"] == "proposed"
+    ck = svc.store.add_checkpoint(pcv, svc.norm(proj), "decision", "Prazo fechado para sexta.", status="validated")
+    pub = svc.publish_checkpoint(pcv, ck["id"])
+    st = run(ogit.inspect(str(repo)))                                                  # 10 revisa diffs
+    assert st["dirty"] or st.get("changes")
+    sha = run(ogit.commit(str(repo), [pub["rel"]], "docs: checkpoint do Brain"))       # 11 sincroniza só o autorizado
+    assert sha["ahead"] == 1
+    run(ogit.push(str(repo), True))
+    assert _git(bare, "log", "--format=%s", "-1").strip() == "docs: checkpoint do Brain"
+    assert ".obsidian" not in _git(repo, "show", "--name-only", "--format=", "HEAD")   # 12 mesma pasta segue editável no Obsidian
+    assert (repo / "notas" / "minha.md").exists()

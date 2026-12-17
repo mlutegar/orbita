@@ -155,6 +155,20 @@ class Store:
                 r = c.execute("SELECT * FROM conversations WHERE id=?", (cid,)).fetchone()
             return dict(r)
 
+    def rekey_project(self, old: str, new: str) -> dict:
+        """Troca de computador: o projeto mudou de caminho. Move conversas, memória, prompts, checkpoints e
+        promoções de `old` para `new` numa transação. Nunca sobrescreve: se `new` já tem conversa, recusa."""
+        if old == new or GLOBAL_KEY in (old, new):
+            raise StoreError("bad_key", "Chave de projeto inválida.")
+        with self.tx() as c:
+            if c.execute("SELECT 1 FROM conversations WHERE project_key=?", (new,)).fetchone():
+                raise StoreError("exists", "O caminho novo já tem uma conversa; nada foi alterado.")
+            n = 0
+            for tb in ("conversations", "memory", "prompts", "checkpoints", "promotions"):
+                n += c.execute(f"UPDATE {tb} SET project_key=? WHERE project_key=?", (new, old)).rowcount
+            self._log(c, "project", old, "rekey", old, new)
+            return {"moved": n}
+
     def get_conversation(self, cid):
         with self.tx(write=False) as c:
             r = c.execute("SELECT * FROM conversations WHERE id=?", (cid,)).fetchone()

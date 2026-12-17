@@ -350,3 +350,13 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - Base compatível com **Obsidian** (Markdown puro, frontmatter, wikilinks); edições externas com o Órbita aberto entram no contexto.
 - **Removido o Brain Connect** (associação a conversas externas do ChatGPT); a configuração antiga não é apagada (cópia em `orbita_brain/legacy/`).
 - O Brain continua sem ferramentas: não executa comandos, não escreve em código, não faz deploy; a restrição é verificada a cada execução (não é só instrução de texto). Sem API paga e sem troca automática de motor.
+
+## 0.2.0-rc22
+
+- **Órbita Brain persistente**: uma conversa permanente por projeto (e uma global), guardada localmente; o Claude Code é retomado a cada mensagem, com recuperação automática se a sessão interna sumir (o histórico reconstrói o contexto).
+- Respostas em tempo real, cancelamento que preserva o texto parcial, várias janelas sincronizadas, checkpoints (propostos até você validar) e memória em Markdown compatível com Obsidian e Git.
+- Assistente para escolher a pasta do Adapt Brain existente: identifica Git e Obsidian e só cria o que falta, sem sobrescrever nada.
+- Backup criptografado do histórico (portável entre computadores) e `rekey-project` para quando o projeto muda de caminho.
+- O Brain Connect antigo foi removido (a configuração antiga foi copiada, não apagada).
+- Segurança: o Brain roda sem ferramentas, MCP, plugins ou hooks (`--tools ""`, `--permission-mode dontAsk`, verificação na inicialização).
+- Correções: checkpoint com sessão perdida deixou de falhar (502); conflito de execução responde 409; erros de motor trazem código explícito.

@@ -176,3 +176,10 @@ Prioridade: A (alta) · M (média) · B (baixa). Itens vindos do levantamento P0
 - Publicação de memória aprovada em `MEMORY.md` da base (hoje: checkpoints e prompts publicáveis); índice incremental por inotify/watch (hoje: leitura por mtime a cada mensagem).
 - Pendências herdadas: macOS/Linux, Tailscale/Telegram reais, atualização real, GitHub real, celular físico.
 - `test_p35::test_duplicar_nunca_fecha_a_aba_original` e `test_sessions::test_provider_for_key_e_independente_por_aba` (falhas históricas fora do escopo do Brain).
+
+## Pendências após P10.1.2
+- A — Homologar o Brain com o Claude real após o merge (compactação, limite de uso, troca de conta).
+- M — Incluir bases/associações (com remapeamento de caminhos) no backup criptografado.
+- M — Validar assinatura do `latest.json`/updater num Release real da rc22 e macOS em máquina real.
+- B — Investigar `test_pairing` intermitente sob carga.
+- P10.2 (colaboração corporativa), P10.3 (orquestração), P10.4 (vários motores), P11, P12: fora de escopo.

@@ -23,6 +23,8 @@ sid = resume or sid_new
 sysfile = opt("--append-system-prompt-file")
 prompt = sys.stdin.buffer.read().decode('utf-8', 'replace')
 CMD = (prompt.strip().splitlines() or [''])[-1]
+if prompt.startswith('Gere um CHECKPOINT') and '\n\nConversa:\n' in prompt:
+    CMD = ''      # checkpoint com historico anexado: comandos [[...]] das mensagens antigas nao sao comandos (artefato do fake)
 path = os.path.join(home, "sessions", f"{sid}.jsonl")
 if resume and not os.path.exists(path):
     sys.stderr.write(f"No conversation found with session ID: {resume}\n")

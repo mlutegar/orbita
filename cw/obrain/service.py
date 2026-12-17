@@ -232,6 +232,18 @@ class BrainService:
             return made
         return self._mutate(go)
 
+    def rekey_project(self, old_path, new_path) -> dict:
+        """Mesmo projeto, novo caminho (outro computador): leva o histórico junto e move a associação."""
+        o, n = self.norm(old_path), self.norm(new_path)
+        r = _wrap(self.store.rekey_project, o, n)
+
+        def go(c):
+            a = c["associations"].pop(o, None)
+            if a and n not in c["associations"]:
+                c["associations"][n] = a
+        self._mutate(go)
+        return r
+
     def dissociate(self, project_path):
         self._mutate(lambda c: c["associations"].pop(self.norm(project_path), None))
 

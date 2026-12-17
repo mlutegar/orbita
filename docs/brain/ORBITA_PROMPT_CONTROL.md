@@ -188,3 +188,13 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Testes:** ver `docs/brain/p10-1-1-evidencias/RESULTADOS.md`.
 - **Evidências:** `p10-1-1-prints/` (8 capturas), `p10-1-1-evidencias/` (soak, homologação real).
 - **Pendências:** compactação/limite reais, macOS/Linux, GitHub/Tailscale/Telegram reais; P10.2–P10.4 inalterados.
+
+### Órbita — P10.1.2 — Integração, revisão final e preparação da rc22
+- **Objetivo:** consolidar P1.4 + P10.1 + P10.1.1 num candidato estável (sem features novas).
+- **Data:** 2026-12-17
+- **Status:** Validado (CLI falso + E2E + dry-run de empacotamento). **Sem merge, tag, release, instalação principal ou VPS.** Aguarda autorização do usuário.
+- **Branch:** `p10.1.2-rc22-validation` (linear sobre `p10.1.1-brain-persistent` @`d56058a`; `master` @`0827806`).
+- **Entregue:** correção de checkpoint com sessão perdida (causa dos 26 HTTP 5xx do soak), 409 para conflito, códigos explícitos 502/503, `--permission-mode dontAsk` + env endurecido, `rekey-project` (troca de máquina), isolamento de 2 testes históricos, fake CLI sem injeção por histórico, testes de troca de máquina/reabertura/fluxo 12 passos.
+- **Auditoria:** 1674 − 103 (Brain Connect) + 24 = 1595 testes; nenhuma asserção enfraquecida.
+- **Documento:** `docs/brain/P10_1_2_RC22_VALIDATION.md`; evidências em `docs/brain/p10-1-2-evidencias/`.
+- **Fora de escopo:** P10.2–P10.4, P11, P12.

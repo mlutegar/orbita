@@ -108,6 +108,13 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
                        create=b.get("create", True), title=b.get("title", ""))
         return JSONResponse({"ok": True, **(made or {})})
 
+    @guard(True)
+    async def rekey(request, b):
+        old, new = b.get("old_path"), b.get("new_path")
+        if not all(isinstance(x, str) and x for x in (old, new)) or not project_ok(new):
+            raise ServiceError("bad_project", "Projeto não permitido.", 403)
+        return JSONResponse({"ok": True, **await t(svc.rekey_project, old, new)})
+
     # ── conhecimento ──
     @guard()
     async def kb_tree(request, _):
@@ -354,6 +361,7 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         Route(f"{P}/bases/clone", base_clone, methods=["POST"]), Route(f"{P}/bases/remove", base_remove, methods=["POST"]),
         Route(f"{P}/bases/global", base_global, methods=["POST"]), Route(f"{P}/engines", engines_set, methods=["POST"]),
         Route(f"{P}/associate", associate, methods=["POST"]),
+        Route(f"{P}/rekey-project", rekey, methods=["POST"]),
         Route(f"{P}/kb/tree", kb_tree), Route(f"{P}/kb/doc", kb_doc_get), Route(f"{P}/kb/doc", kb_doc_put, methods=["POST"]),
         Route(f"{P}/kb/import", kb_import, methods=["POST"]),
         Route(f"{P}/promotions", promo_list), Route(f"{P}/promotions/request", promo_request, methods=["POST"]),

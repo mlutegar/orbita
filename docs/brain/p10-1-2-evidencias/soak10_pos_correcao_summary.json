@@ -1,0 +1,128 @@
+{
+  "minutes": 10.1,
+  "server_alive_at_end": true,
+  "agents": 8,
+  "req": 7801,
+  "bad": 0,
+  "sent": 1339,
+  "dups": 221,
+  "cancels": 59,
+  "losses": 138,
+  "checkpoints": 50,
+  "sse_events": 15612,
+  "sse_reconnects": 29,
+  "backups": 2,
+  "ext_edits": 40,
+  "stuck": 0,
+  "invariants": {
+    "running_left": 0,
+    "streaming_left": 0,
+    "dup_user_msgs": 0
+  },
+  "failure_rate": 0.0,
+  "send": {
+    "n": 2011,
+    "p50_ms": 27.5,
+    "p95_ms": 60.6,
+    "max_ms": 318.3,
+    "p95_ms_per_third": [
+      63.2,
+      61.5,
+      56.4
+    ]
+  },
+  "run": {
+    "n": 4544,
+    "p50_ms": 24.9,
+    "p95_ms": 64.0,
+    "max_ms": 283.1,
+    "p95_ms_per_third": [
+      65.3,
+      61.1,
+      70.0
+    ]
+  },
+  "ping": {
+    "n": 1176,
+    "p50_ms": 2.3,
+    "p95_ms": 16.9,
+    "max_ms": 130.4,
+    "p95_ms_per_third": [
+      16.8,
+      17.0,
+      16.8
+    ]
+  },
+  "health": {
+    "n": 20,
+    "p50_ms": 2.8,
+    "p95_ms": 25.0,
+    "max_ms": 25.0,
+    "p95_ms_per_third": [
+      25.0,
+      24.7,
+      2.9
+    ]
+  },
+  "turn": {
+    "n": 1339,
+    "p50_ms": 529.1,
+    "p95_ms": 4823.8,
+    "max_ms": 9886.3,
+    "p95_ms_per_third": [
+      4901.5,
+      4773.7,
+      4844.7
+    ]
+  },
+  "checkpoint": {
+    "n": 50,
+    "p50_ms": 371.5,
+    "p95_ms": 639.9,
+    "max_ms": 820.6,
+    "p95_ms_per_third": [
+      820.6,
+      707.3,
+      598.2
+    ]
+  },
+  "resource_rss_mb": {
+    "start_avg": 217.8,
+    "end_avg": 227.8,
+    "max": 232.2
+  },
+  "resource_threads": {
+    "start_avg": 27.8,
+    "end_avg": 24,
+    "max": 31
+  },
+  "resource_handles": {
+    "start_avg": 469.4,
+    "end_avg": 462.8,
+    "max": 481
+  },
+  "resource_children": {
+    "start_avg": 3.2,
+    "end_avg": 3.8,
+    "max": 5
+  },
+  "resource_cpu": {
+    "start_avg": 33.2,
+    "end_avg": 33.9,
+    "max": 100.8
+  },
+  "loop_health": {
+    "samples": 300,
+    "p50_ms": 0.0,
+    "p95_ms": 15.0,
+    "max_recent_ms": 78.0,
+    "max_since_start_ms": 78.0,
+    "stalls": 0,
+    "last_stall_file": "",
+    "since_beat_s": 0.83,
+    "stall_limit_s": 5.0
+  },
+  "children_at_end": 1,
+  "bad_breakdown": [],
+  "unexpected_5xx": 0
+}
