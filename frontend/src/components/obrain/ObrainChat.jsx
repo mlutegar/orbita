@@ -4,6 +4,7 @@ import Icon from '../Icon'
 import { oGet, oPost, copyText, fmtDate } from './obrainApi'
 import BrainMarkdown from './BrainMarkdown'
 import ObrainSetup from './ObrainSetup'
+import { useAttachmentDraft, DraftChips, AttachButtons, PreviousPicker, MessageAttachments, AttachmentViewer } from './ObrainAttachments'
 
 function SourceList({ sources }) {
   const s = (sources || []).filter(x => x.type !== 'message')
@@ -11,7 +12,7 @@ function SourceList({ sources }) {
   return (
     <details className="ob-sources" data-testid="ob-sources">
       <summary>Origem do contexto ({s.length})</summary>
-      <ul>{s.map((x, i) => <li key={i}>{x.type === 'kb' ? <><code>{x.path}</code> <i>({x.scope === 'global' ? 'global' : 'projeto'})</i></> : <>memória <code>{x.id}</code> ({x.kind})</>}</li>)}</ul>
+      <ul>{s.map((x, i) => <li key={i}>{x.type === 'attachment' ? <>anexo <code>{x.name}</code> <i>({x.mode === 'retrieved' ? 'trechos recuperados' : x.mode === 'vision' ? 'imagem' : x.mode === 'pdf' ? 'PDF' : 'texto'})</i></> : x.type === 'kb' ? <><code>{x.path}</code> <i>({x.scope === 'global' ? 'global' : 'projeto'})</i></> : <>memória <code>{x.id}</code> ({x.kind})</>}</li>)}</ul>
     </details>
   )
 }
@@ -50,6 +51,11 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
   const msgsRef = useRef([])
   msgsRef.current = msgs
   const draftKey = conv ? `obrain_draft_${conv.id}` : ''
+  const draft = useAttachmentDraft(conv?.id)
+  const [viewer, setViewer] = useState(null)
+  const [picker, setPicker] = useState(false)
+  const [dragOver, setDragOver] = useState(false)
+  const hasAtt = draft.ids.length > 0 || draft.reuseIds.length > 0
 
   const load = useCallback(async () => {
     const r = await oGet('conversation', { project })
@@ -102,18 +108,18 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
   // plano B sem SSE: enquanto há execução, consulta a cada 2 s; ocioso, a cada 20 s e ao voltar o foco
   useEffect(() => {
     const t = setInterval(() => { if (document.visibilityState === 'visible') sync() }, run ? 2000 : 20000)
-    const f = () => { if (document.visibilityState === 'visible') sync() }
+    const f = () => { if (document.visibilityState === 'visible') { sync(); draft.refresh() } }
     document.addEventListener('visibilitychange', f)
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', f) }
-  }, [run, sync])
+  }, [run, sync, draft.refresh])
   useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }) }, [msgs.length, run])
 
   const busy = !!run
   const send = async (retryId) => {
-    if (busy || !conv || (!retryId && !text.trim())) return
+    if (busy || !conv || draft.uploading || (!retryId && !text.trim() && !hasAtt)) return
     setErr('')
     const t0 = text
-    const body = retryId ? { conv_id: conv.id, retry_message_id: retryId, engine, client_msg_id: newId() } : { conv_id: conv.id, text, engine, client_msg_id: newId() }
+    const body = retryId ? { conv_id: conv.id, retry_message_id: retryId, engine, client_msg_id: newId() } : { conv_id: conv.id, text, engine, client_msg_id: newId(), attachment_ids: draft.ids, reuse_attachment_ids: draft.reuseIds }
     if (!retryId) setText('')
     epoch.current++
     setRun({ id: 'pending', status: 'running' })
@@ -127,6 +133,7 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
       setErr(r.code === 'busy' ? 'Outra janela já está aguardando uma resposta neste Brain.' : (r.error || 'Falha ao enviar.'))
       sync(); return
     }
+    if (!retryId) draft.clear()
     setMsgs(c => upsert(upsert(c, r.user_message), r.assistant_message))
     setRun(r.duplicate ? null : (r.run || { id: 'pending', status: 'running' }))
     sync()
@@ -176,7 +183,8 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
         {msgs.map(m => (
           <div key={m.id} className={`ob-msg ob-${m.role}${m.status === 'error' ? ' ob-errmsg' : ''}`} data-testid={`ob-msg-${m.role}`}>
             <div className="ob-meta">{m.role === 'user' ? 'Você' : m.role === 'assistant' ? `Brain${m.engine ? ' · ' + m.engine : ''}` : 'Sistema'} · {fmtDate(m.created_at)}</div>
-            <div className={'ob-body' + (m.role === 'assistant' ? '' : ' ob-plain')} data-testid="ob-body">{m.role === 'assistant' ? <BrainMarkdown text={m.content} /> : m.content}{m.status === 'streaming' && <span className="ob-caret" aria-hidden>▍</span>}</div>
+            <div className={'ob-body' + (m.role === 'assistant' ? '' : ' ob-plain')} data-testid="ob-body">{m.role === 'assistant' ? <BrainMarkdown text={m.content} /> : (m.attachments?.length && m.content === '(somente anexos)' ? <i className="st-row-desc">{m.attachments.length} anexo(s) enviado(s) sem texto</i> : m.content)}{m.status === 'streaming' && <span className="ob-caret" aria-hidden>▍</span>}</div>
+            <MessageAttachments items={m.attachments} onOpen={setViewer} />
             {STATUS_NOTE[m.status] && <div className="st-row-desc" data-testid="ob-status-note">{STATUS_NOTE[m.status]}</div>}
             {m.role === 'assistant' && <div className="ob-actions"><button className="ob-link" onClick={() => copyText(m.content)}><Icon name="copy" size={12} /> copiar</button></div>}
             <SourceList sources={m.sources} />
@@ -193,17 +201,27 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
       {drafts.length > 0 && <div className="ob-proposals" data-testid="ob-drafts"><b>Prompts propostos:</b>
         {drafts.map((d, i) => <div key={i} className="ob-prop">{d.objective}<button className="ob-link" onClick={() => saveDraft(d)} data-testid="ob-save-draft">salvar como prompt numerado</button><button className="ob-link" onClick={() => copyText(d.body)}>copiar</button></div>)}</div>}
       {err && <div className="st-msg err" role="alert" data-testid="ob-err">{err}</div>}
-      <div className="ob-composer">
-        <textarea className="txt" rows={3} placeholder={`Mensagem para o ${projectName || 'Brain'}…`} value={text} disabled={!conv}
-          onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send() } }} data-testid="ob-input" />
+      {draft.err && <div className="st-msg err" role="alert" data-testid="ob-att-err">{draft.err}</div>}
+      <div className={`ob-composer${dragOver ? ' ob-dragover' : ''}`} data-testid="ob-composer"
+        onDragOver={e => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); setDragOver(true) } }}
+        onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(false) }}
+        onDrop={e => { if (e.dataTransfer?.files?.length) { e.preventDefault(); draft.add(e.dataTransfer.files) } setDragOver(false) }}>
+        <DraftChips draft={draft} onOpen={setViewer} />
+        <textarea className="txt" rows={3} placeholder={`Mensagem para o ${projectName || 'Brain'}… (arraste ou cole imagens e arquivos)`} value={text} disabled={!conv}
+          onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send() } }}
+          onPaste={e => { const fs = Array.from(e.clipboardData?.files || []); if (fs.length) { e.preventDefault(); draft.add(fs) } }} data-testid="ob-input" />
         <div className="ob-actions">
+          <AttachButtons draft={draft} disabled={!conv || busy} onPickPrevious={() => setPicker(true)} />
           {allowed.length > 1 && <select className="txt ob-engine" value={engine} onChange={e => setEngine(e.target.value)} aria-label="Motor" data-testid="ob-engine">
             {allowed.map(e => <option key={e.id} value={e.id}>{e.label}</option>)}</select>}
-          <span className="st-row-desc ob-grow">Ctrl+Enter envia · só texto: o Brain não executa nada</span>
+          <span className="st-row-desc ob-grow">Ctrl+Enter envia · o Brain lê anexos, mas não executa nada</span>
           {busy && <button className="confirm-btn" onClick={cancel} data-testid="ob-cancel"><Icon name="x" /> Cancelar resposta</button>}
-          <button className="confirm-btn ob-primary" disabled={busy || !text.trim() || !conv} onClick={() => send()} data-testid="ob-send"><Icon name="send" /> Enviar</button>
+          <button className="confirm-btn ob-primary" disabled={busy || draft.uploading || (!text.trim() && !hasAtt) || !conv} onClick={() => send()} data-testid="ob-send"><Icon name="send" /> {draft.uploading ? 'Enviando anexos…' : 'Enviar'}</button>
         </div>
       </div>
+      {picker && <PreviousPicker project={project} onPick={draft.addReuse} onClose={() => setPicker(false)} />}
+      {viewer && <AttachmentViewer att={viewer} onClose={() => setViewer(null)} onReuse={draft.addReuse}
+        onSuggest={(t, a) => { setText(t); draft.addReuse(a) }} />}
     </div>
   )
 }

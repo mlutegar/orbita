@@ -15,7 +15,7 @@ from contextlib import contextmanager
 
 from . import prompt_ids
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 GLOBAL_KEY = "__global__"
 MEMORY_KINDS = ("fact", "hypothesis", "decision", "plan", "result", "pending")
 MEMORY_STATUS = ("proposed", "active", "done", "rejected", "superseded")
@@ -70,6 +70,16 @@ MIGRATIONS = {
         UNIQUE(conv_id, client_msg_id));
     CREATE INDEX idx_runs_conv ON runs(conv_id, status);
     """,
+    4: """
+    CREATE TABLE attachments(id TEXT PRIMARY KEY, project_key TEXT NOT NULL, conv_id TEXT NOT NULL REFERENCES conversations(id),
+        msg_id TEXT, name TEXT NOT NULL, ext TEXT, mime TEXT, size INTEGER NOT NULL, sha256 TEXT NOT NULL, kind TEXT NOT NULL,
+        proc TEXT NOT NULL, error TEXT, blob TEXT NOT NULL, text_rel TEXT, text_chars INTEGER NOT NULL DEFAULT 0,
+        text_truncated INTEGER NOT NULL DEFAULT 0, search_blob TEXT, meta TEXT, share TEXT NOT NULL DEFAULT 'private', shared_rel TEXT,
+        reused_from TEXT, status TEXT NOT NULL DEFAULT 'pending', created_at REAL NOT NULL);
+    CREATE INDEX idx_att_conv ON attachments(conv_id, status);
+    CREATE INDEX idx_att_proj ON attachments(project_key, created_at);
+    CREATE INDEX idx_att_msg ON attachments(msg_id);
+    """,
     2: """
     CREATE TABLE promotions(id TEXT PRIMARY KEY, project_key TEXT NOT NULL, base_id TEXT, source_rel TEXT,
         title TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, created_at REAL NOT NULL,
@@ -110,6 +120,13 @@ class Store:
             c.close()
 
     def _migrate(self):
+        pre = sqlite3.connect(self.path, timeout=15)
+        try:
+            cur0 = pre.execute("PRAGMA user_version").fetchone()[0]
+            if 0 < cur0 < SCHEMA_VERSION:
+                self._pre_migration_backup(pre, cur0)      # P10.1.6: cópia consistente ANTES de alterar o esquema
+        finally:
+            pre.close()
         c = self._connect()
         try:
             c.execute("BEGIN IMMEDIATE")
@@ -132,6 +149,16 @@ class Store:
             raise
         finally:
             c.close()
+
+    def _pre_migration_backup(self, c, cur):
+        d = os.path.join(os.path.dirname(self.path), "backups", "pre-migracao")
+        os.makedirs(d, exist_ok=True)
+        dest = os.path.join(d, time.strftime(f"brain-v{cur}-%Y%m%d-%H%M%S.sqlite3"))
+        dst = sqlite3.connect(dest)
+        try:
+            c.backup(dst)
+        finally:
+            dst.close()
 
     def integrity(self) -> bool:
         with self.tx(write=False) as c:
@@ -164,7 +191,7 @@ class Store:
             if c.execute("SELECT 1 FROM conversations WHERE project_key=?", (new,)).fetchone():
                 raise StoreError("exists", "O caminho novo já tem uma conversa; nada foi alterado.")
             n = 0
-            for tb in ("conversations", "memory", "prompts", "checkpoints", "promotions"):
+            for tb in ("conversations", "memory", "prompts", "checkpoints", "promotions", "attachments"):
                 n += c.execute(f"UPDATE {tb} SET project_key=? WHERE project_key=?", (new, old)).rowcount
             self._log(c, "project", old, "rekey", old, new)
             return {"moved": n}
@@ -312,7 +339,7 @@ class Store:
                        json.dumps(sources, ensure_ascii=False) if sources else None, t))
             c.execute("UPDATE conversations SET updated_at=? WHERE id=?", (t, cid))
             return {"id": mid, "conv_id": cid, "seq": seq, "role": role, "content": content, "engine": engine,
-                    "model": model, "status": status, "sources": sources or [], "created_at": t}
+                    "model": model, "status": status, "sources": sources or [], "created_at": t, "attachments": []}
 
     @staticmethod
     def _msg(r):
@@ -328,14 +355,14 @@ class Store:
                                  (cid, int(before_seq), limit)).fetchall()
             else:
                 rows = c.execute("SELECT * FROM messages WHERE conv_id=? ORDER BY seq DESC LIMIT ?", (cid, limit)).fetchall()
-        return [self._msg(r) for r in reversed(rows)]
+        return self._with_att([self._msg(r) for r in reversed(rows)])
 
     def messages_since(self, cid, after_seq=0, *, limit=200) -> list[dict]:
         """Só o que mudou: mensagens novas (seq > after_seq) + as ainda em streaming. Barato para o polling das janelas."""
         with self.tx(write=False) as c:
             rows = c.execute("SELECT * FROM messages WHERE conv_id=? AND (seq>? OR status='streaming') ORDER BY seq LIMIT ?",
                              (cid, int(after_seq or 0), max(1, min(int(limit), 500)))).fetchall()
-        return [self._msg(r) for r in rows]
+        return self._with_att([self._msg(r) for r in rows])
 
     def checkpoint_stats(self, cid) -> tuple[int, int]:
         with self.tx(write=False) as c:
@@ -350,7 +377,8 @@ class Store:
     def get_message(self, mid):
         with self.tx(write=False) as c:
             r = c.execute("SELECT * FROM messages WHERE id=?", (mid,)).fetchone()
-            return self._msg(r) if r else None
+            m = self._msg(r) if r else None
+        return self._with_att([m])[0] if m else None
 
     def search(self, q: str, project_key: str | None = None, limit=50) -> list[dict]:
         q = (q or "").strip()
@@ -538,6 +566,163 @@ class Store:
         with self.tx(write=False) as c:
             sql = "SELECT * FROM changelog" + (" WHERE entity=?" if entity else "") + " ORDER BY id DESC LIMIT ?"
             return [dict(r) for r in c.execute(sql, ([entity] if entity else []) + [limit])]
+
+    # ── anexos (P10.1.6) ────────────────────────────────────────────────────
+    ATT_PUBLIC = ("id", "conv_id", "msg_id", "name", "ext", "mime", "size", "sha256", "kind", "proc", "error", "text_chars", "text_truncated",
+                  "share", "shared_rel", "reused_from", "status", "created_at", "meta")
+
+    @classmethod
+    def _att_pub(cls, r) -> dict:
+        d = {k: r[k] for k in cls.ATT_PUBLIC}
+        d["meta"] = json.loads(d["meta"]) if d.get("meta") else {}
+        d["has_text"] = bool(r["text_rel"])
+        d["text_truncated"] = bool(d["text_truncated"])
+        return d
+
+    def _with_att(self, msgs: list[dict]) -> list[dict]:
+        ids = [m["id"] for m in msgs if m]
+        by: dict = {}
+        if ids:
+            with self.tx(write=False) as c:
+                for i in range(0, len(ids), 400):
+                    part = ids[i:i + 400]
+                    for r in c.execute(f"SELECT * FROM attachments WHERE msg_id IN ({','.join('?' * len(part))}) AND status='sent' ORDER BY created_at, id", part):
+                        by.setdefault(r["msg_id"], []).append(self._att_pub(r))
+        for m in msgs:
+            if m:
+                m["attachments"] = by.get(m["id"], [])
+        return msgs
+
+    def add_attachment(self, a: dict) -> dict:
+        with self.tx() as c:
+            cv = c.execute("SELECT project_key FROM conversations WHERE id=?", (a["conv_id"],)).fetchone()
+            if not cv:
+                raise StoreError("no_conv", "Conversa inexistente.")
+            aid = _id("att")
+            c.execute("INSERT INTO attachments(id,project_key,conv_id,msg_id,name,ext,mime,size,sha256,kind,proc,error,blob,text_rel,text_chars,"
+                      "text_truncated,search_blob,meta,share,shared_rel,reused_from,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      (aid, cv["project_key"], a["conv_id"], a.get("msg_id"), a["name"], a.get("ext"), a.get("mime"), a["size"], a["sha256"],
+                       a["kind"], a["proc"], a.get("error") or "", a["blob"], a.get("text_rel"), int(a.get("text_chars") or 0),
+                       int(bool(a.get("text_truncated"))), a.get("search_blob") or "", json.dumps(a.get("meta") or {}), "private", None,
+                       a.get("reused_from"), a.get("status") or "pending", _now()))
+            return self._att_pub(c.execute("SELECT * FROM attachments WHERE id=?", (aid,)).fetchone())
+
+    def get_attachment(self, aid, *, full=False):
+        with self.tx(write=False) as c:
+            r = c.execute("SELECT * FROM attachments WHERE id=? AND status!='deleted'", (aid,)).fetchone()
+        if not r:
+            return None
+        return dict(r) if full else self._att_pub(r)
+
+    def pending_attachments(self, cid) -> list[dict]:
+        with self.tx(write=False) as c:
+            return [self._att_pub(r) for r in c.execute("SELECT * FROM attachments WHERE conv_id=? AND status='pending' ORDER BY created_at, id", (cid,))]
+
+    def find_blob(self, project_key, sha, *, exclude_pending=False):
+        """Mesmo conteúdo no MESMO projeto (deduplicação nunca cruza projetos)."""
+        with self.tx(write=False) as c:
+            r = c.execute("SELECT blob,text_rel FROM attachments WHERE project_key=? AND sha256=? AND status!='deleted' LIMIT 1", (project_key, sha)).fetchone()
+        return dict(r) if r else None
+
+    def blob_refs(self, blob, exclude_id=None) -> int:
+        with self.tx(write=False) as c:
+            return c.execute("SELECT COUNT(*) FROM attachments WHERE blob=? AND status!='deleted' AND id!=?", (blob, exclude_id or "")).fetchone()[0]
+
+    def text_refs(self, text_rel, exclude_id=None) -> int:
+        if not text_rel:
+            return 0
+        with self.tx(write=False) as c:
+            return c.execute("SELECT COUNT(*) FROM attachments WHERE text_rel=? AND status!='deleted' AND id!=?", (text_rel, exclude_id or "")).fetchone()[0]
+
+    def project_blob_bytes(self, project_key) -> int:
+        with self.tx(write=False) as c:
+            return int(c.execute("SELECT COALESCE(SUM(size),0) FROM (SELECT DISTINCT blob,size FROM attachments WHERE project_key=? AND status!='deleted')",
+                                 (project_key,)).fetchone()[0])
+
+    def link_attachments(self, cid, msg_id, ids: list[str], reuse: list[str]) -> list[dict]:
+        """Vincula pendentes à mensagem e cria referências (sem copiar arquivo) para anexos antigos reaproveitados — só do MESMO projeto."""
+        out = []
+        with self.tx() as c:
+            cv = c.execute("SELECT project_key FROM conversations WHERE id=?", (cid,)).fetchone()
+            if not cv:
+                raise StoreError("no_conv", "Conversa inexistente.")
+            for aid in ids:
+                r = c.execute("SELECT * FROM attachments WHERE id=? AND conv_id=? AND status='pending'", (aid, cid)).fetchone()
+                if not r:
+                    raise StoreError("bad_attachment", "Anexo pendente inexistente ou de outra conversa.")
+                c.execute("UPDATE attachments SET msg_id=?, status='sent' WHERE id=?", (msg_id, aid))
+            for aid in reuse:
+                r = c.execute("SELECT * FROM attachments WHERE id=? AND project_key=? AND status='sent'", (aid, cv["project_key"])).fetchone()
+                if not r:
+                    raise StoreError("bad_attachment", "Anexo anterior inexistente ou de outro projeto.")
+                nid = _id("att")
+                c.execute("INSERT INTO attachments(id,project_key,conv_id,msg_id,name,ext,mime,size,sha256,kind,proc,error,blob,text_rel,text_chars,"
+                          "text_truncated,search_blob,meta,share,shared_rel,reused_from,status,created_at) "
+                          "SELECT ?,project_key,?,?,name,ext,mime,size,sha256,kind,proc,error,blob,text_rel,text_chars,text_truncated,search_blob,meta,"
+                          "share,shared_rel,?, 'sent',? FROM attachments WHERE id=?", (nid, cid, msg_id, aid, _now(), aid))
+                ids = ids + [nid]
+            rows = [c.execute("SELECT * FROM attachments WHERE id=?", (a,)).fetchone() for a in ids]
+            out = [self._att_pub(r) for r in rows]
+        return out
+
+    def attachment_rows_for_msg(self, msg_id) -> list[dict]:
+        with self.tx(write=False) as c:
+            return [dict(r) for r in c.execute("SELECT * FROM attachments WHERE msg_id=? AND status='sent' ORDER BY created_at, id", (msg_id,))]
+
+    def validate_attachments(self, cid, ids: list[str], reuse: list[str]):
+        """Pré-validação (antes de gravar a mensagem): pendentes desta conversa e reaproveitados do MESMO projeto."""
+        with self.tx(write=False) as c:
+            cv = c.execute("SELECT project_key FROM conversations WHERE id=?", (cid,)).fetchone()
+            if not cv:
+                raise StoreError("no_conv", "Conversa inexistente.")
+            for aid in ids:
+                if not c.execute("SELECT 1 FROM attachments WHERE id=? AND conv_id=? AND status='pending'", (aid, cid)).fetchone():
+                    raise StoreError("bad_attachment", "Anexo pendente inexistente ou de outra conversa.")
+            for aid in reuse:
+                if not c.execute("SELECT 1 FROM attachments WHERE id=? AND project_key=? AND status='sent'", (aid, cv["project_key"])).fetchone():
+                    raise StoreError("bad_attachment", "Anexo anterior inexistente ou de outro projeto.")
+
+    def attachment_rows(self, ids: list[str]) -> list[dict]:
+        if not ids:
+            return []
+        with self.tx(write=False) as c:
+            return [dict(r) for r in c.execute(f"SELECT * FROM attachments WHERE id IN ({','.join('?' * len(ids))})", ids)]
+
+    def delete_pending(self, aid, cid):
+        """Remove um anexo AINDA NÃO ENVIADO. Devolve a linha (para o serviço apagar arquivos sem outra referência)."""
+        with self.tx() as c:
+            r = c.execute("SELECT * FROM attachments WHERE id=? AND conv_id=? AND status='pending'", (aid, cid)).fetchone()
+            if not r:
+                raise StoreError("not_pending", "Só anexos ainda não enviados podem ser removidos.")
+            c.execute("DELETE FROM attachments WHERE id=?", (aid,))
+            return dict(r)
+
+    def expired_pending(self, max_age_s) -> list[dict]:
+        with self.tx(write=False) as c:
+            return [dict(r) for r in c.execute("SELECT * FROM attachments WHERE status='pending' AND created_at<?", (_now() - max_age_s,))]
+
+    def drop_rows(self, ids):
+        with self.tx() as c:
+            for i in ids:
+                c.execute("DELETE FROM attachments WHERE id=?", (i,))
+
+    def project_attachments(self, project_key, *, limit=300) -> list[dict]:
+        with self.tx(write=False) as c:
+            return [dict(r) for r in c.execute("SELECT * FROM attachments WHERE project_key=? AND status='sent' ORDER BY created_at DESC LIMIT ?",
+                                               (project_key, int(limit)))]
+
+    def set_share(self, aid, share, shared_rel=None):
+        with self.tx() as c:
+            c.execute("UPDATE attachments SET share=?, shared_rel=COALESCE(?, shared_rel) WHERE id=?", (share, shared_rel, aid))
+            self._log(c, "attachment", aid, "share", None, f"{share}:{shared_rel or ''}")
+
+    def all_attachment_files(self) -> list[dict]:
+        with self.tx(write=False) as c:
+            return [dict(r) for r in c.execute("SELECT DISTINCT blob, sha256, size FROM attachments WHERE status!='deleted'")]
+
+    def all_text_files(self) -> list[str]:
+        with self.tx(write=False) as c:
+            return [r[0] for r in c.execute("SELECT DISTINCT text_rel FROM attachments WHERE text_rel IS NOT NULL AND status!='deleted'")]
 
     # ── exportação / backup / restauração ───────────────────────────────────
     def export(self, project_key=None) -> dict:

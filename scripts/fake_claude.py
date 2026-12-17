@@ -22,6 +22,21 @@ resume, sid_new = opt("--resume"), opt("--session-id")
 sid = resume or sid_new
 sysfile = opt("--append-system-prompt-file")
 prompt = sys.stdin.buffer.read().decode('utf-8', 'replace')
+BLOCKS = []      # P10.1.6: entrada oficial --input-format stream-json (mensagem com blocos de imagem/documento em base64)
+if opt("--input-format") == "stream-json":
+    import base64
+    import hashlib
+    _m = json.loads(prompt.strip().splitlines()[0])
+    _txt = []
+    for _b in _m["message"]["content"]:
+        if _b.get("type") == "text":
+            _txt.append(_b["text"])
+        elif _b.get("type") in ("image", "document"):
+            _raw = base64.b64decode(_b["source"]["data"])
+            BLOCKS.append({"type": _b["type"], "media_type": _b["source"]["media_type"], "bytes": len(_raw), "sha": hashlib.sha256(_raw).hexdigest()[:12]})
+    prompt = "\n".join(_txt)
+    with open(os.path.join(home, "blocks.jsonl"), "a", encoding="utf-8") as _f:
+        _f.write(json.dumps({"sid": sid, "blocks": BLOCKS, "has_tools_flag": "--tools" in args}) + "\n")
 CMD = (prompt.strip().splitlines() or [''])[-1]
 if prompt.startswith('Gere um CHECKPOINT') and '\n\nConversa:\n' in prompt:
     CMD = ''      # checkpoint com historico anexado: comandos [[...]] das mensagens antigas nao sao comandos (artefato do fake)
@@ -64,6 +79,8 @@ if "FATO-SINTETICO" in prompt:
     reply += " | usei o contexto recuperado"
 if sysfile and os.path.exists(sysfile):
     reply += " | sistema ok"
+if BLOCKS:
+    reply += " | blocos: " + ", ".join(f"{b['type']}:{b['media_type']}:{b['bytes']}:{b['sha']}" for b in BLOCKS)
 if "[[COMPACT]]" in CMD:
     out({"type": "system", "subtype": "compact_boundary", "session_id": sid})
 n = 3

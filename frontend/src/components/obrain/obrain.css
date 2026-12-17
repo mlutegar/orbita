@@ -126,3 +126,28 @@
 @media (max-width: 700px) { .ob-conf .ob-sides { grid-template-columns: 1fr; } .ob-setup .ob-actions button, .ob-sync .ob-actions button { flex: 1 1 100%; } }
 .ob-md p, .ob-md .md-p { margin: .4em 0; }
 .ob-md li { margin: .15em 0; } .ob-md li > p { margin: 0; }
+
+/* ── P10.1.6 · anexos ── */
+.ob-composer.ob-dragover { outline: 2px dashed var(--accent, #6a8cff); outline-offset: 2px; border-radius: 8px; }
+.ob-attlist, .ob-msgatts { display: flex; flex-wrap: wrap; gap: 8px; margin: 4px 0; }
+.ob-attchip { display: flex; align-items: flex-start; gap: 8px; padding: 6px 8px; border: 1px solid var(--border, #444); border-radius: 8px; background: var(--card2); max-width: 100%; min-width: 0; color: inherit; font: inherit; text-align: left; }
+.ob-attbtn { cursor: pointer; }
+.ob-atterr { border-color: var(--red); }
+.ob-attreuse { border-style: dashed; }
+.ob-attthumb { width: 40px; height: 40px; border-radius: 6px; object-fit: cover; flex: none; background: var(--card); }
+.ob-attico { display: inline-flex; align-items: center; justify-content: center; }
+.ob-attinfo { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
+.ob-attname { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 220px; font-weight: 600; display: inline-block; }
+.ob-prog { position: relative; height: 6px; background: var(--card); border-radius: 3px; overflow: hidden; min-width: 120px; }
+.ob-prog i { display: block; height: 100%; background: var(--accent, #6a8cff); transition: width .15s; }
+.ob-prog span { position: absolute; right: 2px; top: -14px; font-size: 10px; }
+.ob-modal { position: fixed; inset: 0; background: rgba(0,0,0,.6); z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 12px; }
+.ob-modalbox { background: var(--card, #1e1e1e); color: var(--fg); border-radius: 10px; padding: 12px; width: min(860px, 100%); max-height: 92vh; overflow: auto; display: flex; flex-direction: column; gap: 8px; }
+.ob-viewbody { overflow: auto; max-height: 60vh; }
+.ob-imgwrap { overflow: auto; text-align: center; background: repeating-conic-gradient(#8883 0% 25%, transparent 0% 50%) 50% / 16px 16px; }
+.ob-pre { white-space: pre-wrap; word-break: break-word; font-size: 12px; margin: 0; }
+.ob-attmeta { display: grid; grid-template-columns: max-content 1fr; gap: 2px 12px; font-size: 12px; margin: 0; }
+.ob-attmeta dt { color: var(--muted); } .ob-attmeta dd { margin: 0; word-break: break-all; }
+.ob-prevlist { display: flex; flex-direction: column; gap: 4px; max-height: 50vh; overflow: auto; }
+.ob-prevrow { text-align: left; padding: 6px 8px; border: 1px solid var(--border, #444); border-radius: 6px; background: var(--card2); color: inherit; font: inherit; cursor: pointer; }
+@media (max-width: 600px) { .ob-attname { max-width: 150px; } .ob-modalbox { max-height: 96vh; } }

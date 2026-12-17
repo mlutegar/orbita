@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 
-from starlette.responses import JSONResponse, PlainTextResponse
+from starlette.responses import FileResponse, JSONResponse, PlainTextResponse
 from starlette.routing import Route
 
 from . import git as ogit
@@ -15,7 +15,7 @@ from .store import GLOBAL_KEY
 def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, project_ok, norm, log=None):
     """projects() -> [{path, name}] conhecidos; project_ok(path) -> bool (pertence ao Órbita/pastas permitidas)."""
 
-    def guard(mutate=False):
+    def guard(mutate=False, raw=False):
         def deco(fn):
             async def inner(request):
                 if not authed(request):
@@ -27,12 +27,13 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
                 if mutate:
                     if not same_origin(request):
                         return JSONResponse({"error": "origem inválida"}, status_code=403)
-                    try:
-                        body = await request.json()
-                    except Exception:
-                        body = {}
-                    if not isinstance(body, dict):
-                        return JSONResponse({"error": "JSON inválido"}, status_code=400)
+                    if not raw:
+                        try:
+                            body = await request.json()
+                        except Exception:
+                            body = {}
+                        if not isinstance(body, dict):
+                            return JSONResponse({"error": "JSON inválido"}, status_code=400)
                 try:
                     return await fn(request, body)
                 except ServiceError as e:
@@ -197,8 +198,87 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         """Inicia a execução e DEVOLVE NA HORA (a resposta chega por eventos/polling). Mesmo client_msg_id = mesmo envio."""
         r = await svc.start_run(b.get("conv_id"), b.get("text") if not b.get("retry_message_id") else "", engine_id=b.get("engine"),
                                 retry_message_id=b.get("retry_message_id"), client_msg_id=b.get("client_msg_id"),
-                                wait=b.get("wait") is True)
+                                wait=b.get("wait") is True, attachment_ids=_idlist(b.get("attachment_ids")),
+                                reuse_ids=_idlist(b.get("reuse_attachment_ids")))
         return JSONResponse(r, status_code=200)
+
+    # ── anexos (P10.1.6) ──
+    def _idlist(v):
+        if v is None:
+            return []
+        if not isinstance(v, list) or any(not isinstance(x, str) or len(x) > 60 for x in v):
+            raise ServiceError("bad_attachments", "Lista de anexos inválida.")
+        return v
+
+    async def _conv_ok(conv_id):
+        cv = await t(svc.store.get_conversation, conv_id or "")
+        if not cv:
+            raise ServiceError("no_conv", "Conversa inexistente.", 404)
+        if cv["project_key"] != GLOBAL_KEY and not project_ok(cv["project_key"]):
+            raise ServiceError("bad_project", "Projeto não permitido.", 403)
+        return cv
+
+    async def _att_row(aid):
+        row = await t(svc.get_att, aid)
+        if row["project_key"] != GLOBAL_KEY and not project_ok(row["project_key"]):
+            raise ServiceError("bad_project", "Projeto não permitido.", 403)
+        return row
+
+    @guard(True, raw=True)
+    async def att_upload(request, _):
+        """Corpo = bytes do arquivo (octet-stream, em fluxo). Nome em ?name=; conversa em ?conv=. Progresso/cancelamento: XHR no cliente."""
+        cv = await _conv_ok(q(request, "conv"))
+        cl = request.headers.get("content-length")
+        r = await svc.upload_attachment(cv["id"], q(request, "name"), request.headers.get("x-file-type", ""), request.stream(),
+                                        int(cl) if cl and cl.isdigit() else None)
+        return JSONResponse({"ok": True, "attachment": r})
+
+    @guard()
+    async def att_pending(request, _):
+        cv = await _conv_ok(q(request, "conv"))
+        return JSONResponse({"ok": True, "attachments": await t(svc.store.pending_attachments, cv["id"])})
+
+    @guard()
+    async def att_list(request, _):
+        key = pkey(q(request, "project"))
+        return JSONResponse({"ok": True, "attachments": await t(svc.list_project_attachments, key, q(request, "q"))})
+
+    @guard(True)
+    async def att_delete(request, b):
+        cv = await _conv_ok(b.get("conv_id"))
+        return JSONResponse({"ok": True, **await t(svc.delete_pending_attachment, cv["id"], b.get("id"))})
+
+    @guard()
+    async def att_info(request, _):
+        row = await _att_row(q(request, "id"))
+        return JSONResponse({"ok": True, "attachment": svc.store._att_pub(row)})
+
+    @guard()
+    async def att_file(request, _):
+        row = await _att_row(q(request, "id"))
+        path, row = await t(svc.attachment_file, row["id"])
+        from . import attachments as A
+        inline = q(request, "inline") == "1" and (row["ext"] in A.IMAGE_NATIVE or row["ext"] == "pdf")
+        hdr = {"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store",
+               "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' data:" + ("" if row["ext"] == "pdf" else "; sandbox"),
+               "Cross-Origin-Resource-Policy": "same-origin"}
+        mime = row["mime"] if inline else "application/octet-stream"
+        return FileResponse(path, media_type=mime, filename=row["name"], content_disposition_type="inline" if inline else "attachment", headers=hdr)
+
+    @guard()
+    async def att_text(request, _):
+        row = await _att_row(q(request, "id"))
+        return JSONResponse({"ok": True, **await t(svc.attachment_text, row["id"])})
+
+    @guard(True)
+    async def att_action(request, b):
+        row = await _att_row(b.get("id"))
+        return JSONResponse({"ok": True, **await t(svc.attachment_action, row["id"], b.get("action"), confirm=b.get("confirm") is True,
+                                                    confirm_share=b.get("confirm_share") is True)})
+
+    @guard()
+    async def att_verify(request, _):
+        return JSONResponse({"ok": True, **await t(svc.verify_attachments)})
 
     @guard(True)
     async def cancel(request, b):
@@ -439,6 +519,10 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         Route(f"{P}/git/status", git_status), Route(f"{P}/git/diff", git_diff),
         Route(f"{P}/git/fetch", git_fetch, methods=["POST"]), Route(f"{P}/git/pull", git_pull, methods=["POST"]),
         Route(f"{P}/git/commit", git_commit, methods=["POST"]), Route(f"{P}/git/push", git_push, methods=["POST"]),
+        Route(f"{P}/attachments/upload", att_upload, methods=["POST"]), Route(f"{P}/attachments/pending", att_pending),
+        Route(f"{P}/attachments", att_list), Route(f"{P}/attachments/delete", att_delete, methods=["POST"]),
+        Route(f"{P}/attachments/info", att_info), Route(f"{P}/attachments/file", att_file), Route(f"{P}/attachments/text", att_text),
+        Route(f"{P}/attachments/action", att_action, methods=["POST"]), Route(f"{P}/attachments/verify", att_verify),
         Route(f"{P}/conversation", conv_open), Route(f"{P}/messages", messages), Route(f"{P}/send", send, methods=["POST"]),
         Route(f"{P}/conversation/engine", conv_engine, methods=["POST"]), Route(f"{P}/context", ctx_preview),
         Route(f"{P}/search", search), Route(f"{P}/cancel", cancel, methods=["POST"]), Route(f"{P}/run", run_state),

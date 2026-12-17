@@ -72,7 +72,7 @@ class ClaudeCliSessionEngine:
         env.setdefault("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
         return env
 
-    def argv(self, brain_id, claude_sid, resume, system, model=None):
+    def argv(self, brain_id, claude_sid, resume, system, model=None, *, blocks=False):
         wd = self.workdir(brain_id)
         sysf = os.path.join(wd, "system-prompt.txt")
         with open(sysf, "w", encoding="utf-8", newline="\n") as f:
@@ -80,6 +80,8 @@ class ClaudeCliSessionEngine:
         a = [*self._cmd_fn(), "--print", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
              "--tools", "", "--permission-mode", "dontAsk", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
              "--append-system-prompt-file", sysf]
+        if blocks:      # P10.1.6: entrada oficial por mensagens com blocos (imagem/documento em base64); continua SEM ferramentas
+            a += ["--input-format", "stream-json"]
         a += ["--resume", claude_sid] if resume else ["--session-id", claude_sid]
         if model:
             a += ["--model", model]
@@ -93,11 +95,11 @@ class ClaudeCliSessionEngine:
         return False
 
     async def stream_turn(self, *, brain_id, claude_sid, resume, system, prompt, on_delta=None, model=None, timeout=240,
-                          idle_timeout=150) -> TurnResult:
+                          idle_timeout=150, blocks=None) -> TurnResult:
         ok, why = self.available()
         if not ok:
             return TurnResult(False, code="unavailable", message=why or "Motor indisponível.", retryable=True)
-        argv, wd = self.argv(brain_id, claude_sid, resume, system, model)
+        argv, wd = self.argv(brain_id, claude_sid, resume, system, model, blocks=bool(blocks))
         res = TurnResult(False, session_id=claude_sid)
         text_parts: list[str] = []
         final_text = None
@@ -112,7 +114,11 @@ class ClaudeCliSessionEngine:
                 self._procs[brain_id] = proc
                 self.active += 1
                 try:
-                    proc.stdin.write(prompt.encode("utf-8"))
+                    if blocks:
+                        msg = {"type": "user", "message": {"role": "user", "content": [*blocks, {"type": "text", "text": prompt}]}}
+                        proc.stdin.write((json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8"))
+                    else:
+                        proc.stdin.write(prompt.encode("utf-8"))
                     await proc.stdin.drain()
                     proc.stdin.close()
                 except (BrokenPipeError, ConnectionResetError):

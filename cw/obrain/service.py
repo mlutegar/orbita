@@ -19,7 +19,10 @@ from .claude_cli import new_session_id
 from . import context as ctx
 from . import engine as eng
 from . import git as ogit
+from . import att_backup
+from . import attachments as att_limits
 from . import kb, prompt_ids
+from .att_service import ONLY_ATTACH_TEXT, AttachmentsMixin
 from .onboarding import OnboardingMixin
 from .store import GLOBAL_KEY, Store, StoreError
 
@@ -78,6 +81,15 @@ class ServiceError(Exception):
         self.code, self.message, self.status, self.extra = code, message, status, extra or {}
 
 
+def _annotate_att(msgs):
+    """Histórico para o prompt: mensagens com anexos ganham uma linha com nome/id (o conteúdo vem da recuperação seletiva)."""
+    out = []
+    for m in msgs:
+        a = m.get("attachments") or []
+        out.append({**m, "content": m["content"] + "\n[anexos desta mensagem: " + "; ".join(f"{x['name']} (anexo:{x['id']})" for x in a) + "]"} if a else m)
+    return out
+
+
 def _wrap(fn, *a, **k):
     try:
         return fn(*a, **k)
@@ -87,7 +99,7 @@ def _wrap(fn, *a, **k):
         raise ServiceError(e.code, e.message, 409 if e.code in ("conflict", "code_taken", "busy") else 400)
 
 
-class BrainService(OnboardingMixin):
+class BrainService(AttachmentsMixin, OnboardingMixin):
     def __init__(self, data_dir: str, engines: eng.Registry, *, norm=lambda p: p, allow_local_clone=False):
         self.dir = os.path.join(data_dir, "orbita_brain")
         os.makedirs(self.dir, exist_ok=True)
@@ -104,6 +116,10 @@ class BrainService(OnboardingMixin):
         self._tasks: dict = {}
         self._cancel_flags: set = set()
         self.store.recover_interrupted()
+        try:
+            self.att_startup_cleanup()
+        except Exception:       # limpeza é oportunista: nunca impede o Brain de abrir
+            pass
 
     # ── configuração ────────────────────────────────────────────────────────
     def load_cfg(self) -> dict:
@@ -357,13 +373,14 @@ class BrainService(OnboardingMixin):
         return {"active": act, "sessions": len(sess), "lost": sum(1 for s in sess if s["status"] == "lost"),
                 "checkpoints": n_ck, "needs_checkpoint": needs, "running": bool(self.store.running_run(conv_id))}
 
-    async def send(self, conv_id, text, *, engine_id=None, retry_message_id=None, client_msg_id=None) -> dict:
+    async def send(self, conv_id, text, *, engine_id=None, retry_message_id=None, client_msg_id=None, attachment_ids=None, reuse_ids=None) -> dict:
         """Envio SÍNCRONO (espera terminar). Usado por testes/clientes simples; a UI usa start_run + eventos."""
         r = await self.start_run(conv_id, text, engine_id=engine_id, retry_message_id=retry_message_id,
-                                 client_msg_id=client_msg_id, wait=True)
+                                 client_msg_id=client_msg_id, wait=True, attachment_ids=attachment_ids, reuse_ids=reuse_ids)
         return r
 
-    async def start_run(self, conv_id, text, *, engine_id=None, retry_message_id=None, client_msg_id=None, wait=False) -> dict:
+    async def start_run(self, conv_id, text, *, engine_id=None, retry_message_id=None, client_msg_id=None, wait=False,
+                        attachment_ids=None, reuse_ids=None) -> dict:
         cv = await asyncio.to_thread(self.store.get_conversation, conv_id)
         if not cv:
             raise ServiceError("no_conv", "Conversa inexistente.", 404)
@@ -376,7 +393,18 @@ class BrainService(OnboardingMixin):
             raise ServiceError("no_engine", "Motor desconhecido.", 400)
         if client_msg_id is not None and not re.match(r"^[A-Za-z0-9_-]{6,80}$", str(client_msg_id)):
             raise ServiceError("bad_client_id", "Identificador de envio inválido.")
+        attachment_ids, reuse_ids = list(attachment_ids or []), list(reuse_ids or [])
+        if len(attachment_ids) + len(reuse_ids) > att_limits.MAX_MSG_FILES or len(set(attachment_ids + reuse_ids)) != len(attachment_ids + reuse_ids):
+            raise ServiceError("bad_attachments", f"Lista de anexos inválida (máx. {att_limits.MAX_MSG_FILES}, sem repetição).")
+        if not retry_message_id and not (text or "").strip() and not (attachment_ids or reuse_ids):
+            raise ServiceError("empty", "Mensagem vazia.")
         run, new = await asyncio.to_thread(_wrap, self.store.begin_run, conv_id, None, client_msg_id, eid)
+        if new and (attachment_ids or reuse_ids):
+            try:
+                await asyncio.to_thread(_wrap, self.store.validate_attachments, conv_id, attachment_ids, reuse_ids)
+            except BaseException:
+                await asyncio.to_thread(self.store.update_run, run["id"], status="error", ended_at=time.time(), error_code="bad_attachment")
+                raise
         if not new:        # mesmo envio repetido (clique duplo/reconexão): devolve o que já existe, sem reenviar
             um = await asyncio.to_thread(self.store.get_message, run["user_msg_id"]) if run.get("user_msg_id") else None
             am = await asyncio.to_thread(self.store.get_message, run["assistant_msg_id"]) if run.get("assistant_msg_id") else None
@@ -388,7 +416,9 @@ class BrainService(OnboardingMixin):
                     raise ServiceError("bad_retry", "Mensagem inválida para reenvio.")
                 text = um["content"]
             else:
-                um = await asyncio.to_thread(_wrap, self.store.add_message, conv_id, "user", text)   # persiste ANTES do motor
+                um = await asyncio.to_thread(_wrap, self.store.add_message, conv_id, "user", text if (text or "").strip() else ONLY_ATTACH_TEXT)   # persiste ANTES do motor
+                if attachment_ids or reuse_ids:
+                    um["attachments"] = await asyncio.to_thread(_wrap, self.store.link_attachments, conv_id, um["id"], attachment_ids, reuse_ids)
             am = await asyncio.to_thread(self.store.add_message, conv_id, "assistant", "", engine=eid, status="streaming")
             await asyncio.to_thread(self.store.update_run, run["id"], user_msg_id=um["id"], assistant_msg_id=am["id"])
         except BaseException:
@@ -470,9 +500,19 @@ class BrainService(OnboardingMixin):
         cfg = self.load_cfg()
         system = await asyncio.to_thread(self._guidelines, cfg, key)
         notice = None
-        if getattr(e, "streaming", False):
+        streaming = getattr(e, "streaming", False)
+        # P10.1.6 — anexos desta mensagem + recuperação seletiva de anexos antigos (blocos nativos só para motor com suporte)
+        a_rows = await asyncio.to_thread(self.store.attachment_rows_for_msg, um["id"])
+        prep = await asyncio.to_thread(self.prepare_turn_attachments, a_rows, native=streaming)
+        actx = await asyncio.to_thread(self.assemble_attachment_context, key, text, [r["id"] for r in a_rows])
+        extra = ([prep["head"]] if prep["head"] else []) + prep["texts"] + actx["parts"]
+        extra_sources = prep["sources"] + actx["sources"]
+        blocks = (prep["blocks"] + actx["blocks"]) if streaming else []
+        if a_rows and not (text or "").strip() or text == ONLY_ATTACH_TEXT:
+            text = "(O usuário enviou somente anexos, sem texto. Analise-os, diga o que contêm e pergunte o que deseja fazer.)"
+        if streaming:
             sess = await asyncio.to_thread(st.active_session, conv_id)
-            prior = [m for m in await asyncio.to_thread(st.messages, conv_id, limit=60) if m["seq"] < um["seq"]]
+            prior = _annotate_att([m for m in await asyncio.to_thread(st.messages, conv_id, limit=60) if m["seq"] < um["seq"]])
             recovery_reason = None
             for attempt in (1, 2):
                 if sess is None or recovery_reason:
@@ -480,17 +520,18 @@ class BrainService(OnboardingMixin):
                                                    recovery_reason or ("first" if not prior else "no_session"))
                 resume = sess["turns"] > 0
                 if resume:
-                    prompt, sources = ctx.assemble_turn(text, mem[:6], chunks[:5])
+                    prompt, sources = ctx.assemble_turn(text, mem[:6], chunks[:5], extra, extra_sources)
                 else:
                     cks = await asyncio.to_thread(st.list_checkpoints, conv_id)
                     cks = [c for c in cks if c["status"] != "rejected"]
                     recovering = bool(prior) or bool(recovery_reason)
-                    prompt, sources = ctx.assemble_bootstrap(text, ctx.recent_messages(prior), mem, chunks, cks, recovery=recovering)
+                    prompt, sources = ctx.assemble_bootstrap(text, ctx.recent_messages(prior), mem, chunks, cks, recovery=recovering,
+                                                             extra=extra, extra_sources=extra_sources)
                     if recovering and attempt == 1 and not recovery_reason:
                         recovery_reason = None
                 acc["text"] = ""
                 r = await e.stream_turn(brain_id=conv_id, claude_sid=sess["claude_session_id"], resume=resume, system=system,
-                                        prompt=prompt, on_delta=on_delta)
+                                        prompt=prompt, on_delta=on_delta, blocks=blocks or None, timeout=300 if blocks else 240)
                 if r.session_missing and attempt == 1:
                     # a mensagem NÃO foi processada (o CLI falhou antes de responder): recriar a sessão e tentar uma única vez
                     await asyncio.to_thread(st.retire_session, sess["id"], "lost", "session_missing")
@@ -510,8 +551,8 @@ class BrainService(OnboardingMixin):
                     notice = (notice or "") + " O contexto interno foi compactado pelo Claude Code; o histórico completo permanece aqui."
             res = {"ok": r.ok, "text": r.text, "code": r.code, "message": r.message, "retryable": r.retryable, "model": r.model}
         else:
-            prior = [m for m in await asyncio.to_thread(st.messages, conv_id, limit=40) if m["seq"] < um["seq"]]
-            prompt, sources = ctx.assemble(text, ctx.recent_messages(prior), mem, chunks)
+            prior = _annotate_att([m for m in await asyncio.to_thread(st.messages, conv_id, limit=40) if m["seq"] < um["seq"]])
+            prompt, sources = ctx.assemble(text, ctx.recent_messages(prior), mem, chunks, extra, extra_sources)
             async with self._sem:
                 er = await e.complete(system, prompt, timeout=150)
             res = {"ok": er.ok, "text": er.text, "code": er.code, "message": er.message, "retryable": er.retryable, "model": er.model}
@@ -759,14 +800,13 @@ class BrainService(OnboardingMixin):
 
     # ── backup criptografado (histórico local portável entre computadores) ──
     def backup_encrypted(self, password) -> dict:
-        data = _enc_pack(self, password)
+        if not isinstance(password, str) or len(password) < 8:
+            raise ServiceError("weak_password", "Use uma senha de pelo menos 8 caracteres. Ela não é guardada: sem ela o backup não abre.")
         name = time.strftime("brain-%Y%m%d-%H%M%S.sqlite3.enc")
         dest = os.path.join(self.backup_dir, name)
         os.makedirs(self.backup_dir, exist_ok=True)
-        with open(dest + ".part", "wb") as f:
-            f.write(data)
-        os.replace(dest + ".part", dest)
-        return {"name": name, "bytes": len(data), "encrypted": True}
+        st = att_backup.pack(self, password, dest)        # v2: banco + anexos + manifesto SHA-256, em fluxo
+        return {"name": name, "bytes": st["bytes"], "encrypted": True, "version": 2, "attachments": st["attachments"], "missing": st["missing"]}
 
     def restore_encrypted(self, name, password, confirm):
         if confirm is not True:
@@ -776,20 +816,36 @@ class BrainService(OnboardingMixin):
         src = os.path.join(self.backup_dir, name)
         if not os.path.isfile(src):
             raise ServiceError("not_found", "Backup não encontrado.", 404)
-        with open(src, "rb") as f:
-            raw = f.read()
-        plain = _enc_unpack(raw, password)
         tmp = os.path.join(self.backup_dir, "restore-tmp.sqlite3")
+        staging = os.path.join(self.dir, "attachments.restore")
+        shutil.rmtree(staging, ignore_errors=True)
+        info = {"attachments_restored": False}
         try:
-            with open(tmp, "wb") as f:
-                f.write(plain)
+            if att_backup.is_v2(src):
+                try:
+                    st = att_backup.unpack_to_staging(self, src, password, staging, tmp)
+                except att_backup.BackupError as e:
+                    raise ServiceError(e.code, e.message, 400)
+                info.update(attachments_restored=True, files=st["files"], missing=st["missing"])
+            else:       # v1 (rc ≤ 23): só o banco; os anexos atuais permanecem como estão
+                with open(src, "rb") as f:
+                    raw = f.read()
+                plain = _enc_unpack(raw, password)
+                with open(tmp, "wb") as f:
+                    f.write(plain)
             safety = _wrap(self.store.restore_from, tmp, os.path.join(self.backup_dir, "safety"))
+            if info["attachments_restored"]:
+                old = os.path.join(self.backup_dir, "safety", time.strftime("attachments-pre-restore-%Y%m%d-%H%M%S"))
+                if os.path.isdir(self.attach_dir):
+                    os.replace(self.attach_dir, old)
+                os.replace(staging, self.attach_dir)
         finally:
+            shutil.rmtree(staging, ignore_errors=True)
             try:
                 os.unlink(tmp)
             except OSError:
                 pass
-        return {"restored": name, "safety_copy": os.path.basename(safety)}
+        return {"restored": name, "safety_copy": os.path.basename(safety), **info}
 
     # ── Brain Connect antigo: cópia NÃO destrutiva da configuração ──
     def backup_legacy_brain_connect(self, legacy_file) -> dict | None:
