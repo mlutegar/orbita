@@ -323,3 +323,13 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - A conexão em tempo real que ficava "conectada" mas parada agora é detectada e refeita sozinha (servidor e navegador).
 - **Vigia do event loop:** `/api/health/loop` (administrador) mostra o atraso do servidor; se ele ficar mais de 5 s sem responder, a pilha de threads (sem conversas) é guardada em `diag/` para investigação. O vigia só observa: nunca reinicia nada.
 - Sem mudança de formato de dados e sem novas funcionalidades.
+
+## 0.2.0-rc22
+
+- **Várias janelas (P1.4):** o Órbita agora abre outras janelas próprias, sem precisar do navegador. Menu ☰ > **Nova janela** (Ctrl+N no Windows, Cmd+N no Mac) e **Janelas…** para ver, alternar e fechar cada uma.
+- Clique direito numa aba (ou o menu da conversa) > **Abrir em nova janela** ou **Mover para nova janela**. A conversa continua sendo a mesma: nenhuma sessão nova, nenhum prompt reenviado, nenhuma execução iniciada.
+- Cada janela tem seu projeto, aba, barra lateral, rolagem, tamanho e posição (inclusive em outro monitor). Duas janelas na mesma conversa acompanham a execução ao mesmo tempo.
+- Fechar uma janela não encerra o Órbita nem interrompe nada; a janela original continua indo para a bandeja. Para encerrar de vez: Sair na bandeja ou **Encerrar aplicação**.
+- Opção "Restaurar as janelas da última utilização" (desligada por padrão): reabre as janelas, nas mesmas conversas e posições (monitor desconectado não deixa janela fora da tela), sem reenviar nada.
+- Segurança: só o app neste computador abre e controla janelas; celular, Tailscale e páginas externas não podem. Limite de 5 janelas.
+- Um único backend (um servidor, um Telegram, um Gateway, um atualizador) para todas as janelas; o acesso pelo celular/Tailscale não muda.

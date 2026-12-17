@@ -98,6 +98,12 @@ export default function useKeyboardShortcuts() {
         reopen()
         return
       }
+      // P1.4: Ctrl/Cmd+N → nova janela nativa (só no app desktop; no navegador o atalho é do navegador)
+      if (k === 'n' && !e.shiftKey && !e.altKey && window.__orbitaNativeWindows) {
+        e.preventDefault()
+        window.dispatchEvent(new CustomEvent('orbita-new-window'))
+        return
+      }
       if (k === 't') {
         e.preventDefault()
         dispatch({ type: 'SET_OPENING_NEW', value: true })

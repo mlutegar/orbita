@@ -1072,11 +1072,20 @@ def _saver(path_fn, indent=2):
 
 def _final_flush():
     """Tudo que está pendente em disco, antes de qualquer os._exit (nada se perde por gravar em thread)."""
-    for fn in (lambda: flush_transcripts(force=True), lambda: save_open_tabs(sync=True), lambda: flush_savers()):
+    for fn in (lambda: flush_transcripts(force=True), lambda: save_open_tabs(sync=True), lambda: flush_savers(),
+               _flush_native_windows):
         try:
             fn()
         except Exception:  # noqa: BLE001
             log.exception("gravação final falhou")
+
+
+def _flush_native_windows():
+    """P1.4: guarda a foto das janelas nativas (restauracao) antes de qualquer saida, inclusive os._exit."""
+    from cw import appwindow
+    ctl = appwindow.get_controller()
+    if ctl is not None and ctl.windows_available() and not ctl._quitting:
+        ctl._flush_windows()
 
 
 def flush_savers():
@@ -8673,9 +8682,14 @@ async def api_restart(request):
     return JSONResponse({"ok": True})
 
 
+_SSE_CONNECTS = 0     # P1.4: conexoes SSE aceitas desde o boot (detecta reconexao excessiva entre janelas)
+
+
 async def api_events(request):
+    global _SSE_CONNECTS
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
+    _SSE_CONNECTS += 1
     q = asyncio.Queue(maxsize=200)  # limita buffer — subscriber lento nao acumula infinito
     S.subscribers.add(q)
 
@@ -10872,7 +10886,7 @@ async def api_health_loop(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     out = {"ok": True, "ts": time.time(), "loop": LOOP_MON.snapshot() if LOOP_MON else None,
            "tabs": len(S.paths), "busy": sum(1 for v in S.busy.values() if v),
-           "sse_subscribers": len(S.subscribers), "threads": threading.active_count()}
+           "sse_subscribers": len(S.subscribers), "sse_connects": _SSE_CONNECTS, "threads": threading.active_count()}
     return JSONResponse(out)
 
 
@@ -10888,6 +10902,123 @@ async def api_app_show(request):
         return JSONResponse({"app": False}, status_code=404)
     ctl.show()
     return JSONResponse({"ok": True, "app": True, "mode": ctl.mode})
+
+
+# ── P1.4: multiplas janelas nativas (cw/winmgr.py + AppController) ───────────
+# Restrito ao app desktop LOCAL: exige (1) origem TCP loopback, (2) usuario autenticado
+# (middleware), (3) Origin == Host quando ha Origin (CSRF de pagina externa), (4) o app
+# estar rodando com janela nativa. O cliente so informa ids/chave de aba EXISTENTE; a URL
+# da janela e' montada no servidor. Nunca cria processo, sessao ou prompt.
+def _win_ctl(request, need_windows=True):
+    """(controlador, None) ou (None, resposta_de_erro)."""
+    if not _is_local_request(request):
+        return None, JSONResponse({"error": "so neste computador", "code": "not_local"}, status_code=403)
+    if not _same_origin(request):
+        return None, JSONResponse({"error": "origem nao permitida", "code": "bad_origin"}, status_code=403)
+    from cw import appwindow
+    ctl = appwindow.get_controller()
+    if ctl is None or (need_windows and not ctl.windows_available()):
+        return None, JSONResponse({"error": "sem janelas nativas neste modo", "code": "unavailable"}, status_code=404)
+    return ctl, None
+
+
+def _win_name_of(key):
+    cwd = S.paths.get(key)
+    if not cwd:
+        return "", ""
+    return proj_name_for_key(key), project_display_name(cwd)
+
+
+async def api_app_windows(request):
+    """GET /api/app/windows - lista de janelas + configuracao de restauracao."""
+    ctl, err = _win_ctl(request)
+    if err:
+        return err
+    return JSONResponse({"ok": True, "windows": ctl.list_windows(_win_name_of),
+                         "max": ctl.reg.max, "restore": ctl.restore_enabled()})
+
+
+_WIN_ERR_STATUS = {"limit": 409, "bad_key": 400, "unavailable": 404, "failed": 500}
+
+
+async def api_app_windows_new(request):
+    """POST /api/app/windows/new {key?} - outra janela no MESMO backend (nada de sessao nova).
+    Pedidos repetidos para a mesma conversa em ~1 s devolvem a janela ja aberta."""
+    ctl, err = _win_ctl(request)
+    if err:
+        return err
+    body = await _json_body(request)
+    key = body.get("key") or None
+    if key is not None:
+        if not isinstance(key, str) or not winmgr_valid_key(key) or key not in S.paths:
+            return JSONResponse({"error": "conversa inexistente", "code": "bad_key"}, status_code=400)
+    rid = body.get("req_id")
+    dedupe = ("open:" + key) if key else ("blank:" + (rid if isinstance(rid, str) and len(rid) < 64 else ""))
+    if not key and not rid:
+        dedupe = None
+    wid, e = await asyncio.to_thread(ctl.new_window, key, None, None, dedupe)
+    if e and e.startswith("duplicate:"):
+        return JSONResponse({"ok": True, "id": e.split(":", 1)[1], "duplicate": True})
+    if e:
+        return JSONResponse({"error": "nao foi possivel abrir a janela", "code": e},
+                            status_code=_WIN_ERR_STATUS.get(e, 400))
+    return JSONResponse({"ok": True, "id": wid})
+
+
+async def _win_by_id(request):
+    ctl, err = _win_ctl(request)
+    if err:
+        return None, None, err
+    body = await _json_body(request)
+    wid = body.get("id")
+    from cw import winmgr
+    if not winmgr.valid_window_id(wid) or ctl.reg.get(wid) is None:
+        return None, None, JSONResponse({"error": "janela inexistente", "code": "no_window"}, status_code=404)
+    return ctl, (wid, body), None
+
+
+async def api_app_windows_focus(request):
+    ctl, ctx, err = await _win_by_id(request)
+    if err:
+        return err
+    return JSONResponse({"ok": ctl.focus_window(ctx[0])})
+
+
+async def api_app_windows_close(request):
+    """Fecha UMA janela (a principal so some da tela). Nao encerra o Orbita."""
+    ctl, ctx, err = await _win_by_id(request)
+    if err:
+        return err
+    return JSONResponse({"ok": await asyncio.to_thread(ctl.close_window, ctx[0])})
+
+
+async def api_app_windows_report(request):
+    """A janela informa a conversa selecionada (so a chave; chaves desconhecidas viram 'nenhuma')."""
+    ctl, ctx, err = await _win_by_id(request)
+    if err:
+        return err
+    key = ctx[1].get("key") or None
+    if key is not None and (not isinstance(key, str) or key not in S.paths):
+        key = None
+    ok = ctl.report_window(ctx[0], key)
+    if ok:
+        await asyncio.to_thread(ctl.set_window_title, ctx[0], _win_name_of(key)[0] if key else "")
+    return JSONResponse({"ok": ok})
+
+
+async def api_app_windows_settings(request):
+    ctl, err = _win_ctl(request)
+    if err:
+        return err
+    body = await _json_body(request)
+    if "restore" in body:
+        ctl.set_restore(bool(body.get("restore")))
+    return JSONResponse({"ok": True, "restore": ctl.restore_enabled()})
+
+
+def winmgr_valid_key(key):
+    from cw import winmgr
+    return winmgr.valid_tab_key(key)
 
 
 # ── Localizacao do Claude Code (cw/claude_locator.py) + diagnostico ──────────
@@ -14821,6 +14952,12 @@ routes = [
     Route("/api/ping", api_ping, methods=["GET"]),
     Route("/api/health/loop", api_health_loop, methods=["GET"]),
     Route("/api/app/show", api_app_show, methods=["POST"]),
+    Route("/api/app/windows", api_app_windows, methods=["GET"]),
+    Route("/api/app/windows/new", api_app_windows_new, methods=["POST"]),
+    Route("/api/app/windows/focus", api_app_windows_focus, methods=["POST"]),
+    Route("/api/app/windows/close", api_app_windows_close, methods=["POST"]),
+    Route("/api/app/windows/report", api_app_windows_report, methods=["POST"]),
+    Route("/api/app/windows/settings", api_app_windows_settings, methods=["POST"]),
     Route("/api/claude/cli", api_claude_cli),
     Route("/api/claude/cli/detect", api_claude_cli_detect, methods=["POST"]),
     Route("/api/claude/cli/test", api_claude_cli_test, methods=["POST"]),

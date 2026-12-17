@@ -31,6 +31,7 @@ import time
 import urllib.error
 import urllib.request
 import webbrowser
+from cw import winmgr
 from urllib.parse import parse_qs, urlparse
 
 log = logging.getLogger("orbita.window")
@@ -357,7 +358,14 @@ class AppController:
         self._save_timer = None
         self._state = load_state(data_dir)
         self._lock = threading.Lock()
-        self._hidden = False         # janela escondida pelo "fechar" (volta pelo Dock/bandeja)
+        self._hidden = False         # janela principal escondida pelo "fechar" (volta pelo Dock/bandeja)
+        # P1.4: varias janelas nativas sobre o MESMO servidor
+        self.reg = winmgr.Registry()
+        self._wins = {}              # id -> objeto de janela do pywebview
+        self._geoms = {}             # id -> {width,height,x,y} (ultima geometria vista)
+        self._factory = None         # (title, url, **kw) -> janela; injetavel em teste
+        self._saved = winmgr.load_saved(data_dir)
+        self._save_wtimer = None
 
     # ---- acoes comuns ------------------------------------------------------
     def open_external(self, url: str, with_token_: bool = False) -> bool:
@@ -429,20 +437,209 @@ class AppController:
             self.open_browser()
 
     # ---- modo janela ------------------------------------------------------
-    def _show_window(self) -> None:
-        win = self._window
+    def _show_window(self, wid: str = winmgr.PRIMARY_ID) -> None:
+        win = self._wins.get(wid) or (self._window if wid == winmgr.PRIMARY_ID else None)
         if win is None:
             return
         def _do():
             try:
                 win.show()
                 win.restore()
-                self._hidden = False
+                self.reg.set_hidden(wid, False)
+                if wid == winmgr.PRIMARY_ID:
+                    self._hidden = False
                 if sys.platform == "darwin":
                     _cocoa_activate()
             except Exception:
                 log.exception("janela: falha ao mostrar")
         threading.Thread(target=_do, name="orbita-show", daemon=True).start()
+
+    # ---- P1.4: varias janelas ----------------------------------------------
+    def windows_available(self) -> bool:
+        return self.mode == MODE_WINDOW and self._factory is not None
+
+    def list_windows(self, name_of=None) -> list:
+        """Janelas abertas/escondidas para a tela "Janelas". `name_of(key)` resolve
+        o nome da conversa/projeto no servidor (o cliente nunca informa nome)."""
+        out = []
+        for r in self.reg.snapshot():
+            nm = proj = ""
+            if r["key"] and name_of:
+                try:
+                    nm, proj = name_of(r["key"])
+                except Exception:
+                    pass
+            out.append({"id": r["id"], "primary": r["primary"], "hidden": r["hidden"],
+                        "key": r["key"], "name": nm, "project": proj})
+        return out
+
+    def new_window(self, key: str = None, geometry: dict = None, wid: str = None,
+                   dedupe: str = None):
+        """Abre outra janela nativa no MESMO backend. Devolve (id, erro).
+        erro: 'unavailable' | 'limit' | 'bad_key' | 'duplicate:<id>' | 'failed'.
+        Nao cria sessao nem prompt: so uma nova visualizacao (`?key=` apenas
+        seleciona uma aba que ja existe)."""
+        if not self.windows_available():
+            return None, "unavailable"
+        if key is not None and not winmgr.valid_tab_key(key):
+            return None, "bad_key"
+        if wid is not None and (not winmgr.valid_window_id(wid) or self.reg.get(wid)):
+            wid = None
+        if wid is not None:
+            # id reaproveitado na restauracao (mantem o estado visual daquela janela)
+            with self.reg._lock:
+                if len(self.reg) >= self.reg.max:
+                    return None, "limit"
+                self.reg._w[wid] = {"id": wid, "key": key, "primary": False,
+                                    "hidden": False, "created": self.reg._clock()}
+        else:
+            wid, err = self.reg.reserve(key, dedupe)
+            if err:
+                if err.startswith("duplicate:"):
+                    self._show_window(err.split(":", 1)[1])
+                return None, err
+        try:
+            self._make_window(wid, key, geometry)
+        except Exception:
+            log.exception("janela: falha ao criar a janela %s", wid)
+            self.reg.remove(wid)
+            return None, "failed"
+        self._schedule_windows_save()
+        return wid, None
+
+    def focus_window(self, wid: str) -> bool:
+        if not self.reg.get(wid):
+            return False
+        self._show_window(wid)
+        return True
+
+    def close_window(self, wid: str) -> bool:
+        """Fecha UMA janela. A principal so e' escondida (o app continua na bandeja);
+        as secundarias sao destruidas. Nunca encerra o Orbita."""
+        rec = self.reg.get(wid)
+        win = self._wins.get(wid)
+        if rec is None or win is None:
+            return False
+        if rec["primary"]:
+            self.reg.set_hidden(wid, True)
+            self._hidden = True
+            threading.Thread(target=lambda: win.hide(), name="orbita-hide", daemon=True).start()
+            return True
+        self._forget_window(wid)
+        threading.Thread(target=lambda: self._destroy_quiet(win), name="orbita-wclose",
+                         daemon=True).start()
+        return True
+
+    @staticmethod
+    def _destroy_quiet(win) -> None:
+        try:
+            win.destroy()
+        except Exception:
+            log.exception("janela: falha ao destruir")
+
+    def report_window(self, wid: str, key) -> bool:
+        """A pagina informa qual conversa esta selecionada (so a chave; o nome vem do servidor)."""
+        if key is not None and not winmgr.valid_tab_key(key):
+            return False
+        ok = self.reg.set_key(wid, key or None)
+        if ok:
+            self._schedule_windows_save()
+        return ok
+
+    def set_window_title(self, wid: str, name: str = "") -> None:
+        """Titulo da janela do SO = "<conversa> - Orbita" (barra de tarefas / Alt+Tab distinguem as janelas)."""
+        win = self._wins.get(wid)
+        if win is None:
+            return
+        title = f"{' '.join(str(name or '').split())[:80]} — {TITLE}" if name else TITLE
+        try:
+            win.set_title(title)
+        except Exception:
+            log.debug("janela: nao mudou o titulo de %s", wid, exc_info=True)
+
+    def restore_enabled(self) -> bool:
+        return bool(self._saved.get(winmgr.SETTINGS_KEY))
+
+    def set_restore(self, on: bool) -> None:
+        self._saved[winmgr.SETTINGS_KEY] = bool(on)
+        self._flush_windows()
+
+    def _forget_window(self, wid: str) -> None:
+        self.reg.remove(wid)
+        self._wins.pop(wid, None)
+        self._geoms.pop(wid, None)
+        self._schedule_windows_save()
+
+    def _win_geom(self, wid: str):
+        win = self._wins.get(wid) or (self._window if wid == winmgr.PRIMARY_ID else None)
+        if win is None:
+            return self._geoms.get(wid)
+        try:
+            w, h, x, y = int(win.width), int(win.height), int(win.x), int(win.y)
+        except Exception:
+            return self._geoms.get(wid)
+        if w < MIN_SIZE[0] or h < MIN_SIZE[1] or x <= -30000:
+            return self._geoms.get(wid)       # minimizada/escondida: mantem a ultima boa
+        self._geoms[wid] = {"width": w, "height": h, "x": x, "y": y}
+        return self._geoms[wid]
+
+    def _flush_windows(self) -> None:
+        wins = []
+        for r in self.reg.snapshot():
+            g = self._win_geom(r["id"]) or {}
+            wins.append({"id": r["id"], "primary": r["primary"], "key": r["key"], **g})
+        self._saved["windows"] = wins
+        winmgr.save_saved(self.data_dir, self._saved)
+
+    def _schedule_windows_save(self, *_a) -> None:
+        if self._quitting:
+            return
+        with self._lock:
+            if self._save_wtimer is not None:
+                self._save_wtimer.cancel()
+            self._save_wtimer = threading.Timer(1.0, self._flush_windows)
+            self._save_wtimer.daemon = True
+            self._save_wtimer.start()
+
+    def _make_window(self, wid: str, key=None, geom=None):
+        """Cria a janela nativa (principal ou secundaria) apontando para o
+        servidor ja em execucao. Reaproveita o mesmo js_api e os mesmos eventos."""
+        g = sanitize_geometry(geom or {}, self._screens())
+        if geom is None and wid != winmgr.PRIMARY_ID:
+            g = {**g, "x": None, "y": None}
+            # cascata: nao nasce exatamente em cima da janela de tras
+            base = self._geoms.get(winmgr.PRIMARY_ID) or {}
+            if base.get("x") is not None:
+                n = len(self.reg)
+                g["x"], g["y"] = base["x"] + 32 * n, base["y"] + 32 * n
+                g = sanitize_geometry(g, self._screens())
+        kwargs = dict(width=g["width"], height=g["height"], min_size=MIN_SIZE,
+                      js_api=_JsApi(self), text_select=True, confirm_close=False)
+        if g["x"] is not None:
+            kwargs.update(x=g["x"], y=g["y"])
+        url = winmgr.build_url(self.url, wid, key)
+        win = self._factory(TITLE, url, **kwargs)
+        self._wins[wid] = win
+        self._geoms[wid] = {k: g[k] for k in ("width", "height", "x", "y")}
+        win.events.closing += lambda *a: self._on_closing(wid)
+        win.events.resized += lambda *a: (self._schedule_save(), self._schedule_windows_save())
+        win.events.moved += lambda *a: (self._schedule_save(), self._schedule_windows_save())
+        win.events.loaded += lambda *a: self._inject(win)
+        return win
+
+    def _restore_windows(self) -> None:
+        """Reabre as janelas secundarias da ultima utilizacao (so a visualizacao)."""
+        try:
+            plan = winmgr.restore_plan(self._saved, self._screens())
+        except Exception:
+            log.exception("janela: plano de restauracao invalido")
+            return
+        by_id = {r.get("id"): r for r in (self._saved.get("windows") or []) if isinstance(r, dict)}
+        for item in plan:
+            rid = next((i for i, r in by_id.items() if r.get("key") == item["key"]
+                        and not r.get("primary") and winmgr.valid_window_id(i)), None)
+            by_id.pop(rid, None)
+            self.new_window(item["key"], geometry=item, wid=rid)
 
     def _screens(self):
         try:
@@ -467,6 +664,8 @@ class AppController:
     def _flush_state(self) -> None:
         self._snapshot()
         save_state(self.data_dir, self._state)
+        if not self._quitting:
+            self._flush_windows()
 
     def _schedule_save(self, *_a) -> None:
         with self._lock:
@@ -476,11 +675,13 @@ class AppController:
             self._save_timer.daemon = True
             self._save_timer.start()
 
-    def _on_closing(self):
-        """Fechar a janela NAO encerra: esconde (False cancela o fechamento).
-        Sem bandeja nao ha como reabrir, entao ai o fechamento e' real."""
-        if self._quitting or self._tray is None:
-            self._flush_state()
+    def _on_closing(self, wid: str = winmgr.PRIMARY_ID):
+        """Fechar uma janela NAO encerra o Orbita.
+        - secundaria: fecha de verdade (so a visualizacao; a sessao segue no backend);
+        - principal: esconde (False cancela o fechamento) e o app segue na bandeja.
+          Sem bandeja e sem outras janelas nao ha como reabrir: fechamento real.
+        Encerrar de vez e' so Sair (bandeja / menu do app / Cmd+Q)."""
+        if self._quitting:
             return True
         if _quit_requested_by_system():
             # Cmd+Q / "Sair" do menu do app / Dock > Sair: o handler antigo devolvia False
@@ -488,12 +689,23 @@ class AppController:
             self._flush_state()
             self.quit()
             return True
+        rec = self.reg.get(wid)
+        if wid != winmgr.PRIMARY_ID:
+            # secundaria (ja removida por close_window, ou fechada pelo X): fecha de verdade
+            if rec is not None:
+                self._forget_window(wid)
+            return True
+        others_visible = any(not r["hidden"] and r["id"] != wid for r in self.reg.snapshot())
+        if self._tray is None and not others_visible:
+            self._flush_state()
+            return True
         self._flush_state()
         self._hidden = True
-        win = self._window
+        self.reg.set_hidden(wid, True)
+        win = self._wins.get(wid) or self._window
         threading.Thread(target=lambda: win.hide(), name="orbita-hide",
                          daemon=True).start()
-        if not self._state.get("close_notice_shown"):
+        if not others_visible and not self._state.get("close_notice_shown"):
             self._state["close_notice_shown"] = True
             save_state(self.data_dir, self._state)
             threading.Thread(target=self._notify_first_close,
@@ -523,6 +735,11 @@ class AppController:
     def quit(self) -> None:
         """"Sair" (bandeja, menu do app, Cmd+Q): encerra janela, bandeja, servidor e filhos
         em ate 5 s; passado o prazo, o lifecycle sai do processo na forca."""
+        if not self._quitting:
+            try:
+                self._flush_windows()       # fotografia das janelas ANTES de destrui-las (restauracao)
+            except Exception:
+                log.exception("janela: nao salvou as janelas")
         self._quitting = True
         try:
             save_state(self.data_dir, self._state)
@@ -544,9 +761,9 @@ class AppController:
                 self._proc.terminate()
             except Exception:
                 pass
-        if self._window is not None:
+        for w in list(self._wins.values()) or ([self._window] if self._window is not None else []):
             try:
-                self._window.destroy()
+                w.destroy()
             except Exception:
                 log.exception("janela: falha ao destruir")
 
@@ -556,17 +773,11 @@ class AppController:
         bandeja destacada e devolve o objeto Icon (ou None)."""
         import webview
 
+        self._factory = webview.create_window
+        self.reg.add_primary()
         g = sanitize_geometry(self._state, self._screens())
-        kwargs = dict(width=g["width"], height=g["height"], min_size=MIN_SIZE,
-                      js_api=_JsApi(self), text_select=True, confirm_close=False)
-        if g["x"] is not None:
-            kwargs.update(x=g["x"], y=g["y"])
-        win = webview.create_window(TITLE, self.url, **kwargs)
+        win = self._make_window(winmgr.PRIMARY_ID, None, self._state)
         self._window = win
-        win.events.closing += self._on_closing
-        win.events.resized += self._schedule_save
-        win.events.moved += self._schedule_save
-        win.events.loaded += lambda: self._inject(win)
 
         webview.settings["ALLOW_DOWNLOADS"] = True            # "Salvar como"
         webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
@@ -579,8 +790,7 @@ class AppController:
             start_kwargs["gui"] = "edgechromium"
         log.info("janela: iniciando (%sx%s, debug=%s)", g["width"], g["height"],
                  self.debug)
-        if sys.platform == "darwin":
-            start_kwargs["func"] = self._install_cocoa_hooks
+        start_kwargs["func"] = self._after_start
         webview.start(**start_kwargs)
         # voltou: janela destruida (Sair) ou loop encerrado
         self._quitting = True
@@ -589,6 +799,13 @@ class AppController:
                 self._tray.stop()
             except Exception:
                 pass
+
+    def _after_start(self) -> None:
+        """Roda numa thread depois que o loop da GUI subiu."""
+        if sys.platform == "darwin":
+            self._install_cocoa_hooks()
+        if self.restore_enabled():
+            self._restore_windows()
 
     def _install_cocoa_hooks(self) -> None:
         """macOS: clicar no Dock com a janela escondida traz ela de volta (antes: nada

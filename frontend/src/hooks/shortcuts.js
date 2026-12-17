@@ -16,6 +16,7 @@ export const SHORTCUTS = {
   send:          { combo: 'Ctrl+Enter',     label: 'Enviar prompt' },
   focusMode:     { combo: 'Ctrl+Shift+F',   label: 'Modo sem distrações' },
   searchChat:    { combo: 'Ctrl+F',         label: 'Buscar na conversa' },
+  newWindow:     { combo: 'Ctrl+N',         label: 'Nova janela (app desktop)' },
 }
 
 /** Monta um texto de tooltip anexando o atalho, ex.: "Interromper (Esc)". */

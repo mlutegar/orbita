@@ -3,6 +3,7 @@ import React, { useRef, useEffect, useLayoutEffect, useState } from 'react'
 import { useApp } from '../context/AppContext'
 import useNav from '../hooks/useNav'
 import useTabActions from '../hooks/useTabActions'
+import useNativeWindows from '../hooks/useNativeWindows'
 import { withShortcut } from '../hooks/shortcuts'
 import { MessageSquare, LayoutGrid, Plus, Terminal, Settings, Sun, Moon, Menu, Search, X, ChevronDown, ChevronRight, ChevronLeft, GripVertical, Pencil, Trash2, CheckSquare, Square, AlignLeft, User, Bot, MoreHorizontal, PanelLeft, Smartphone } from 'lucide-react'
 import { formatCost, api } from '../api'
@@ -30,6 +31,7 @@ import { groupKeysByProject } from '../utils/projectGroups'
  * mobile: overlay deslizante quando state.sidebarOpen === true.
  */
 export default function Sidebar() {
+  const nw = useNativeWindows()   // P1.4: janelas nativas (só no app desktop local)
   const { state, dispatch } = useApp()
   const {
     theme, tabs, tabOrder, activeKey, usageData,
@@ -750,6 +752,8 @@ export default function Sidebar() {
     hardCloseSheet()
   }
   const actDuplicate = () => { duplicateTab(ctxTabKey); closeCtxMenu(); closeMobile() }
+  const actOpenWindow = () => { nw.openTab(ctxTabKey); closeCtxMenu(); closeMobile() }
+  const actMoveWindow = () => { nw.moveTab(ctxTabKey); closeCtxMenu(); closeMobile() }
   // P45: "Abrir arquivos" -> aba Arquivos do projeto desta aba (uma por projeto; se já existir, foca nela)
   const actOpenFiles = () => {
     if (ctxTab?.path) dispatch({ type: 'FILES_OPEN', project: ctxTab.path, name: fileProjectLabel(ctxTab) })
@@ -833,6 +837,12 @@ export default function Sidebar() {
       )}
       <button role="menuitem" onClick={actCreateGroupPrompt} style={menuBtnStyle()} className="hover:bg-zinc-800"><Plus size={12} />Criar novo grupo</button>
       <button role="menuitem" onClick={actDuplicate} style={menuBtnStyle()} className="hover:bg-zinc-800"><Plus size={12} />Duplicar aba</button>
+      {nw.available && (
+        <>
+          <button role="menuitem" onClick={actOpenWindow} style={menuBtnStyle()} className="hover:bg-zinc-800" data-testid="ctx-open-window"><Icon name="external" />Abrir em nova janela</button>
+          <button role="menuitem" onClick={actMoveWindow} style={menuBtnStyle()} className="hover:bg-zinc-800" data-testid="ctx-move-window"><Icon name="shuffle" />Mover para nova janela</button>
+        </>
+      )}
       <button role="menuitem" onClick={actOpenFiles} style={menuBtnStyle()} className="hover:bg-zinc-800" data-testid="ctx-open-files"><Icon name="folder-open" />Abrir arquivos</button>
       <button role="menuitem" onClick={actRename} style={menuBtnStyle()} className="hover:bg-zinc-800"><Pencil size={12} />Renomear aba</button>
       <button role="menuitem" onClick={actRenameProject} style={menuBtnStyle()} className="hover:bg-zinc-800" data-testid="ctx-rename-project"><Pencil size={12} />Renomear projeto</button>

@@ -1,3 +1,4 @@
+import './utils/windowScope'   // P1.4: precisa vir ANTES de qualquer leitura de localStorage
 import React, { useEffect } from 'react'
 import ReactDOM from 'react-dom/client'
 import './index.css'

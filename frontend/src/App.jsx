@@ -22,6 +22,8 @@ import ConfirmDialog from './components/ConfirmDialog'
 import MobileLinkModal from './components/MobileLinkModal'
 import UpdateBanner from './components/UpdateBanner'
 import OpenFailedModal from './components/OpenFailedModal'
+import WindowsPanel from './components/WindowsPanel'
+import useNativeWindows, { useReportWindow } from './hooks/useNativeWindows'
 import Sidebar from './components/Sidebar'
 import BrainPanel from './components/brain/BrainPanel'
 import { useBrainUi } from './components/brain/brainStore'
@@ -54,6 +56,7 @@ function AppInner() {
   const { invoke } = useUiActions()
 
   useViewportHeight()
+  useReportWindow(useNativeWindows().available)   // P1.4: janela informa a conversa selecionada
   useKeyboardShortcuts()
   useAppLifecycle()
   useBrowserBack()
@@ -255,6 +258,7 @@ function AppInner() {
       <TabNameHost />
       <BgTasksHost />
       <OpenFailedModal />
+      <WindowsPanel />
       <UsagePanel />
       <Flash />
     </>

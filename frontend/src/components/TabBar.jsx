@@ -10,6 +10,7 @@ import { haptic } from '../utils/haptics'
 import { copyToClipboard } from '../utils/clipboard'
 import useSwipeClose from '../hooks/useSwipeClose'
 import useTabActions from '../hooks/useTabActions'
+import useNativeWindows from '../hooks/useNativeWindows'
 import { PanelLeft, Plus, X, Search } from 'lucide-react'
 import ContextModal from './ContextModal'
 import Icon from './Icon'
@@ -91,6 +92,7 @@ function ThemeToggle() {
 
 export default function TabBar() {
   const { state, dispatch } = useApp()
+  const nw = useNativeWindows()   // P1.4
   const hideEmptyGroups = useHideEmptyGroups().on   // P57
   const {
     tabs, tabOrder, activeKey, usageData, tabDrafts, tabServerDrafts = {},
@@ -153,6 +155,10 @@ export default function TabBar() {
       { icon: <Icon name="edit" />, label: 'Renomear aba', onClick: () => { startRename(k); close() } },
       { icon: <Icon name="tag" />, label: 'Renomear projeto', onClick: () => { renameProject(k); close() } },
       { icon: '⧉', label: 'Duplicar aba', onClick: () => { duplicateTab(k); close() } },
+      ...(nw.available ? [
+        { icon: <Icon name="external" />, label: 'Abrir em nova janela', onClick: () => { close(); nw.openTab(k) } },
+        { icon: <Icon name="shuffle" />, label: 'Mover para nova janela', onClick: () => { close(); nw.moveTab(k) } },
+      ] : []),
       { icon: <Icon name="upload" />, label: 'Exportar (.md)', href: exportUrl(k) },
       { icon: <Icon name="pin" />, label: 'Gerenciar contextos', sepBefore: true, onClick: () => { close(); setContextModalKey(k) } },
       { icon: <Icon name="eraser" />, label: 'Limpar mensagens', warn: true, onClick: () => { close(); clearTab(k) } },

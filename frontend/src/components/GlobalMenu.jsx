@@ -7,6 +7,7 @@ import SessionFilesPanel from './chat/SessionFilesPanel'
 import useSwipeClose from '../hooks/useSwipeClose'
 import useInstallPrompt from '../hooks/useInstallPrompt'
 import useChatActions from '../hooks/useChatActions'
+import useNativeWindows from '../hooks/useNativeWindows'
 import { useMobileLinkAvailable } from './MobileLinkModal'
 import Icon from './Icon'
 import useGroupByProject from '../hooks/useGroupByProject'
@@ -35,6 +36,8 @@ export default function GlobalMenu() {
   const { user, dbEnabled, logout } = useAuthContext()
 
   const mobileLinkOk = useMobileLinkAvailable()
+  const nw = useNativeWindows()   // P1.4: só existe no app desktop deste computador
+  const isMac = /Mac|iPhone|iPad/.test(navigator.platform || '')
   const byProject = useGroupByProject()   // P44: atalho da opção de Configurações > Abas
   const close = () => dispatch({ type: 'SET_MENU', open: false })
   const swipe = useSwipeClose(close)
@@ -148,6 +151,16 @@ export default function GlobalMenu() {
             >
               <Icon name="upload" /> Exportar conversa (.md)
             </a>
+            {nw.available && (
+              <>
+                <button className="menu-item" role="menuitem" data-testid="menu-open-in-window" onClick={() => { close(); nw.openTab(activeKey) }}>
+                  <Icon name="external" /> Abrir em nova janela
+                </button>
+                <button className="menu-item" role="menuitem" data-testid="menu-move-to-window" onClick={() => { close(); nw.moveTab(activeKey) }}>
+                  <Icon name="shuffle" /> Mover para nova janela
+                </button>
+              </>
+            )}
             <SessionFilesPanel inline onAction={close} />
             <button className="menu-item menu-item--danger" role="menuitem" onClick={() => { close(); closeTab() }}>
               <Icon name="x" /> Fechar esta aba
@@ -198,6 +211,16 @@ export default function GlobalMenu() {
 
         {/* ── Aplicativo (ações destrutivas separadas por um divisor) ── */}
         <div className="menu-section-title">Aplicativo</div>
+        {nw.available && (
+          <>
+            <button className="menu-item" role="menuitem" data-testid="menu-new-window" onClick={() => { close(); nw.openNew() }}>
+              <Icon name="external" /> Nova janela <span style={{ marginLeft: 'auto', opacity: 0.6, fontSize: 12 }}>{isMac ? '⌘N' : 'Ctrl+N'}</span>
+            </button>
+            <button className="menu-item" role="menuitem" data-testid="menu-windows" onClick={() => { close(); window.dispatchEvent(new CustomEvent('orbita-open-windows')) }}>
+              <Icon name="layers" /> Janelas…
+            </button>
+          </>
+        )}
         {/* "Criar pasta" depende do contexto da tela de Projetos. */}
         {screen === 'picker' && (
           <button className="menu-item" role="menuitem" onClick={() => { close(); invoke('createFolder') }}>
