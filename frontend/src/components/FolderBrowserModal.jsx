@@ -31,7 +31,7 @@ const CSS = `
  *  - onOpen(path), onAddRoot(path): resolvem a ação; o modal fecha depois.
  *  - onClose()
  */
-export default function FolderBrowserModal({ mode = 'open', initialPath = '', onOpen, onAddRoot, onClose }) {
+export default function FolderBrowserModal({ mode = 'open', initialPath = '', title = '', onOpen, onAddRoot, onClose }) {
   const { invoke } = useUiActions()
   const [data, setData] = useState(null)
   const [err, setErr] = useState('')
@@ -94,7 +94,7 @@ export default function FolderBrowserModal({ mode = 'open', initialPath = '', on
       <style>{CSS}</style>
       <div className="confirm-box fb-box" ref={boxRef} tabIndex={-1} role="dialog" aria-modal="true"
            aria-label="Escolher pasta" onClick={e => e.stopPropagation()}>
-        <div className="confirm-title"><Icon name="folder-open" /> {mode === 'root' ? 'Escolher pasta de projetos' : 'Abrir pasta'}</div>
+        <div className="confirm-title"><Icon name="folder-open" /> {title || (mode === 'root' ? 'Escolher pasta de projetos' : 'Abrir pasta')}</div>
 
         {data && (
           <div className="fb-crumbs" aria-label="Caminho">

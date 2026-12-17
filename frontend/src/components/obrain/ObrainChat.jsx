@@ -14,12 +14,22 @@ function SourceList({ sources }) {
   )
 }
 
+const newId = () => (crypto?.randomUUID ? crypto.randomUUID().replace(/-/g, '').slice(0, 24) : String(Date.now()) + Math.random().toString(36).slice(2, 10))
+const upsert = (list, m) => {
+  if (!m) return list
+  const i = list.findIndex(x => x.id === m.id)
+  if (i < 0) return [...list, m].sort((x, y) => (x.seq || 1e12) - (y.seq || 1e12))
+  const c = list.slice(); c[i] = { ...c[i], ...m }; return c
+}
+const STATUS_NOTE = { partial: 'resposta parcial (interrompida)', cancelled: 'resposta cancelada', streaming: '' }
+
 export default function ObrainChat({ project, projectName, engines, defaultEngine, onSaved }) {
   const [conv, setConv] = useState(null)
   const [msgs, setMsgs] = useState([])
   const [linked, setLinked] = useState(true)
   const [text, setText] = useState('')
-  const [busy, setBusy] = useState(false)
+  const [run, setRun] = useState(null)          // execução em andamento (vale para TODAS as janelas)
+  const [session, setSession] = useState(null)
   const [engine, setEngine] = useState('')
   const [drafts, setDrafts] = useState([])
   const [proposals, setProposals] = useState([])
@@ -27,32 +37,84 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
   const [q, setQ] = useState('')
   const [hits, setHits] = useState(null)
   const end = useRef(null)
+  const convRef = useRef(null)
+  const textRef = useRef('')
+  textRef.current = text
+  const draftKey = conv ? `obrain_draft_${conv.id}` : ''
 
   const load = useCallback(async () => {
     const r = await oGet('conversation', { project })
     if (!r.ok) { setErr(r.error || 'Falha ao abrir a conversa.'); return }
-    setErr(''); setConv(r.conversation); setMsgs(r.messages); setLinked(r.linked); setEngine(e => e || r.conversation.engine || defaultEngine || '')
+    setErr(''); setConv(r.conversation); convRef.current = r.conversation.id
+    setMsgs(r.messages); setLinked(r.linked); setSession(r.session || null); setRun(r.run || null)
+    setEngine(e => e || r.conversation.engine || defaultEngine || '')
   }, [project, defaultEngine])
-  useEffect(() => { setConv(null); setMsgs([]); setDrafts([]); setProposals([]); setHits(null); setQ(''); load() }, [load])
-  // outra janela pode ter escrito: relê ao voltar o foco
-  useEffect(() => { const f = () => { if (document.visibilityState === 'visible') load() }; document.addEventListener('visibilitychange', f); return () => document.removeEventListener('visibilitychange', f) }, [load])
-  useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }) }, [msgs.length])
+  useEffect(() => { setConv(null); convRef.current = null; setMsgs([]); setDrafts([]); setProposals([]); setHits(null); setQ(''); setRun(null); load() }, [load])
 
+  // rascunho protegido: sobrevive a recarga/reconexão/troca de janela (por conversa; nunca sobrescreve o que está sendo digitado)
+  useEffect(() => { if (draftKey && !textRef.current) { try { setText(localStorage.getItem(draftKey) || '') } catch { /* sem storage */ } } }, [draftKey])
+  useEffect(() => { if (!draftKey) return; try { text ? localStorage.setItem(draftKey, text) : localStorage.removeItem(draftKey) } catch { /* sem storage */ } }, [text, draftKey])
+
+  // sincroniza com o servidor (execução, mensagens novas feitas por outra janela)
+  const sync = useCallback(async () => {
+    const id = convRef.current; if (!id) return
+    const r = await oGet('run', { conv: id })
+    if (!r.ok || convRef.current !== id) return
+    setRun(r.run || null); setSession(r.session || null)
+    setMsgs(cur => {
+      let out = cur
+      for (const m of r.messages || []) out = upsert(out, m)
+      // mensagem local ainda "streaming" que o servidor já finalizou
+      return out.map(m => (m.status === 'streaming' && !(r.messages || []).some(x => x.id === m.id && x.status === 'streaming') && !r.run ? { ...m, status: 'partial' } : m))
+    })
+    if (!r.run) { const f = await oGet('conversation', { project }); if (f.ok && convRef.current === id) { setMsgs(f.messages); setSession(f.session || null) } }
+  }, [project])
+
+  useEffect(() => {
+    const onEv = (e) => {
+      const m = e.detail || {}
+      if (m.event === 'reconnected') { load(); return }
+      if (!convRef.current || m.conv_id !== convRef.current) return
+      if (m.event === 'run_start') { setRun({ id: m.run_id, status: 'running' }); setMsgs(c => upsert(upsert(c, m.user_message), m.assistant_message)); setErr('') }
+      else if (m.event === 'delta') setMsgs(c => c.map(x => (x.id === m.msg_id ? { ...x, content: m.content, status: 'streaming' } : x)))
+      else if (m.event === 'run_end') {
+        setRun(null)
+        if (m.ok) { setDrafts(m.prompt_drafts || []); setProposals(m.memory_proposals || []); onSaved?.() }
+        else if (m.code && m.code !== 'cancelled') setErr('')
+        sync()
+      } else if (m.event === 'session' || m.event === 'checkpoint' || m.event === 'memory') sync()
+    }
+    window.addEventListener('orbita-obrain', onEv)
+    return () => window.removeEventListener('orbita-obrain', onEv)
+  }, [load, sync, onSaved])
+  // plano B sem SSE: enquanto há execução, consulta a cada 2 s; ocioso, a cada 20 s e ao voltar o foco
+  useEffect(() => {
+    const t = setInterval(() => { if (document.visibilityState === 'visible') sync() }, run ? 2000 : 20000)
+    const f = () => { if (document.visibilityState === 'visible') sync() }
+    document.addEventListener('visibilitychange', f)
+    return () => { clearInterval(t); document.removeEventListener('visibilitychange', f) }
+  }, [run, sync])
+  useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }) }, [msgs.length, run])
+
+  const busy = !!run
   const send = async (retryId) => {
     if (busy || !conv || (!retryId && !text.trim())) return
-    setBusy(true); setErr('')
-    const body = retryId ? { conv_id: conv.id, retry_message_id: retryId, engine } : { conv_id: conv.id, text, engine }
+    setErr('')
     const t0 = text
-    if (!retryId) setMsgs(m => [...m, { id: 'tmp', role: 'user', content: text, created_at: Date.now() / 1000, pending: true }])
+    const body = retryId ? { conv_id: conv.id, retry_message_id: retryId, engine, client_msg_id: newId() } : { conv_id: conv.id, text, engine, client_msg_id: newId() }
     if (!retryId) setText('')
-    const r = await oPost('send', body, 200000)
-    setBusy(false)
-    if (!r.ok && !r.user_message) { setErr(r.error || 'Falha ao enviar.'); setText(t0); setMsgs(m => m.filter(x => x.id !== 'tmp')); return }
-    const fresh = await oGet('conversation', { project })
-    if (fresh.ok) setMsgs(fresh.messages)
-    if (r.ok) { setDrafts(r.prompt_drafts || []); setProposals(r.memory_proposals || []); onSaved?.() }
-    else setErr(`${r.error || 'Motor indisponível.'} A conversa foi preservada.`)
+    setRun({ id: 'pending', status: 'running' })
+    const r = await oPost('send', body, 30000)
+    if (!r.ok) {
+      setRun(null)
+      if (!retryId) setText(cur => cur || t0)                 // nada foi enviado: devolve o rascunho
+      setErr(r.code === 'busy' ? 'Outra janela já está aguardando uma resposta neste Brain.' : (r.error || 'Falha ao enviar.'))
+      sync(); return
+    }
+    setMsgs(c => upsert(upsert(c, r.user_message), r.assistant_message))
+    if (r.duplicate) sync()
   }
+  const cancel = async () => { await oPost('cancel', { conv_id: conv.id }); sync() }
 
   const saveDraft = async (d) => {
     const r = await oPost('prompts', { project, objective: d.objective, body: d.body })
@@ -71,6 +133,11 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
   return (
     <div className="ob-chat" data-testid="ob-chat">
       {!linked && <div className="st-msg err" role="note" data-testid="ob-unlinked">Este Brain ainda não tem base de conhecimento associada. A conversa funciona, mas sem conhecimento recuperado. Configure em Configurações → Órbita Brain.</div>}
+      {session && <div className="ob-sessionbar st-row-desc" data-testid="ob-sessionbar">
+        Conversa permanente · sessão Claude {session.active ? `ativa (${session.active.turns} turno${session.active.turns === 1 ? '' : 's'})` : 'será criada no próximo envio'}
+        {session.lost > 0 && <> · contexto restaurado {session.lost}×</>}
+        {session.needs_checkpoint && <b data-testid="ob-needs-ck"> · recomendado criar um checkpoint (aba Sessão)</b>}
+      </div>}
       <div className="ob-searchbar">
         <input className="txt" placeholder="Pesquisar neste Brain…" value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && search()} data-testid="ob-search" />
         <button className="confirm-btn" onClick={search} aria-label="Pesquisar"><Icon name="search" /></button>
@@ -84,12 +151,13 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
         {msgs.map(m => (
           <div key={m.id} className={`ob-msg ob-${m.role}${m.status === 'error' ? ' ob-errmsg' : ''}`} data-testid={`ob-msg-${m.role}`}>
             <div className="ob-meta">{m.role === 'user' ? 'Você' : m.role === 'assistant' ? `Brain${m.engine ? ' · ' + m.engine : ''}` : 'Sistema'} · {fmtDate(m.created_at)}</div>
-            <div className="ob-body">{m.content}</div>
+            <div className="ob-body">{m.content}{m.status === 'streaming' && <span className="ob-caret" aria-hidden>▍</span>}</div>
+            {STATUS_NOTE[m.status] && <div className="st-row-desc" data-testid="ob-status-note">{STATUS_NOTE[m.status]}</div>}
             {m.role === 'assistant' && <div className="ob-actions"><button className="ob-link" onClick={() => copyText(m.content)}><Icon name="copy" size={12} /> copiar</button></div>}
             <SourceList sources={m.sources} />
           </div>
         ))}
-        {busy && <div className="ob-msg ob-assistant ob-thinking" data-testid="ob-thinking">Brain pensando…</div>}
+        {busy && !msgs.some(m => m.status === 'streaming') && <div className="ob-msg ob-assistant ob-thinking" data-testid="ob-thinking">Brain pensando…</div>}
         <div ref={end} />
       </div>
       {retryTarget && !busy && <div className="ob-actions"><button className="confirm-btn" onClick={() => send(retryTarget.id)} data-testid="ob-retry"><Icon name="refresh" /> Tentar de novo</button>
@@ -107,6 +175,7 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
           {allowed.length > 1 && <select className="txt ob-engine" value={engine} onChange={e => setEngine(e.target.value)} aria-label="Motor" data-testid="ob-engine">
             {allowed.map(e => <option key={e.id} value={e.id}>{e.label}</option>)}</select>}
           <span className="st-row-desc ob-grow">Ctrl+Enter envia · só texto: o Brain não executa nada</span>
+          {busy && <button className="confirm-btn" onClick={cancel} data-testid="ob-cancel"><Icon name="x" /> Cancelar resposta</button>}
           <button className="confirm-btn ob-primary" disabled={busy || !text.trim() || !conv} onClick={() => send()} data-testid="ob-send"><Icon name="send" /> Enviar</button>
         </div>
       </div>

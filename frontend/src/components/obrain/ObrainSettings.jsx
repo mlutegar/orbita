@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { Card, Row } from '../settings/ui'
 import Icon from '../Icon'
 import GitPanel from './GitPanel'
+import FolderBrowserModal from '../FolderBrowserModal'
 import { oGet, oPost, fmtDate } from './obrainApi'
 
 const SCOPE_LABEL = { personal: 'Pessoal', corporate: 'Corporativo', project: 'Específico de projeto' }
@@ -18,6 +19,9 @@ export default function ObrainSettings() {
   const [gitBase, setGitBase] = useState('')
   const [backups, setBackups] = useState([])
   const [restoreName, setRestoreName] = useState('')
+  const [browsing, setBrowsing] = useState(false)
+  const [insp, setInsp] = useState(null)
+  const [pw, setPw] = useState('')
 
   const load = useCallback(async () => {
     const r = await oGet('config')
@@ -51,6 +55,19 @@ export default function ObrainSettings() {
     return r
   })
 
+  const inspect = async (path) => {
+    setBusy('insp'); setMsg(null); setInsp(null)
+    const r = await oPost('kb/inspect', { path: path ?? form.path })
+    setBusy('')
+    if (!r.ok) { setMsg({ kind: 'err', text: r.error || 'Não foi possível verificar a pasta.' }); return }
+    setInsp(r)
+    setForm(f => ({ ...f, mode: r.is_kb ? 'existing' : 'init' }))
+  }
+  const upgrade = (baseId) => run('up', async () => {
+    const r = await oPost('kb/upgrade', { base: baseId, confirm: true })
+    if (r.ok) setMsg({ kind: 'ok', text: `${(r.created || []).length} arquivo(s) criado(s); ${(r.skipped || []).length} já existiam e foram preservados.` })
+    return r
+  })
   const projects = cfg.projects || []
   return (
     <>
@@ -64,6 +81,7 @@ export default function ObrainSettings() {
             <div className="st-row-desc"><code>{b.path}</code></div>
             <div className="ob-actions">
               <button className="confirm-btn" onClick={() => setGitBase(b.id)}><Icon name="refresh" /> Estado do Git</button>
+              <button className="confirm-btn" onClick={() => { if (window.confirm('Criar os arquivos que faltam no formato atual? Nada existente é sobrescrito.')) upgrade(b.id) }} data-testid="ob-upgrade"><Icon name="plus" /> Completar estrutura</button>
               {cfg.global_base_id !== b.id && <button className="confirm-btn" onClick={() => run('g', () => oPost('bases/global', { id: b.id }))}>Usar como base global</button>}
               <button className="confirm-btn" onClick={() => { if (window.confirm(`Remover "${b.name}" do Órbita?\nOs arquivos da pasta NÃO são apagados.`)) run('rm', () => oPost('bases/remove', { id: b.id })) }}><Icon name="trash" /> Remover cadastro</button>
             </div>
@@ -82,8 +100,22 @@ export default function ObrainSettings() {
         </Row>
         {form.mode === 'clone' && <Row label="URL do repositório" desc="https://github.com/dono/repo.git ou git@github.com:dono/repo.git (sem token na URL)" stack>
           <input className="txt" value={form.url} onChange={e => setForm(f => ({ ...f, url: e.target.value }))} data-testid="ob-url" /></Row>}
-        <Row label={form.mode === 'clone' ? 'Pasta de destino (absoluta)' : 'Pasta (caminho absoluto)'} stack>
-          <input className="txt" placeholder="C:\Projetos\adapt-brain" value={form.path} onChange={e => setForm(f => ({ ...f, path: e.target.value }))} data-testid="ob-path" /></Row>
+        <Row label={form.mode === 'clone' ? 'Pasta de destino (absoluta)' : 'Qual é a pasta da sua base de conhecimento?'} desc="Ex.: C:\Projetos\adapt-brain — pode ser qualquer pasta autorizada, inclusive um repositório Git ou um cofre do Obsidian." stack>
+          <div className="ob-pick">
+            <input className="txt ob-grow" placeholder="C:\Projetos\adapt-brain" value={form.path} onChange={e => { setForm(f => ({ ...f, path: e.target.value })); setInsp(null) }} data-testid="ob-path" />
+            <button className="confirm-btn" onClick={() => setBrowsing(true)} data-testid="ob-pick"><Icon name="folder-open" /> Escolher pasta…</button>
+            {form.mode !== 'clone' && <button className="confirm-btn" disabled={!form.path.trim() || !!busy} onClick={() => inspect()} data-testid="ob-inspect"><Icon name="search" /> Verificar</button>}
+          </div></Row>
+        {insp && <div className="ob-inspect" data-testid="ob-inspect-result">
+          <div><b>{insp.is_kb ? 'Base encontrada' : insp.exists ? (insp.empty ? 'Pasta vazia' : 'Pasta sem estrutura de base') : 'Pasta ainda não existe'}</b>
+            {insp.is_kb && <> — {insp.registry?.name} ({insp.registry?.scope}, esquema v{insp.registry?.schema_version})</>}</div>
+          {insp.git?.is_repo ? <div>Git: ramo <code>{insp.git.branch || '(destacado)'}</code>{Object.keys(insp.git.remotes || {}).length ? <> · remoto <code>{Object.values(insp.git.remotes)[0]}</code></> : ' · sem remoto'} · {insp.git.dirty ? `${insp.git.changes.length} alteração(ões) pendente(s)` : 'sem alterações pendentes'}</div>
+            : <div>Não é um repositório Git{insp.git?.inside_other_repo ? ' (está dentro de outro repositório)' : ''}. O histórico e o compartilhamento por Git ficam desativados até você versionar a pasta.</div>}
+          {insp.obsidian && <div>Cofre do Obsidian detectado: a configuração <code>.obsidian/</code> não será tocada.</div>}
+          {insp.is_kb && insp.plan?.missing?.length > 0 && <div>Faltam {insp.plan.missing.length} arquivo(s) do formato atual (nada existente será sobrescrito): <code>{insp.plan.missing.slice(0, 4).join(', ')}{insp.plan.missing.length > 4 ? '…' : ''}</code></div>}
+          {!insp.is_kb && <div>Para usar esta pasta, o Órbita criará a estrutura (README, BRAIN, registry, global/, projects/, playbooks/). Arquivos existentes são preservados. Escolha &ldquo;Inicializar&rdquo; e confirme.</div>}
+          {insp.already_added && <div>Esta pasta já está cadastrada.</div>}
+        </div>}
         <Row label="Nome" stack><input className="txt" value={form.name} maxLength={60} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} data-testid="ob-name" /></Row>
         <Row label="Escopo" stack>
           <select className="txt" value={form.scope} onChange={e => setForm(f => ({ ...f, scope: e.target.value }))}>
@@ -97,6 +129,8 @@ export default function ObrainSettings() {
           {needInit && <button className="confirm-btn" onClick={() => { setForm(f => ({ ...f, mode: 'init' })); setNeedInit(false) }}>Inicializar esta pasta como base</button>}
         </div>
         {msg && <div className={'st-msg ' + msg.kind} role="status" data-testid="ob-msg">{msg.text}</div>}
+        {browsing && <FolderBrowserModal mode="root" title="Pasta da base de conhecimento" onClose={() => setBrowsing(false)}
+          onAddRoot={(p) => { setForm(f => ({ ...f, path: p })); setBrowsing(false); inspect(p) }} />}
       </Card>
 
       <Card icon="folder" title="Projetos do Órbita ↔ bases" desc="Cada projeto tem um identificador estável na base. O Brain do projeto só enxerga a pasta do próprio projeto e, se autorizado, o conhecimento global.">
@@ -119,13 +153,20 @@ export default function ObrainSettings() {
           <a className="confirm-btn" href="/api/obrain/export" download><Icon name="download" /> Exportar JSON</a>
           <button className="confirm-btn" disabled={!!busy} onClick={() => run('bk', () => oPost('backups/make'))} data-testid="ob-backup"><Icon name="upload" /> Fazer backup agora</button>
         </div>
+        <Row label="Backup criptografado (para levar o histórico a outro computador)" desc="Senha de 8+ caracteres. Ela NÃO é guardada: sem ela o arquivo não abre." stack>
+          <div className="ob-pick"><input className="txt ob-grow" type="password" autoComplete="new-password" value={pw} onChange={e => setPw(e.target.value)} placeholder="senha do backup" data-testid="ob-bk-pw" />
+            <button className="confirm-btn" disabled={!!busy || pw.length < 8} onClick={async () => { const r = await run('bke', () => oPost('backups/encrypted', { password: pw }, 120000)); if (r?.ok) { setPw(''); setMsg({ kind: 'ok', text: `Backup criptografado criado: ${r.name}` }) } }} data-testid="ob-bk-enc"><Icon name="lock" /> Criar backup criptografado</button></div></Row>
         {backups.length > 0 && <>
           <Row label="Restaurar backup" stack desc="Cria antes uma cópia de segurança do banco atual.">
             <select className="txt" value={restoreName} onChange={e => setRestoreName(e.target.value)}>
-              <option value="">Escolha…</option>{backups.map(b => <option key={b.name} value={b.name}>{b.name} · {fmtDate(b.mtime)}</option>)}
+              <option value="">Escolha…</option>{backups.map(b => <option key={b.name} value={b.name}>{b.encrypted ? '🔒 ' : ''}{b.name} · {fmtDate(b.mtime)}</option>)}
             </select></Row>
           <button className="confirm-btn" disabled={!restoreName || !!busy} data-testid="ob-restore"
-            onClick={() => { if (window.confirm(`Restaurar ${restoreName}? As conversas atuais serão substituídas (cópia de segurança automática).`)) run('rs', () => oPost('backups/restore', { name: restoreName, confirm: true })) }}>
+            onClick={() => {
+              if (!window.confirm(`Restaurar ${restoreName}? As conversas atuais serão substituídas (cópia de segurança automática).`)) return
+              const enc = restoreName.endsWith('.enc')
+              run('rs', () => oPost(enc ? 'backups/restore-encrypted' : 'backups/restore', enc ? { name: restoreName, password: pw, confirm: true } : { name: restoreName, confirm: true }))
+            }}>
             Restaurar</button></>}
       </Card>
     </>

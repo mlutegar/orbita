@@ -6,13 +6,14 @@ import ObrainChat from '../obrain/ObrainChat'
 import ObrainKnowledge from '../obrain/ObrainKnowledge'
 import ObrainPrompts from '../obrain/ObrainPrompts'
 import ObrainMemory from '../obrain/ObrainMemory'
+import ObrainSession from '../obrain/ObrainSession'
 import { GitBadge } from '../obrain/GitPanel'
 import { oGet, GLOBAL } from '../obrain/obrainApi'
 import { obrainSet, useObrain } from '../obrain/obrainStore'
 import '../obrain/obrain.css'
 
 const TABS = [
-  ['chat', 'Conversa'], ['kb', 'Conhecimento'], ['prompts', 'Prompts'], ['decisions', 'Decisões'], ['pending', 'Pendências'], ['memory', 'Memória'],
+  ['chat', 'Conversa'], ['kb', 'Conhecimento'], ['prompts', 'Prompts'], ['decisions', 'Decisões'], ['pending', 'Pendências'], ['memory', 'Memória'], ['session', 'Sessão'],
 ]
 const DEC = ['decision'], PEN = ['pending'], MEM = ['fact', 'hypothesis', 'plan', 'result']
 
@@ -82,6 +83,7 @@ export default function ObrainScreen({ active }) {
               {tab === 'prompts' && <ObrainPrompts project={ui.project} />}
               {tab === 'decisions' && <ObrainMemory project={ui.project} kinds={DEC} title="Decisões registradas" />}
               {tab === 'pending' && <ObrainMemory project={ui.project} kinds={PEN} title="Pendências" />}
+              {tab === 'session' && <ObrainSession project={ui.project} onSaved={() => setTick(t => t + 1)} />}
               {tab === 'memory' && <ObrainMemory project={ui.project} kinds={MEM} title="Memória estruturada" defaultKind="hypothesis" />}
             </div>
           </main>

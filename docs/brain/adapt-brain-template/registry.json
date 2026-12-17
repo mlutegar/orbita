@@ -19,6 +19,7 @@
   "project_files": [
     "CONTEXT.md",
     "ARCHITECTURE.md",
+    "MEMORY.md",
     "PROMPTS.md",
     "STATUS.md",
     "DECISIONS.md",

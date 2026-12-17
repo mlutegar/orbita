@@ -39,6 +39,7 @@ export default function useSSE() {
         setConnectionStatus('connected')
         dispatch({ type: 'SET_DISCONNECTED', value: false })
         // Órbita P1.1: ao (re)conectar, o estado REAL das execuções vem do backend (nada é reenviado).
+        window.dispatchEvent(new CustomEvent('orbita-obrain', { detail: { type: 'obrain', event: 'reconnected' } }))
         reconcile(async (key) => {
           const r = await apiFetch('/api/runs?key=' + encodeURIComponent(key), { timeout: 10000 })
           return r.ok ? r.json() : null
@@ -56,6 +57,11 @@ export default function useSSE() {
         if (m.type === 'hello') {
           dispatch({ type: 'HANDLE_HELLO', m })
           if (Array.isArray(m.closed_tabs)) dispatch({ type: 'SET_CLOSED_TABS', items: m.closed_tabs })
+          return
+        }
+
+        if (m.type === 'obrain') {   // P10.1.1: Órbita Brain — todas as janelas recebem a mesma execução/histórico
+          window.dispatchEvent(new CustomEvent('orbita-obrain', { detail: m }))
           return
         }
 

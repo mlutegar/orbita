@@ -877,7 +877,7 @@ export default function ChatScreen({ active }) {
             )}
 
             {/* Órbita Brain: Brain permanente do projeto */}
-            {hdrLevel === 0 && activeTab?.path && <button className="hdr-btn" data-testid="hdr-obrain" title="Brain do projeto" onClick={() => { obrainSet({ project: activeTab.path, tab: 'chat' }); dispatch({ type: 'SET_SCREEN', screen: 'obrain' }) }}><Icon name="brain" /></button>}
+            {hdrLevel === 0 && activeTab?.path && <button className="hdr-desktop-only shrink-0 rounded-md border border-zinc-800 text-xs text-zinc-400 hover:border-zinc-700 hover:text-zinc-200 transition-colors focus:outline-none" style={{ background: 'transparent', cursor: 'pointer', padding: '2px 8px' }} data-testid="hdr-obrain" title="Brain do projeto" aria-label="Brain do projeto" onClick={() => { obrainSet({ project: activeTab.path, tab: 'chat' }); dispatch({ type: 'SET_SCREEN', screen: 'obrain' }) }}><Icon name="brain" /></button>}
 
             {/* Browser por aba — desktop (no mobile vive no menu ⋯) */}
             {hdrLevel === 0 && <button
