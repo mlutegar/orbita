@@ -2,7 +2,7 @@
 """P1.4 - teste prolongado (soak) com varias janelas e sessoes simultaneas (simuladas).
 
   python scripts/p14_soak.py --mode native   --minutes 60 --windows 4 --port 8793
-  python scripts/p14_soak.py --mode baseline --minutes 60 --windows 4 --port 8794 --src C:\\Users\\mlute\\p14_baseline
+  python scripts/p14_soak.py --mode baseline --minutes 60 --windows 4 --port 8794 --src %USERPROFILE%\\p14_baseline
 
 native   = esta branch: janela principal + (N-1) janelas nativas.
 baseline = versao atual (master): 1 janela nativa + (N-1) janelas Edge --app (o que se faz hoje).

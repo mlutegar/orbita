@@ -2,7 +2,7 @@
 """P1.4 - benchmark: N janelas nativas (esta branch) x versao atual (master) com 1 janela + (N-1) Edge --app.
 
   python scripts/p14_bench.py --mode native   --n 3 [--seconds 60]
-  python scripts/p14_bench.py --mode baseline --n 3 --src C:\\Users\\mlute\\p14_baseline
+  python scripts/p14_bench.py --mode baseline --n 3 --src %USERPROFILE%\\p14_baseline
 
 Mede (so abas simuladas, nada de Claude real): processos, memoria (USS), CPU, latencia do backend
 (ping e laco de eventos), conexoes SSE (e reconexoes), tempo de abrir/fechar janela e de reconexao SSE.
