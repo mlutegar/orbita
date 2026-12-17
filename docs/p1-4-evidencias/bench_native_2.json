@@ -1,0 +1,58 @@
+{
+ "mode": "native",
+ "n": 2,
+ "seconds": 75,
+ "started": "2026-12-16 21:51:13",
+ "open_window_s": [
+  1.79
+ ],
+ "steady": {
+  "ping_ms": {
+   "n": 318,
+   "p50": 9.72,
+   "p95": 133.03,
+   "p99": 206.26,
+   "max": 351.08
+  },
+  "uss_mb_mean": 499.7,
+  "uss_mb_max": 531.4,
+  "rss_mb_mean": 889.1,
+  "cpu_pct_mean": 10.39,
+  "cpu_pct_max": 12.51,
+  "procs": 8,
+  "edge_procs": 0,
+  "python_procs": 1,
+  "threads": 19,
+  "sse_subscribers": 2,
+  "sse_reconnects_in_window": 0,
+  "loop_p95_ms_last": 78.0,
+  "loop_max_ms": 484.0,
+  "loop_stalls": 0
+ },
+ "sse_reconnect": {
+  "dropped": 2,
+  "all_back_s": 2.14,
+  "subscribers_after": 2,
+  "expected": 2,
+  "new_connections": 2
+ },
+ "open_close_cycles": [
+  {
+   "open_s": 0.45,
+   "close_s": 0.12
+  },
+  {
+   "open_s": 0.64,
+   "close_s": 9.41
+  },
+  {
+   "open_s": 2.38,
+   "close_s": 8.29
+  },
+  {
+   "open_s": 4.33,
+   "close_s": 5.43
+  }
+ ],
+ "server_log_errors": 0
+}

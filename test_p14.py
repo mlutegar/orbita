@@ -417,3 +417,61 @@ def test_rotas_registradas_e_privadas():
               "/api/app/windows/close", "/api/app/windows/report", "/api/app/windows/settings"):
         assert p in paths
         assert not cw._is_public_path(p)        # exigem autenticacao
+
+
+# ── backend unico: janela nunca inicia servico/processo; atualizar com varias janelas ────────────
+def test_janelas_nao_iniciam_servicos_nem_processos(ctl, monkeypatch):
+    import inspect
+    import subprocess
+    # 1) nenhum caminho de codigo das janelas referencia servidor/bot/gateway/atualizador/subprocesso
+    src = inspect.getsource(winmgr)
+    for proibido in ("subprocess", "Popen", "uvicorn", "telegram", "agent_gateway", "updater", "claude_agent_sdk"):
+        assert proibido not in src, proibido
+    for fn in (aw.AppController.new_window, aw.AppController._make_window, aw.AppController.close_window,
+               aw.AppController._restore_windows, aw.AppController.focus_window):
+        s = inspect.getsource(fn)
+        for proibido in ("subprocess", "Popen", "uvicorn", "telegram", "gateway", "updater", "start_auto_check"):
+            assert proibido not in s, (fn.__name__, proibido)
+    # 2) comportamento: abrir/mover/fechar/restaurar nao cria processo
+    def boom(*a, **k):
+        raise AssertionError("janela tentou criar processo")
+    monkeypatch.setattr(subprocess, "Popen", boom)
+    a, _ = ctl.new_window("k::1")
+    b, _ = ctl.new_window("k::2")
+    ctl.focus_window(a)
+    ctl.close_window(b)
+    ctl._saved = {"restore_windows": True, "windows": [{"id": "wz1", "key": "k::3", "x": 5, "y": 5}]}
+    ctl._restore_windows()
+    _join_threads()
+
+
+def test_fechar_janela_nao_toca_no_estado_das_sessoes(ctl, monkeypatch):
+    antes = (dict(cw.S.paths), dict(cw.S.busy), dict(cw.S.drafts))
+    wid, _ = ctl.new_window("k::1")
+    ctl.close_window(wid)
+    _join_threads()
+    assert (dict(cw.S.paths), dict(cw.S.busy), dict(cw.S.drafts)) == antes
+
+
+def test_atualizar_com_varias_janelas_salva_e_fecha_todas(ctl, monkeypatch):
+    from cw import lifecycle
+    monkeypatch.setattr(lifecycle, "arm_watchdog", lambda *a, **k: None)
+    monkeypatch.setattr(lifecycle, "shutdown_all", lambda *a, **k: None)
+    timers = []
+
+    class FakeTimer:                      # o real chamaria os._exit(0) em 4 s
+        def __init__(self, s, fn):
+            self.fn, self.daemon = fn, False
+            timers.append(self)
+        def start(self): pass
+        def cancel(self): pass
+    monkeypatch.setattr(cw.threading, "Timer", FakeTimer)
+    monkeypatch.setattr(aw, "_controller", ctl)
+    ctl.set_restore(True)
+    ctl.new_window("k::A"); ctl.new_window("k::B")
+    wins = list(ctl._wins.values())
+    cw._quit_for_update()
+    assert all(w.destroyed for w in wins)
+    assert any(t.fn is not None for t in timers)          # saida forcada continua armada
+    saved = winmgr.load_saved(ctl.data_dir)
+    assert {w["key"] for w in saved["windows"] if not w["primary"]} == {"k::A", "k::B"}   # voltam depois da atualizacao

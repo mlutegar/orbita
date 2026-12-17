@@ -126,3 +126,11 @@ Diagramas antes/depois: `P1_ANTHROPIC_AUTH.md` §2–3.
 - Segurança de encerramento: `procutils.list_listeners()` é sempre fresco e nunca lista todos os processos; a prova de "local" (`_strict_local`) não tem cache.
 - `cw/loop_monitor.py`: vigia independente (thread) que só observa e guarda pilhas em `<dados>/diag/`.
 - Auditoria: `python scripts/p13_soak.py` (soak) e o teste `test_p13.py` (regressão de cada causa).
+
+## Regra de arquitetura (P1.4): uma janela é só uma visualização
+- **Uma instância do backend.** Janelas extras = `webview.create_window` no **mesmo processo**, apontando para `127.0.0.1:<porta>`. Proibido iniciar outro servidor, bot, gateway, atualizador, processo principal ou processo Claude por causa de uma janela (`cw/winmgr.py` não tem nenhum desses caminhos).
+- **Registro de janelas** (`winmgr.Registry`, thread-safe): id (`main` = principal; `w<8hex>`), conversa selecionada (só a chave), `hidden`. Teto `MAX_WINDOWS = 5`: cada janela mantém 1 SSE e o Chromium limita 6 conexões HTTP/1.1 por host por perfil (compartilhado entre janelas).
+- **Fechar:** secundária destrói; principal só esconde (a bandeja segue). Encerrar = Sair/Encerrar aplicação/Cmd+Q/atualização. `quit()` e `_final_flush` fotografam as janelas antes de sair.
+- **Estado visual por janela:** `windowScope.js` prefixa (`w:<id>:`) as chaves visuais do `localStorage` nas janelas `?w=<id>`; principal/navegador/celular inalterados.
+- **API de janelas é local e fechada:** loopback + autenticação + Origin == Host + só o id/chave de conversa existente; a URL é montada no servidor. O `js_api` do pywebview não ganha métodos de janela.
+- **Restauração** (`orbita_windows.json`, desligada por padrão): só visualização (ids, chaves, geometria sanitizada); nunca texto, prompt ou execução.

@@ -364,6 +364,43 @@ def run():
     check("C14 abrir/fechar janelas nao criou nenhum processo do Claude CLI", claude_after <= claude_before, (claude_before, claude_after, names))
     check("C14 sem execucoes/sessoes duplicadas", len(set(keys())) == 4 and http("GET", "/api/health/loop")[1]["tabs"] == 4)
 
+    # 18) rascunhos: duas janelas na MESMA conversa nao se sobrescrevem
+    for w in windows():
+        if not w["primary"]:
+            http("POST", "/api/app/windows/close", {"id": w["id"]})
+    time.sleep(2.5)
+    _, da = open_win(K[0]); time.sleep(1.3); _, db = open_win(K[0])
+    pa, pb = wait(lambda: page_of(da["id"]), 20), wait(lambda: page_of(db["id"]), 20)
+    wait(lambda: ev(page_of(da["id"]), "!!document.querySelector('textarea')") and ev(page_of(db["id"]), "!!document.querySelector('textarea')"), 30)
+    SET = ("(t)=>{const ta=document.querySelector('textarea');"
+           "Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(ta,t);"
+           "ta.dispatchEvent(new Event('input',{bubbles:true}));return ta.value}")
+    GET = "document.querySelector('textarea').value"
+    ev(page_of(da["id"]), "(" + SET + ")('rascunho da janela A')")
+    got = wait(lambda: ev(page_of(db["id"]), GET) == "rascunho da janela A", 15)
+    check("C18 rascunho digitado numa janela aparece na outra (campo vazio adota o do servidor)", got, ev(page_of(db["id"]), GET))
+    ev(page_of(db["id"]), "(" + SET + ")('rascunho da janela B')")
+    time.sleep(4)
+    a_txt = ev(page_of(da["id"]), GET)
+    banner = ev(page_of(da["id"]), "document.body.innerText.includes('rascunho diferente')")
+    check("C18 janela com texto proprio NAO e' sobrescrita pelo da outra (so aviso para escolher)",
+          a_txt == "rascunho da janela A" and banner, (a_txt, banner))
+    ev(page_of(da["id"]), "[...document.querySelectorAll('span')].find(x=>x.textContent.includes('rascunho diferente')).parentElement.querySelector('button').click()")
+    time.sleep(1)
+    check("C18 'Carregar' troca para o rascunho da outra janela por escolha do usuario",
+          ev(page_of(da["id"]), GET) == "rascunho da janela B", ev(page_of(da["id"]), GET))
+    # o eco do PROPRIO rascunho nao gera aviso falso: A digita de novo e o aviso some/nao reaparece sem outra origem
+    ev(page_of(db["id"]), "(" + SET + ")('')"); time.sleep(3)
+    ev(page_of(da["id"]), "(" + SET + ")('so da janela A')"); time.sleep(3)
+    check("C18 eco do proprio rascunho nao mostra aviso falso", not ev(page_of(da["id"]), "document.body.innerText.includes('rascunho diferente')"))
+    ev(page_of(db["id"]), "(" + SET + ")('')")
+    ev(page_of(da["id"]), "(" + SET + ")('')")
+    time.sleep(2.5)
+    for w in windows():
+        if not w["primary"]:
+            http("POST", "/api/app/windows/close", {"id": w["id"]})
+    time.sleep(2.5)
+
     # 12) restaurar: liga, fecha o app pelo caminho de encerramento e reabre
     http("POST", "/api/app/windows/settings", {"restore": True})
     # deixa 2 janelas secundarias com conversas conhecidas e geometria propria

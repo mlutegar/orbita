@@ -1,0 +1,252 @@
+{
+ "started": "2026-12-17 00:13:32",
+ "results": [
+  {
+   "name": "boot: 1 janela principal, 0 secundarias",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "C1 abrir janelas com projetos diferentes (HTTP 200)",
+   "ok": true,
+   "detail": "({'ok': True, 'id': 'wcdfdce86'}, {'ok': True, 'id': 'w46f53072'})"
+  },
+  {
+   "name": "C1 paginas das janelas conectadas",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "C1 cada janela mostra seu projeto",
+   "ok": true,
+   "detail": "('Loja Virtual — Órbita', 'App Financeiro — Órbita')"
+  },
+  {
+   "name": "C1 selecao independente (principal nao mudou; cada janela guarda a sua)",
+   "ok": true,
+   "detail": "('', 'C:\\\\Users\\\\usuario\\\\p14data_e2e\\\\projetos\\\\Loja_Virtual::sim0', 'C:\\\\Users\\\\usuario\\\\p14data_e2e\\\\projetos\\\\App_Financeiro::sim1')"
+  },
+  {
+   "name": "C1 estado visual gravado em chaves por janela (w:<id>:*), nao nas chaves globais",
+   "ok": true,
+   "detail": "w:w46f53072:fileTabs,w:wcdfdce86:activeKey,w:wcdfdce86:fileTabs,w:w46f53072:tabOrder,w:w46f53072:activeKey,w:w46f53072:recentlyClosed,w:wcdfdce86:recentlyClosed,w:wcdfdce86:tabOrder"
+  },
+  {
+   "name": "C1 lista 'Janelas' identifica a conversa de cada janela",
+   "ok": true,
+   "detail": "[{'id': 'main', 'primary': True, 'hidden': False, 'key': None, 'name': '', 'project': ''}, {'id': 'wcdfdce86', 'primary': False, 'hidden': False, 'key': 'C:\\\\Users\\\\usuario\\\\p14data_e2e\\\\projetos\\\\Loja_Virtual::sim0', 'name': 'Loja Virtual', 'project': 'Loja_Virtual'}, {'id': 'w46f53072', 'primary': F"
+  },
+  {
+   "name": "C2 mesma conversa em duas janelas",
+   "ok": true,
+   "detail": "{'ok': True, 'id': 'w26e56169'}"
+  },
+  {
+   "name": "C3 execucao simulada acompanhada ao vivo pelas duas janelas (mesmo trecho)",
+   "ok": true,
+   "detail": "[sim 2.4]"
+  },
+  {
+   "name": "C3 uma conexao SSE por janela (sem reconexao excessiva)",
+   "ok": true,
+   "detail": "{'ok': True, 'ts': 1797477232.1771524, 'loop': {'samples': 9, 'p50_ms': 16.0, 'p95_ms': 62.0, 'max_recent_ms': 62.0, 'max_since_start_ms': 62.0, 'stalls': 0, 'last_stall_file': '', 'since_beat_s': 0.14, 'stall_limit_s': 5.0}, 'tabs': 4, 'busy': 1, 'sse_subscribers': 4, 'sse_connects': 4, 'threads': "
+  },
+  {
+   "name": "C4 execucoes em projetos diferentes chegam nas respectivas janelas",
+   "ok": true,
+   "detail": "{'[sim 2.4]', '[sim 3.0]'}"
+  },
+  {
+   "name": "C5 fechar janela durante execucao: so ela some",
+   "ok": true,
+   "detail": "['main', 'wcdfdce86', 'w46f53072']"
+  },
+  {
+   "name": "C5 backend segue vivo (ping)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "C5 outra janela continua recebendo execucao",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "C5 SSE da janela fechada foi liberado",
+   "ok": true,
+   "detail": "{'ok': True, 'ts': 1797477237.2880783, 'loop': {'samples': 14, 'p50_ms': 16.0, 'p95_ms': 62.0, 'max_recent_ms': 62.0, 'max_since_start_ms': 62.0, 'stalls': 0, 'last_stall_file': '', 'since_beat_s': 0.12, 'stall_limit_s': 5.0}, 'tabs': 4, 'busy': 2, 'sse_subscribers': 3, 'sse_connects': 4, 'threads':"
+  },
+  {
+   "name": "C6 janela original so escondida; aplicacao segue",
+   "ok": true,
+   "detail": "{'main': {'id': 'main', 'primary': True, 'hidden': True, 'key': None, 'name': '', 'project': ''}, 'wcdfdce86': {'id': 'wcdfdce86', 'primary': False, 'hidden': False, 'key': 'C:\\\\Users\\\\usuario\\\\p14data_e2e\\\\projetos\\\\Loja_Virtual::sim0', 'name': 'Loja Virtual', 'project': 'Loja_Virtual'}, 'w46f53072':"
+  },
+  {
+   "name": "C6 janelas restantes seguem atualizando",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "C6 janela original volta (Mostrar)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "C7 menu principal mostra 'Nova janela' e 'Janelas'",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "C7 Ctrl+N abre uma nova janela",
+   "ok": true,
+   "detail": "3"
+  },
+  {
+   "name": "C7 menu da conversa tem 'Abrir/Mover para nova janela'",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "C7 'Abrir em nova janela' cria janela e MANTEM a conversa aqui",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "C8 'Mover para nova janela' cria janela e a janela de origem troca de conversa",
+   "ok": true,
+   "detail": "%USERPROFILE%\\p14data_e2e\\projetos\\App_Financeiro::sim1"
+  },
+  {
+   "name": "C8 nenhuma aba/sessao nova no servidor",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "Janelas: painel lista todas as janelas",
+   "ok": true,
+   "detail": "(5, 5, 'http://127.0.0.1:8791/?t=p14token', [1, True, False])"
+  },
+  {
+   "name": "C9/C17 acesso por IP de rede/Tailscale NAO lista nem controla janelas (403)",
+   "ok": true,
+   "detail": "403"
+  },
+  {
+   "name": "C17 criar janela remotamente e' recusado (403)",
+   "ok": true,
+   "detail": "403"
+  },
+  {
+   "name": "C9 celular/Tailscale continuam acessando o backend (ping)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "C9 celular enxerga o mesmo estado (health)",
+   "ok": true,
+   "detail": "(200, {'ok': True, 'ts': 1797477250.8589053, 'loop': {'samples': 27, 'p50_ms': 15.0, 'p95_ms': 62.0, 'max_recent_ms': 62.0, 'max_since_start_ms': 62.0, 'stalls': 0, 'last_stall_file': '', 'since_beat_s': 0.5, 'stall_limit_s': 5.0}, 'tabs': 4, 'busy': 4, 'sse_subscribers': 5, 'sse_connects': 7, 'thre"
+  },
+  {
+   "name": "C17 pagina externa (Origin) nao cria janela",
+   "ok": true,
+   "detail": "403"
+  },
+  {
+   "name": "C17 URL/comando do cliente sao ignorados (so janela vazia ou recusa)",
+   "ok": true,
+   "detail": "409"
+  },
+  {
+   "name": "C17 nenhuma janela abre URL externa",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "C16 12 cliques simultaneos na mesma conversa = 1 janela",
+   "ok": true,
+   "detail": "(1, [200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200, 200])"
+  },
+  {
+   "name": "C16 abertura concorrente respeita o limite (<=5) e nao deixa janela fantasma",
+   "ok": true,
+   "detail": "(5, 5)"
+  },
+  {
+   "name": "C16 backend estavel apos rajada",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "C14 um unico processo Python (backend/bot/gateway/atualizador) com N janelas",
+   "ok": true,
+   "detail": "['msedgewebview2.exe', 'msedgewebview2.exe', 'msedgewebview2.exe', 'msedgewebview2.exe', 'msedgewebview2.exe', 'msedgewebview2.exe', 'msedgewebview2.exe', 'msedgewebview2.exe', 'msedgewebview2.exe', 'msedgewebview2.exe', 'python.exe']"
+  },
+  {
+   "name": "C14 abrir/fechar janelas nao criou nenhum processo do Claude CLI",
+   "ok": true,
+   "detail": "(0, 0, ['msedgewebview2.exe', 'msedgewebview2.exe', 'msedgewebview2.exe', 'msedgewebview2.exe', 'msedgewebview2.exe', 'msedgewebview2.exe', 'msedgewebview2.exe', 'msedgewebview2.exe', 'msedgewebview2.exe', 'msedgewebview2.exe', 'python.exe'])"
+  },
+  {
+   "name": "C14 sem execucoes/sessoes duplicadas",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "C18 rascunho digitado numa janela aparece na outra (campo vazio adota o do servidor)",
+   "ok": true,
+   "detail": "rascunho da janela A"
+  },
+  {
+   "name": "C18 janela com texto proprio NAO e' sobrescrita pelo da outra (so aviso para escolher)",
+   "ok": true,
+   "detail": "('rascunho da janela A', True)"
+  },
+  {
+   "name": "C18 'Carregar' troca para o rascunho da outra janela por escolha do usuario",
+   "ok": true,
+   "detail": "rascunho da janela B"
+  },
+  {
+   "name": "C18 eco do proprio rascunho nao mostra aviso falso",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "C12 estado das janelas persistido localmente (sem prompts/texto)",
+   "ok": true,
+   "detail": "{'windows': [{'id': 'main', 'primary': True, 'key': None, 'width': 1280, 'height': 820, 'x': 182, 'y': 182}, {'id': 'wc324cf9d', 'primary': False, 'key': 'C:\\\\Users\\\\usuario\\\\p14data_e2e\\\\projetos\\\\App_Financeiro::sim1', 'width': 1280, 'height': 820, 'x': 246, 'y': 246}, {'id': 'waf5a32ac', 'primary':"
+  },
+  {
+   "name": "C13 encerrar com varias janelas abertas: processo termina sozinho",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "C13 nenhum processo (WebView2/filho) sobra apos encerrar",
+   "ok": true,
+   "detail": "[]"
+  },
+  {
+   "name": "C12 app reiniciado (dados preservados)",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "C12 janelas secundarias restauradas (mesmos ids e conversas)",
+   "ok": true,
+   "detail": "({'wc324cf9d': 'C:\\\\Users\\\\usuario\\\\p14data_e2e\\\\projetos\\\\App_Financeiro::sim1', 'waf5a32ac': 'C:\\\\Users\\\\usuario\\\\p14data_e2e\\\\projetos\\\\API_de_Pedidos::sim3'}, {'wc324cf9d': 'C:\\\\Users\\\\usuario\\\\p14data_e2e\\\\projetos\\\\App_Financeiro::sim1', 'waf5a32ac': 'C:\\\\Users\\\\usuario\\\\p14data_e2e\\\\projetos\\\\API_de_"
+  },
+  {
+   "name": "C12 principal tambem esta de pe",
+   "ok": true,
+   "detail": ""
+  },
+  {
+   "name": "C12 restaurar nao iniciou execucao (nenhuma aba ocupada)",
+   "ok": true,
+   "detail": "{'ok': True, 'ts': 1797477318.6587658, 'loop': {'samples': 10, 'p50_ms': 15.0, 'p95_ms': 78.0, 'max_recent_ms': 78.0, 'max_since_start_ms': 78.0, 'stalls': 0, 'last_stall_file': '', 'since_beat_s': 0.5, 'stall_limit_s': 5.0}, 'tabs': 8, 'busy': 0, 'sse_subscribers': 3, 'sse_connects': 3, 'threads': "
+  }
+ ],
+ "passed": 49,
+ "failed": []
+}

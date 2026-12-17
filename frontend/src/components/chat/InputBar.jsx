@@ -96,6 +96,16 @@ export default function InputBar() {
   // ── Sync de rascunho entre dispositivos ──────────────────────────────────────
   const draftSyncTimerRef = useRef(null)       // debounce timer para POST /api/draft
   const lastServerDraftRef = useRef('')        // último valor recebido do servidor (para evitar loop)
+  // P1.4: rascunhos que ESTA janela enviou (o servidor devolve o eco por SSE) e rascunho alheio recebido.
+  // Duas janelas/aparelhos na mesma conversa: campo vazio adota o do servidor; campo com texto NUNCA é sobrescrito,
+  // mostra o aviso "Outro dispositivo tem um rascunho diferente" com "Carregar".
+  const sentDraftsRef = useRef([])
+  const [incomingDraft, setIncomingDraft] = useState('')
+  const rememberSent = useCallback(v => {
+    const a = sentDraftsRef.current
+    a.push(v)
+    if (a.length > 30) a.shift()
+  }, [])
 
   // ── Rascunho por aba ────────────────────────────────────────────────────────
   const prevKeyRef = useRef(activeKey)
@@ -124,6 +134,7 @@ export default function InputBar() {
       if (!prev && tabServerDrafts) prev = tabServerDrafts[key] || ''
       const merged = prev.trim() ? prev.replace(/\s+$/, '') + SEP + add : add
       try { localStorage.setItem(`draft_${key}`, merged) } catch {}
+      rememberSent(merged)
       api('/api/draft', { key, text: merged })
       dispatch({ type: 'SET_TAB_DRAFT', key, hasDraft: true })
     }
@@ -134,6 +145,7 @@ export default function InputBar() {
   useEffect(() => {
     const prevKey = prevKeyRef.current
     if (prevKey === activeKey) return
+    setIncomingDraft('')   // P1.4: aviso de rascunho alheio é por conversa
 
     // Salva rascunho da aba anterior e atualiza indicador
     if (prevKey) {
@@ -198,7 +210,12 @@ export default function InputBar() {
     // Só preenche se o campo local estiver vazio (não interrompe quem está digitando)
     if (!text) {
       setText(serverDraft)
+      setIncomingDraft('')
       setTimeout(() => autoResize(), 0)
+    } else if (serverDraft && serverDraft !== text && !sentDraftsRef.current.includes(serverDraft)) {
+      setIncomingDraft(serverDraft)      // veio de OUTRA janela/aparelho (não é o eco do que eu mesmo enviei)
+    } else {
+      setIncomingDraft('')
     }
   }, [tabServerDrafts, activeKey]) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -830,7 +847,7 @@ export default function InputBar() {
           {/* Banner: rascunho de outro dispositivo disponível */}
           {(() => {
             const serverDraft = (tabServerDrafts && activeKey) ? (tabServerDrafts[activeKey] || '') : ''
-            const showConflict = serverDraft && text && serverDraft !== text && serverDraft !== lastServerDraftRef.current
+            const showConflict = incomingDraft && text && incomingDraft !== text && serverDraft === incomingDraft
             if (!showConflict) return null
             return (
               <div style={{ display: 'flex', alignItems: 'center', gap: 8, padding: '4px 4px 6px', fontSize: 12, color: 'var(--z400)' }}>
@@ -838,6 +855,7 @@ export default function InputBar() {
                 <button
                   onClick={() => {
                     setText(serverDraft)
+                    setIncomingDraft('')
                     lastServerDraftRef.current = serverDraft
                     setTimeout(() => autoResize(), 0)
                   }}
@@ -893,6 +911,7 @@ export default function InputBar() {
                 if (activeKey) {
                   if (draftSyncTimerRef.current) clearTimeout(draftSyncTimerRef.current)
                   draftSyncTimerRef.current = setTimeout(() => {
+                    rememberSent(val)
                     api('/api/draft', { key: activeKey, text: val })
                   }, 600)
                 }

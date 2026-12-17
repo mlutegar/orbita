@@ -172,3 +172,10 @@ Gateway de agentes implementado em desenvolvimento, testado com cliente falso (3
 - Soak 60 min (5→10→20 abas): 0 falhas em 10 424 requisições, ping p95 19,5 ms (rc20: 619 ms), sem crescimento de memória/threads/handles, 0 travamentos do loop. Reconexão do SSE com 20 abas longas: 2,1 s → 0,18 s.
 - Não verificado: Tailscale real, celular, computador de casa, `/api/send` com modelo real, renderização do frontend em navegador. **O incidente de casa não é dado como resolvido** até uso real.
 - Falhas preexistentes: as 5 históricas + `test_p45` (symlink) e `test_p44` (caminho longo) só neste Windows.
+
+## Atualização P1.4 — Múltiplas janelas nativas (2026-12-16) [C]
+- Repositório: branch `p1.4-multi-window` a partir de `master` = `0827806` (v0.2.0-rc21, última publicada, pré-lançamento de 13/12). VERSION preparada como `0.2.0-rc22` (**não publicada**).
+- Entregue: `cw/winmgr.py` (registro de janelas, validação, restauração), `AppController` com `new_window/focus_window/close_window/report_window`, rotas `/api/app/windows*` (somente app local), estado visual por janela (`windowScope.js`), painel "Janelas", itens de menu, Ctrl/Cmd+N.
+- Testes [C]: `test_p14.py` (49 testes, sem GUI) + `test_appwindow.py` (existentes, intactos) passam; E2E com **janelas WebView2 reais** (`scripts/p14_e2e.py`): 49/49; resultados de desempenho e do soak de 60 min em `P1_4_MULTI_WINDOW.md`.
+- Limite conhecido [C]: no máximo 5 janelas (Chromium: 6 conexões HTTP/1.1 por host compartilhadas pelo perfil; cada janela mantém 1 SSE).
+- **Não verificado [?]:** macOS (Apple Silicon e Intel), Linux (não há janela nativa no Linux nesta arquitetura), múltiplos monitores reais, DPI diferentes, instalador/atualizador real com várias janelas. Só simulação (geometria) e Windows 11 real.

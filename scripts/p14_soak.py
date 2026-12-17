@@ -106,13 +106,26 @@ def server_proc():
     for p in psutil.process_iter(["pid", "cmdline"]):
         c = " ".join(p.info["cmdline"] or [])
         if "p14_server.py" in c and f"--port {A.port}" in c:
-            kids = [k for k in p.children() if "p14_server.py" in " ".join(k.cmdline() or [])]
+            kids = []
+            for k in p.children():
+                try:
+                    if "p14_server.py" in " ".join(k.cmdline() or []):
+                        kids.append(k)
+                except (psutil.Error, OSError):
+                    pass
             return kids[0] if kids else p
     return None
 
 
 def edge_procs():
-    return [p for p in psutil.process_iter(["cmdline"]) if EDGE_PROF in " ".join(p.info["cmdline"] or [])]
+    out = []
+    for p in psutil.process_iter(["cmdline"]):
+        try:
+            if EDGE_PROF in " ".join(p.info["cmdline"] or []):
+                out.append(p)
+        except (psutil.Error, OSError):
+            pass
+    return out
 
 
 _C = {}
@@ -255,24 +268,28 @@ def main():
                 events["churn_ok"] += 1 if (s2 == 200 and ok) else 0
         if now >= next_sample:
             next_sample += 30
-            ps, ed = procs()
-            h = http_("GET", "/api/health/loop")[1]
-            lp = h.get("loop") or {}
-            cp = {p.pid: cpu1(p) for p in ps + ed}
-            rows.append({
-                "t_min": round((now - t_start) / 60, 1),
-                "uss_mb": round(uss(ps) + uss(ed), 1), "uss_server_mb": round(uss([p for p in ps if is_py(p)]), 1),
-                "cpu_server_pct": round(sum(cp[p.pid] for p in ps if is_py(p)), 2),   # % de UM nucleo, so o backend
-                "procs": len(ps) + len(ed), "py_procs": sum(1 for p in ps if is_py(p)),
-                "cpu_pct": round(sum(cp.values()) / psutil.cpu_count(), 2),
-                "handles": handles(ps + ed), "threads": h.get("threads"), "subs": h.get("sse_subscribers"),
-                "sse_connects": h.get("sse_connects"), "loop_p95_ms": lp.get("p95_ms"), "loop_max_ms": lp.get("max_since_start_ms"),
-                "stalls": lp.get("stalls"), "ping_p95_ms": round(sorted(lat_bucket)[int(len(lat_bucket) * .95)], 1) if lat_bucket else None,
-                "ping_max_ms": round(max(lat_bucket), 1) if lat_bucket else None,
-                "phone_events": PHONE["events"], "phone_reconnects": PHONE["reconnects"],
-            })
+            try:
+              ps, ed = procs()
+              h = http_("GET", "/api/health/loop")[1]
+              lp = h.get("loop") or {}
+              cp = {p.pid: cpu1(p) for p in ps + ed}
+              rows.append({
+                  "t_min": round((now - t_start) / 60, 1),
+                  "uss_mb": round(uss(ps) + uss(ed), 1), "uss_server_mb": round(uss([p for p in ps if is_py(p)]), 1),
+                  "cpu_server_pct": round(sum(cp[p.pid] for p in ps if is_py(p)), 2),   # % de UM nucleo, so o backend
+                  "procs": len(ps) + len(ed), "py_procs": sum(1 for p in ps if is_py(p)),
+                  "cpu_pct": round(sum(cp.values()) / psutil.cpu_count(), 2),
+                  "handles": handles(ps + ed), "threads": h.get("threads"), "subs": h.get("sse_subscribers"),
+                  "sse_connects": h.get("sse_connects"), "loop_p95_ms": lp.get("p95_ms"), "loop_max_ms": lp.get("max_since_start_ms"),
+                  "stalls": lp.get("stalls"), "ping_p95_ms": round(sorted(lat_bucket)[int(len(lat_bucket) * .95)], 1) if lat_bucket else None,
+                  "ping_max_ms": round(max(lat_bucket), 1) if lat_bucket else None,
+                  "phone_events": PHONE["events"], "phone_reconnects": PHONE["reconnects"],
+              })
+            except (psutil.Error, OSError, KeyError) as e:   # a coleta nunca derruba o teste
+                print('amostra ignorada:', repr(e)[:120], flush=True)
             lat_bucket = []
-            print(json.dumps(rows[-1]), flush=True)
+            if rows:
+                print(json.dumps(rows[-1]), flush=True)
         time.sleep(1.0)
 
     # verificacao final: cada janela ainda recebe execucao ao vivo (so native: CDP)

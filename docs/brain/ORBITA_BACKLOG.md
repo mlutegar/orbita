@@ -152,3 +152,12 @@ Prioridade: A (alta) · M (média) · B (baixa). Itens vindos do levantamento P0
 - Fechar aba leva ≈0,7 s (encerramento do CLI): poderia ser fechado na hora e encerrado em segundo plano.
 - Frontend: medir renderização (React Profiler) com 20 abas; `AppContext` é um estado global único. Sem otimização especulativa feita.
 - Corrigir as 5 falhas preexistentes e os testes `test_p44`/`test_p45` no Windows.
+
+## Órbita P1.4 — itens abertos
+- Homologar em macOS (Apple Silicon e Intel), Linux (se vier janela nativa), vários monitores e DPIs reais; Cmd+N e o ciclo "fechar janela / Dock" no Cocoa.
+- Compartilhar **uma só conexão SSE** entre janelas (Web Locks para eleger a janela líder + BroadcastChannel) para tirar o teto de 5 janelas e reduzir `hello`s; exige endpoint de `hello` sob demanda.
+- Handles: ~20 por abrir/fechar janela (vem do pywebview); avaliar reaproveitar janelas escondidas.
+- Janelas encobertas têm timers estrangulados pelo sistema: a reconexão SSE de uma janela escondida atrás de outra pode demorar até ~1 min (comportamento do navegador; mesmo para abas).
+- Título da janela do SO com o nome da conversa e atalho para alternar janelas (Ctrl+`).
+- "Copiar link da conversa" (não existia): só com link sem token (ex.: deep link `orbita://`).
+- Testar atualização real (instalador) com várias janelas abertas e restauração ligada.
