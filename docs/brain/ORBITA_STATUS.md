@@ -207,3 +207,6 @@ Gateway de agentes implementado em desenvolvimento, testado com cliente falso (3
 ## Atualização P10.1.4 — Onboarding do Brain e sincronização (rc23) [C]
 - Branch `p10.1.4-brain-onboarding`; `VERSION` = `0.2.0-rc23`; **não publicada** (aguarda autorização). Ver `P10_1_4_BRAIN_ONBOARDING.md` e `p10-1-4-evidencias/RESULTADOS.md`.
 - **Não verificado [?]:** GitHub real/autenticação Git real, macOS real, proposta de conflito com o Claude real, repositório corporativo real, celular físico.
+
+## Atualização P10.1.5 — rc23 [C]
+- Revisão de segurança da sincronização (6 testes novos), aviso de pasta em serviço de sincronização (OneDrive etc.), publicação conforme `P10_1_5_RC23_RELEASE_REGISTRO.md`. Homologação pessoal **pendente** (guia em `P10_1_5_RC23_RELEASE.md`).

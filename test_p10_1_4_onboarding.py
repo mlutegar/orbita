@@ -534,3 +534,118 @@ def test_cancelar_sincronizacao_libera_a_trava_e_nao_corrompe_o_repositorio(kbre
     r = run(svc.sync_run(bid, files=None, message="n", confirm=True, push=True))     # e a próxima tentativa termina normalmente
     assert r["ok"]
     assert git(bare, "ls-tree", "-r", "--name-only", "develop" if False else "trunk").split().count("global/N.md") == 1
+
+
+# ───────────────────────── P10.1.5 — revisão de segurança da sincronização ─────────────────────────
+def _conflito(svc, bid, root, bare, tp, doc="global/DOC.md"):
+    run(svc.sync_run(bid, files=None, message="init", confirm=True, push=True))
+    (root / doc).write_text("base\n")
+    run(svc.sync_run(bid, files=None, message="d0", confirm=True, push=True))
+    other = tp / "colega"
+    git(tp, "clone", str(bare), str(other))
+    (other / doc).write_text("remota\n")
+    git(other, "commit", "-am", "colega")
+    git(other, "push")
+    (root / doc).write_text("local\n")
+    assert run(svc.sync_run(bid, files=None, message="minha", confirm=True, push=True))["code"] == "conflict"
+    return doc, other
+
+
+def test_app_fechado_no_meio_da_integracao_recupera_e_cancelar_preserva_dados(kbrepo):
+    svc, bid, root, bare, tp = kbrepo
+    doc, other = _conflito(svc, bid, root, bare, tp)
+    (root / "global" / "RASCUNHO.md").write_text("trabalho nao commitado\n")             # arquivo local fora do merge
+    svc2 = svcmod.BrainService(os.path.dirname(svc.dir), svc.engines, norm=svc.norm)     # "reabriu" o Órbita com o merge pendente
+    p = run(svc2.sync_plan(bid, fetch=False))
+    assert p["state"] == "conflict" and p["merge_in_progress"] and doc in p["conflicts"]
+    assert run(svc2.conflicts_list(bid))["files"][0]["ours"].strip() == "local"
+    p = run(svc2.conflicts_abort(bid, True))
+    assert p["state"] != "conflict" and (root / doc).read_text().strip() == "local"       # commit local preservado
+    assert (root / "global" / "RASCUNHO.md").read_text() == "trabalho nao commitado\n"   # nada local foi descartado
+    assert git(root, "fsck", "--no-progress", check=False) is not None
+
+
+def test_alteracao_externa_durante_a_sincronizacao_nao_e_descartada(kbrepo):
+    svc, bid, root, bare, tp = kbrepo
+    run(svc.sync_run(bid, files=None, message="init", confirm=True, push=True))
+    (root / "global" / "A.md").write_text("a\n")
+    plan = run(svc.sync_plan(bid, fetch=False))
+    assert [e["path"] for e in plan["eligible"]] == ["global/A.md"]
+    (root / "global" / "OBSIDIAN.md").write_text("criado no Obsidian depois do resumo\n")    # edição externa após o resumo
+    run(svc.sync_run(bid, files=["global/A.md"], message="docs: a", confirm=True, push=True))
+    assert git(bare, "show", "--name-only", "--format=", "trunk").split() == ["global/A.md"]   # só o que foi revisado
+    assert (root / "global" / "OBSIDIAN.md").read_text().startswith("criado no Obsidian")       # e o novo arquivo continua lá
+    assert [e["path"] for e in run(svc.sync_plan(bid, fetch=False))["eligible"]] == ["global/OBSIDIAN.md"]
+
+
+def test_receber_nao_sobrescreve_arquivo_local_nao_enviavel(kbrepo):
+    svc, bid, root, bare, tp = kbrepo
+    run(svc.sync_run(bid, files=None, message="init", confirm=True, push=True))
+    other = tp / "colega"
+    git(tp, "clone", str(bare), str(other))
+    (other / "global" / "X.md").write_text("do colega\n")
+    git(other, "add", "-A")
+    git(other, "commit", "-m", "x")
+    git(other, "push")
+    (root / "global" / "X.md").write_text("senha = hunter2hunter2\n")                  # local, com segredo → excluído do envio
+    with pytest.raises(GitError) as ex:
+        run(svc.sync_run(bid, files=None, message=None, confirm=True, push=True))
+    assert ex.value.code == "pull_blocked"
+    assert (root / "global" / "X.md").read_text() == "senha = hunter2hunter2\n"        # o arquivo local ficou intacto
+
+
+def test_historico_divergente_do_remoto_nunca_e_sobrescrito(kbrepo):
+    svc, bid, root, bare, tp = kbrepo
+    run(svc.sync_run(bid, files=None, message="init", confirm=True, push=True))
+    other = tp / "colega"
+    git(tp, "clone", str(bare), str(other))
+    (other / "global" / "C.md").write_text("c\n")
+    git(other, "add", "-A")
+    git(other, "commit", "-m", "do colega")
+    git(other, "push")
+    colega_sha = git(other, "rev-parse", "HEAD").strip()
+    (root / "global" / "L.md").write_text("l\n")
+    run(svc.sync_run(bid, files=None, message="local", confirm=True, push=True))
+    assert git(bare, "merge-base", "--is-ancestor", colega_sha, "trunk", check=False) == ""        # commit do colega segue no histórico
+    assert subprocess.run(["git", "merge-base", "--is-ancestor", colega_sha, "trunk"], cwd=str(bare)).returncode == 0
+    src = open(osync.__file__, encoding="utf-8").read() + open(os.path.join(os.path.dirname(osync.__file__), "git.py"), encoding="utf-8").read()
+    for bad in ('"--force"', '"-f"', '"--hard"', '"reset"', '"stash"', '"--force-with-lease"', '"rebase"'):
+        assert bad not in src, bad                      # nenhum argumento destrutivo é passado ao git
+
+
+def test_push_interrompido_mantem_commit_local_e_tenta_de_novo(kbrepo):
+    svc, bid, root, bare, tp = kbrepo
+    run(svc.sync_run(bid, files=None, message="init", confirm=True, push=True))
+    hook = bare / "hooks" / "pre-receive"
+    hook.write_text("#!/bin/sh\necho 'bloqueado' >&2\nexit 1\n")
+    (root / "global" / "P.md").write_text("p\n")
+    with pytest.raises(GitError):
+        run(svc.sync_run(bid, files=None, message="docs: p", confirm=True, push=True))
+    p = run(svc.sync_plan(bid, fetch=False))
+    assert p["ahead"] == 1 and p["n_changes"] == 0                                    # commit ficou salvo localmente
+    hook.unlink()
+    r = run(svc.sync_run(bid, files=None, message=None, confirm=True, push=True))
+    assert r["ok"] and r["pushed"] and r["plan"]["ahead"] == 0
+
+
+def test_resolucao_assistida_nao_recebe_ferramentas_nem_arquivos(kbrepo):
+    svc, bid, root, bare, tp = kbrepo
+    doc, other = _conflito(svc, bid, root, bare, tp)
+    stub = StubEngine("<<<FILE global/DOC.md>>>\nlocal e remota\n<<<END>>>\n<<<FILE ../../fora.md>>>\nx\n<<<END>>>")
+    svc.engines.register(stub)
+    a = run(svc.conflicts_assist(bid))
+    assert list(a["proposals"]) == [doc]                                              # arquivo fora do pedido é ignorado
+    kw = stub.calls[0]
+    assert kw["resume"] is False and kw["brain_id"].startswith("conflict-")           # sessão própria, nunca a do Brain
+    assert "NÃO tem ferramentas" in kw["system"].replace("não", "NÃO") or "NÃO tem ferramentas" in kw["system"]
+    assert (root / doc).read_text().count("<<<<<<<") == 1                             # nada aplicado automaticamente
+
+
+def test_pasta_dentro_de_servico_de_sincronizacao_e_sinalizada_sem_mover_nada(tmp_path):
+    assert paths.is_synced_folder(r"C:\Users\x\OneDrive\Documentos\Orbita\Brain")
+    assert paths.is_synced_folder("/Users/x/Library/Mobile Documents/com~apple~CloudDocs/Brain")
+    assert paths.is_synced_folder("/home/x/Dropbox/Brain")
+    assert not paths.is_synced_folder(r"C:\Users\x\Documents\Orbita\Brain")
+    d = tmp_path / "OneDrive" / "Docs" / "Brain"
+    t = paths.check_target(str(d))
+    assert t["synced_folder"] and not d.exists()                    # só avisa: nada é criado nem movido

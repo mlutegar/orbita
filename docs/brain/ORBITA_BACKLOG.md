@@ -190,3 +190,10 @@ Prioridade: A (alta) · M (média) · B (baixa). Itens vindos do levantamento P0
 - M — Backup/portabilidade das bases e associações com remapeamento de caminhos no assistente.
 - M — Criar repositório no GitHub pelo assistente (hoje só conecta um repositório vazio já criado, por segurança).
 - B — Seletor de pasta no acesso remoto (celular/Tailscale).
+
+## Roteiro futuro (preservado)
+- P10.2 Colaboração corporativa · P10.3 Orquestração automática · P10.4 Múltiplos motores.
+- P11 Remoção do NTFY; notificações exclusivamente de conclusão da execução.
+- P12 Organização visual dos projetos, indicadores discretos, menu contextual de nova aba (agrupamento por projeto já antecipado no P10.1.4).
+- P13 Visualizador integrado de arquivos e pastas clicáveis nas conversas, com acesso autorizado pelo celular/Tailscale.
+- Backlog P10.1.5: botão "cancelar sincronização" na interface; homologação com GitHub real, macOS real e conflito real.

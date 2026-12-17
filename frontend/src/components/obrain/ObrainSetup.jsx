@@ -131,6 +131,7 @@ export default function ObrainSetup({ project, projectName, suggestion, onDone, 
           </div>
         </label>
         {mode === 'new' && path === d?.default_path && <div className="st-row-desc">Sugestão: sua pasta de Documentos ({d?.documents_dir}). Você pode editar o caminho.</div>}
+        {d?.target?.synced_folder && path === d?.default_path && <div className="st-msg" data-testid="ob-setup-synced" role="note">Esta pasta fica dentro de um serviço de sincronização (OneDrive, Dropbox, iCloud…). Funciona, mas evite abrir a mesma base em dois computadores ao mesmo tempo e não use também o Git da mesma pasta em outro lugar: dois sincronizadores podem criar cópias conflitantes. Se preferir, escolha uma pasta fora dele.</div>}
         {insp && <div className="ob-inspect" data-testid="ob-setup-insp">
           {insp.exists ? (insp.is_kb ? <div><b>Base do Órbita encontrada</b> — só será completado o que faltar.</div> : insp.empty ? <div>Pasta vazia: será usada como base.</div>
             : <div><b>Pasta com arquivos</b> — eles serão preservados; o Órbita só adiciona a estrutura que faltar.</div>) : <div>A pasta ainda não existe e será criada (você confirma abaixo).</div>}

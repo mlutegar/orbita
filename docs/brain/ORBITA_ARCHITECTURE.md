@@ -146,3 +146,6 @@ Argv do motor ganhou `--permission-mode dontAsk`; o processo roda com `CLAUDE_CO
 
 ## Atualização P10.1.4 — Onboarding e sincronização
 Novos módulos em `cw/obrain/`: `paths.py` (pasta padrão/validação de destino), `sync.py` (plano/sincronização/conflitos sobre `git.py`), `onboarding.py` (`OnboardingMixin` do `BrainService`: assistente, base padrão, sync com lock por base, conflitos assistidos por sessão isolada sem ferramentas). Rotas: `setup/defaults`, `setup/apply`, `bases/default`, `sync/plan`, `sync/run`, `git/init|remote|history`, `conflicts[/assist|apply|abort]`. Evento SSE `{"type":"obrain","event":"config"|"sync"}`. `config.json`: `default_base_id`, `last_sync`. Frontend: `ObrainSetup`, `SyncPanel`, `BrainMarkdown`; preferência `group-by-project` com migração única.
+
+## Atualização P10.1.5
+`paths.check_target` ganhou `synced_folder` (OneDrive/Dropbox/iCloud/Google Drive: só aviso; nada é movido). Sem outras mudanças de arquitetura.

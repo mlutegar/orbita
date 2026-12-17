@@ -360,6 +360,7 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Mensagens do Brain em Markdown**: negrito, títulos, listas, tabelas, código com botão de copiar, links e citações aparecem formatados (inclusive durante a resposta ao vivo); o texto original continua guardado e é o que "copiar" entrega. HTML e links perigosos são bloqueados.
 - **Sincronização em um clique**: "Sincronizar conhecimento" verifica, busca, mostra o que será enviado (e o que fica de fora por segurança), cria o commit com mensagem sugerida, integra o que veio do GitHub e envia. Primeiro envio com configuração automática do acompanhamento do ramo (qualquer nome de ramo), sem nunca sobrescrever o remoto. O Git completo continua em "Git avançado".
 - **Conflitos**: as duas versões são preservadas e mostradas lado a lado; você resolve à mão ou pede uma proposta ao Claude Code (sessão separada, sem ferramentas, nada é aplicado nem enviado sem a sua aprovação; conteúdo comercial/sensível fica com você).
+- A pasta padrão dentro do OneDrive/Dropbox/iCloud passa a vir com um aviso de cuidados (nada é movido).
 - **Agrupar abas por projeto agora vem ligado** (inclusive para quem já usava o Órbita, uma única vez); continua possível desligar.
 
 ## Interno — notas de integração da 0.2.0-rc22

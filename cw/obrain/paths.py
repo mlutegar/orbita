@@ -85,11 +85,19 @@ def forbidden_location(path: str, *, data_dir: str, app_dir: str) -> str:
     return ""
 
 
+SYNCED_RE = re.compile(r"(^|[\\/])(OneDrive[^\\/]*|Dropbox|iCloud Drive|Mobile Documents|Google Drive|GoogleDrive|Box|MEGA|Sync)([\\/]|$)", re.I)
+
+
+def is_synced_folder(path: str) -> bool:
+    """A pasta parece estar dentro de OneDrive/Dropbox/iCloud/Google Drive (sincronização de arquivos em segundo plano)."""
+    return bool(SYNCED_RE.search(os.path.abspath(path)))
+
+
 def check_target(path: str) -> dict:
     """Situação do destino sem criar nada: existe? é pasta? vazia? dá para escrever (ou criar)?"""
     real = os.path.abspath(path)
     out = {"path": real, "exists": os.path.exists(real), "is_dir": os.path.isdir(real), "empty": False, "entries": 0,
-           "writable": False, "can_create": False}
+           "writable": False, "can_create": False, "synced_folder": is_synced_folder(real)}
     if out["exists"] and not out["is_dir"]:
         out["error"] = "O caminho existe e não é uma pasta."
         return out

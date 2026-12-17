@@ -213,3 +213,10 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Documento:** `docs/brain/P10_1_4_BRAIN_ONBOARDING.md`; evidências em `docs/brain/p10-1-4-evidencias/`.
 - **Causa do aviso de associação:** cadastrar base ≠ associar projeto + tela sem atualização (ver documento).
 - **Fora de escopo:** NTFY/Telegram, indicadores de custo, menu de criação de abas, orquestração, novos provedores, colaboração corporativa.
+
+### Órbita — P10.1.5 — Publicação da rc23 e homologação do Brain
+- **Objetivo:** publicar `v0.2.0-rc23` (pré-lançamento, canal Teste) a partir de `p10.1.4-brain-onboarding`, com revisão de segurança da sincronização Git.
+- **Data:** 2026-12-17
+- **Autorizado:** merge fast-forward na master, push, tag e release. Não autorizado: instalar no computador principal; VPS/gateways/Telegram/Tailscale; repositório IazanBrain; iniciar P10.2+.
+- **Documentos:** `docs/brain/P10_1_5_RC23_RELEASE.md` (+ `_REGISTRO.md` pós-publicação).
+- **Roteiro futuro:** P10.2 colaboração corporativa; P10.3 orquestração automática; P10.4 múltiplos motores; P11 remoção do NTFY e notificações só de conclusão; P12 organização visual dos projetos, indicadores discretos e menu contextual de nova aba (agrupamento por projeto antecipado no P10.1.4); P13 visualizador integrado de arquivos/pastas clicáveis nas conversas, incluindo acesso autorizado pelo celular/Tailscale.
