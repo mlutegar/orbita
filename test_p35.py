@@ -93,6 +93,12 @@ def test_duplicar_nunca_fecha_a_aba_original():
     src = open(os.path.join(ROOT, "frontend", "src", "components", "TabNameHost.jsx"), encoding="utf-8").read()
     dup = src[src.index("// duplicar:"):]
     assert "/api/open" in src or "openProject(" in dup
-    assert not re.search(r"closeTab|/api/close|SET_TAB_NAME_REQUEST', value: null[\s\S]*closeTab", dup)
+    # P39: fechar a original é OPT-IN (checkbox "Fechar a original", `closeOrig`) e avisa se ela está ocupada; sem a escolha, nunca fecha.
+    assert "if (closeOrig)" in dup
+    uses = [m.start() for m in re.finditer(r"closeTab|/api/close", dup)]
+    gate = dup.index("if (closeOrig)")
+    assert all(u > gate for u in uses), "fechar/limpar a original fora do `if (closeOrig)`"
     modal = open(os.path.join(ROOT, "frontend", "src", "components", "TabNameModal.jsx"), encoding="utf-8").read()
-    assert not re.search(r"excluir|fechar a aba|closeCurrent|close_original", modal, re.I)
+    assert not re.search(r"excluir|closeCurrent|close_original", modal, re.I)
+    assert "showCloseOrig = false" in modal           # P39: a opção de fechar a original existe, mas desligada por padrão (opt-in)
+    assert len(re.findall(r"fechar a aba", modal, re.I)) <= 2     # só o rótulo/comentário do checkbox

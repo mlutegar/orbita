@@ -435,3 +435,48 @@ def test_nunca_api_paga_nem_fallback_automatico():
     import re
     src = open(claude_cli.__file__, encoding="utf-8").read() + open(svcmod.__file__, encoding="utf-8").read()
     assert not re.search(r"ANTHROPIC_API_KEY|api\.anthropic\.com|import anthropic", src)
+
+
+def test_checkpoint_com_sessao_perdida_recupera_do_historico(env):
+    """Achado do soak P10.1.2: checkpoint sobre sessão inexistente devolvia 502 em vez de usar o histórico local."""
+    svc, e, cid, ev, tp = env
+    send(svc, cid, "meu codinome é Zebu")
+    for f in fake_sessions(tp):
+        f.unlink()
+    ck = run(svc.create_checkpoint(cid))
+    assert ck["status"] == "proposed" and svc.session_info(cid)["lost"] == 1
+
+
+def test_checkpoint_falha_de_motor_tem_codigo_explicito_e_status_de_dependencia(env):
+    svc, e, cid, ev, tp = env
+    send(svc, cid, "oi")
+    svc.store.add_message(cid, "user", "continua [[LIMIT]]")       # a última linha do pedido aciona o limite no CLI falso
+    sess = svc.store.active_session(cid)
+    svc.store.update_session(sess["id"], turns=0)                   # força o caminho com histórico
+    with pytest.raises(svcmod.ServiceError) as ex:
+        run(svc.create_checkpoint(cid))
+    assert ex.value.code == "usage_limit" and ex.value.status == 503 and ex.value.extra["retryable"] is True
+    assert svc.store.running_run(cid) is None                        # a trava foi liberada
+
+
+def test_busy_e_conflito_409(env):
+    svc, e, cid, ev, tp = env
+
+    async def go():
+        await svc.start_run(cid, "x [[SLOW 20]]", client_msg_id="cm-409-0001")
+        with pytest.raises(svcmod.ServiceError) as ex:
+            await svc.create_checkpoint(cid)                         # checkpoint durante execução
+        assert ex.value.code == "busy" and ex.value.status == 409
+        await svc._tasks[cid]
+    run(go())
+
+
+def test_seguranca_permission_mode_bare_ausente_e_env_endurecido(tmp_path):
+    """P10.1.2: restricao ANTES de qualquer tool (--tools "" + dontAsk); --bare NAO e' usado
+    (ele desliga OAuth/assinatura); env sem auto-memory e sem ANTHROPIC_API_KEY herdada."""
+    e = claude_cli.ClaudeCliSessionEngine(lambda: ["claude"], lambda: {"PATH": "x"}, str(tmp_path))
+    a, _ = e.argv("cv_x", "11111111-1111-4111-8111-111111111111", False, "SYS")
+    assert a[a.index("--permission-mode") + 1] == "dontAsk"
+    assert "--bare" not in a and "--plugin-dir" not in a and "--add-dir" not in a
+    env = e._safe_env()
+    assert env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] == "1" and "ANTHROPIC_API_KEY" not in env

@@ -5,6 +5,25 @@ Rode com:  python test_queue.py
 import asyncio
 import tempfile
 
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _restaura_claude_web():
+    """Estes testes trocam authed/run_send/provider_for_key… por atribuição direta em claude_web. Sem restaurar, o resto da suíte
+    herdava `authed = lambda: True` e afins (falsos resultados em testes de segurança e em test_sessions)."""
+    import claude_web as cw
+    snap = dict(vars(cw))
+    queues = dict(cw.S.queues)
+    qfile = cw.QUEUES_FILE
+    yield
+    for k, v in snap.items():
+        if vars(cw).get(k) is not v:
+            setattr(cw, k, v)
+    cw.QUEUES_FILE = qfile
+    cw.S.queues.clear()
+    cw.S.queues.update(queues)
+
 
 def _cw():
     import claude_web as cw

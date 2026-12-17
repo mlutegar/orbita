@@ -63,13 +63,22 @@ class ClaudeCliSessionEngine:
         os.makedirs(d, exist_ok=True)
         return d
 
+    def _safe_env(self) -> dict:
+        """Ambiente do motor + endurecimento: sem auto-memory, sem telemetria/updates (a restricao
+        real e' por argv; isto e' camada extra). Nao toca na autenticacao."""
+        env = dict(self._env_fn())
+        env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
+        env.setdefault("DISABLE_AUTOUPDATER", "1")
+        env.setdefault("CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC", "1")
+        return env
+
     def argv(self, brain_id, claude_sid, resume, system, model=None):
         wd = self.workdir(brain_id)
         sysf = os.path.join(wd, "system-prompt.txt")
         with open(sysf, "w", encoding="utf-8", newline="\n") as f:
             f.write(system)
         a = [*self._cmd_fn(), "--print", "--output-format", "stream-json", "--verbose", "--include-partial-messages",
-             "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
+             "--tools", "", "--permission-mode", "dontAsk", "--strict-mcp-config", "--setting-sources", "", "--disable-slash-commands",
              "--append-system-prompt-file", sysf]
         a += ["--resume", claude_sid] if resume else ["--session-id", claude_sid]
         if model:
@@ -97,7 +106,7 @@ class ClaudeCliSessionEngine:
         try:
             gate = self._gate() if self._gate else _NullGate()
             async with gate:
-                proc = await asyncio.create_subprocess_exec(*argv, cwd=wd, env=self._env_fn(), stdin=asyncio.subprocess.PIPE,
+                proc = await asyncio.create_subprocess_exec(*argv, cwd=wd, env=self._safe_env(), stdin=asyncio.subprocess.PIPE,
                                                             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
                                                             limit=16 * 1024 * 1024, **NOWIN)
                 self._procs[brain_id] = proc

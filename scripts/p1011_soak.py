@@ -100,17 +100,21 @@ def main():
     t_start, t_end = time.time(), time.time() + a.minutes * 60
     stop = threading.Event()
     lock = threading.Lock()
-    lat = {"send": [], "run": [], "ping": [], "health": [], "turn": []}
+    lat = {"send": [], "run": [], "ping": [], "health": [], "turn": [], "checkpoint": []}
     cnt = {"req": 0, "bad": 0, "sent": 0, "dups": 0, "cancels": 0, "losses": 0, "checkpoints": 0, "sse_events": 0, "sse_reconnects": 0,
            "backups": 0, "ext_edits": 0, "stuck": 0}
     sent_ids = {c: set() for c in convs}
 
-    def rec(name, dt, st):
+    from collections import Counter
+    fivexx = Counter()                                  # (rota, status, code) das respostas >= 500 / erros de transporte
+
+    def rec(name, dt, st, code=""):
         with lock:
             lat[name].append((time.time() - t_start, dt))
             cnt["req"] += 1
             if not (isinstance(st, int) and st < 500):
                 cnt["bad"] += 1
+                fivexx[(name, str(st), code or "")] += 1
 
     def wait_idle(cid, limit=90):
         t0 = time.time()
@@ -141,7 +145,7 @@ def main():
                 text += " [[COMPACT]]"
             t0 = time.perf_counter()
             dt, st, r = cl.j("POST", "/api/obrain/send", {"conv_id": cid, "text": text, "client_msg_id": cm})
-            rec("send", dt, st)
+            rec("send", dt, st, r.get("code", ""))
             if st == 409 or r.get("code") == "busy":
                 time.sleep(rnd.uniform(1, 3))                     # outra janela/agente está executando nesta conversa
                 continue
@@ -176,8 +180,8 @@ def main():
                     except OSError:
                         pass
             if rnd.random() < 0.04:
-                dt, st, _ = cl.j("POST", "/api/obrain/checkpoints", {"conv_id": cid}, timeout=120)
-                rec("send", dt, st)
+                dt, st, rr = cl.j("POST", "/api/obrain/checkpoints", {"conv_id": cid}, timeout=120)
+                rec("checkpoint", dt, st, rr.get("code", ""))
                 with lock:
                     cnt["checkpoints"] += 1
             time.sleep(rnd.uniform(0.3, 2.5))
@@ -293,6 +297,9 @@ def main():
         res["children_at_end"] = kids_end
     except Exception:  # noqa: BLE001
         pass
+    res["bad_breakdown"] = [{"route": k[0], "status": k[1], "code": k[2], "n": v} for k, v in fivexx.most_common()]
+    # esperado: falha de motor simulada em checkpoint (502/503 com código explícito). Inesperado: 500 internal_error ou erro de transporte.
+    res["unexpected_5xx"] = sum(v for k, v in fivexx.items() if not (k[1] in ("502", "503") and k[2] and k[2] != "internal_error"))
     json.dump(res, open(os.path.join(a.out, "summary.json"), "w"), indent=2)
     print(json.dumps(res, indent=2))
     kids = []

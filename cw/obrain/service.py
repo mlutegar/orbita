@@ -83,7 +83,7 @@ def _wrap(fn, *a, **k):
     except kb.KBError as e:
         raise ServiceError(e.code, e.message)
     except StoreError as e:
-        raise ServiceError(e.code, e.message, 409 if e.code in ("conflict", "code_taken") else 400)
+        raise ServiceError(e.code, e.message, 409 if e.code in ("conflict", "code_taken", "busy") else 400)
 
 
 class BrainService:
@@ -531,31 +531,39 @@ class BrainService:
         if e is None or e.id not in cfg["engines_allowed"]:
             raise ServiceError("no_engine", "Motor indisponível ou não autorizado.", 403)
         run, new = await asyncio.to_thread(_wrap, self.store.begin_run, conv_id, None, None, e.id)
+        ok_run = False
         try:
             msgs = await asyncio.to_thread(self.store.messages, conv_id, limit=200)
             upto = msgs[-1]["seq"] if msgs else 0
             system = await asyncio.to_thread(self._guidelines, cfg, cv["project_key"])
             if getattr(e, "streaming", False):
                 sess = await asyncio.to_thread(self.store.active_session, conv_id)
+                r = None
                 if sess and sess["turns"] > 0:
                     r = await e.stream_turn(brain_id=conv_id, claude_sid=sess["claude_session_id"], resume=True, system=system,
                                             prompt=self.CHECKPOINT_ASK)
-                else:
+                    if r.session_missing:      # sessão do provedor sumiu: nada foi processado → marca como perdida e usa o histórico local
+                        await asyncio.to_thread(self.store.retire_session, sess["id"], "lost", "session_missing")
+                        self.emit({"type": "obrain", "event": "session", "conv_id": conv_id, "reason": "recovered_after_loss"})
+                        r = None
+                if r is None:
                     hist = ctx.recent_messages(msgs, max_msgs=30, max_chars=16000)
                     r = await e.stream_turn(brain_id=conv_id + "-ck", claude_sid=new_session_id(), resume=False, system=system,
                                             prompt=self.CHECKPOINT_ASK + "\n\nConversa:\n" + "\n".join(m["role"] + ": " + m["content"] for m in hist))
-                ok, text, msg = r.ok, r.text, r.message
+                ok, text, msg, ecode, eretry = r.ok, r.text, r.message, r.code, r.retryable
             else:
                 er = await e.complete(system, self.CHECKPOINT_ASK + "\n\n" + "\n".join(m["role"] + ": " + m["content"] for m in msgs[-30:]))
-                ok, text, msg = er.ok, er.text, er.message
+                ok, text, msg, ecode, eretry = er.ok, er.text, er.message, er.code, er.retryable
             if not ok:
-                raise ServiceError("engine_error", msg or "Motor indisponível.", 502)
+                # falha ESPERADA do motor (limite de uso, indisponível, restrição): 503 se vale tentar de novo, 502 senão; código explícito
+                raise ServiceError(ecode or "engine_error", msg or "Motor indisponível.", 503 if eretry else 502, {"retryable": bool(eretry)})
             ck = await asyncio.to_thread(self.store.add_checkpoint, conv_id, cv["project_key"], "summary", text, status="proposed",
                                          upto_seq=upto, source="model")
             self.emit({"type": "obrain", "event": "checkpoint", "conv_id": conv_id})
+            ok_run = True
             return ck
         finally:
-            await asyncio.to_thread(self.store.update_run, run["id"], status="done", ended_at=time.time())
+            await asyncio.to_thread(self.store.update_run, run["id"], status="done" if ok_run else "error", ended_at=time.time())
 
     def publish_checkpoint(self, conv_id, kid) -> dict:
         """Publica um checkpoint VALIDADO na base (Markdown + frontmatter). Ação explícita; não faz commit."""
