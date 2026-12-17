@@ -8,6 +8,21 @@ Rode com:  python test_model_source_of_truth.py
 """
 import types
 
+import pytest
+
+
+@pytest.fixture(autouse=True)
+def _restaura_estado_global():
+    """_setup() troca funções globais de claude_web (broadcast, set_claude_session_id…) por atribuição direta; sem restaurar, os
+    testes seguintes da suíte inteira herdavam os substitutos (causa dos falsos negativos em test_sessions, vista no P10.1.1)."""
+    import claude_web as cw
+    keep = {n: getattr(cw, n) for n in ("broadcast", "mark_session_meta_dirty", "set_claude_session_id")}
+    meta = cw.S.session_meta
+    yield
+    for n, v in keep.items():
+        setattr(cw, n, v)
+    cw.S.session_meta = meta
+
 
 def _load_module():
     import claude_web as cw

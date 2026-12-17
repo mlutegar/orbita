@@ -408,6 +408,9 @@ def _fake_server(payload, status=200):
 
     class H(BaseHTTPRequestHandler):
         def do_POST(self):
+            # Consome o corpo do POST antes de responder: fechar o socket com dados não lidos gera RST no Windows e o cliente
+            # às vezes recebe ConnectionReset em vez da resposta (flake intermitente sob carga, investigado no P10.1.1).
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
             seen["path"] = self.path
             seen["host"] = self.headers.get("host")
             body = _json.dumps(payload).encode()

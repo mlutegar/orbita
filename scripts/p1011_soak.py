@@ -24,6 +24,7 @@ import time
 import uuid
 
 TOKEN = "soak-1011-descartavel"
+NOWIN = {"creationflags": 0x08000000} if os.name == "nt" else {}
 
 
 def pct(a, q):
@@ -70,7 +71,7 @@ def main():
     data = tempfile.mkdtemp(prefix="soak1011d_")
     env = dict(os.environ, CLAUDE_WEB_TOKEN=TOKEN, PYTHONIOENCODING="utf-8")
     srv = subprocess.Popen([sys.executable, os.path.join(repo, "scripts", "p1011_server.py"), "--port", str(a.port), "--data", data],
-                           env=env, stdout=open(os.path.join(data, "server.log"), "w"), stderr=subprocess.STDOUT)
+                           env=env, stdout=open(os.path.join(data, "server.log"), "w"), stderr=subprocess.STDOUT, **NOWIN)
     cl = Client(a.port)
     for _ in range(120):
         if cl.req("GET", "/api/ping", timeout=2)[1] == 200:

@@ -8,6 +8,8 @@ import sys
 import tempfile
 import time
 
+NOWIN = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
+
 A, B = (sys.argv[1:3] + ["claude-sonnet-4-6", "claude-sonnet-5-5"])[:2] if len(sys.argv) < 3 else sys.argv[1:3]
 
 EMENTA = ("Disciplina: Direito Civil III - Contratos. Ementa: Teoria geral dos contratos. Princípios contratuais: autonomia "
@@ -32,7 +34,7 @@ PROMPTS = [
 def run(model, prompt):
     t0 = time.time()
     p = subprocess.run(["claude", "--print", "--model", model], input=prompt.encode("utf-8"), capture_output=True,
-                       cwd=tempfile.gettempdir(), timeout=240, shell=sys.platform == "win32")
+                       cwd=tempfile.gettempdir(), timeout=240, shell=sys.platform == "win32", **NOWIN)
     return round(time.time() - t0, 1), p.stdout.decode("utf-8", "replace").strip(), p.stderr.decode("utf-8", "replace").strip()[:200]
 
 

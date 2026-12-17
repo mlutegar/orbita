@@ -26,6 +26,7 @@ import threading
 import time
 
 TOKEN = "soak-token-descartavel"
+NOWIN = {"creationflags": 0x08000000} if os.name == "nt" else {}
 
 
 def _pct(a, q):
@@ -88,7 +89,7 @@ def server_main(repo):
                     lp.call_soon_threadsafe(cw.emit, k, {"type": "tool", "name": "Bash", "summary": "ls"})
             if rng.random() < 0.01 and len(children) < 8:   # subprocesso real descartável (ferramenta em segundo plano)
                 children.append(subprocess.Popen([sys.executable, "-c", "import time; time.sleep(3600)"],
-                                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL))
+                                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **NOWIN))
             if rng.random() < 0.006 and children:
                 _kill_tree(children.pop(0))
             time.sleep(0.3)
@@ -138,7 +139,7 @@ def main():
                PYTHONIOENCODING="utf-8")
     srv = subprocess.Popen([sys.executable, os.path.abspath(__file__), "--server", "--repo", a.repo, "--out", a.out,
                             "--port", str(a.port)], env=env,
-                           stdout=open(os.path.join(data_dir, "server.log"), "w"), stderr=subprocess.STDOUT)
+                           stdout=open(os.path.join(data_dir, "server.log"), "w"), stderr=subprocess.STDOUT, **NOWIN)
     cl = Client(a.port)
     for _ in range(120):
         if cl.req("GET", "/api/ping", timeout=2)[1] == 200:

@@ -270,3 +270,168 @@ def test_motor_do_brain_passa_pela_porta_da_atualizacao():
     assert "**NOWIN" in src
     e = claude_web._OB_ENGINES.get("claude")
     assert e.streaming and e._gate() is claude_web._OB_GATE
+
+
+# ───────────────────────── HTTP (app real, CLI falso) ─────────────────────────
+import time  # noqa: E402
+
+from starlette.testclient import TestClient  # noqa: E402
+
+import claude_web as cw  # noqa: E402
+
+
+@pytest.fixture
+def http(tmp_path, monkeypatch):
+    monkeypatch.setenv("FAKE_CLAUDE_HOME", str(tmp_path / "fakehome"))
+    monkeypatch.setattr(cw, "DATA_DIR", str(tmp_path / "d"))
+    os.makedirs(tmp_path / "d", exist_ok=True)
+    monkeypatch.setattr(cw._db, "db_enabled", lambda: False)
+    from cw import gateway_errors
+    e = claude_cli.ClaudeCliSessionEngine(lambda: [sys.executable, FAKE], lambda: dict(os.environ), str(tmp_path / "wd"),
+                                          classify=gateway_errors.classify)
+    reg = eng.Registry()
+    reg.register(e)
+    monkeypatch.setattr(cw, "_OB_ENGINES", reg)
+    monkeypatch.setattr(cw, "_OB_SVC", None)
+    pa = tmp_path / "Charlote"
+    pa.mkdir()
+    monkeypatch.setattr(cw, "_allowed_open_roots", lambda: [str(tmp_path)])
+    monkeypatch.setattr(cw.S, "paths", {f"{cw.norm(str(pa))}::aaa": str(pa)}, raising=False)
+
+    opened = []
+
+    import contextlib
+
+    @contextlib.asynccontextmanager
+    async def _no_lifespan(app):          # só queremos o loop persistente; o lifespan real liga tarefas globais e polui outros testes
+        yield
+    monkeypatch.setattr(cw.app.router, "lifespan_context", _no_lifespan)
+
+    def client(cookie=True, origin=None):
+        c = TestClient(cw.app, base_url="http://testserver")
+        c.__enter__()            # loop persistente: a execução em segundo plano sobrevive entre as requisições (como no servidor)
+        opened.append(c)
+        if cookie:
+            c.cookies.set("sid", cw.TOKEN)
+        if origin:
+            c.headers["origin"] = origin
+        return c
+    yield type("H", (), dict(client=client, pa=str(pa), tmp=tmp_path))
+    for c in opened:
+        c.__exit__(None, None, None)
+
+
+def _wait_idle(c, cid, limit=20):
+    t0 = time.time()
+    while time.time() - t0 < limit:
+        r = c.get("/api/obrain/run", params={"conv": cid}).json()
+        if not r["run"]:
+            return r
+        time.sleep(0.2)
+    raise AssertionError("execução não terminou")
+
+
+def test_http_send_devolve_na_hora_e_resposta_chega_depois(http):
+    c = http.client()
+    cv = c.get("/api/obrain/conversation", params={"project": http.pa}).json()["conversation"]["id"]
+    t0 = time.time()
+    r = c.post("/api/obrain/send", json={"conv_id": cv, "text": "oi [[SLOW 20]]", "client_msg_id": "cm-http-0001"}).json()
+    assert r["ok"] and time.time() - t0 < 2 and r["run"]["status"] == "running"
+    d = c.post("/api/obrain/send", json={"conv_id": cv, "text": "oi [[SLOW 20]]", "client_msg_id": "cm-http-0001"}).json()
+    assert d["duplicate"] is True
+    b = c.post("/api/obrain/send", json={"conv_id": cv, "text": "outra", "client_msg_id": "cm-http-0002"})
+    assert b.json()["code"] == "busy"
+    st = c.get("/api/obrain/run", params={"conv": cv}).json()
+    assert st["run"] and any(m["status"] == "streaming" for m in st["messages"])
+    done = _wait_idle(c, cv)
+    msgs = c.get("/api/obrain/messages", params={"conv": cv}).json()["messages"]
+    assert [m["role"] for m in msgs] == ["user", "assistant"] and msgs[1]["status"] == "ok"
+    assert done["session"]["active"]["turns"] == 1
+
+
+def test_http_cancelar_e_politicas_de_acesso(http):
+    c = http.client()
+    cv = c.get("/api/obrain/conversation", params={"project": http.pa}).json()["conversation"]["id"]
+    c.post("/api/obrain/send", json={"conv_id": cv, "text": "longo [[SLOW 100]]", "client_msg_id": "cm-http-0003"})
+    time.sleep(1)
+    assert c.post("/api/obrain/cancel", json={"conv_id": cv}).json()["cancelled"] is True
+    _wait_idle(c, cv)
+    assert c.get("/api/obrain/messages", params={"conv": cv}).json()["messages"][-1]["status"] in ("cancelled", "partial")
+    # sem cookie / origem cruzada: negado em TODAS as rotas novas
+    anon, evil = http.client(cookie=False), http.client(origin="http://evil.example")
+    for method, path in [("get", "/api/obrain/run?conv=x"), ("get", "/api/obrain/checkpoints?conv=x"), ("get", "/api/obrain/instructions"),
+                         ("post", "/api/obrain/cancel"), ("post", "/api/obrain/kb/inspect"), ("post", "/api/obrain/backups/encrypted"),
+                         ("post", "/api/obrain/checkpoints"), ("post", "/api/obrain/instructions")]:
+        assert getattr(anon, method)(path).status_code in (401, 403), path
+    for path in ["/api/obrain/cancel", "/api/obrain/kb/inspect", "/api/obrain/backups/encrypted", "/api/obrain/instructions",
+                 "/api/obrain/checkpoints", "/api/obrain/checkpoints/publish", "/api/obrain/send"]:
+        assert evil.post(path, json={}).status_code == 403, path
+
+
+def test_http_checkpoint_instrucoes_backup_e_inspecao(http):
+    c = http.client()
+    cv = c.get("/api/obrain/conversation", params={"project": http.pa}).json()["conversation"]["id"]
+    c.post("/api/obrain/send", json={"conv_id": cv, "text": "decidimos X", "client_msg_id": "cm-http-0004"})
+    _wait_idle(c, cv)
+    ck = c.post("/api/obrain/checkpoints", json={"conv_id": cv}).json()["checkpoint"]
+    assert ck["status"] == "proposed"
+    assert c.post("/api/obrain/checkpoints/update", json={"conv_id": cv, "id": ck["id"], "status": "validated", "text": "editado pelo usuário"}).json()["checkpoint"]["status"] == "validated"
+    assert c.post("/api/obrain/instructions", json={"scope": "global", "text": "Seja objetivo."}).json()["ok"]
+    assert c.post("/api/obrain/instructions", json={"scope": "project", "project": http.pa, "text": "Projeto X."}).json()["ok"]
+    assert c.get("/api/obrain/instructions").json()["global"] == "Seja objetivo."
+    assert c.post("/api/obrain/instructions", json={"scope": "project", "project": "C:/fora", "text": "x"}).status_code == 403
+    # inspeção não cria nada; pasta dentro dos dados do Brain é recusada
+    p = http.tmp / "novaBase"
+    r = c.post("/api/obrain/kb/inspect", json={"path": str(p)}).json()
+    assert r["ok"] and r["exists"] is False and not p.exists()
+    assert c.post("/api/obrain/kb/inspect", json={"path": os.path.join(cw.DATA_DIR, "orbita_brain", "x")}).status_code == 400
+    assert c.post("/api/obrain/kb/inspect", json={"path": "relativo"}).status_code == 400
+    # backup criptografado via HTTP
+    assert c.post("/api/obrain/backups/encrypted", json={"password": "curta"}).status_code == 400
+    b = c.post("/api/obrain/backups/encrypted", json={"password": "senha-longa-123"}).json()
+    assert b["ok"] and b["name"].endswith(".enc")
+    assert any(x["encrypted"] for x in c.get("/api/obrain/backups").json()["backups"])
+    bad = c.post("/api/obrain/backups/restore-encrypted", json={"name": b["name"], "password": "errada-errada", "confirm": True})
+    assert bad.status_code == 400 and bad.json()["code"] == "bad_password"
+    assert c.post("/api/obrain/backups/restore-encrypted", json={"name": "../x.sqlite3.enc", "password": "x", "confirm": True}).status_code == 400
+    assert c.post("/api/obrain/backups/restore-encrypted", json={"name": b["name"], "password": "senha-longa-123", "confirm": True}).json()["ok"]
+
+
+def test_eventos_sse_chegam_a_todas_as_janelas_e_delta_nao_entra_no_replay(http, monkeypatch):
+    import asyncio as _a
+    c = http.client()
+    q1, q2 = _a.Queue(maxsize=500), _a.Queue(maxsize=500)
+    monkeypatch.setattr(cw.S, "subscribers", {q1, q2}, raising=False)
+    ring0 = len(cw.S.sse_ring)
+    cv = c.get("/api/obrain/conversation", params={"project": http.pa}).json()["conversation"]["id"]
+    c.post("/api/obrain/send", json={"conv_id": cv, "text": "oi [[SLOW 25]]", "client_msg_id": "cm-http-0005"})
+    _wait_idle(c, cv)
+    time.sleep(0.3)
+    for q in (q1, q2):
+        evs = []
+        while not q.empty():
+            evs.append(q.get_nowait())
+        kinds = [e["event"] for e in evs if e.get("type") == "obrain" and e.get("conv_id") == cv]   # ignora execuções de outros testes
+        assert kinds[0] == "run_start" and kinds[-1] == "run_end" and "delta" in kinds
+    ring = [e for e in list(cw.S.sse_ring)[ring0:] if e.get("type") == "obrain" and e.get("conv_id") == cv]
+    assert ring and all(e["event"] != "delta" for e in ring)      # replay só com estado, nunca texto parcial duplicável
+
+
+def test_argv_do_claude_tem_todas_as_restricoes(tmp_path):
+    e = claude_cli.ClaudeCliSessionEngine(lambda: ["claude"], lambda: {}, str(tmp_path))
+    a, wd = e.argv("cv_x", "11111111-1111-4111-8111-111111111111", False, "SYS")
+    j = " ".join(a)
+    for flag in ("--print", "--output-format stream-json", "--tools ", "--strict-mcp-config", "--setting-sources ", "--disable-slash-commands",
+                 "--append-system-prompt-file", "--session-id 11111111"):
+        assert flag in j, flag
+    assert a[a.index("--tools") + 1] == "" and a[a.index("--setting-sources") + 1] == ""
+    assert "--dangerously-skip-permissions" not in j and "--allowedTools" not in j and "--mcp-config" not in j
+    a2, _ = e.argv("cv_x", "11111111-1111-4111-8111-111111111111", True, "SYS")
+    assert "--resume" in a2 and "--session-id" not in a2
+    assert os.path.isdir(wd) and wd.startswith(str(tmp_path))
+
+
+def test_nunca_api_paga_nem_fallback_automatico():
+    import re
+    src = open(claude_cli.__file__, encoding="utf-8").read() + open(svcmod.__file__, encoding="utf-8").read()
+    assert not re.search(r"ANTHROPIC_API_KEY|api\.anthropic\.com|import anthropic", src)
