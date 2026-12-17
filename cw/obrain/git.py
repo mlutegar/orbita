@@ -56,6 +56,12 @@ async def run(cwd: str, *args, timeout=60, input_text=None, config=()):
         except ProcessLookupError:
             pass
         raise GitError("timeout", "O Git demorou demais (rede ou autenticação).")
+    except asyncio.CancelledError:         # cancelado pelo usuário/janela fechada: não deixa o git órfão rodando
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+        raise
     return proc.returncode, out.decode("utf-8", "replace"), redact(err.decode("utf-8", "replace"))
 
 

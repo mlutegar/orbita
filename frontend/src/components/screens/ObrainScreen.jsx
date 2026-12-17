@@ -31,6 +31,12 @@ export default function ObrainScreen({ active }) {
     if (r.ok !== false) { setDenied(''); setCfg(r) }
   }, [])
   useEffect(() => { if (active) load() }, [active, load])
+  // P10.1.4: base associada/removida/padrão alterada (nesta ou em outra janela) → recarrega já; sem reiniciar o Órbita
+  useEffect(() => {
+    const f = (e) => { if ((e.detail || {}).event === 'config' || (e.detail || {}).event === 'reconnected') load() }
+    window.addEventListener('orbita-obrain', f)
+    return () => window.removeEventListener('orbita-obrain', f)
+  }, [load])
 
   const close = () => dispatch({ type: 'SET_SCREEN', screen: 'chat' })
   const openSettings = () => { dispatch({ type: 'SET_SCREEN', screen: 'settings' }); setTimeout(() => window.dispatchEvent(new CustomEvent('orbita-settings-section', { detail: 'obrain' })), 0) }

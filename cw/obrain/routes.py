@@ -65,7 +65,7 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         known = projects()
         assoc = c["associations"]
         return JSONResponse({
-            "bases": c["bases"], "global_base_id": c["global_base_id"], "scopes": ["personal", "corporate", "project"],
+            "bases": c["bases"], "global_base_id": c["global_base_id"], "default_base_id": c.get("default_base_id", ""), "scopes": ["personal", "corporate", "project"],
             "engines": svc.engines.describe(c["engines_allowed"]), "default_engine": c["default_engine"],
             "projects": [{"path": p["path"], "name": p["name"], "key": norm(p["path"]), "association": assoc.get(norm(p["path"]))}
                          for p in known],
@@ -355,6 +355,70 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
     async def history(request, _):
         return JSONResponse({"history": await t(svc.store.history, q(request, "entity") or None)})
 
+    # ── P10.1.4: assistente, base padrão, sincronização e conflitos ──
+    @guard()
+    async def setup_defaults(request, _):
+        pp = q(request, "project")
+        if pp and pp not in ("global", GLOBAL_KEY) and not project_ok(pp):
+            raise ServiceError("bad_project", "Projeto não permitido.", 403)
+        return JSONResponse({"ok": True, **await t(svc.setup_defaults, pp if pp and pp not in ("global", GLOBAL_KEY) else None)})
+
+    @guard(True)
+    async def setup_apply(request, b):
+        pp = b.get("project_path")
+        if pp and pp not in ("global", GLOBAL_KEY) and not project_ok(pp):
+            raise ServiceError("bad_project", "Projeto não permitido.", 403)
+        r = await svc.setup_apply(project_path=pp if pp and pp not in ("global", GLOBAL_KEY) else None, mode=b.get("mode"),
+                                  path=b.get("path") or "", name=b.get("name") or "", scope=b.get("scope") or "personal",
+                                  project_id=b.get("project_id") or "", base_id=b.get("base_id") or "", clone_url=b.get("clone_url") or "",
+                                  create=b.get("create") is True, make_default=b.get("make_default") is True,
+                                  use_global=b.get("use_global", True), title=b.get("title") or "")
+        return JSONResponse({"ok": True, **r})
+
+    @guard(True)
+    async def base_default(request, b):
+        await t(svc.set_default_base, b.get("id") or "")
+        return JSONResponse({"ok": True})
+
+    @guard()
+    async def sync_plan(request, _):
+        return JSONResponse({"ok": True, **await svc.sync_plan(q(request, "base"), q(request, "fetch", "1") != "0")})
+
+    @guard(True)
+    async def sync_run(request, b):
+        files = b.get("files")
+        r = await svc.sync_run(b.get("base"), files=files if isinstance(files, list) else None, message=b.get("message"),
+                               confirm=b.get("confirm"), push=b.get("push") is True)
+        return JSONResponse(r)
+
+    @guard()
+    async def git_history(request, _):
+        return JSONResponse({"ok": True, **await svc.git_history(q(request, "base"), int(q(request, "n", "20") or 20))})
+
+    @guard(True)
+    async def git_init(request, b):
+        return JSONResponse({"ok": True, **await svc.git_init_local(b.get("base"), b.get("confirm"))})
+
+    @guard(True)
+    async def git_remote(request, b):
+        return JSONResponse({"ok": True, **await svc.git_set_remote(b.get("base"), b.get("url"), b.get("confirm"))})
+
+    @guard()
+    async def conflicts_list(request, _):
+        return JSONResponse({"ok": True, **await svc.conflicts_list(q(request, "base"))})
+
+    @guard(True)
+    async def conflicts_assist(request, b):
+        return JSONResponse(await svc.conflicts_assist(b.get("base"), b.get("files") if isinstance(b.get("files"), list) else None))
+
+    @guard(True)
+    async def conflicts_apply(request, b):
+        return JSONResponse(await svc.conflicts_apply(b.get("base"), b.get("resolutions"), b.get("confirm")))
+
+    @guard(True)
+    async def conflicts_abort(request, b):
+        return JSONResponse({"ok": True, **await svc.conflicts_abort(b.get("base"), b.get("confirm"))})
+
     P = "/api/obrain"
     return [
         Route(f"{P}/config", cfg_get), Route(f"{P}/bases", base_add, methods=["POST"]),
@@ -362,6 +426,12 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         Route(f"{P}/bases/global", base_global, methods=["POST"]), Route(f"{P}/engines", engines_set, methods=["POST"]),
         Route(f"{P}/associate", associate, methods=["POST"]),
         Route(f"{P}/rekey-project", rekey, methods=["POST"]),
+        Route(f"{P}/setup/defaults", setup_defaults), Route(f"{P}/setup/apply", setup_apply, methods=["POST"]),
+        Route(f"{P}/bases/default", base_default, methods=["POST"]),
+        Route(f"{P}/sync/plan", sync_plan), Route(f"{P}/sync/run", sync_run, methods=["POST"]),
+        Route(f"{P}/git/init", git_init, methods=["POST"]), Route(f"{P}/git/history", git_history), Route(f"{P}/git/remote", git_remote, methods=["POST"]),
+        Route(f"{P}/conflicts", conflicts_list), Route(f"{P}/conflicts/assist", conflicts_assist, methods=["POST"]),
+        Route(f"{P}/conflicts/apply", conflicts_apply, methods=["POST"]), Route(f"{P}/conflicts/abort", conflicts_abort, methods=["POST"]),
         Route(f"{P}/kb/tree", kb_tree), Route(f"{P}/kb/doc", kb_doc_get), Route(f"{P}/kb/doc", kb_doc_put, methods=["POST"]),
         Route(f"{P}/kb/import", kb_import, methods=["POST"]),
         Route(f"{P}/promotions", promo_list), Route(f"{P}/promotions/request", promo_request, methods=["POST"]),

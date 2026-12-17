@@ -1,17 +1,17 @@
 import { useSyncExternalStore } from 'react'
+import { KEY, readGroupByProject } from './groupByProjectPref'
 
 /**
  * P44 — "Agrupar abas do mesmo projeto automaticamente": opção POR APARELHO (localStorage),
- * desligada por padrão. A lista de seções recolhidas também é lembrada por aparelho.
+ * LIGADA por padrão (P10.1.4: migração única das instalações existentes, ver groupByProjectPref.js). A lista de seções recolhidas também é lembrada por aparelho.
  * Configurações > Abas, o menu da sidebar, a Sidebar/drawer e a Visão Geral compartilham o mesmo valor.
  */
-const KEY = 'group-by-project'
 const COLLAPSED_KEY = 'group-by-project-collapsed'
 const subs = new Set()
 let cache = { on: null, collapsed: null }
 
 function readOn() {
-  try { return localStorage.getItem(KEY) === '1' } catch { return false }
+  try { return readGroupByProject(localStorage) } catch { return true }
 }
 function readCollapsed() {
   try {

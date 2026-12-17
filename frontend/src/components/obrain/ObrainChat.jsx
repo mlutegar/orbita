@@ -2,6 +2,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from '../Icon'
 import { oGet, oPost, copyText, fmtDate } from './obrainApi'
+import BrainMarkdown from './BrainMarkdown'
+import ObrainSetup from './ObrainSetup'
 
 function SourceList({ sources }) {
   const s = (sources || []).filter(x => x.type !== 'message')
@@ -27,6 +29,9 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
   const [conv, setConv] = useState(null)
   const [msgs, setMsgs] = useState([])
   const [linked, setLinked] = useState(true)
+  const [linkInfo, setLinkInfo] = useState(null)
+  const [suggestion, setSuggestion] = useState(null)
+  const [setupOpen, setSetupOpen] = useState(false)
   const [text, setText] = useState('')
   const [run, setRun] = useState(null)          // execução em andamento (vale para TODAS as janelas)
   const [session, setSession] = useState(null)
@@ -50,7 +55,7 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
     const r = await oGet('conversation', { project })
     if (!r.ok) { setErr(r.error || 'Falha ao abrir a conversa.'); return }
     setErr(''); setConv(r.conversation); convRef.current = r.conversation.id
-    setMsgs(r.messages); setLinked(r.linked); setSession(r.session || null); setRun(r.run || null)
+    setMsgs(r.messages); setLinked(r.linked); setLinkInfo(r.link || null); setSuggestion(r.suggestion || null); setSession(r.session || null); setRun(r.run || null)
     setEngine(e => e || r.conversation.engine || defaultEngine || '')
   }, [project, defaultEngine])
   useEffect(() => { setConv(null); convRef.current = null; setMsgs([]); setDrafts([]); setProposals([]); setHits(null); setQ(''); setRun(null); load() }, [load])
@@ -78,7 +83,7 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
   useEffect(() => {
     const onEv = (e) => {
       const m = e.detail || {}
-      if (m.event === 'reconnected') { load(); return }
+      if (m.event === 'reconnected' || m.event === 'config') { load(); return }   // 'config': base associada/removida em QUALQUER janela
       if (!convRef.current || m.conv_id !== convRef.current) return
       epoch.current++
       if (m.event === 'run_start') { setRun({ id: m.run_id, status: 'running' }); setMsgs(c => upsert(upsert(c, m.user_message), m.assistant_message)); setErr('') }
@@ -144,7 +149,15 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
 
   return (
     <div className="ob-chat" data-testid="ob-chat">
-      {!linked && <div className="st-msg err" role="note" data-testid="ob-unlinked">Este Brain ainda não tem base de conhecimento associada. A conversa funciona, mas sem conhecimento recuperado. Configure em Configurações → Órbita Brain.</div>}
+      {!linked && project !== 'global' && (setupOpen || (suggestion && !setupOpen)
+        ? <ObrainSetup project={project} projectName={projectName} suggestion={suggestion} onLater={() => { setSetupOpen(false); setSuggestion(null) }} onDone={() => { setSetupOpen(false); load() }} />
+        : <div className="ob-linkbar" role="note" data-testid="ob-unlinked"><span className="st-row-desc">Este Brain ainda não tem base de conhecimento: a conversa funciona, mas sem documentos do projeto.</span>
+          <button className="confirm-btn ob-primary" onClick={() => setSetupOpen(true)} data-testid="ob-associate-now"><Icon name="plus" /> Associar uma base</button></div>)}
+      {!linked && project === 'global' && (setupOpen
+        ? <ObrainSetup project={project} projectName={projectName} onLater={() => setSetupOpen(false)} onDone={() => { setSetupOpen(false); load() }} />
+        : <div className="ob-linkbar" role="note" data-testid="ob-unlinked"><span className="st-row-desc">O Brain global ainda não tem base de conhecimento.</span>
+          <button className="confirm-btn ob-primary" onClick={() => setSetupOpen(true)} data-testid="ob-associate-now"><Icon name="plus" /> Configurar base</button></div>)}
+      {linked && linkInfo && <div className="ob-linkbar st-row-desc" data-testid="ob-linked"><Icon name="library" size={12} /> Base: <b>{linkInfo.base.name}</b>{project !== 'global' && <> · projeto <code>{linkInfo.project_id}</code></>}</div>}
       {session && <div className="ob-sessionbar st-row-desc" data-testid="ob-sessionbar">
         Conversa permanente · sessão Claude {session.active ? `ativa (${session.active.turns} turno${session.active.turns === 1 ? '' : 's'})` : 'será criada no próximo envio'}
         {session.lost > 0 && <> · contexto restaurado {session.lost}×</>}
@@ -163,7 +176,7 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
         {msgs.map(m => (
           <div key={m.id} className={`ob-msg ob-${m.role}${m.status === 'error' ? ' ob-errmsg' : ''}`} data-testid={`ob-msg-${m.role}`}>
             <div className="ob-meta">{m.role === 'user' ? 'Você' : m.role === 'assistant' ? `Brain${m.engine ? ' · ' + m.engine : ''}` : 'Sistema'} · {fmtDate(m.created_at)}</div>
-            <div className="ob-body">{m.content}{m.status === 'streaming' && <span className="ob-caret" aria-hidden>▍</span>}</div>
+            <div className={'ob-body' + (m.role === 'assistant' ? '' : ' ob-plain')} data-testid="ob-body">{m.role === 'assistant' ? <BrainMarkdown text={m.content} /> : m.content}{m.status === 'streaming' && <span className="ob-caret" aria-hidden>▍</span>}</div>
             {STATUS_NOTE[m.status] && <div className="st-row-desc" data-testid="ob-status-note">{STATUS_NOTE[m.status]}</div>}
             {m.role === 'assistant' && <div className="ob-actions"><button className="ob-link" onClick={() => copyText(m.content)}><Icon name="copy" size={12} /> copiar</button></div>}
             <SourceList sources={m.sources} />

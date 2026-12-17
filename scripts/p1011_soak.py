@@ -89,6 +89,11 @@ def main():
     kbdir = os.path.join(data, "adapt-brain")
     _, st, r = cl.j("POST", "/api/obrain/bases", {"path": kbdir, "name": "Soak KB", "scope": "personal", "init": True})
     bid = r["base"]["id"]
+    # P10.1.4: repositório Git + remoto bare local para o agente de sincronização (primeiro push, receber, enviar)
+    bare = os.path.join(data, "remote.git")
+    subprocess.run(["git", "init", "--bare", "-b", "main", bare], capture_output=True, **NOWIN)
+    cl.j("POST", "/api/obrain/git/init", {"base": bid, "confirm": True}, timeout=60)
+    subprocess.run(["git", "remote", "add", "origin", bare], cwd=kbdir, capture_output=True, **NOWIN)
     projs = [os.path.join(data, "projetos", n) for n in ("Charlote", "MAIA", "Lowtax")]
     for p, pid in zip(projs, ("charlote", "maia", "lowtax")):
         cl.j("POST", "/api/obrain/associate", {"project_path": p, "base_id": bid, "project_id": pid, "title": pid})
@@ -100,7 +105,7 @@ def main():
     t_start, t_end = time.time(), time.time() + a.minutes * 60
     stop = threading.Event()
     lock = threading.Lock()
-    lat = {"send": [], "run": [], "ping": [], "health": [], "turn": [], "checkpoint": []}
+    lat = {"send": [], "run": [], "ping": [], "health": [], "turn": [], "checkpoint": [], "sync": []}
     cnt = {"req": 0, "bad": 0, "sent": 0, "dups": 0, "cancels": 0, "losses": 0, "checkpoints": 0, "sse_events": 0, "sse_reconnects": 0,
            "backups": 0, "ext_edits": 0, "stuck": 0}
     sent_ids = {c: set() for c in convs}
@@ -204,6 +209,26 @@ def main():
                 pass
             stop.wait(15)
 
+    def syncer():
+        k = 0
+        while not stop.is_set():
+            k += 1
+            try:
+                with open(os.path.join(kbdir, "global", "SYNC-%d.md" % (k % 40)), "a", encoding="utf-8") as f:
+                    f.write("# sync %d\n" % k)
+                dt, st, r = cl.j("GET", "/api/obrain/sync/plan?base=%s&fetch=0" % bid)
+                rec("sync", dt, st, r.get("code", ""))
+                dt, st, r = cl.j("POST", "/api/obrain/sync/run", {"base": bid, "confirm": True, "push": True}, timeout=180)
+                rec("sync", dt, st, r.get("code", ""))
+                if st >= 400 or (st == 200 and r.get("ok") is False):
+                    with lock:
+                        cnt["bad"] += 1                               # sync inesperadamente falhou/conflitou
+                with lock:
+                    cnt["syncs"] = cnt.get("syncs", 0) + 1
+            except OSError:
+                pass
+            stop.wait(8)
+
     def pinger():
         while not stop.is_set():
             dt, st, _ = cl.req("GET", "/api/ping")
@@ -251,7 +276,7 @@ def main():
 
     proc.cpu_percent(interval=None)
     ths = [threading.Thread(target=agent, args=(i,), daemon=True) for i in range(a.agents)]
-    ths += [threading.Thread(target=f, daemon=True) for f in (chores, pinger, sampler)]
+    ths += [threading.Thread(target=f, daemon=True) for f in (chores, syncer, pinger, sampler)]
     ths += [threading.Thread(target=sse, args=(m,), daemon=True) for m in ("steady", "reconnect", "reconnect")]
     [t.start() for t in ths]
     print("soak iniciado; fim previsto em %.0f min" % a.minutes, flush=True)

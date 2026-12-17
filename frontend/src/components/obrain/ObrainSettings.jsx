@@ -2,7 +2,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import { Card, Row } from '../settings/ui'
 import Icon from '../Icon'
-import GitPanel from './GitPanel'
+import SyncPanel from './SyncPanel'
 import FolderBrowserModal from '../FolderBrowserModal'
 import { oGet, oPost, fmtDate } from './obrainApi'
 
@@ -77,17 +77,19 @@ export default function ObrainSettings() {
         {cfg.bases.map(b => (
           <div key={b.id} className="ob-base" data-testid="ob-base">
             <div className="ob-line"><b>{b.name}</b> <span className="ob-badge ob-muted">{SCOPE_LABEL[b.scope] || b.scope}</span>
-              {cfg.global_base_id === b.id && <span className="ob-badge ob-ok">global</span>}</div>
+              {cfg.global_base_id === b.id && <span className="ob-badge ob-ok">global</span>}
+              {cfg.default_base_id === b.id && <span className="ob-badge ob-ok" data-testid="ob-default-badge">padrão para novos projetos</span>}</div>
             <div className="st-row-desc"><code>{b.path}</code></div>
             <div className="ob-actions">
               <button className="confirm-btn" onClick={() => setGitBase(b.id)}><Icon name="refresh" /> Estado do Git</button>
               <button className="confirm-btn" onClick={() => { if (window.confirm('Criar os arquivos que faltam no formato atual? Nada existente é sobrescrito.')) upgrade(b.id) }} data-testid="ob-upgrade"><Icon name="plus" /> Completar estrutura</button>
+              {cfg.default_base_id !== b.id && <button className="confirm-btn" onClick={() => run('d', () => oPost('bases/default', { id: b.id }))} data-testid="ob-make-default">Usar como padrão (novos projetos)</button>}
               {cfg.global_base_id !== b.id && <button className="confirm-btn" onClick={() => run('g', () => oPost('bases/global', { id: b.id }))}>Usar como base global</button>}
               <button className="confirm-btn" onClick={() => { if (window.confirm(`Remover "${b.name}" do Órbita?\nOs arquivos da pasta NÃO são apagados.`)) run('rm', () => oPost('bases/remove', { id: b.id })) }}><Icon name="trash" /> Remover cadastro</button>
             </div>
           </div>
         ))}
-        {gitBase && cfg.bases.some(b => b.id === gitBase) && <GitPanel baseId={gitBase} />}
+        {gitBase && cfg.bases.some(b => b.id === gitBase) && <SyncPanel baseId={gitBase} baseName={cfg.bases.find(b => b.id === gitBase)?.name} />}
       </Card>
 
       <Card icon="plus" title="Adicionar base">

@@ -34,6 +34,11 @@ if os.path.exists(path):
     turns = [json.loads(x) for x in open(path, encoding="utf-8") if x.strip()]
 
 
+MD_REPLY = ("## Plano\n\n**Planejar** e *revisar* com `codigo inline`.\n\n1. primeiro\n2. segundo\n\n- [x] feito\n- [ ] pendente\n\n"
+            "> citacao\n\n---\n\n| coluna A | coluna B |\n|---|---|\n| a1 | b1 |\n\n```python\nprint('oi')\n```\n\n"
+            "[seguro](https://example.com) e [perigoso](javascript:alert(1))\n\n<script>window.__xss=1</script><img src=x onerror=\"window.__xss=2\">\n\n![img](https://example.com/x.png)")
+
+
 def out(o):
     sys.stdout.buffer.write((json.dumps(o, ensure_ascii=False) + "\n").encode('utf-8'))
     sys.stdout.flush()
@@ -64,7 +69,10 @@ if "[[COMPACT]]" in CMD:
 n = 3
 if "[[SLOW" in CMD:
     n = int(CMD.split("[[SLOW", 1)[1].split("]]")[0].strip() or 20)
-words = (reply + " " + " ".join(f"p{i}" for i in range(max(0, n - 3)))).split(" ")
+if "[[MD]]" in CMD:      # resposta fixa em Markdown (renderizacao/XSS nos E2E)
+    reply = MD_REPLY
+    n = 3
+words = (reply + " " + " ".join(f"p{i}" for i in range(max(0, n - 3)))).split(" ") if "[[MD]]" not in CMD else reply.split(" ")
 step = 0.15 if "[[SLOW" in CMD else 0.01
 sofar = ""
 for i, w in enumerate(words):

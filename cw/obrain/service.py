@@ -20,6 +20,7 @@ from . import context as ctx
 from . import engine as eng
 from . import git as ogit
 from . import kb, prompt_ids
+from .onboarding import OnboardingMixin
 from .store import GLOBAL_KEY, Store, StoreError
 
 CONFIG_VERSION = 1
@@ -86,7 +87,7 @@ def _wrap(fn, *a, **k):
         raise ServiceError(e.code, e.message, 409 if e.code in ("conflict", "code_taken", "busy") else 400)
 
 
-class BrainService:
+class BrainService(OnboardingMixin):
     def __init__(self, data_dir: str, engines: eng.Registry, *, norm=lambda p: p, allow_local_clone=False):
         self.dir = os.path.join(data_dir, "orbita_brain")
         os.makedirs(self.dir, exist_ok=True)
@@ -117,6 +118,7 @@ class BrainService:
         c.setdefault("associations", {})
         c.setdefault("engines_allowed", ["claude"])
         c.setdefault("default_engine", "claude")
+        c.setdefault("default_base_id", "")
         return c
 
     def _save_cfg(self, c):
@@ -185,6 +187,7 @@ class BrainService:
                 c["global_base_id"] = base_id
             return b
         b = self._mutate(go)
+        self._cfg_event()
         return {"base": b, **result}
 
     def remove_base(self, base_id):
@@ -194,7 +197,10 @@ class BrainService:
             c["associations"] = {k: v for k, v in c["associations"].items() if v.get("base_id") != base_id}
             if c["global_base_id"] == base_id:
                 c["global_base_id"] = c["bases"][0]["id"] if c["bases"] else ""
-        self._mutate(go)          # só remove o cadastro: nunca apaga arquivos da base
+            if c.get("default_base_id") == base_id:
+                c["default_base_id"] = ""
+        self._mutate(go)
+        self._cfg_event()          # só remove o cadastro: nunca apaga arquivos da base
 
     def set_global_base(self, base_id):
         def go(c):
@@ -202,6 +208,7 @@ class BrainService:
                 self.base(c, base_id)
             c["global_base_id"] = base_id
         self._mutate(go)
+        self._cfg_event()
 
     def set_engines(self, allowed, default):
         known = {e["id"] for e in self.engines.describe([])}
@@ -230,7 +237,9 @@ class BrainService:
             c["associations"][npath] = {"base_id": base_id, "project_id": project_id, "use_global": bool(use_global),
                                         "title": (title or "")[:60]}
             return made
-        return self._mutate(go)
+        made = self._mutate(go)
+        self._cfg_event(project=npath, linked=True)
+        return made
 
     def rekey_project(self, old_path, new_path) -> dict:
         """Mesmo projeto, novo caminho (outro computador): leva o histórico junto e move a associação."""
@@ -246,6 +255,7 @@ class BrainService:
 
     def dissociate(self, project_path):
         self._mutate(lambda c: c["associations"].pop(self.norm(project_path), None))
+        self._cfg_event(project=self.norm(project_path), linked=False)
 
     def _resolve_kb(self, cfg, project_key):
         """(roots_info) para uma conversa: projeto -> sua base/projeto + globais autorizados."""
@@ -272,7 +282,9 @@ class BrainService:
         title = "Órbita Brain (global)" if project_key == GLOBAL_KEY else f"{project_name or 'Projeto'} Brain"
         cv = self.store.get_or_create_conversation(project_key, title, eid)
         return {"conversation": cv, "messages": self.store.messages(cv["id"], limit=200),
-                "linked": bool(self._resolve_kb(cfg, project_key)), "session": self.session_info(cv["id"]),
+                "linked": bool(self._resolve_kb(cfg, project_key)), "link": self.link_info(project_key, cfg),
+                "suggestion": self.suggestion_for(project_key, cfg) if project_key != GLOBAL_KEY else None,
+                "has_bases": bool(cfg["bases"]), "project_key": project_key, "session": self.session_info(cv["id"]),
                 "run": self.store.running_run(cv["id"])}
 
     def _retrieve(self, project_key, query):

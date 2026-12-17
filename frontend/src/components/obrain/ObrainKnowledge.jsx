@@ -1,7 +1,7 @@
 // P10.1 — conhecimento da base (projeto + global autorizado): ler, editar, importar Markdown, promover ao global.
 import React, { useCallback, useEffect, useState } from 'react'
 import Icon from '../Icon'
-import GitPanel from './GitPanel'
+import SyncPanel from './SyncPanel'
 import { oGet, oPost } from './obrainApi'
 
 export default function ObrainKnowledge({ project, baseId, projectId, isGlobal }) {
@@ -79,7 +79,7 @@ export default function ObrainKnowledge({ project, baseId, projectId, isGlobal }
       {review && <div className="ob-form" data-testid="ob-review"><div className="st-row-label">Revise e anonimize antes de publicar no conhecimento global (compartilhável com outros projetos)</div>
         <textarea className="txt" rows={10} value={review.text} onChange={e => setReview({ ...review, text: e.target.value })} />
         <div className="ob-actions"><button className="confirm-btn ob-primary" onClick={approve} data-testid="ob-promote-approve">Aprovar e publicar no global</button><button className="confirm-btn" onClick={() => setReview(null)}>Cancelar</button></div></div>}
-      <details className="ob-sync"><summary>Sincronização Git desta base</summary><GitPanel baseId={baseId} /></details>
+      <details className="ob-sync"><summary>Sincronização desta base</summary><SyncPanel baseId={baseId} /></details>
     </div>
   )
 }
