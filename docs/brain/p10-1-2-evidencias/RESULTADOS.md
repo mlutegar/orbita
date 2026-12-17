@@ -8,4 +8,5 @@
 | E2E Brain P10.1 / P10.1.1 (Playwright, CLI falso) | "FALHAS: nenhuma" nos dois |
 | Soak 61 min, 8 agentes (`soak61_summary.json`) | 46 027 req, 7 588 envios, 337 checkpoints, 740 perdas de sessão simuladas; stuck 0; running/streaming restantes 0; duplicadas 0; RSS 228→213 MB (máx 239), threads 21→20, handles 442→442, event-loop sem stalls; `p95` do ping 17 ms. 2 respostas 5xx em checkpoint, ambas artefato do CLI falso (comando `[[CRASH]]`/`[[LIMIT]]` de mensagens antigas reinjetado pelo histórico) |
 | Soak de confirmação 10 min após corrigir o fake (`soak10_pos_correcao_summary.json`) | 7 801 req, `bad` 0, `unexpected_5xx` 0, invariantes limpos |
-| Dry-run empacotamento (`release.yml`, run 50073856969, commit d25927f) | windows ✔ mac arm64 ✔ mac x86_64 ✔, `release` skipped (nenhum Release/tag criado) |
+| Dry-run empacotamento (`release.yml`, run 50073856969, commit d25927f) | windows ✔ mac arm64 ✔ mac x86_64 ✔, `release` skipped (nenhum Release/tag criado) | 
+| Dry-run final no commit candidato 64d612e (run 50094046041) | windows ✔ mac arm64 ✔ mac x86_64 ✔, `release` skipped |
