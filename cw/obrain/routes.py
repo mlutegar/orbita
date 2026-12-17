@@ -69,7 +69,7 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
             "engines": svc.engines.describe(c["engines_allowed"]), "default_engine": c["default_engine"],
             "projects": [{"path": p["path"], "name": p["name"], "key": norm(p["path"]), "association": assoc.get(norm(p["path"]))}
                          for p in known],
-            "data_dir": svc.dir})
+            "instructions": svc.instructions(), "data_dir": svc.dir})
 
     @guard(True)
     async def base_add(request, b):
@@ -187,9 +187,72 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
 
     @guard(True)
     async def send(request, b):
-        r = await svc.send(b.get("conv_id"), b.get("text") if not b.get("retry_message_id") else "", engine_id=b.get("engine"),
-                           retry_message_id=b.get("retry_message_id"))
+        """Inicia a execução e DEVOLVE NA HORA (a resposta chega por eventos/polling). Mesmo client_msg_id = mesmo envio."""
+        r = await svc.start_run(b.get("conv_id"), b.get("text") if not b.get("retry_message_id") else "", engine_id=b.get("engine"),
+                                retry_message_id=b.get("retry_message_id"), client_msg_id=b.get("client_msg_id"),
+                                wait=b.get("wait") is True)
         return JSONResponse(r, status_code=200)
+
+    @guard(True)
+    async def cancel(request, b):
+        return JSONResponse({"ok": True, "cancelled": await svc.cancel_run(b.get("conv_id"))})
+
+    @guard()
+    async def run_state(request, _):
+        cid = q(request, "conv")
+        cv = await t(svc.store.get_conversation, cid)
+        if not cv:
+            raise ServiceError("no_conv", "Conversa inexistente.", 404)
+        after = int(q(request, "after_seq", "0") or 0)
+        msgs = await t(svc.store.messages, cid, limit=200)
+        return JSONResponse({"ok": True, "run": await t(svc.store.running_run, cid), "session": await t(svc.session_info, cid),
+                             "messages": [m for m in msgs if m["seq"] > after or m["status"] == "streaming"],
+                             "last_seq": msgs[-1]["seq"] if msgs else 0})
+
+    @guard()
+    async def ck_list(request, _):
+        return JSONResponse({"checkpoints": await t(svc.list_checkpoints, q(request, "conv")), "session": await t(svc.session_info, q(request, "conv"))})
+
+    @guard(True)
+    async def ck_create(request, b):
+        return JSONResponse({"ok": True, "checkpoint": await svc.create_checkpoint(b.get("conv_id"))})
+
+    @guard(True)
+    async def ck_update(request, b):
+        return JSONResponse({"ok": True, "checkpoint": await t(svc.update_checkpoint, b.get("conv_id"), b.get("id"), text=b.get("text"),
+                                                                status=b.get("status"))})
+
+    @guard(True)
+    async def ck_publish(request, b):
+        return JSONResponse({"ok": True, **await t(svc.publish_checkpoint, b.get("conv_id"), b.get("id"))})
+
+    @guard()
+    async def instr_get(request, _):
+        return JSONResponse({"ok": True, **svc.instructions()})
+
+    @guard(True)
+    async def instr_set(request, b):
+        scope = b.get("scope")
+        if scope not in ("global", "project"):
+            raise ServiceError("bad_scope", "Escopo inválido.")
+        await t(svc.set_instructions, scope, b.get("text") or "", pkey(b.get("project")) if scope == "project" else None)
+        return JSONResponse({"ok": True})
+
+    @guard(True)
+    async def kb_inspect(request, b):
+        return JSONResponse({"ok": True, **await svc.kb_inspect(b.get("path"))})
+
+    @guard(True)
+    async def kb_upgrade(request, b):
+        return JSONResponse({"ok": True, **await t(svc.kb_upgrade, b.get("base"), b.get("confirm"))})
+
+    @guard(True)
+    async def backup_enc(request, b):
+        return JSONResponse({"ok": True, **await t(svc.backup_encrypted, b.get("password"))})
+
+    @guard(True)
+    async def restore_enc(request, b):
+        return JSONResponse({"ok": True, **await t(svc.restore_encrypted, b.get("name"), b.get("password"), b.get("confirm"))})
 
     @guard(True)
     async def conv_engine(request, b):
@@ -301,7 +364,12 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         Route(f"{P}/git/commit", git_commit, methods=["POST"]), Route(f"{P}/git/push", git_push, methods=["POST"]),
         Route(f"{P}/conversation", conv_open), Route(f"{P}/messages", messages), Route(f"{P}/send", send, methods=["POST"]),
         Route(f"{P}/conversation/engine", conv_engine, methods=["POST"]), Route(f"{P}/context", ctx_preview),
-        Route(f"{P}/search", search),
+        Route(f"{P}/search", search), Route(f"{P}/cancel", cancel, methods=["POST"]), Route(f"{P}/run", run_state),
+        Route(f"{P}/checkpoints", ck_list), Route(f"{P}/checkpoints", ck_create, methods=["POST"]),
+        Route(f"{P}/checkpoints/update", ck_update, methods=["POST"]), Route(f"{P}/checkpoints/publish", ck_publish, methods=["POST"]),
+        Route(f"{P}/instructions", instr_get), Route(f"{P}/instructions", instr_set, methods=["POST"]),
+        Route(f"{P}/kb/inspect", kb_inspect, methods=["POST"]), Route(f"{P}/kb/upgrade", kb_upgrade, methods=["POST"]),
+        Route(f"{P}/backups/encrypted", backup_enc, methods=["POST"]), Route(f"{P}/backups/restore-encrypted", restore_enc, methods=["POST"]),
         Route(f"{P}/memory", mem_list), Route(f"{P}/memory", mem_add, methods=["POST"]),
         Route(f"{P}/memory/update", mem_update, methods=["POST"]), Route(f"{P}/memory/delete", mem_delete, methods=["POST"]),
         Route(f"{P}/prompts", prompts_list), Route(f"{P}/prompts", prompt_create, methods=["POST"]),

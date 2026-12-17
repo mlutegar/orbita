@@ -195,8 +195,6 @@ class ClaudeCliSessionEngine:
                     await _kill(proc)
             if stderr_task and not stderr_task.done():
                 stderr_task.cancel()
-            if proc is not None and res.code == "cancelled" or (proc is not None and getattr(self, "_cancel_flag", None)):
-                pass
 
 
 class _NullGate:

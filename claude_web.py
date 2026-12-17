@@ -14590,40 +14590,6 @@ import tempfile as _obtmp
 _OB_GATE = _GatedSem(2)
 
 
-async def _obrain_claude_runner(provider, system, prompt, timeout):
-    """Motor do Brain: `claude --print` SEM ferramentas (--tools ""), em pasta temporária vazia. O Brain só gera texto."""
-    from cw import gateway_errors as _gwe
-    if provider != "claude":
-        return _obe.EngineResult(False, code="no_engine", message="Motor não suportado.")
-    cmd = [get_claude_cmd(), "--print", "--tools", "", "--append-system-prompt", system]
-    proc = None
-    try:
-        async with _OB_GATE:            # mesma porta da atualização remota dos one-shots (/api/ask*)
-            with _obtmp.TemporaryDirectory(prefix="orbita-brain-") as cwd:
-                proc = await asyncio.create_subprocess_exec(
-                    *cmd, stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
-                    cwd=cwd, env=_claude_env(), **NOWIN)
-                out, err = await asyncio.wait_for(proc.communicate(prompt.encode("utf-8")), timeout=timeout)
-    except UpdateFrozen:
-        return _obe.EngineResult(False, code="update_in_progress", message="O Órbita está se atualizando; tente de novo em instantes.", retryable=True)
-    except asyncio.TimeoutError:
-        if proc is not None and proc.returncode is None:
-            try:
-                proc.kill()
-            except ProcessLookupError:
-                pass
-        cls = _gwe.classify(None, timed_out=True)
-        return _obe.EngineResult(False, code=cls["code"], message=cls["message"], retryable=cls["retryable"])
-    except Exception as e:
-        cls = _gwe.classify(None, spawn_error=e)
-        return _obe.EngineResult(False, code=cls["code"], message=cls["message"], retryable=cls["retryable"])
-    text = out.decode("utf-8", "replace").strip()
-    cls = _gwe.classify(proc.returncode, text, err.decode("utf-8", "replace"))
-    if cls:
-        return _obe.EngineResult(False, code=cls["code"], message=cls["message"], retryable=cls["retryable"])
-    return _obe.EngineResult(True, text=text, model="claude-cli")
-
-
 def _obrain_projects():
     seen, out = set(), []
     for p in list(S.paths.values()):
@@ -14642,15 +14608,54 @@ def _obrain_claude_available():
 
 
 _OB_ENGINES = _obe.Registry()
-_OB_ENGINES.register(_obe.RunnerEngine("claude", "Claude (assinatura local)", "claude", _obrain_claude_runner,
-                                       _obrain_claude_available))
 _OB_SVC = None
+
+
+def _obrain_cmd():
+    """Comando do CLI do Brain. ORBITA_BRAIN_CLAUDE_CMD (JSON) só para testes/soak com o CLI falso."""
+    o = os.environ.get("ORBITA_BRAIN_CLAUDE_CMD")
+    if o:
+        try:
+            v = json.loads(o)
+            if isinstance(v, list) and v and all(isinstance(x, str) for x in v):
+                return v
+        except ValueError:
+            pass
+    return [get_claude_cmd()]
+
+
+def _obrain_emit(ev):
+    """Eventos do Brain para todas as janelas. Deltas de streaming NÃO entram no ring de replay (só o estado final, que as
+    janelas recarregam do SQLite); assim a reconexão nunca duplica texto nem enche o buffer."""
+    try:
+        if ev.get("event") == "delta":
+            for q in list(S.subscribers):
+                try:
+                    q.put_nowait(ev)
+                except asyncio.QueueFull:
+                    pass
+        else:
+            broadcast(ev)
+    except Exception:
+        pass
+
+
+def _obrain_cli_engine():
+    from cw import gateway_errors as _gwe
+    from cw.obrain import claude_cli as _obcli
+    return _obcli.ClaudeCliSessionEngine(_obrain_cmd, _claude_env, os.path.join(DATA_DIR, "orbita_brain", "workdir"),
+                                         gate=lambda: _OB_GATE, classify=_gwe.classify, avail=_obrain_claude_available)
+
+
+_OB_ENGINES.register(_obrain_cli_engine())   # motor "claude" com sessão persistente (Claude Code, assinatura local)
 
 
 def _obrain_service():
     global _OB_SVC
     if _OB_SVC is None or _OB_SVC.dir != os.path.join(DATA_DIR, "orbita_brain"):
         _OB_SVC = _obsvc.BrainService(DATA_DIR, _OB_ENGINES, norm=norm)
+        _OB_SVC.set_emit(_obrain_emit)
+        _OB_SVC.backup_legacy_brain_connect(BRAIN_FILE)      # cópia não destrutiva do config do Brain Connect antigo
     return _OB_SVC
 
 

@@ -8,6 +8,7 @@ import asyncio
 import json
 import os
 import re
+import shutil
 import tempfile
 import threading
 import time
@@ -29,6 +30,45 @@ DELTA_THROTTLE_S = 0.3
 CTX_TOKENS_WARN = 150_000
 MSGS_CHECKPOINT_WARN = 60
 ASSIGNABLE_KINDS = ("decision", "plan", "hypothesis", "pending", "result")
+
+
+ENC_RE = re.compile(r"^[A-Za-z0-9._-]{1,80}\.sqlite3\.enc$")
+ENC_MAGIC = b"OBRAINENC1"
+
+
+def _enc_key(password: str, salt: bytes) -> bytes:
+    import base64
+    from cryptography.hazmat.primitives.kdf.scrypt import Scrypt
+    return base64.urlsafe_b64encode(Scrypt(salt=salt, length=32, n=2 ** 15, r=8, p=1).derive(password.encode("utf-8")))
+
+
+def _enc_pack(svc, password) -> bytes:
+    from cryptography.fernet import Fernet
+    if not isinstance(password, str) or len(password) < 8:
+        raise ServiceError("weak_password", "Use uma senha de pelo menos 8 caracteres. Ela não é guardada: sem ela o backup não abre.")
+    tmp = os.path.join(svc.backup_dir, "enc-tmp.sqlite3")
+    try:
+        svc.store.backup_to(tmp)
+        with open(tmp, "rb") as f:
+            plain = f.read()
+    finally:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+    salt = os.urandom(16)
+    return ENC_MAGIC + salt + Fernet(_enc_key(password, salt)).encrypt(plain)
+
+
+def _enc_unpack(raw: bytes, password) -> bytes:
+    from cryptography.fernet import Fernet, InvalidToken
+    if not raw.startswith(ENC_MAGIC) or len(raw) < len(ENC_MAGIC) + 17:
+        raise ServiceError("bad_backup", "Arquivo não é um backup criptografado do Órbita Brain.")
+    salt = raw[len(ENC_MAGIC):len(ENC_MAGIC) + 16]
+    try:
+        return Fernet(_enc_key(password or "", salt)).decrypt(raw[len(ENC_MAGIC) + 16:])
+    except InvalidToken:
+        raise ServiceError("bad_password", "Senha incorreta ou arquivo corrompido.")
 
 
 class ServiceError(Exception):
@@ -220,7 +260,8 @@ class BrainService:
         title = "Órbita Brain (global)" if project_key == GLOBAL_KEY else f"{project_name or 'Projeto'} Brain"
         cv = self.store.get_or_create_conversation(project_key, title, eid)
         return {"conversation": cv, "messages": self.store.messages(cv["id"], limit=200),
-                "linked": bool(self._resolve_kb(cfg, project_key))}
+                "linked": bool(self._resolve_kb(cfg, project_key)), "session": self.session_info(cv["id"]),
+                "run": self.store.running_run(cv["id"])}
 
     def _retrieve(self, project_key, query):
         cfg = self.load_cfg()
@@ -645,6 +686,96 @@ class BrainService:
                 out.append({"code": code, "kind": "diverged", "rel": d["rel"]})
         return out
 
+    # ── pasta da base (assistente "Qual é a pasta da sua base de conhecimento?") ──
+    async def kb_inspect(self, path) -> dict:
+        """Só LEITURA: diz o que há na pasta (base? git? Obsidian? o que faltaria) para o usuário decidir. Nada é criado."""
+        real = self._check_base_path(path)
+        if not os.path.exists(real):
+            return {"path": real, "exists": False, "is_dir": False, "is_kb": False, "can_create": True}
+        if not os.path.isdir(real):
+            raise ServiceError("bad_path", "O caminho existe e não é uma pasta.")
+        out = {"path": real, "exists": True, "is_dir": True, "is_kb": False, "obsidian": os.path.isdir(os.path.join(real, ".obsidian")),
+               "empty": not any(True for _ in os.scandir(real))}
+        if kb.is_kb(real):
+            out["is_kb"] = True
+            out["plan"] = await asyncio.to_thread(_wrap, kb.plan_upgrade, real)
+            reg = await asyncio.to_thread(_wrap, kb.load_registry, real)
+            out["registry"] = {"name": reg["name"], "scope": reg["scope"], "schema_version": reg["schema_version"],
+                               "errors": kb.validate_registry(reg)}
+        out["git"] = await ogit.inspect(real)
+        out["already_added"] = any(os.path.normcase(b["path"]) == os.path.normcase(real) for b in self.load_cfg()["bases"])
+        return out
+
+    def kb_upgrade(self, base_id, confirm) -> dict:
+        if confirm is not True:
+            raise ServiceError("needs_confirmation", "Confirme a criação dos arquivos que faltam (nada existente é sobrescrito).")
+        b = self.base(self.load_cfg(), base_id)
+        reg = _wrap(kb.load_registry, b["path"])
+        return _wrap(kb.init_kb, b["path"], reg["name"], reg.get("scope", "personal"))
+
+    # ── checkpoints ──
+    def list_checkpoints(self, conv_id):
+        return self.store.list_checkpoints(conv_id)
+
+    def update_checkpoint(self, conv_id, kid, *, text=None, status=None):
+        ck = next((c for c in self.store.list_checkpoints(conv_id) if c["id"] == kid), None)
+        if not ck:
+            raise ServiceError("not_found", "Checkpoint inexistente.", 404)
+        if status not in (None, "proposed", "validated", "rejected"):
+            raise ServiceError("bad_status", "Status inválido.")
+        if text is not None and kb.scan_secrets(text):
+            raise ServiceError("secret_detected", "O texto parece conter um segredo.")
+        return _wrap(self.store.update_checkpoint, kid, text=text, status=status)
+
+    # ── backup criptografado (histórico local portável entre computadores) ──
+    def backup_encrypted(self, password) -> dict:
+        data = _enc_pack(self, password)
+        name = time.strftime("brain-%Y%m%d-%H%M%S.sqlite3.enc")
+        dest = os.path.join(self.backup_dir, name)
+        os.makedirs(self.backup_dir, exist_ok=True)
+        with open(dest + ".part", "wb") as f:
+            f.write(data)
+        os.replace(dest + ".part", dest)
+        return {"name": name, "bytes": len(data), "encrypted": True}
+
+    def restore_encrypted(self, name, password, confirm):
+        if confirm is not True:
+            raise ServiceError("needs_confirmation", "Restaurar substitui as conversas atuais; confirme.")
+        if not ENC_RE.match(name or ""):
+            raise ServiceError("bad_name", "Nome de backup inválido.")
+        src = os.path.join(self.backup_dir, name)
+        if not os.path.isfile(src):
+            raise ServiceError("not_found", "Backup não encontrado.", 404)
+        with open(src, "rb") as f:
+            raw = f.read()
+        plain = _enc_unpack(raw, password)
+        tmp = os.path.join(self.backup_dir, "restore-tmp.sqlite3")
+        try:
+            with open(tmp, "wb") as f:
+                f.write(plain)
+            safety = _wrap(self.store.restore_from, tmp, os.path.join(self.backup_dir, "safety"))
+        finally:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+        return {"restored": name, "safety_copy": os.path.basename(safety)}
+
+    # ── Brain Connect antigo: cópia NÃO destrutiva da configuração ──
+    def backup_legacy_brain_connect(self, legacy_file) -> dict | None:
+        """Copia (nunca apaga) o arquivo de configuração do Brain Connect removido. Idempotente; o original fica intacto."""
+        try:
+            if not legacy_file or not os.path.isfile(legacy_file):
+                return None
+            d = os.path.join(self.dir, "legacy")
+            os.makedirs(d, exist_ok=True)
+            dest = os.path.join(d, "brain-connect-config.json.bak")
+            if not os.path.exists(dest):
+                shutil.copyfile(legacy_file, dest)
+            return {"copied_to": dest, "original_kept": legacy_file}
+        except OSError:
+            return None
+
     # ── conhecimento ────────────────────────────────────────────────────────
     def kb_tree(self, base_id) -> dict:
         b = self.base(self.load_cfg(), base_id)
@@ -658,7 +789,9 @@ class BrainService:
 
     def kb_read(self, base_id, rel):
         b = self.base(self.load_cfg(), base_id)
-        return {"rel": rel, "text": _wrap(kb.read_doc, b["path"], rel)}
+        text = _wrap(kb.read_doc, b["path"], rel)
+        meta, _ = kb.parse_frontmatter(text)
+        return {"rel": rel, "text": text, "frontmatter": meta, "links": kb.extract_links(text)}
 
     def kb_write(self, base_id, rel, text):
         b = self.base(self.load_cfg(), base_id)
@@ -726,9 +859,9 @@ class BrainService:
     def list_backups(self):
         if not os.path.isdir(self.backup_dir):
             return []
-        out = [{"name": f, "bytes": os.path.getsize(os.path.join(self.backup_dir, f)),
+        out = [{"name": f, "bytes": os.path.getsize(os.path.join(self.backup_dir, f)), "encrypted": f.endswith(".enc"),
                 "mtime": int(os.path.getmtime(os.path.join(self.backup_dir, f)))}
-               for f in os.listdir(self.backup_dir) if BACKUP_RE.match(f)]
+               for f in os.listdir(self.backup_dir) if BACKUP_RE.match(f) or ENC_RE.match(f)]
         return sorted(out, key=lambda x: -x["mtime"])
 
     def restore(self, name, confirm):

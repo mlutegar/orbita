@@ -21,9 +21,8 @@ os.makedirs(os.path.join(home, "sessions"), exist_ok=True)
 resume, sid_new = opt("--resume"), opt("--session-id")
 sid = resume or sid_new
 sysfile = opt("--append-system-prompt-file")
-for need, val in (("--tools", opt("--tools")),):
-    pass
-prompt = sys.stdin.read()
+prompt = sys.stdin.buffer.read().decode('utf-8', 'replace')
+CMD = (prompt.strip().splitlines() or [''])[-1]
 path = os.path.join(home, "sessions", f"{sid}.jsonl")
 if resume and not os.path.exists(path):
     sys.stderr.write(f"No conversation found with session ID: {resume}\n")
@@ -34,19 +33,21 @@ if os.path.exists(path):
 
 
 def out(o):
-    sys.stdout.write(json.dumps(o, ensure_ascii=False) + "\n")
+    sys.stdout.buffer.write((json.dumps(o, ensure_ascii=False) + "\n").encode('utf-8'))
     sys.stdout.flush()
 
 
 out({"type": "system", "subtype": "init", "cwd": os.getcwd(), "session_id": sid, "tools": ["Bash"] if os.environ.get("FAKE_CLAUDE_LEAK_TOOLS") else [],
      "mcp_servers": [], "slash_commands": [], "model": "fake-claude-1", "permissionMode": "default"})
-if "[[LIMIT]]" in prompt:
+if "[[LIMIT]]" in CMD:
     sys.stderr.write("Claude AI usage limit reached|1799999999\n")
     sys.exit(1)
-if "[[HANG]]" in prompt:
+if "[[HANG]]" in CMD:
     time.sleep(600)
 user = prompt.strip().splitlines()[-1] if prompt.strip() else ""
 codename = next((t["user"].split("codinome é", 1)[1].split()[0].strip(".,") for t in turns if "codinome é" in t["user"]), None)
+if codename is None and "codinome é" in prompt:
+    codename = prompt.split("codinome é", 1)[1].split()[0].strip(".,")
 if "codinome é" in user:
     codename = user.split("codinome é", 1)[1].split()[0].strip(".,")
 reply = f"[fake] sessão {sid[:8]} turno {len(turns) + 1}. Você disse: {user[:80]}"
@@ -56,20 +57,20 @@ if "FATO-SINTETICO" in prompt:
     reply += " | usei o contexto recuperado"
 if sysfile and os.path.exists(sysfile):
     reply += " | sistema ok"
-if "[[COMPACT]]" in prompt:
+if "[[COMPACT]]" in CMD:
     out({"type": "system", "subtype": "compact_boundary", "session_id": sid})
 n = 3
-if "[[SLOW" in prompt:
-    n = int(prompt.split("[[SLOW", 1)[1].split("]]")[0].strip() or 20)
+if "[[SLOW" in CMD:
+    n = int(CMD.split("[[SLOW", 1)[1].split("]]")[0].strip() or 20)
 words = (reply + " " + " ".join(f"p{i}" for i in range(max(0, n - 3)))).split(" ")
-step = 0.15 if "[[SLOW" in prompt else 0.01
+step = 0.15 if "[[SLOW" in CMD else 0.01
 sofar = ""
 for i, w in enumerate(words):
     chunk = (" " if i else "") + w
     sofar += chunk
     out({"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": chunk}}, "session_id": sid})
     time.sleep(step)
-    if "[[CRASH]]" in prompt and i == 2:
+    if "[[CRASH]]" in CMD and i == 2:
         sys.stderr.write("boom\n")
         sys.exit(2)
 out({"type": "assistant", "message": {"content": [{"type": "text", "text": sofar}]}})

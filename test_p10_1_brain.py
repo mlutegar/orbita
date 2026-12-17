@@ -589,7 +589,7 @@ def test_http_fluxo_completo(http):
     assert cfg["projects"][0]["association"]["project_id"] == "charlote" and cfg["engines"][0]["id"] == "claude"
     cv = c.get("/api/obrain/conversation", params={"project": http.pa}).json()
     assert cv["linked"] and cv["conversation"]["title"] == "Charlote Brain"
-    s = c.post("/api/obrain/send", json={"conv_id": cv["conversation"]["id"], "text": "olá brain"}).json()
+    s = c.post("/api/obrain/send", json={"conv_id": cv["conversation"]["id"], "text": "olá brain", "wait": True}).json()
     assert s["ok"] and s["assistant_message"]["content"] == "Entendido."
     again = c.get("/api/obrain/conversation", params={"project": http.pa}).json()
     assert [m["role"] for m in again["messages"]] == ["user", "assistant"]

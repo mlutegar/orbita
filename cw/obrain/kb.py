@@ -21,13 +21,18 @@ SCOPES = ("personal", "corporate", "project")
 DEFAULT_LAYOUT = {"global_dir": "global", "projects_dir": "projects", "playbooks_dir": "playbooks"}
 GLOBAL_FILES = ["CONTEXT.md", "INFRASTRUCTURE.md", "INTEGRATIONS.md", "DEVELOPMENT_RULES.md", "SECURITY.md",
                 "COMMUNICATION.md"]
-PROJECT_FILES = ["CONTEXT.md", "ARCHITECTURE.md", "PROMPTS.md", "STATUS.md", "DECISIONS.md", "BACKLOG.md"]
-PROJECT_DIRS = ["prompts", "reports"]
+PROJECT_FILES = ["CONTEXT.md", "ARCHITECTURE.md", "MEMORY.md", "PROMPTS.md", "STATUS.md", "DECISIONS.md", "BACKLOG.md"]
+PROJECT_DIRS = ["prompts", "reports", "checkpoints"]
+GLOBAL_DIRS = ["integrations"]
 _RESERVED = {".git", ".gitmodules", ".gitattributes", ".github"}
 
 TEMPLATE_GITIGNORE = """# Adapt Brain / Órbita Brain: nunca versionar segredos, bancos nem anexos
 .env
 .env.*
+# Obsidian (opcional): estado volátil da interface não deve ser versionado
+.obsidian/workspace*.json
+.obsidian/cache
+.trash/
 *.pem
 *.key
 id_rsa*
@@ -216,12 +221,15 @@ def _write_new(root, rel, text, created, skipped):
 
 def _global_stub(fname):
     title = fname[:-3].replace("_", " ").title()
-    return f"# {title}\n\n> Conhecimento global (compartilhável). Não coloque aqui dados privados de clientes.\n"
+    fm = frontmatter({"id": "global-" + slugify(fname[:-3]), "type": "global", "tags": ["orbita-brain", "global"]})
+    return fm + f"# {title}\n\n> Conhecimento global (compartilhável). Não coloque aqui dados privados de clientes.\n"
 
 
-def _project_stub(fname, name):
+def _project_stub(fname, name, pid=""):
     title = fname[:-3].title()
-    return f"# {name} — {title}\n\n> Preencha com fatos confirmados. Hipóteses e planos devem ser marcados como tal.\n"
+    fm = frontmatter({"id": f"{pid or slugify(name)}-{slugify(fname[:-3])}", "type": slugify(fname[:-3]), "project": pid or slugify(name),
+                      "tags": ["orbita-brain", "project"]})
+    return fm + f"# {name} — {title}\n\n> Preencha com fatos confirmados. Hipóteses e planos devem ser marcados como tal.\n"
 
 
 def init_kb(root: str, name: str, scope: str = "personal") -> dict:
@@ -252,6 +260,8 @@ def init_kb(root: str, name: str, scope: str = "personal") -> dict:
     _write_new(root, ".gitignore", TEMPLATE_GITIGNORE, created, skipped)
     for f in reg.get("global_files") or GLOBAL_FILES:
         _write_new(root, f"{lay['global_dir']}/{f}", _global_stub(f), created, skipped)
+    for d in GLOBAL_DIRS:
+        _write_new(root, f"{lay['global_dir']}/{d}/.gitkeep", "", created, skipped)
     pb = os.path.join(root, lay["playbooks_dir"])
     if not os.path.isdir(pb):
         os.makedirs(pb, exist_ok=True)
@@ -264,7 +274,7 @@ def init_kb(root: str, name: str, scope: str = "personal") -> dict:
 def _scaffold_project(root, reg, pid, name, created, skipped):
     base = f"{reg['layout']['projects_dir']}/{pid}"
     for f in reg.get("project_files") or PROJECT_FILES:
-        _write_new(root, f"{base}/{f}", _project_stub(f, name), created, skipped)
+        _write_new(root, f"{base}/{f}", _project_stub(f, name, pid), created, skipped)
     for d in PROJECT_DIRS:
         _write_new(root, f"{base}/{d}/.gitkeep", "", created, skipped)
 
@@ -325,7 +335,7 @@ def list_docs(root, sub: str) -> list[dict]:
         return out
     root_real = os.path.realpath(root)
     for dp, dns, fns in os.walk(base, followlinks=False):
-        dns[:] = [d for d in dns if d.lower() not in _RESERVED and not os.path.islink(os.path.join(dp, d))]
+        dns[:] = [d for d in dns if d.lower() not in _RESERVED and not d.startswith('.') and not os.path.islink(os.path.join(dp, d))]
         for fn in sorted(fns):
             fp = os.path.join(dp, fn)
             if os.path.islink(fp) or not fn.lower().endswith(DOC_EXTS):
@@ -373,3 +383,61 @@ def frontmatter(meta: dict) -> str:
             lines.append(f"{k}: {str(v).replace(chr(10), ' ')}")
     lines.append("---\n")
     return "\n".join(lines) + "\n"
+
+
+_FM_RE = re.compile(r"\A---\r?\n(.*?)\r?\n---\r?\n", re.S)
+_WIKI_RE = re.compile(r"\[\[([^\]|#\n]+)(?:#[^\]|\n]*)?(?:\|[^\]\n]*)?\]\]")
+_MDLINK_RE = re.compile(r"\[[^\]\n]*\]\((?!https?:|mailto:|#)([^)\s]+?\.md)(?:#[^)\s]*)?\)")
+
+
+def parse_frontmatter(text: str) -> tuple[dict, str]:
+    """YAML mínimo (chave: valor, listas [a, b]). Sem dependência de PyYAML; tolera edição manual no Obsidian."""
+    m = _FM_RE.match(text or "")
+    if not m:
+        return {}, text or ""
+    meta = {}
+    for line in m.group(1).splitlines():
+        if ":" not in line or line.startswith((" ", "#", "-")):
+            continue
+        k, v = line.split(":", 1)
+        v = v.strip()
+        if v.startswith("[") and v.endswith("]"):
+            meta[k.strip()] = [x.strip().strip("'\"") for x in v[1:-1].split(",") if x.strip()]
+        else:
+            meta[k.strip()] = v.strip("'\"")
+    return meta, text[m.end():]
+
+
+def extract_links(text: str) -> list[str]:
+    """Alvos de [[wikilinks]] e [links](relativos.md) — só dado para navegação; nunca seguidos fora da base."""
+    _, body = parse_frontmatter(text)
+    out = [m.group(1).strip() for m in _WIKI_RE.finditer(body)] + [m.group(1) for m in _MDLINK_RE.finditer(body)]
+    seen, res = set(), []
+    for x in out:
+        if x not in seen:
+            seen.add(x)
+            res.append(x)
+    return res[:200]
+
+
+def plan_upgrade(root: str) -> dict:
+    """O que `init_kb` criaria numa base existente (dry-run, sem escrever). Nunca sobrescreve."""
+    reg = load_registry(root)
+    lay = reg["layout"]
+    missing = []
+    def need(rel):
+        if not os.path.exists(os.path.join(root, *rel.split("/"))):
+            missing.append(rel)
+    for r in ("README.md", "BRAIN.md", ".gitignore"):
+        need(r)
+    for f in reg.get("global_files") or GLOBAL_FILES:
+        need(f"{lay['global_dir']}/{f}")
+    for d in GLOBAL_DIRS:
+        need(f"{lay['global_dir']}/{d}/.gitkeep")
+    for p in reg.get("projects") or []:
+        base = f"{lay['projects_dir']}/{p['id']}"
+        for f in reg.get("project_files") or PROJECT_FILES:
+            need(f"{base}/{f}")
+        for d in PROJECT_DIRS:
+            need(f"{base}/{d}/.gitkeep")
+    return {"missing": missing, "name": reg.get("name", ""), "projects": [p["id"] for p in reg.get("projects") or []]}
