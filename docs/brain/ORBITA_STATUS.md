@@ -200,3 +200,6 @@ Gateway de agentes implementado em desenvolvimento, testado com cliente falso (3
 - Testes [C]: suíte completa verde (ver `p10-1-2-evidencias/RESULTADOS.md`); P1.4 janelas reais 49/49; E2E Brain (P10.1 e P10.1.1) sem falhas; soak 61 min (46 mil requisições, RSS 228→213 MB, 0 presas, 0 duplicadas) e soak de confirmação de 10 min com 0 erros; dry-run de empacotamento (Windows, Mac arm64, Mac x86_64) ✔ sem criar Release.
 - 26 HTTP 5xx do soak P10.1.1 = defeito real em checkpoint com sessão perdida (corrigido); no soak final os 2 erros restantes eram artefato do CLI falso (comando `[[...]]` vindo do histórico), corrigido e reconfirmado.
 - **Não verificado [?]:** Claude real nesta fase, macOS/Linux reais, Tailscale/Telegram reais, assinatura/manifesto do updater (só no job de release), repositório corporativo real.
+
+## Atualização P10.1.3 — Publicação da rc22 [C]
+- Candidato = `p10.1.2-rc22-validation` + documentação; publicação conforme `P10_1_3_RC22_RELEASE_REGISTRO.md`. Homologação pessoal **pendente** (checklist em `P10_1_3_RC22_RELEASE.md`).

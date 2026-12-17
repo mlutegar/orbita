@@ -183,3 +183,4 @@ Prioridade: A (alta) · M (média) · B (baixa). Itens vindos do levantamento P0
 - M — Validar assinatura do `latest.json`/updater num Release real da rc22 e macOS em máquina real.
 - B — Investigar `test_pairing` intermitente sob carga.
 - P10.2 (colaboração corporativa), P10.3 (orquestração), P10.4 (vários motores), P11, P12: fora de escopo.
+- A — Homologação pessoal da rc22 (checklist em `P10_1_3_RC22_RELEASE.md`): Windows instalado, macOS, monitores, celular, Tailscale, Telegram, atualização com sessões ativas, Adapt Brain corporativo, compactação real, outro computador.

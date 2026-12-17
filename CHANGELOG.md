@@ -360,3 +360,4 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - O Brain Connect antigo foi removido (a configuração antiga foi copiada, não apagada).
 - Segurança: o Brain roda sem ferramentas, MCP, plugins ou hooks (`--tools ""`, `--permission-mode dontAsk`, verificação na inicialização).
 - Correções: checkpoint com sessão perdida deixou de falhar (502); conflito de execução responde 409; erros de motor trazem código explícito.
+- Publicada no canal Teste como pré-lançamento (P10.1.3).

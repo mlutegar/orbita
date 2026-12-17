@@ -198,3 +198,9 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Auditoria:** 1674 − 103 (Brain Connect) + 24 = 1595 testes; nenhuma asserção enfraquecida.
 - **Documento:** `docs/brain/P10_1_2_RC22_VALIDATION.md`; evidências em `docs/brain/p10-1-2-evidencias/`.
 - **Fora de escopo:** P10.2–P10.4, P11, P12.
+
+### Órbita — P10.1.3 — Publicação da rc22 e preparação da homologação pessoal
+- **Objetivo:** publicar `v0.2.0-rc22` (canal Teste, pré-lançamento) a partir do candidato validado na P10.1.2.
+- **Data:** 2026-12-17
+- **Autorizado:** merge fast-forward na master, push, tag e release. Não autorizado: instalar no computador principal, VPS/gateways/Telegram/Tailscale, P10.2–P10.4, P11, P12.
+- **Documentos:** `docs/brain/P10_1_3_RC22_RELEASE.md` (+ `_REGISTRO.md` pós-publicação). Controle canônico = este arquivo (não há `PROMPTS.md`).
