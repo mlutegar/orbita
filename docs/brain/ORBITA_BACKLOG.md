@@ -184,3 +184,9 @@ Prioridade: A (alta) · M (média) · B (baixa). Itens vindos do levantamento P0
 - B — Investigar `test_pairing` intermitente sob carga.
 - P10.2 (colaboração corporativa), P10.3 (orquestração), P10.4 (vários motores), P11, P12: fora de escopo.
 - A — Homologação pessoal da rc22 (checklist em `P10_1_3_RC22_RELEASE.md`): Windows instalado, macOS, monitores, celular, Tailscale, Telegram, atualização com sessões ativas, Adapt Brain corporativo, compactação real, outro computador.
+
+## Pendências após P10.1.4
+- A — Homologar com GitHub real: autenticação, primeiro push, conflito real com colaborador, proposta do Claude real.
+- M — Backup/portabilidade das bases e associações com remapeamento de caminhos no assistente.
+- M — Criar repositório no GitHub pelo assistente (hoje só conecta um repositório vazio já criado, por segurança).
+- B — Seletor de pasta no acesso remoto (celular/Tailscale).

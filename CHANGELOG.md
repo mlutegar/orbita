@@ -334,14 +334,14 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - Segurança: só o app neste computador abre e controla janelas; celular, Tailscale e páginas externas não podem. Limite de 5 janelas.
 - Um único backend (um servidor, um Telegram, um Gateway, um atualizador) para todas as janelas; o acesso pelo celular/Tailscale não muda.
 
-## Não lançado — P10.1 Órbita Brain
+## Histórico — P10.1 Órbita Brain (publicado na 0.2.0-rc22)
 
 - **Órbita Brain:** cada projeto ganha um Brain permanente (planejamento, conhecimento, prompts numerados, decisões e pendências) e há um Brain global. Conversas ficam só neste computador; o conhecimento vive numa pasta/repositório Git privado seu (modelo "Adapt Brain" em `docs/brain/adapt-brain-template`).
 - Configurações > Órbita Brain: escolher/inicializar/clonar bases (sem sobrescrever arquivos), associar projetos, ver o estado do Git (buscar, atualizar por fast-forward, commit dos arquivos escolhidos e push com confirmação), autorizar motores, backup e restauração.
 - O Brain só gera texto (sem ferramentas, não executa comandos nem faz deploy); documentos da base são tratados como dados não confiáveis. Se o motor atingir o limite, a conversa é preservada.
 
 
-## Não lançado — P10.1.1 Brain persistente
+## Histórico — P10.1.1 Brain persistente (publicado na 0.2.0-rc22)
 
 - **O Brain agora é uma conversa permanente de verdade**: uma por projeto (e a global), com o histórico completo salvo neste computador e a sessão do Claude Code **retomada** a cada mensagem. Se a sessão interna se perder (arquivo apagado, outro computador, outra conta), o Órbita cria outra, restaura o contexto (memória, checkpoints, mensagens recentes, conhecimento do projeto) e avisa — sem abrir conversa nova.
 - Resposta **ao vivo** (streaming), botão **Cancelar**, resposta parcial preservada em falhas, e **sem reenvio automático** de mensagens com resultado incerto. Várias janelas veem a mesma execução e o mesmo histórico (uma execução por Brain; rascunhos protegidos).
@@ -351,7 +351,18 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Removido o Brain Connect** (associação a conversas externas do ChatGPT); a configuração antiga não é apagada (cópia em `orbita_brain/legacy/`).
 - O Brain continua sem ferramentas: não executa comandos, não escreve em código, não faz deploy; a restrição é verificada a cada execução (não é só instrução de texto). Sem API paga e sem troca automática de motor.
 
-## 0.2.0-rc22
+## 0.2.0-rc23
+
+- **O Brain agora tem um assistente de primeiro uso**: ao abrir um Brain sem base, em vez de um aviso vermelho, o Órbita explica em linguagem simples o que é o Brain, a base de conhecimento, o GitHub e o Obsidian (opcional) e leva você até a conversa em poucos passos — criar uma base local, usar uma pasta que você já tem, conectar um repositório Git ou reaproveitar uma base já cadastrada. Dá para configurar depois e continuar conversando.
+- **Pasta padrão automática** (Documentos\Orbita\Brain no seu computador), com seletor de pasta, criação só mediante confirmação e sem tocar nos seus arquivos.
+- **Base padrão**: ao abrir o Brain de outro projeto, o Órbita sugere a base que você já usa (você confirma; nada é associado sozinho). A conversa e a sessão existentes são preservadas, e o aviso some na hora em todas as janelas.
+- **Correção da associação**: o Brain do projeto não "enxergava" a base cadastrada porque a associação era um passo separado e a tela não atualizava; agora há uma ação direta no próprio aviso e todas as janelas atualizam juntas.
+- **Mensagens do Brain em Markdown**: negrito, títulos, listas, tabelas, código com botão de copiar, links e citações aparecem formatados (inclusive durante a resposta ao vivo); o texto original continua guardado e é o que "copiar" entrega. HTML e links perigosos são bloqueados.
+- **Sincronização em um clique**: "Sincronizar conhecimento" verifica, busca, mostra o que será enviado (e o que fica de fora por segurança), cria o commit com mensagem sugerida, integra o que veio do GitHub e envia. Primeiro envio com configuração automática do acompanhamento do ramo (qualquer nome de ramo), sem nunca sobrescrever o remoto. O Git completo continua em "Git avançado".
+- **Conflitos**: as duas versões são preservadas e mostradas lado a lado; você resolve à mão ou pede uma proposta ao Claude Code (sessão separada, sem ferramentas, nada é aplicado nem enviado sem a sua aprovação; conteúdo comercial/sensível fica com você).
+- **Agrupar abas por projeto agora vem ligado** (inclusive para quem já usava o Órbita, uma única vez); continua possível desligar.
+
+## Interno — notas de integração da 0.2.0-rc22
 
 - **Órbita Brain persistente**: uma conversa permanente por projeto (e uma global), guardada localmente; o Claude Code é retomado a cada mensagem, com recuperação automática se a sessão interna sumir (o histórico reconstrói o contexto).
 - Respostas em tempo real, cancelamento que preserva o texto parcial, várias janelas sincronizadas, checkpoints (propostos até você validar) e memória em Markdown compatível com Obsidian e Git.

@@ -203,3 +203,7 @@ Gateway de agentes implementado em desenvolvimento, testado com cliente falso (3
 
 ## Atualização P10.1.3 — Publicação da rc22 [C]
 - Candidato = `p10.1.2-rc22-validation` + documentação; publicação conforme `P10_1_3_RC22_RELEASE_REGISTRO.md`. Homologação pessoal **pendente** (checklist em `P10_1_3_RC22_RELEASE.md`).
+
+## Atualização P10.1.4 — Onboarding do Brain e sincronização (rc23) [C]
+- Branch `p10.1.4-brain-onboarding`; `VERSION` = `0.2.0-rc23`; **não publicada** (aguarda autorização). Ver `P10_1_4_BRAIN_ONBOARDING.md` e `p10-1-4-evidencias/RESULTADOS.md`.
+- **Não verificado [?]:** GitHub real/autenticação Git real, macOS real, proposta de conflito com o Claude real, repositório corporativo real, celular físico.

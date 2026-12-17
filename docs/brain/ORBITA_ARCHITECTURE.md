@@ -143,3 +143,6 @@ Pacote `cw/obrain/` (módulos puros): `kb` (formato `orbita-brain-kb` v1, `safe_
 
 ## Atualização P10.1.2 — Brain
 Argv do motor ganhou `--permission-mode dontAsk`; o processo roda com `CLAUDE_CODE_DISABLE_AUTO_MEMORY=1` (`_safe_env`). `--bare` não é usado (desliga OAuth/assinatura). Checkpoints: sessão perdida → fallback pelo histórico SQLite; erros de motor viram 502/503 com `code`/`retryable`; conflito → 409. Portabilidade: `Store.rekey_project` / `BrainService.rekey_project` / `POST /api/obrain/rekey-project`. Associações e bases (`config.json`) são por máquina e não entram no backup.
+
+## Atualização P10.1.4 — Onboarding e sincronização
+Novos módulos em `cw/obrain/`: `paths.py` (pasta padrão/validação de destino), `sync.py` (plano/sincronização/conflitos sobre `git.py`), `onboarding.py` (`OnboardingMixin` do `BrainService`: assistente, base padrão, sync com lock por base, conflitos assistidos por sessão isolada sem ferramentas). Rotas: `setup/defaults`, `setup/apply`, `bases/default`, `sync/plan`, `sync/run`, `git/init|remote|history`, `conflicts[/assist|apply|abort]`. Evento SSE `{"type":"obrain","event":"config"|"sync"}`. `config.json`: `default_base_id`, `last_sync`. Frontend: `ObrainSetup`, `SyncPanel`, `BrainMarkdown`; preferência `group-by-project` com migração única.

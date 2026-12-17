@@ -203,6 +203,7 @@ with sync_playwright() as p:
 
     # Git: alteração -> commit -> push (confirmação)
     page.click(".ob-sync summary")
+    page.click(".ob-adv summary")                       # P10.1.4: o Git completo agora fica em "Git avançado"
     page.wait_for_selector("[data-testid=ob-git]")
     page.wait_for_selector("[data-testid=ob-changes]", timeout=10000)
     shot(page, "11-git-alteracoes")

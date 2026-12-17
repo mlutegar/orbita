@@ -1,0 +1,140 @@
+{
+  "minutes": 61.1,
+  "server_alive_at_end": true,
+  "agents": 8,
+  "req": 45506,
+  "bad": 0,
+  "sent": 6836,
+  "dups": 1012,
+  "cancels": 326,
+  "losses": 713,
+  "checkpoints": 271,
+  "sse_events": 83267,
+  "sse_reconnects": 166,
+  "backups": 12,
+  "ext_edits": 243,
+  "stuck": 0,
+  "syncs": 227,
+  "invariants": {
+    "running_left": 0,
+    "streaming_left": 0,
+    "dup_user_msgs": 0
+  },
+  "failure_rate": 0.0,
+  "send": {
+    "n": 11113,
+    "p50_ms": 40.5,
+    "p95_ms": 143.5,
+    "max_ms": 2486.4,
+    "p95_ms_per_third": [
+      177.9,
+      130.7,
+      119.1
+    ]
+  },
+  "run": {
+    "n": 26505,
+    "p50_ms": 50.4,
+    "p95_ms": 161.6,
+    "max_ms": 2974.6,
+    "p95_ms_per_third": [
+      194.3,
+      153.2,
+      131.6
+    ]
+  },
+  "ping": {
+    "n": 7041,
+    "p50_ms": 3.9,
+    "p95_ms": 31.1,
+    "max_ms": 1058.4,
+    "p95_ms_per_third": [
+      38.6,
+      29.5,
+      25.6
+    ]
+  },
+  "health": {
+    "n": 122,
+    "p50_ms": 5.6,
+    "p95_ms": 41.5,
+    "max_ms": 470.8,
+    "p95_ms_per_third": [
+      134.4,
+      24.8,
+      29.5
+    ]
+  },
+  "turn": {
+    "n": 6836,
+    "p50_ms": 1019.9,
+    "p95_ms": 5170.7,
+    "max_ms": 13889.5,
+    "p95_ms_per_third": [
+      5187.7,
+      5015.5,
+      5320.6
+    ]
+  },
+  "checkpoint": {
+    "n": 271,
+    "p50_ms": 533.2,
+    "p95_ms": 2342.1,
+    "max_ms": 4858.9,
+    "p95_ms_per_third": [
+      1429.0,
+      2584.9,
+      2342.1
+    ]
+  },
+  "sync": {
+    "n": 454,
+    "p50_ms": 3401.6,
+    "p95_ms": 10441.9,
+    "max_ms": 68607.9,
+    "p95_ms_per_third": [
+      10279.4,
+      10441.9,
+      11435.8
+    ]
+  },
+  "resource_rss_mb": {
+    "start_avg": 224.7,
+    "end_avg": 178.3,
+    "max": 237.9
+  },
+  "resource_threads": {
+    "start_avg": 26.1,
+    "end_avg": 25.1,
+    "max": 32
+  },
+  "resource_handles": {
+    "start_avg": 485.6,
+    "end_avg": 484.4,
+    "max": 514
+  },
+  "resource_children": {
+    "start_avg": 4.8,
+    "end_avg": 5.2,
+    "max": 11
+  },
+  "resource_cpu": {
+    "start_avg": 48.0,
+    "end_avg": 47.8,
+    "max": 59.2
+  },
+  "loop_health": {
+    "samples": 300,
+    "p50_ms": 0.0,
+    "p95_ms": 15.0,
+    "max_recent_ms": 265.0,
+    "max_since_start_ms": 1125.0,
+    "stalls": 0,
+    "last_stall_file": "",
+    "since_beat_s": 0.28,
+    "stall_limit_s": 5.0
+  },
+  "children_at_end": 1,
+  "bad_breakdown": [],
+  "unexpected_5xx": 0
+}

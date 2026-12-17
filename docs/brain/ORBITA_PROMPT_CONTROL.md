@@ -204,3 +204,12 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Data:** 2026-12-17
 - **Autorizado:** merge fast-forward na master, push, tag e release. Não autorizado: instalar no computador principal, VPS/gateways/Telegram/Tailscale, P10.2–P10.4, P11, P12.
 - **Documentos:** `docs/brain/P10_1_3_RC22_RELEASE.md` (+ `_REGISTRO.md` pós-publicação). Controle canônico = este arquivo (não há `PROMPTS.md`).
+
+### Órbita — P10.1.4 — Onboarding, usabilidade do Brain e sincronização inteligente (rc23)
+- **Objetivo:** tornar o Brain utilizável por quem nunca usou Git/Obsidian (assistente, base padrão, pasta padrão, Markdown, sincronização em um clique, conflitos assistidos) e agrupar abas por projeto por padrão.
+- **Data:** 2026-12-17
+- **Status:** Implementado e testado (CLI falso, remotes locais). **Sem merge na master, tag, release ou deploy.**
+- **Branch:** `p10.1.4-brain-onboarding` (de `master` @`5ad7c4f`).
+- **Documento:** `docs/brain/P10_1_4_BRAIN_ONBOARDING.md`; evidências em `docs/brain/p10-1-4-evidencias/`.
+- **Causa do aviso de associação:** cadastrar base ≠ associar projeto + tela sem atualização (ver documento).
+- **Fora de escopo:** NTFY/Telegram, indicadores de custo, menu de criação de abas, orquestração, novos provedores, colaboração corporativa.
