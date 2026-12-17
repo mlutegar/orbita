@@ -13,6 +13,8 @@ import threading
 import time
 import uuid
 
+from .claude_cli import new_session_id
+
 from . import context as ctx
 from . import engine as eng
 from . import git as ogit
@@ -23,6 +25,9 @@ CONFIG_VERSION = 1
 BACKUP_RE = re.compile(r"^[A-Za-z0-9._-]{1,80}\.sqlite3$")
 PROMPT_BLOCK = re.compile(r"```orbita-prompt[ \t]*\n(.*?)```", re.S)
 MEMORY_BLOCK = re.compile(r"```orbita-memory[ \t]*\n(.*?)```", re.S)
+DELTA_THROTTLE_S = 0.3
+CTX_TOKENS_WARN = 150_000
+MSGS_CHECKPOINT_WARN = 60
 ASSIGNABLE_KINDS = ("decision", "plan", "hypothesis", "pending", "result")
 
 
@@ -54,6 +59,10 @@ class BrainService:
         self.allow_local_clone = allow_local_clone
         self._cfg_lock = threading.Lock()
         self._sem = asyncio.Semaphore(2)
+        self.emit = lambda ev: None
+        self._tasks: dict = {}
+        self._cancel_flags: set = set()
+        self.store.recover_interrupted()
 
     # ── configuração ────────────────────────────────────────────────────────
     def load_cfg(self) -> dict:
@@ -236,7 +245,62 @@ class BrainService:
         mem, chunks = self._retrieve(project_key, query)
         return {"memory": mem, "kb": [{k: v for k, v in c.items() if k != "text"} | {"chars": len(c["text"])} for c in chunks]}
 
-    async def send(self, conv_id, text, *, engine_id=None, retry_message_id=None) -> dict:
+    # ── execução do Brain: sessão persistente, streaming, recuperação ────────
+    def set_emit(self, emit):
+        self.emit = emit or (lambda ev: None)
+
+    def instructions(self) -> dict:
+        c = self.load_cfg()
+        return {"global": c.get("instructions", {}).get("global", ""), "projects": c.get("instructions", {}).get("projects", {})}
+
+    def set_instructions(self, scope, text, project_key=None):
+        if not isinstance(text, str) or len(text) > 6000:
+            raise ServiceError("bad_text", "Diretrizes até 6000 caracteres.")
+
+        def go(c):
+            ins = c.setdefault("instructions", {"global": "", "projects": {}})
+            if scope == "global":
+                ins["global"] = text
+            else:
+                if not project_key:
+                    raise ServiceError("bad_project", "Projeto obrigatório.")
+                ins.setdefault("projects", {})[project_key] = text
+        self._mutate(go)
+
+    def _guidelines(self, cfg, project_key):
+        ins = cfg.get("instructions") or {}
+        kbtxt = ""
+        res = self._resolve_kb(cfg, project_key)
+        base = (res["project"][0] if res and res["project"] else (res["globals"][0] if res and res["globals"] else None))
+        if base:
+            try:
+                kbtxt = kb.read_doc(base["path"], "BRAIN.md")
+            except kb.KBError:
+                pass
+        return ctx.system_prompt(ins.get("global", ""), (ins.get("projects") or {}).get(project_key, ""), kbtxt)
+
+    def run_status(self, conv_id):
+        r = self.store.running_run(conv_id)
+        return r
+
+    def session_info(self, conv_id) -> dict:
+        sess = self.store.list_sessions(conv_id)
+        act = next((s for s in reversed(sess) if s["status"] == "active"), None)
+        cks = self.store.list_checkpoints(conv_id)
+        since = max([c.get("upto_seq") or 0 for c in cks] or [0])
+        last = self.store.messages(conv_id, limit=1)
+        last_seq = last[-1]["seq"] if last else 0
+        needs = bool(act and (act["ctx_tokens"] > CTX_TOKENS_WARN or (last_seq - since) > MSGS_CHECKPOINT_WARN))
+        return {"active": act, "sessions": len(sess), "lost": sum(1 for s in sess if s["status"] == "lost"),
+                "checkpoints": len(cks), "needs_checkpoint": needs, "running": bool(self.store.running_run(conv_id))}
+
+    async def send(self, conv_id, text, *, engine_id=None, retry_message_id=None, client_msg_id=None) -> dict:
+        """Envio SÍNCRONO (espera terminar). Usado por testes/clientes simples; a UI usa start_run + eventos."""
+        r = await self.start_run(conv_id, text, engine_id=engine_id, retry_message_id=retry_message_id,
+                                 client_msg_id=client_msg_id, wait=True)
+        return r
+
+    async def start_run(self, conv_id, text, *, engine_id=None, retry_message_id=None, client_msg_id=None, wait=False) -> dict:
         cv = await asyncio.to_thread(self.store.get_conversation, conv_id)
         if not cv:
             raise ServiceError("no_conv", "Conversa inexistente.", 404)
@@ -247,32 +311,240 @@ class BrainService:
         e = self.engines.get(eid)
         if e is None:
             raise ServiceError("no_engine", "Motor desconhecido.", 400)
-        if retry_message_id:
-            um = await asyncio.to_thread(self.store.get_message, retry_message_id)
-            if not um or um["conv_id"] != conv_id or um["role"] != "user":
-                raise ServiceError("bad_retry", "Mensagem inválida para reenvio.")
-            text = um["content"]
-        else:
-            um = await asyncio.to_thread(_wrap, self.store.add_message, conv_id, "user", text)   # persiste ANTES do motor
+        if client_msg_id is not None and not re.match(r"^[A-Za-z0-9_-]{6,80}$", str(client_msg_id)):
+            raise ServiceError("bad_client_id", "Identificador de envio inválido.")
+        run, new = await asyncio.to_thread(_wrap, self.store.begin_run, conv_id, None, client_msg_id, eid)
+        if not new:        # mesmo envio repetido (clique duplo/reconexão): devolve o que já existe, sem reenviar
+            um = await asyncio.to_thread(self.store.get_message, run["user_msg_id"]) if run.get("user_msg_id") else None
+            am = await asyncio.to_thread(self.store.get_message, run["assistant_msg_id"]) if run.get("assistant_msg_id") else None
+            return {"ok": True, "duplicate": True, "run": run, "user_message": um, "assistant_message": am, "engine": eid}
+        try:
+            if retry_message_id:
+                um = await asyncio.to_thread(self.store.get_message, retry_message_id)
+                if not um or um["conv_id"] != conv_id or um["role"] != "user":
+                    raise ServiceError("bad_retry", "Mensagem inválida para reenvio.")
+                text = um["content"]
+            else:
+                um = await asyncio.to_thread(_wrap, self.store.add_message, conv_id, "user", text)   # persiste ANTES do motor
+            am = await asyncio.to_thread(self.store.add_message, conv_id, "assistant", "", engine=eid, status="streaming")
+            await asyncio.to_thread(self.store.update_run, run["id"], user_msg_id=um["id"], assistant_msg_id=am["id"])
+        except BaseException:
+            await asyncio.to_thread(self.store.update_run, run["id"], status="error", ended_at=time.time(), error_code="setup")
+            raise
         if eid != cv.get("engine"):
             await asyncio.to_thread(self.store.set_conversation_engine, conv_id, eid)
-        history = await asyncio.to_thread(self.store.messages, conv_id, limit=40)
-        history = [m for m in history if m["seq"] < um["seq"]]
-        mem, chunks = await asyncio.to_thread(self._retrieve, cv["project_key"], text)
-        prompt, sources = ctx.assemble(text, ctx.recent_messages(history), mem, chunks)
-        async with self._sem:
-            r = await e.complete(ctx.SYSTEM, prompt, timeout=150)
-        if not r.ok:
-            note = await asyncio.to_thread(self.store.add_message, conv_id, "system",
-                                           f"Motor '{e.label}' indisponível ({r.code or 'erro'}): {(r.message or 'sem detalhes').rstrip('. ')}. "
-                                           "A conversa e o conhecimento foram preservados; tente de novo ou escolha outro motor autorizado.",
-                                           engine=eid, status="error")
-            return {"ok": False, "code": r.code or "engine_error", "error": r.message, "retryable": r.retryable,
-                    "user_message": um, "notice": note, "engine": eid}
-        am = await asyncio.to_thread(self.store.add_message, conv_id, "assistant", r.text, engine=eid, model=r.model, sources=sources)
-        proposals = await asyncio.to_thread(self._ingest_proposals, cv["project_key"], am)
-        return {"ok": True, "user_message": um, "assistant_message": am, "engine": eid,
-                "prompt_drafts": extract_prompt_drafts(r.text), "memory_proposals": proposals}
+        self.emit({"type": "obrain", "event": "run_start", "conv_id": conv_id, "run_id": run["id"], "user_message": um, "assistant_message": am})
+        task = asyncio.create_task(self._execute(run, cv, um, am, e, text))
+        self._tasks[conv_id] = task
+        if not wait:
+            return {"ok": True, "run": run, "user_message": um, "assistant_message": am, "engine": eid}
+        return await task
+
+    async def cancel_run(self, conv_id) -> bool:
+        t = self._tasks.get(conv_id)
+        if not t or t.done():
+            return False
+        self._cancel_flags.add(conv_id)
+        t.cancel()
+        try:
+            await t
+        except BaseException:
+            pass
+        return True
+
+    async def _execute(self, run, cv, um, am, e, text) -> dict:
+        conv_id, key = cv["id"], cv["project_key"]
+        st = self.store
+        acc = {"text": "", "last": 0.0}
+        final = {"ok": False}
+        status, code = "error", ""
+        try:
+            async def on_delta(chunk):
+                acc["text"] += chunk
+                now = time.monotonic()
+                if now - acc["last"] >= DELTA_THROTTLE_S:
+                    acc["last"] = now
+                    await asyncio.to_thread(st.update_message, am["id"], content=acc["text"])
+                    self.emit({"type": "obrain", "event": "delta", "conv_id": conv_id, "msg_id": am["id"], "content": acc["text"]})
+            final = await self._do_turn(run, cv, um, am, e, text, on_delta, acc)
+            status = "done" if final["ok"] else "error"
+            code = final.get("code", "")
+        except asyncio.CancelledError:
+            cancelled = conv_id in self._cancel_flags
+            self._cancel_flags.discard(conv_id)
+            await asyncio.shield(self._finish_failed(run, am, conv_id, e, acc["text"], "cancelled" if cancelled else "interrupted",
+                                                     "Resposta cancelada." if cancelled else "Execução interrompida."))
+            final = {"ok": False, "code": "cancelled", "error": "cancelado", "cancelled": True, "user_message": um,
+                     "assistant_message": st.get_message(am["id"]), "engine": e.id}
+            return final
+        except Exception as ex:      # nunca deixa a mensagem em "streaming" para sempre
+            await asyncio.shield(self._finish_failed(run, am, conv_id, e, acc["text"], "error", f"Erro interno ({type(ex).__name__})."))
+            final = {"ok": False, "code": "internal_error", "error": type(ex).__name__, "user_message": um, "engine": e.id}
+            return final
+        finally:
+            self._tasks.pop(conv_id, None)
+        await asyncio.to_thread(st.update_run, run["id"], status=status, ended_at=time.time(), error_code=code or None)
+        self.emit({"type": "obrain", "event": "run_end", "conv_id": conv_id, "run_id": run["id"], "ok": final["ok"], "code": code,
+                   "assistant_message": final.get("assistant_message"), "prompt_drafts": final.get("prompt_drafts", []),
+                   "memory_proposals": final.get("memory_proposals", [])})
+        return final
+
+    async def _finish_failed(self, run, am, conv_id, e, partial, status, why):
+        st = self.store
+        msg_status = "cancelled" if status == "cancelled" else "partial" if partial.strip() else "error"
+        if partial.strip():
+            await asyncio.to_thread(st.update_message, am["id"], content=partial, status=msg_status)
+        else:
+            await asyncio.to_thread(st.delete_empty_message, am["id"])
+            await asyncio.to_thread(st.add_message, conv_id, "system", why, engine=e.id, status="notice")
+        await asyncio.to_thread(st.update_run, run["id"], status="cancelled" if status == "cancelled" else "error", ended_at=time.time(), error_code=status)
+        self.emit({"type": "obrain", "event": "run_end", "conv_id": conv_id, "run_id": run["id"], "ok": False, "code": status,
+                   "assistant_message": st.get_message(am["id"]), "reload": True})
+
+    async def _do_turn(self, run, cv, um, am, e, text, on_delta, acc) -> dict:
+        conv_id, key, st = cv["id"], cv["project_key"], self.store
+        mem, chunks = await asyncio.to_thread(self._retrieve, key, text)
+        cfg = self.load_cfg()
+        system = await asyncio.to_thread(self._guidelines, cfg, key)
+        notice = None
+        if getattr(e, "streaming", False):
+            sess = await asyncio.to_thread(st.active_session, conv_id)
+            prior = [m for m in await asyncio.to_thread(st.messages, conv_id, limit=60) if m["seq"] < um["seq"]]
+            recovery_reason = None
+            for attempt in (1, 2):
+                if sess is None or recovery_reason:
+                    sess = await asyncio.to_thread(st.new_session, conv_id, new_session_id(), e.workdir(conv_id),
+                                                   recovery_reason or ("first" if not prior else "no_session"))
+                resume = sess["turns"] > 0
+                if resume:
+                    prompt, sources = ctx.assemble_turn(text, mem[:6], chunks[:5])
+                else:
+                    cks = await asyncio.to_thread(st.list_checkpoints, conv_id)
+                    cks = [c for c in cks if c["status"] != "rejected"]
+                    recovering = bool(prior) or bool(recovery_reason)
+                    prompt, sources = ctx.assemble_bootstrap(text, ctx.recent_messages(prior), mem, chunks, cks, recovery=recovering)
+                    if recovering and attempt == 1 and not recovery_reason:
+                        recovery_reason = None
+                acc["text"] = ""
+                r = await e.stream_turn(brain_id=conv_id, claude_sid=sess["claude_session_id"], resume=resume, system=system,
+                                        prompt=prompt, on_delta=on_delta)
+                if r.session_missing and attempt == 1:
+                    # a mensagem NÃO foi processada (o CLI falhou antes de responder): recriar a sessão e tentar uma única vez
+                    await asyncio.to_thread(st.retire_session, sess["id"], "lost", "session_missing")
+                    recovery_reason = "recovered_after_loss"
+                    notice = ("A sessão interna do Claude não estava mais disponível. O Órbita criou outra e restaurou o contexto a partir "
+                              "do histórico local, da memória estruturada, dos checkpoints e do conhecimento do projeto. "
+                              "Detalhes que não estavam guardados no Órbita podem ter sido perdidos.")
+                    self.emit({"type": "obrain", "event": "session", "conv_id": conv_id, "reason": "recovered_after_loss"})
+                    continue
+                break
+            if r.ok:
+                await asyncio.to_thread(st.update_session, sess["id"], turns=sess["turns"] + 1, ctx_tokens=r.ctx_tokens, bootstrapped=1)
+                if r.compacted:
+                    await asyncio.to_thread(st.add_checkpoint, conv_id, key, "claude_compact",
+                                            "O Claude Code compactou o contexto interno da sessão neste ponto. O histórico completo continua no Órbita.",
+                                            status="validated", upto_seq=um["seq"], source="claude_code")
+                    notice = (notice or "") + " O contexto interno foi compactado pelo Claude Code; o histórico completo permanece aqui."
+            res = {"ok": r.ok, "text": r.text, "code": r.code, "message": r.message, "retryable": r.retryable, "model": r.model}
+        else:
+            prior = [m for m in await asyncio.to_thread(st.messages, conv_id, limit=40) if m["seq"] < um["seq"]]
+            prompt, sources = ctx.assemble(text, ctx.recent_messages(prior), mem, chunks)
+            async with self._sem:
+                er = await e.complete(system, prompt, timeout=150)
+            res = {"ok": er.ok, "text": er.text, "code": er.code, "message": er.message, "retryable": er.retryable, "model": er.model}
+            if er.ok:
+                await on_delta(er.text)
+        if notice:
+            await asyncio.to_thread(st.add_message, conv_id, "system", notice, engine=e.id, status="notice")
+        if not res["ok"]:
+            partial = acc["text"]
+            if partial.strip():
+                await asyncio.to_thread(st.update_message, am["id"], content=partial, status="partial")
+            else:
+                await asyncio.to_thread(st.delete_empty_message, am["id"])
+            n = await asyncio.to_thread(st.add_message, conv_id, "system",
+                                        f"Motor '{e.label}' indisponível ({res['code'] or 'erro'}): {(res['message'] or 'sem detalhes').rstrip('. ')}. "
+                                        "A conversa e o conhecimento foram preservados"
+                                        + ("; a resposta parcial foi mantida" if partial.strip() else "")
+                                        + "; tente de novo ou escolha outro motor autorizado.", engine=e.id, status="error")
+            return {"ok": False, "code": res["code"] or "engine_error", "error": res["message"], "retryable": res["retryable"],
+                    "user_message": um, "assistant_message": await asyncio.to_thread(st.get_message, am["id"]), "notice": n, "engine": e.id}
+        await asyncio.to_thread(st.update_message, am["id"], content=res["text"], status="ok", sources=sources, model=res["model"])
+        amf = await asyncio.to_thread(st.get_message, am["id"])
+        proposals = await asyncio.to_thread(self._ingest_proposals, key, amf)
+        if proposals:
+            self.emit({"type": "obrain", "event": "memory", "conv_id": conv_id, "project_key": key})
+        return {"ok": True, "user_message": um, "assistant_message": amf, "engine": e.id,
+                "prompt_drafts": extract_prompt_drafts(res["text"]), "memory_proposals": proposals}
+
+    # ── checkpoints ──────────────────────────────────────────────────────────
+    CHECKPOINT_ASK = ("Gere um CHECKPOINT desta conversa para recuperação futura: (1) decisões tomadas, (2) pendências abertas, "
+                      "(3) prompts gerados e seus status, (4) fatos CONFIRMADOS separados de hipóteses, (5) próximos passos. "
+                      "Seja fiel ao que foi dito; não invente; marque incertezas.")
+
+    async def create_checkpoint(self, conv_id) -> dict:
+        """Pede ao motor um resumo da conversa. Fica LOCAL e como 'proposta' (nunca fato) até o usuário validar."""
+        cv = await asyncio.to_thread(self.store.get_conversation, conv_id)
+        if not cv:
+            raise ServiceError("no_conv", "Conversa inexistente.", 404)
+        cfg = self.load_cfg()
+        e = self.engines.get(cv.get("engine") or cfg["default_engine"])
+        if e is None or e.id not in cfg["engines_allowed"]:
+            raise ServiceError("no_engine", "Motor indisponível ou não autorizado.", 403)
+        run, new = await asyncio.to_thread(_wrap, self.store.begin_run, conv_id, None, None, e.id)
+        try:
+            msgs = await asyncio.to_thread(self.store.messages, conv_id, limit=200)
+            upto = msgs[-1]["seq"] if msgs else 0
+            system = await asyncio.to_thread(self._guidelines, cfg, cv["project_key"])
+            if getattr(e, "streaming", False):
+                sess = await asyncio.to_thread(self.store.active_session, conv_id)
+                if sess and sess["turns"] > 0:
+                    r = await e.stream_turn(brain_id=conv_id, claude_sid=sess["claude_session_id"], resume=True, system=system,
+                                            prompt=self.CHECKPOINT_ASK)
+                else:
+                    hist = ctx.recent_messages(msgs, max_msgs=30, max_chars=16000)
+                    r = await e.stream_turn(brain_id=conv_id + "-ck", claude_sid=new_session_id(), resume=False, system=system,
+                                            prompt=self.CHECKPOINT_ASK + "\n\nConversa:\n" + "\n".join(m["role"] + ": " + m["content"] for m in hist))
+                ok, text, msg = r.ok, r.text, r.message
+            else:
+                er = await e.complete(system, self.CHECKPOINT_ASK + "\n\n" + "\n".join(m["role"] + ": " + m["content"] for m in msgs[-30:]))
+                ok, text, msg = er.ok, er.text, er.message
+            if not ok:
+                raise ServiceError("engine_error", msg or "Motor indisponível.", 502)
+            ck = await asyncio.to_thread(self.store.add_checkpoint, conv_id, cv["project_key"], "summary", text, status="proposed",
+                                         upto_seq=upto, source="model")
+            self.emit({"type": "obrain", "event": "checkpoint", "conv_id": conv_id})
+            return ck
+        finally:
+            await asyncio.to_thread(self.store.update_run, run["id"], status="done", ended_at=time.time())
+
+    def publish_checkpoint(self, conv_id, kid) -> dict:
+        """Publica um checkpoint VALIDADO na base (Markdown + frontmatter). Ação explícita; não faz commit."""
+        cv = self.store.get_conversation(conv_id)
+        ck = next((c for c in self.store.list_checkpoints(conv_id) if c["id"] == kid), None)
+        if not cv or not ck:
+            raise ServiceError("not_found", "Checkpoint inexistente.", 404)
+        if ck["status"] != "validated":
+            raise ServiceError("not_validated", "Valide o checkpoint antes de publicar.")
+        res = self._resolve_kb(self.load_cfg(), cv["project_key"])
+        if not res or not (res["project"] or res["globals"]):
+            raise ServiceError("not_linked", "Associe uma base de conhecimento primeiro.")
+        if kb.scan_secrets(ck["text"]):
+            raise ServiceError("secret_detected", "O checkpoint parece conter um segredo.")
+        if res["project"]:
+            b, pid = res["project"]
+            reg = _wrap(kb.load_registry, b["path"])
+            folder = f"{kb.project_dir(reg, pid)}/checkpoints"
+        else:
+            b = res["globals"][0]
+            reg = _wrap(kb.load_registry, b["path"])
+            folder, pid = f"{reg['layout']['global_dir']}/checkpoints", "global"
+        rel, n = f"{folder}/{time.strftime('%Y-%m-%d')}-{kid}.md", 1
+        text = kb.frontmatter({"id": f"checkpoint-{kid}", "type": "checkpoint", "project": pid, "status": "validated",
+                               "tags": ["orbita-brain", "checkpoint"]}) + ck["text"] + "\n"
+        _wrap(kb.write_doc, b["path"], rel, text, overwrite=False)
+        self.store.update_checkpoint(kid, published_rel=rel)
+        return {"rel": rel, "base": b["id"]}
 
     def _ingest_proposals(self, project_key, msg) -> list[dict]:
         """Propostas de memória do modelo entram como 'proposed' e NUNCA como fato."""

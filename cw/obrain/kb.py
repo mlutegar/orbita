@@ -361,3 +361,15 @@ FORBIDDEN_COMMIT_RE = re.compile(r"(^|/)(\.env[^/]*|.*\.(pem|key|sqlite3?|db|log
 
 def scan_secrets(text: str) -> bool:
     return bool(SECRET_RE.search(text or ""))
+
+
+def frontmatter(meta: dict) -> str:
+    """Bloco YAML simples (compatível com Obsidian) para documentos gerados pelo Órbita."""
+    lines = ["---"]
+    for k, v in meta.items():
+        if isinstance(v, (list, tuple)):
+            lines.append(f"{k}: [" + ", ".join(str(x) for x in v) + "]")
+        else:
+            lines.append(f"{k}: {str(v).replace(chr(10), ' ')}")
+    lines.append("---\n")
+    return "\n".join(lines) + "\n"

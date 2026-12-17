@@ -352,7 +352,7 @@ def test_module_has_no_shell_or_dangerous_commands():
 
 def test_other_features_still_registered():
     paths = {getattr(r, "path", "") for r in cw.app.routes}
-    for p in ("/api/mobile-link", "/api/pair/code", "/api/brain-connect", "/api/ping", "/api/devices"):
+    for p in ("/api/mobile-link", "/api/pair/code", "/api/obrain/config", "/api/ping", "/api/devices"):
         assert p in paths, p
     assert cw.tailscale_ip is not None and callable(cw.build_mobile_links)
 

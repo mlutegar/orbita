@@ -51,8 +51,7 @@ import TestModePanel from '../chat/TestModePanel'
 import PipelineKickoffPanel from '../chat/PipelineKickoffPanel'
 import PromptJumpPanel from '../chat/PromptJumpPanel'
 import BrowserPanel from '../BrowserPanel'
-import { BrainButton } from '../brain/BrainPanel'
-import { brainActions } from '../brain/brainStore'
+import { obrainSet } from '../obrain/obrainStore'
 import { parseSuggestions } from '../../utils/parseSuggestions'
 import { uploadWithProgress, registerUpload, finishUpload } from '../../utils/uploads'
 import useChatActions from '../../hooks/useChatActions'
@@ -877,8 +876,8 @@ export default function ChatScreen({ active }) {
               </button>
             )}
 
-            {/* Brain Connect (P1d): conversa do ChatGPT associada ao projeto */}
-            {hdrLevel === 0 && <BrainButton />}
+            {/* Órbita Brain: Brain permanente do projeto */}
+            {hdrLevel === 0 && activeTab?.path && <button className="hdr-btn" data-testid="hdr-obrain" title="Brain do projeto" onClick={() => { obrainSet({ project: activeTab.path, tab: 'chat' }); dispatch({ type: 'SET_SCREEN', screen: 'obrain' }) }}><Icon name="brain" /></button>}
 
             {/* Browser por aba — desktop (no mobile vive no menu ⋯) */}
             {hdrLevel === 0 && <button
@@ -1101,7 +1100,7 @@ export default function ChatScreen({ active }) {
                       <button
                         className="menu-item"
                         data-testid="more-brain"
-                        onClick={() => { closeSheet(); brainActions.open() }}
+                        onClick={() => { closeSheet(); if (activeTab?.path) { obrainSet({ project: activeTab.path, tab: 'chat' }); dispatch({ type: 'SET_SCREEN', screen: 'obrain' }) } }}
                       >
                         <Icon name="brain" /> Brain do projeto
                       </button>

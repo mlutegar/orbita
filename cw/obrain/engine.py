@@ -23,6 +23,7 @@ class EngineResult:
 class Engine:
     id = "base"
     label = "Motor"
+    streaming = False
 
     def available(self) -> tuple[bool, str]:
         return True, ""

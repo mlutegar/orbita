@@ -1,0 +1,81 @@
+"""CLI de Claude FALSO, só para testes do Órbita Brain (P10.1.1): imita as flags e o stream-json do Claude Code.
+
+Sessões em $FAKE_CLAUDE_HOME/sessions/<id>.jsonl. `--resume` de sessão inexistente falha como o CLI real.
+Comandos no texto do usuário: [[LIMIT]] limite de uso · [[SLOW n]] n trechos lentos (0,15 s) · [[COMPACT]] compact_boundary ·
+[[CRASH]] sai com erro depois de saída parcial · [[HANG]] trava sem responder. FAKE_CLAUDE_LEAK_TOOLS=1 anuncia a ferramenta Bash.
+"""
+import json
+import os
+import sys
+import time
+
+args = sys.argv[1:]
+
+
+def opt(name):
+    return args[args.index(name) + 1] if name in args else None
+
+
+home = os.environ.get("FAKE_CLAUDE_HOME") or os.path.join(os.path.expanduser("~"), ".fake_claude")
+os.makedirs(os.path.join(home, "sessions"), exist_ok=True)
+resume, sid_new = opt("--resume"), opt("--session-id")
+sid = resume or sid_new
+sysfile = opt("--append-system-prompt-file")
+for need, val in (("--tools", opt("--tools")),):
+    pass
+prompt = sys.stdin.read()
+path = os.path.join(home, "sessions", f"{sid}.jsonl")
+if resume and not os.path.exists(path):
+    sys.stderr.write(f"No conversation found with session ID: {resume}\n")
+    sys.exit(1)
+turns = []
+if os.path.exists(path):
+    turns = [json.loads(x) for x in open(path, encoding="utf-8") if x.strip()]
+
+
+def out(o):
+    sys.stdout.write(json.dumps(o, ensure_ascii=False) + "\n")
+    sys.stdout.flush()
+
+
+out({"type": "system", "subtype": "init", "cwd": os.getcwd(), "session_id": sid, "tools": ["Bash"] if os.environ.get("FAKE_CLAUDE_LEAK_TOOLS") else [],
+     "mcp_servers": [], "slash_commands": [], "model": "fake-claude-1", "permissionMode": "default"})
+if "[[LIMIT]]" in prompt:
+    sys.stderr.write("Claude AI usage limit reached|1799999999\n")
+    sys.exit(1)
+if "[[HANG]]" in prompt:
+    time.sleep(600)
+user = prompt.strip().splitlines()[-1] if prompt.strip() else ""
+codename = next((t["user"].split("codinome é", 1)[1].split()[0].strip(".,") for t in turns if "codinome é" in t["user"]), None)
+if "codinome é" in user:
+    codename = user.split("codinome é", 1)[1].split()[0].strip(".,")
+reply = f"[fake] sessão {sid[:8]} turno {len(turns) + 1}. Você disse: {user[:80]}"
+if "qual é meu codinome" in user.lower():
+    reply += f" | codinome: {codename or 'desconhecido'}"
+if "FATO-SINTETICO" in prompt:
+    reply += " | usei o contexto recuperado"
+if sysfile and os.path.exists(sysfile):
+    reply += " | sistema ok"
+if "[[COMPACT]]" in prompt:
+    out({"type": "system", "subtype": "compact_boundary", "session_id": sid})
+n = 3
+if "[[SLOW" in prompt:
+    n = int(prompt.split("[[SLOW", 1)[1].split("]]")[0].strip() or 20)
+words = (reply + " " + " ".join(f"p{i}" for i in range(max(0, n - 3)))).split(" ")
+step = 0.15 if "[[SLOW" in prompt else 0.01
+sofar = ""
+for i, w in enumerate(words):
+    chunk = (" " if i else "") + w
+    sofar += chunk
+    out({"type": "stream_event", "event": {"type": "content_block_delta", "index": 0, "delta": {"type": "text_delta", "text": chunk}}, "session_id": sid})
+    time.sleep(step)
+    if "[[CRASH]]" in prompt and i == 2:
+        sys.stderr.write("boom\n")
+        sys.exit(2)
+out({"type": "assistant", "message": {"content": [{"type": "text", "text": sofar}]}})
+turns.append({"user": user})
+with open(path, "w", encoding="utf-8") as f:
+    for t in turns:
+        f.write(json.dumps(t, ensure_ascii=False) + "\n")
+out({"type": "result", "subtype": "success", "is_error": False, "result": sofar, "session_id": sid,
+     "usage": {"input_tokens": 10, "cache_read_input_tokens": 100 * len(turns), "cache_creation_input_tokens": 5, "output_tokens": len(words)}})

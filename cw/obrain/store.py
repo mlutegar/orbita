@@ -15,7 +15,7 @@ from contextlib import contextmanager
 
 from . import prompt_ids
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
 GLOBAL_KEY = "__global__"
 MEMORY_KINDS = ("fact", "hypothesis", "decision", "plan", "result", "pending")
 MEMORY_STATUS = ("proposed", "active", "done", "rejected", "superseded")
@@ -56,6 +56,19 @@ MIGRATIONS = {
         updated_at REAL NOT NULL, UNIQUE(project_key, code));
     CREATE TABLE changelog(id INTEGER PRIMARY KEY AUTOINCREMENT, at REAL NOT NULL, entity TEXT NOT NULL,
         entity_id TEXT NOT NULL, action TEXT NOT NULL, before TEXT, after TEXT);
+    """,
+    3: """
+    CREATE TABLE sessions(id TEXT PRIMARY KEY, conv_id TEXT NOT NULL REFERENCES conversations(id), claude_session_id TEXT NOT NULL,
+        status TEXT NOT NULL, reason TEXT, cwd TEXT, created_at REAL NOT NULL, ended_at REAL, turns INTEGER NOT NULL DEFAULT 0,
+        ctx_tokens INTEGER NOT NULL DEFAULT 0, bootstrapped INTEGER NOT NULL DEFAULT 0);
+    CREATE INDEX idx_sess_conv ON sessions(conv_id, status);
+    CREATE TABLE checkpoints(id TEXT PRIMARY KEY, conv_id TEXT NOT NULL, project_key TEXT NOT NULL, kind TEXT NOT NULL, text TEXT NOT NULL,
+        status TEXT NOT NULL, upto_seq INTEGER, source TEXT, created_at REAL NOT NULL, published_rel TEXT);
+    CREATE INDEX idx_ckpt_conv ON checkpoints(conv_id, created_at);
+    CREATE TABLE runs(id TEXT PRIMARY KEY, conv_id TEXT NOT NULL, user_msg_id TEXT, assistant_msg_id TEXT, client_msg_id TEXT,
+        status TEXT NOT NULL, engine TEXT, session_id TEXT, started_at REAL NOT NULL, ended_at REAL, error_code TEXT,
+        UNIQUE(conv_id, client_msg_id));
+    CREATE INDEX idx_runs_conv ON runs(conv_id, status);
     """,
     2: """
     CREATE TABLE promotions(id TEXT PRIMARY KEY, project_key TEXT NOT NULL, base_id TEXT, source_rel TEXT,
@@ -151,10 +164,126 @@ class Store:
         with self.tx() as c:
             c.execute("UPDATE conversations SET engine=?, updated_at=? WHERE id=?", (engine, _now(), cid))
 
+    # ── sessões internas do motor, checkpoints e execuções (P10.1.1) ─────────
+    def active_session(self, cid):
+        with self.tx(write=False) as c:
+            r = c.execute("SELECT * FROM sessions WHERE conv_id=? AND status='active' ORDER BY created_at DESC LIMIT 1", (cid,)).fetchone()
+            return dict(r) if r else None
+
+    def new_session(self, cid, claude_sid, cwd, reason="first") -> dict:
+        with self.tx() as c:
+            c.execute("UPDATE sessions SET status='retired', ended_at=?, reason=COALESCE(reason,'replaced') WHERE conv_id=? AND status='active'", (_now(), cid))
+            sid = _id("ss")
+            c.execute("INSERT INTO sessions(id,conv_id,claude_session_id,status,reason,cwd,created_at) VALUES(?,?,?,?,?,?,?)",
+                      (sid, cid, claude_sid, "active", reason, cwd, _now()))
+            self._log(c, "session", sid, "create", None, reason)
+            return dict(c.execute("SELECT * FROM sessions WHERE id=?", (sid,)).fetchone())
+
+    def update_session(self, sid, **f):
+        allowed = {"turns", "ctx_tokens", "bootstrapped", "claude_session_id"}
+        f = {k: v for k, v in f.items() if k in allowed}
+        if f:
+            with self.tx() as c:
+                c.execute("UPDATE sessions SET " + ", ".join(f"{k}=?" for k in f) + " WHERE id=?", [*f.values(), sid])
+
+    def retire_session(self, sid, status, reason):
+        with self.tx() as c:
+            c.execute("UPDATE sessions SET status=?, reason=?, ended_at=? WHERE id=?", (status, reason, _now(), sid))
+            self._log(c, "session", sid, status, None, reason)
+
+    def list_sessions(self, cid):
+        with self.tx(write=False) as c:
+            return [dict(r) for r in c.execute("SELECT * FROM sessions WHERE conv_id=? ORDER BY created_at", (cid,))]
+
+    def add_checkpoint(self, cid, project_key, kind, text, *, status="proposed", upto_seq=None, source="") -> dict:
+        text = (text or "").strip()
+        if not text or len(text) > 20000:
+            raise StoreError("bad_text", "Checkpoint vazio ou longo demais.")
+        with self.tx() as c:
+            kid = _id("ck")
+            c.execute("INSERT INTO checkpoints VALUES(?,?,?,?,?,?,?,?,?,?)", (kid, cid, project_key, kind, text, status, upto_seq, source, _now(), None))
+            self._log(c, "checkpoint", kid, "create", None, kind)
+            return dict(c.execute("SELECT * FROM checkpoints WHERE id=?", (kid,)).fetchone())
+
+    def list_checkpoints(self, cid, status=None):
+        with self.tx(write=False) as c:
+            sql = "SELECT * FROM checkpoints WHERE conv_id=?" + (" AND status=?" if status else "") + " ORDER BY created_at"
+            return [dict(r) for r in c.execute(sql, [cid] + ([status] if status else []))]
+
+    def update_checkpoint(self, kid, *, text=None, status=None, published_rel=None):
+        with self.tx() as c:
+            r = c.execute("SELECT * FROM checkpoints WHERE id=?", (kid,)).fetchone()
+            if not r:
+                raise StoreError("not_found", "Checkpoint inexistente.")
+            if status and status not in ("proposed", "validated", "rejected"):
+                raise StoreError("bad_status", "Status inválido.")
+            c.execute("UPDATE checkpoints SET text=?, status=?, published_rel=? WHERE id=?",
+                      ((text if text is not None else r["text"]), status or r["status"], published_rel or r["published_rel"], kid))
+            self._log(c, "checkpoint", kid, "update", r["status"], status or r["status"])
+            return dict(c.execute("SELECT * FROM checkpoints WHERE id=?", (kid,)).fetchone())
+
+    def begin_run(self, cid, user_msg_id, client_msg_id, engine, session_id=None) -> tuple[dict, bool]:
+        """Uma execução por conversa. Mesmo client_msg_id = mesmo envio (idempotente: devolve a execução existente)."""
+        with self.tx() as c:
+            if client_msg_id:
+                r = c.execute("SELECT * FROM runs WHERE conv_id=? AND client_msg_id=?", (cid, client_msg_id)).fetchone()
+                if r:
+                    return dict(r), False
+            r = c.execute("SELECT * FROM runs WHERE conv_id=? AND status='running'", (cid,)).fetchone()
+            if r:
+                raise StoreError("busy", "O Brain já está respondendo nesta conversa.")
+            rid = _id("rn")
+            c.execute("INSERT INTO runs VALUES(?,?,?,?,?,?,?,?,?,?,?)", (rid, cid, user_msg_id, None, client_msg_id, "running", engine, session_id, _now(), None, None))
+            return dict(c.execute("SELECT * FROM runs WHERE id=?", (rid,)).fetchone()), True
+
+    def update_run(self, rid, **f):
+        allowed = {"user_msg_id", "assistant_msg_id", "status", "session_id", "error_code", "ended_at"}
+        f = {k: v for k, v in f.items() if k in allowed}
+        if f:
+            with self.tx() as c:
+                c.execute("UPDATE runs SET " + ", ".join(f"{k}=?" for k in f) + " WHERE id=?", [*f.values(), rid])
+
+    def get_run(self, rid):
+        with self.tx(write=False) as c:
+            r = c.execute("SELECT * FROM runs WHERE id=?", (rid,)).fetchone()
+            return dict(r) if r else None
+
+    def running_run(self, cid):
+        with self.tx(write=False) as c:
+            r = c.execute("SELECT * FROM runs WHERE conv_id=? AND status='running'", (cid,)).fetchone()
+            return dict(r) if r else None
+
+    def recover_interrupted(self) -> int:
+        """Reinício inesperado: execuções 'running' viram 'interrupted' e a resposta parcial é preservada (nunca reenviada)."""
+        with self.tx() as c:
+            rows = c.execute("SELECT * FROM runs WHERE status='running'").fetchall()
+            for r in rows:
+                c.execute("UPDATE runs SET status='interrupted', ended_at=?, error_code='restart' WHERE id=?", (_now(), r["id"]))
+                if r["assistant_msg_id"]:
+                    c.execute("UPDATE messages SET status='partial' WHERE id=? AND status='streaming'", (r["assistant_msg_id"],))
+                self._log(c, "run", r["id"], "interrupted", None, "restart")
+            return len(rows)
+
+    def delete_empty_message(self, mid):
+        """Remove o espaço reservado de uma resposta que não produziu nada (nunca apaga conteúdo)."""
+        with self.tx() as c:
+            c.execute("DELETE FROM messages WHERE id=? AND (content='' OR status IN ('streaming','error')) AND role='assistant'", (mid,))
+
+    def update_message(self, mid, *, content=None, status=None, sources=None, model=None):
+        with self.tx() as c:
+            r = c.execute("SELECT * FROM messages WHERE id=?", (mid,)).fetchone()
+            if not r:
+                raise StoreError("not_found", "Mensagem inexistente.")
+            c.execute("UPDATE messages SET content=?, status=?, sources=?, model=? WHERE id=?",
+                      (content if content is not None else r["content"], status or r["status"],
+                       json.dumps(sources, ensure_ascii=False) if sources is not None else r["sources"],
+                       model if model is not None else r["model"], mid))
+            c.execute("UPDATE conversations SET updated_at=? WHERE id=?", (_now(), r["conv_id"]))
+
     def add_message(self, cid, role, content, *, engine="", model="", status="ok", sources=None) -> dict:
         if role not in ("user", "assistant", "system"):
             raise StoreError("bad_role", "Papel inválido.")
-        if not isinstance(content, str) or not content.strip():
+        if not isinstance(content, str) or (not content.strip() and status != "streaming"):
             raise StoreError("empty", "Mensagem vazia.")
         if len(content) > MAX_MSG_CHARS:
             raise StoreError("too_long", "Mensagem acima do limite.")
