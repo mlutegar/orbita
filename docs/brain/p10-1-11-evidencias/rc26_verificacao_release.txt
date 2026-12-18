@@ -1,0 +1,7 @@
+assinatura Ed25519 do latest.json (chave pública embutida no atualizador): VÁLIDA
+manifesto adulterado: recusado -> assinatura do manifesto inválida
+load_manifest ok: versão 0.2.0-rc26 canal rc arquivos 3
+is_newer(rc26, rc24): True | is_newer(rc26, rc26): False
+Orbita-0.2.0-rc26-arm64.dmg tamanho True sha256 True
+Orbita-0.2.0-rc26-intel.dmg tamanho True sha256 True
+Orbita-Setup-0.2.0-rc26.exe tamanho True sha256 True

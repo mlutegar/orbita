@@ -6,6 +6,7 @@ import SyncPanel from './SyncPanel'
 import FolderBrowserModal from '../FolderBrowserModal'
 import { oGet, oPost, fmtDate } from './obrainApi'
 import ObrainInstructions from './ObrainInstructions'
+import ObrainAccess from './ObrainAccess'
 
 const SCOPE_LABEL = { personal: 'Pessoal', corporate: 'Corporativo', project: 'Específico de projeto' }
 const slug = (s) => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
@@ -151,6 +152,8 @@ export default function ObrainSettings() {
       </Card>
 
       <InstructionsCard cfg={cfg} />
+
+      <ObrainAccess projects={cfg.projects || []} />
 
       <Card icon="folder" title="Projetos do Órbita ↔ bases" desc="Cada projeto tem um identificador estável na base. O Brain do projeto só enxerga a pasta do próprio projeto e, se autorizado, o conhecimento global.">
         {projects.length === 0 && <div className="st-row-desc">Abra um projeto no Órbita para associá-lo.</div>}

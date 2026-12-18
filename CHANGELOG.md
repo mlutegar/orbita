@@ -412,3 +412,11 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - Brain: instruções em quatro níveis — Sistema Órbita, Corporativo, Pessoal e Projeto — com editor, importação/exportação em Markdown, instruções efetivas e precedência; valem já na mensagem seguinte.
 - Banco do Brain migra para a versão 7 com cópia de segurança automática antes.
 
+
+## 0.2.0-rc27
+
+- **Brain com acesso a arquivos**: o Brain agora consulta, só para leitura e sob demanda, arquivos da pasta do projeto, da base de conhecimento e de pastas extras que você autorizar (Markdown, TXT, JSON, YAML, CSV, código, logs, PDF, imagens, Word/Excel/PowerPoint). Relatórios que citam arquivos (ex.: `P0.1_INVENTARIO_KVM8_….md`, `raw/`) são conferidos direto no disco, sem copiar e colar.
+- **Consulta entre projetos**: "Consulte o Brain da Charlote…" busca na base de conhecimento do outro projeto e mostra a origem. Nenhum Brain consulta outro sem a sua autorização (Configurações → Órbita Brain → Acesso a arquivos e entre projetos), e dá para marcar projetos como restritos.
+- **Seguro por desenho**: o Brain continua sem ferramentas — não executa comandos nem altera arquivos. Chaves privadas, `.env`, tokens, certificados e bancos nunca são lidos; segredos em trechos são redigidos; links, junções, caminhos UNC e `..` são bloqueados; conteúdo lido é tratado como dado não confiável.
+- Recuperação enxuta: pesquisa antes de ler, intervalos de linhas, limites por mensagem (arquivos, caracteres, rodadas), cache invalidado quando o arquivo muda e aviso quando a consulta foi limitada.
+- Interface discreta: etapa "Lendo arquivo…/Consultando outro Brain…" com cancelamento, fontes expansíveis (arquivo, projeto de origem, linhas, estado) e auditoria sem conteúdo nas configurações.

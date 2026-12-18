@@ -267,3 +267,11 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Preservado:** P1.3 (estabilidade), sidebar unificada (P10.1.7), anexos/ZIP (P10.1.6/9), execução integrada, isolamento, sem API paga/fallback.
 - **Demandas futuras registradas (não implementadas):** P10.1.11 (conhecimento entre projetos), P10.1.12 (retorno automático de relatórios + acesso ao Brain por menu/abas), P10.1.13 (áudio e transcrição a partir do IAZAN Assistente), P10.1.14 (Brains avulsos).
 
+
+
+## P10.1.11 — Brain com acesso inteligente a arquivos e conhecimento entre projetos (rc27)
+- **Data:** 2026-12-18 · **Status:** implementado, testado e homologado com Claude real sintético (6 interações; ver `P10_1_11_BRAIN_FILE_ACCESS.md` e `p10-1-11-evidencias/`). Publicação: ver `P10_1_11_RC27_RELEASE.md`.
+- **Entrega:** abordagem B (serviço de leitura no backend; o motor segue com `--tools ""`); operações `find/grep/read/list/kb/project`; pastas autorizadas e extras com revogação; consulta entre Brains só com autorização; redação de segredos; auditoria sanitizada; orçamento/cache; UI discreta; sem ferramentas genéricas.
+- **Primeira entrega do prompt:** publicação da **rc26** (rc25 absorvida) — ver `P10_1_11_RC26_RELEASE.md`.
+- **Política permanente de publicação (autorizada pelo proprietário neste prompt):** novas versões do Órbita desktop podem ser integradas e publicadas **no canal Teste** após cada implementação concluída e validada, sem autorização separada por release (commit, push, master sem force push, nova tag, pré-lançamento, instaladores, manifesto assinado), condicionada aos critérios técnicos e de segurança. **Não contempla:** deploy na VPS, infraestrutura externa, reinício forçado do app instalado, interrupção de sessões ativas, projetos de clientes, operações destrutivas, canal estável. Registrada também em `CLAUDE.md` e `docs/PUBLICAR_VERSAO.md`.
+- **Pendências:** papéis corporativos granulares (P10.2); homologação em macOS/celular reais; demais demandas futuras preservadas (P10.1.12–P10.1.14, P10.3, P10.4, P11–P14).

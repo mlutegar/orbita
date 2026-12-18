@@ -1,0 +1,8 @@
+3000 arquivos de código (120 linhas) + log de 8.9 MB; mediana/máx de 7 execuções (ms)
+find                                                    mediana   462.1  máx   499.2  status=encontrado bytes=38
+grep (varredura limitada)                               mediana  1220.2  máx  1273.7  status=encontrado bytes=73
+read 80 linhas                                          mediana     2.2  máx     3.6  status=lido bytes=3804
+read intervalo no log 9 MB (linhas 400000-400010)       mediana     1.9  máx    60.2  status=lido bytes=274
+list pasta                                              mediana     2.1  máx     2.3  status=listado bytes=76
+referências automáticas (2 arquivos citados): 797.4 ms; ['lido', 'lido']
+custo de contexto de uma leitura de 120 linhas: 5846 caracteres (~1461 tokens); orçamento por mensagem: 60000 caracteres

@@ -233,3 +233,6 @@ Implementado na branch `p10.1.9-brain-zip-attachments`; candidata **rc25** (a rc
 ## P10.1.10 — Experiência do Brain (status)
 Implementado na branch `p10.1.10-brain-experience`; candidata **rc26** (rc24 publicada; rc25 = P10.1.9, candidata). Memória automática (`origin='auto'`, dedup, sensíveis só com confirmação, hipótese ≠ fato), prompts registrados sozinhos com versões, instruções em 4 níveis (pessoal em SQLite local, incluído no backup criptografado), conversa redesenhada (sem `pre-wrap` no Markdown, sem cartões, chips de anexo, bloco de prompt discreto). Banco **v7**. Pendências: homologação real (Claude, celular, macOS, Tailscale); P10.1.11–P10.1.14 no backlog.
 
+
+## Atualização P10.1.11 — Acesso do Brain a arquivos e entre projetos (2026-12-18) [C]
+- rc26 publicada (P10.1.9 ZIP + P10.1.10 experiência) e rc27 com o P10.1.11. O Brain lê, sob demanda e só para leitura, as pastas autorizadas do projeto, a base de conhecimento e pastas extras; consulta a base de **outro** projeto somente com autorização por projeto. Motor sem ferramentas preservado. Banco do Brain permanece v7 (sem migração nova; config.json ganha a chave `access`). Documento: `P10_1_11_BRAIN_FILE_ACCESS.md`.

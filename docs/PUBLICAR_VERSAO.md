@@ -42,3 +42,15 @@ propósito (nunca publica Release sem manifesto assinado).
 5. Confira no Release: instaladores + `latest.json` + `latest.json.sig`.
 
 Correção de um Release já existente: Actions > release > Run workflow com `release_tag`.
+
+## Política permanente de publicação no canal Teste (P10.1.11)
+
+O proprietário autorizou, de forma permanente, a publicação de novas versões `-rcN` no **canal Teste** após cada implementação concluída e validada (sem pedir autorização por release). Fluxo padrão:
+
+1. `VERSION` e seção `## X.Y.Z-rcN` do `CHANGELOG.md` (vira as notas) → commit e push da branch.
+2. **Dry-run oficial** no commit exato: `gh workflow run release.yml --ref <branch>` (sem `release_tag`; só gera artefatos, job `release` não executa). Todos os jobs devem passar.
+3. Integrar na `master` (fast-forward/merge, **sem force push**), `git tag -a vX.Y.Z-rcN <commit-da-master>` e `git push origin vX.Y.Z-rcN`. Tags publicadas **nunca** são movidas ou apagadas.
+4. Acompanhar o pipeline; baixar o Release e conferir tamanho e SHA256 de cada instalador contra o `latest.json`, verificar a assinatura Ed25519 do manifesto com a chave pública embutida (`cw.updater.verify_signature`/`load_manifest`) e que `is_newer(nova, anterior)` é verdadeiro.
+5. Registrar links, SHA256 e plano de rollback em `docs/brain/`.
+
+**Fora da autorização:** deploy na VPS, infraestrutura externa, reinício forçado do app instalado, interrupção de sessões ativas, projetos de clientes, operações destrutivas e **canal estável** (tag sem `-rc`). Não publique se houver regressão relevante, falha de segurança ou problema de empacotamento.

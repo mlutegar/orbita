@@ -8,13 +8,15 @@ import { KIND_LABEL } from './obrainApi'
 import ObrainSetup from './ObrainSetup'
 import { useAttachmentDraft, DraftChips, AttachButtons, PreviousPicker, MessageAttachments, AttachmentViewer } from './ObrainAttachments'
 
+const FILE_STATUS = { lido: 'lido', listado: 'listado', encontrado: 'encontrado', nao_encontrado: 'não encontrado', bloqueado: 'bloqueado', limitado: 'limitado', ambiguo: 'ambíguo', erro: 'erro' }
+
 function SourceList({ sources }) {
   const s = (sources || []).filter(x => x.type !== 'message')
   if (!s.length) return null
   return (
     <details className="ob-sources" data-testid="ob-sources">
       <summary>Origem do contexto ({s.length})</summary>
-      <ul>{s.map((x, i) => <li key={i}>{x.type === 'attachment' ? <>anexo <code>{x.name}</code> <i>({x.mode === 'retrieved' ? 'trechos recuperados' : x.mode === 'vision' ? 'imagem' : x.mode === 'pdf' ? 'PDF' : 'texto'})</i></> : x.type === 'kb' ? <><code>{x.path}</code> <i>({x.scope === 'global' ? 'global' : 'projeto'})</i></> : <>memória <code>{x.id}</code> ({x.kind})</>}</li>)}</ul>
+      <ul>{s.map((x, i) => <li key={i}>{x.type === 'attachment' ? <>anexo <code>{x.name}</code> <i>({x.mode === 'retrieved' ? 'trechos recuperados' : x.mode === 'vision' ? 'imagem' : x.mode === 'pdf' ? 'PDF' : 'texto'})</i></> : x.type === 'kb' ? <><code>{x.path}</code> <i>({x.scope === 'global' ? 'global' : 'projeto'})</i></> : x.type === 'file' ? <><code>{x.path || '—'}</code> <i>({[x.origin === 'outro_projeto' ? `Brain de ${x.project}` : x.root, x.lines && `linhas ${x.lines}`, FILE_STATUS[x.status] || x.status].filter(Boolean).join(' · ')})</i></> : <>memória <code>{x.id}</code> ({x.kind})</>}</li>)}</ul>
     </details>
   )
 }
@@ -50,6 +52,7 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
   const [suggestion, setSuggestion] = useState(null)
   const [setupOpen, setSetupOpen] = useState(false)
   const [text, setText] = useState('')
+  const [consulta, setConsulta] = useState('')    // P10.1.11: etapa discreta de consulta a arquivos/outro Brain
   const [run, setRun] = useState(null)          // execução em andamento (vale para TODAS as janelas)
   const [session, setSession] = useState(null)
   const [engine, setEngine] = useState('')
@@ -107,9 +110,10 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
       if (!convRef.current || m.conv_id !== convRef.current) return
       epoch.current++
       if (m.event === 'run_start') { setRun({ id: m.run_id, status: 'running' }); setMsgs(c => upsert(upsert(c, m.user_message), m.assistant_message)); setErr('') }
-      else if (m.event === 'delta') setMsgs(c => c.map(x => (x.id === m.msg_id ? { ...x, content: m.content, status: 'streaming' } : x)))
+      else if (m.event === 'consulta') { if (!m.auto) setConsulta(m.stage === 'start' ? m.label : 'Analisando as fontes consultadas') }
+      else if (m.event === 'delta') { setConsulta(''); setMsgs(c => c.map(x => (x.id === m.msg_id ? { ...x, content: m.content, status: 'streaming' } : x))) }
       else if (m.event === 'run_end') {
-        setRun(null)
+        setRun(null); setConsulta('')
         if (m.assistant_message) setMsgs(c => upsert(c, m.assistant_message))   // sem janela em que a resposta pronta ainda aparece como "streaming"
         if (m.ok) onSaved?.(m.prompts_registered?.length ? `${m.prompts_registered.map(p => p.code).join(', ')} registrado${m.prompts_registered.length > 1 ? 's' : ''} em Prompts` : undefined)
         else if (m.code && m.code !== 'cancelled') setErr(`${m.error || 'Motor indisponível.'} A conversa foi preservada.`)
@@ -213,7 +217,8 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
             <SourceList sources={m.sources} />
           </div>
         ))}
-        {busy && !msgs.some(m => m.status === 'streaming') && <div className="ob-msg ob-assistant ob-thinking" data-testid="ob-thinking">Brain pensando…</div>}
+        {busy && consulta && <div className="ob-consulta" role="status" data-testid="ob-consulta"><Icon name="search" size={11} /> {consulta}…</div>}
+        {busy && !consulta && !msgs.some(m => m.status === 'streaming') && <div className="ob-msg ob-assistant ob-thinking" data-testid="ob-thinking">Brain pensando…</div>}
         <div ref={end} />
       </div>
       {retryTarget && !busy && <div className="ob-actions"><button className="confirm-btn" onClick={() => send(retryTarget.id)} data-testid="ob-retry"><Icon name="refresh" /> Tentar de novo</button>

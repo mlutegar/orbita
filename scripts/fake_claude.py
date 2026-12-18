@@ -100,10 +100,16 @@ if "[[AUTO" in CMD:      # P10.1.10: memória + prompt automáticos; k pequeno =
     reply = ("Registrado.\n\n```orbita-memory\n[{\"kind\":\"decision\",\"text\":\"Decisão sintética %d\"},{\"kind\":\"hypothesis\",\"text\":\"Hipótese sintética %d\"},"
              "{\"kind\":\"context\",\"text\":\"Contrato sintético %d no valor de R$ 100\"}]\n```\n\n```orbita-prompt\nObjetivo: Prompt sintético %d\nCorpo do prompt %d.\n```" % (_k, _k, _k, _k, _k))
     n = 3
+if "[[CONSULTA" in CMD:  # P10.1.11: o modelo pede ao Órbita para ler arquivos (bloco orbita-consulta); o texto depois de "[[CONSULTA" é o JSON dos pedidos
+    reply = "Vou conferir nos arquivos.\n\n```orbita-consulta\n" + CMD.split("[[CONSULTA", 1)[1].rsplit("]]", 1)[0].strip() + "\n```"
+    n = 3
+if "RESULTADO DAS CONSULTAS" in prompt:      # P10.1.11: devolução do Órbita; o fake ecoa os cabeçalhos para o teste conferir o que realmente chegou
+    reply = "[fake] resultado das consultas recebido | " + " | ".join(__import__("re").findall(r"\[(?:READ|FIND|GREP|PROJECT|KB|LIST)\] [^\n]*", prompt))[:700]
+    n = 3
 if "[[MD]]" in CMD:      # resposta fixa em Markdown (renderizacao/XSS nos E2E)
     reply = MD_REPLY
     n = 3
-words = (reply + " " + " ".join(f"p{i}" for i in range(max(0, n - 3)))).split(" ") if ("[[MD]]" not in CMD and "[[PROMPT]]" not in CMD and "[[AUTO" not in CMD) else reply.split(" ")
+words = (reply + " " + " ".join(f"p{i}" for i in range(max(0, n - 3)))).split(" ") if ("[[MD]]" not in CMD and "[[PROMPT]]" not in CMD and "[[AUTO" not in CMD and "[[CONSULTA" not in CMD and "RESULTADO DAS CONSULTAS" not in prompt) else reply.split(" ")
 step = 0.15 if "[[SLOW" in CMD else 0.01
 sofar = ""
 for i, w in enumerate(words):

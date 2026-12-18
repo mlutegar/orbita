@@ -25,6 +25,8 @@ from . import attachments as att_limits
 from . import kb, prompt_ids
 from .att_service import ONLY_ATTACH_TEXT, AttachmentsMixin
 from .ui_service import UnifiedMixin
+from . import access as acc_mod
+from .access_service import AccessMixin
 from .onboarding import OnboardingMixin
 from .store import GLOBAL_KEY, Store, StoreError
 
@@ -104,7 +106,7 @@ def _wrap(fn, *a, **k):
         raise ServiceError(e.code, e.message, 409 if e.code in ("conflict", "code_taken", "busy") else 400)
 
 
-class BrainService(AttachmentsMixin, OnboardingMixin, UnifiedMixin):
+class BrainService(AttachmentsMixin, OnboardingMixin, UnifiedMixin, AccessMixin):
     def __init__(self, data_dir: str, engines: eng.Registry, *, norm=lambda p: p, allow_local_clone=False):
         self.dir = os.path.join(data_dir, "orbita_brain")
         os.makedirs(self.dir, exist_ok=True)
@@ -519,8 +521,12 @@ class BrainService(AttachmentsMixin, OnboardingMixin, UnifiedMixin):
                 now = time.monotonic()
                 if now - acc["last"] >= DELTA_THROTTLE_S:
                     acc["last"] = now
-                    await asyncio.to_thread(st.update_message, am["id"], content=acc["text"])
-                    self.emit({"type": "obrain", "event": "delta", "conv_id": conv_id, "msg_id": am["id"], "content": acc["text"]})
+                    shown = acc["text"]
+                    cut = shown.find("```orbita-consulta")      # P10.1.11: o pedido de consulta é protocolo interno, não vai para a tela
+                    if cut >= 0:
+                        shown = shown[:cut].rstrip()
+                    await asyncio.to_thread(st.update_message, am["id"], content=shown)
+                    self.emit({"type": "obrain", "event": "delta", "conv_id": conv_id, "msg_id": am["id"], "content": shown})
             final = await self._do_turn(run, cv, um, am, e, text, on_delta, acc)
             status = "done" if final["ok"] else "error"
             code = final.get("code", "")
@@ -567,9 +573,12 @@ class BrainService(AttachmentsMixin, OnboardingMixin, UnifiedMixin):
         a_rows = await asyncio.to_thread(self.store.attachment_rows_for_msg, um["id"])
         prep = await asyncio.to_thread(self.prepare_turn_attachments, a_rows, native=streaming)
         actx = await asyncio.to_thread(self.assemble_attachment_context, key, text, prep["inlined_ids"] + [r["id"] for r in a_rows])
-        extra = ([prep["head"]] if prep["head"] else []) + prep["texts"] + actx["parts"]
-        extra_sources = prep["sources"] + actx["sources"]
-        blocks = (prep["blocks"] + actx["blocks"]) if streaming else []
+        # P10.1.11 — arquivos/projetos citados explicitamente na mensagem (sem chamar o modelo)
+        astate = await self.access_begin(key, text, conv_id, native=streaming)
+        extra = ([prep["head"]] if prep["head"] else []) + prep["texts"] + actx["parts"] + astate["parts"]
+        extra_sources = prep["sources"] + actx["sources"] + astate["sources"]
+        blocks = (prep["blocks"] + actx["blocks"] + astate["blocks"]) if streaming else []
+        astate["sources"] = []          # as fontes do início já estão em extra_sources; daqui em diante só as rodadas pedidas pelo modelo
         if a_rows and not (text or "").strip() or text == ONLY_ATTACH_TEXT:
             text = "(O usuário enviou somente anexos, sem texto. Analise-os, diga o que contêm e pergunte o que deseja fazer.)"
         if streaming:
@@ -604,6 +613,13 @@ class BrainService(AttachmentsMixin, OnboardingMixin, UnifiedMixin):
                     self.emit({"type": "obrain", "event": "session", "conv_id": conv_id, "reason": "recovered_after_loss"})
                     continue
                 break
+            if r.ok:      # P10.1.11 — rodadas de consulta pedidas pelo modelo (só se ele pediu; senão nenhuma chamada extra)
+                async def _redo(p2, b2):
+                    return await e.stream_turn(brain_id=conv_id, claude_sid=sess["claude_session_id"], resume=True, system=system, prompt=p2,
+                                               on_delta=on_delta, blocks=b2 or None, timeout=300 if b2 else 240)
+                r = await self.access_rounds(astate, key, conv_id, r, _redo, acc)
+                sources = sources + astate["sources"]
+                r.text = acc_mod.strip_requests(r.text) if r.ok else r.text
             if r.ok:
                 await asyncio.to_thread(st.update_session, sess["id"], turns=sess["turns"] + 1, ctx_tokens=r.ctx_tokens, bootstrapped=1)
                 if r.compacted:
@@ -617,6 +633,12 @@ class BrainService(AttachmentsMixin, OnboardingMixin, UnifiedMixin):
             prompt, sources = ctx.assemble(text, ctx.recent_messages(prior), mem, chunks, extra, extra_sources)
             async with self._sem:
                 er = await e.complete(system, prompt, timeout=150)
+                if er.ok:
+                    async def _redo2(p2, b2):
+                        return await e.complete(system, prompt + "\n\n" + p2, timeout=150)
+                    er = await self.access_rounds(astate, key, conv_id, er, _redo2, acc)
+                    sources = sources + astate["sources"]
+                    er.text = acc_mod.strip_requests(er.text) if er.ok else er.text
             res = {"ok": er.ok, "text": er.text, "code": er.code, "message": er.message, "retryable": er.retryable, "model": er.model}
             if er.ok:
                 await on_delta(er.text)

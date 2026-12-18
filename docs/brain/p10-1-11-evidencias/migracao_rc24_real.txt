@@ -1,0 +1,6 @@
+antes: user_version = 5 (banco criado pelo código REAL da rc24 via git archive v0.2.0-rc24)
+depois: user_version = 7 esperado 7
+mensagens preservadas: ['msg 0', 'msg 1', 'msg 2', 'msg 3', 'msg 4']
+integrity: True
+backups pré-migração: ['brain-v5-20261218-161734.sqlite3']
+backup user_version = 5 mensagens = 5
