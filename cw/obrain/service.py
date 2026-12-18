@@ -536,7 +536,7 @@ class BrainService(AttachmentsMixin, OnboardingMixin, UnifiedMixin):
         # P10.1.6 — anexos desta mensagem + recuperação seletiva de anexos antigos (blocos nativos só para motor com suporte)
         a_rows = await asyncio.to_thread(self.store.attachment_rows_for_msg, um["id"])
         prep = await asyncio.to_thread(self.prepare_turn_attachments, a_rows, native=streaming)
-        actx = await asyncio.to_thread(self.assemble_attachment_context, key, text, [r["id"] for r in a_rows])
+        actx = await asyncio.to_thread(self.assemble_attachment_context, key, text, prep["inlined_ids"] + [r["id"] for r in a_rows])
         extra = ([prep["head"]] if prep["head"] else []) + prep["texts"] + actx["parts"]
         extra_sources = prep["sources"] + actx["sources"]
         blocks = (prep["blocks"] + actx["blocks"]) if streaming else []

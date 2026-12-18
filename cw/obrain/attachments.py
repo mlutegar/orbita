@@ -38,6 +38,9 @@ ZIP_MAX_TOTAL = 150 * 1024 * 1024            # soma descompactada máxima (anti 
 ZIP_MAX_RATIO = 250
 XML_PART_MAX = 40 * 1024 * 1024
 PENDING_TTL_S = 24 * 3600
+ZIP_INLINE_CHARS = 12_000                    # P10.1.9: texto de arquivos DE UM ZIP inline por turno (o resto: recuperação seletiva)
+ZIP_MANIFEST_CHARS = 5_000                   # listagem do pacote no prompt
+ZIP_NATIVE_MAX = 3                           # imagens/PDFs de um ZIP enviados nativamente no turno do envio
 
 IMAGE_NATIVE = {"png": "image/png", "jpg": "image/jpeg", "jpeg": "image/jpeg", "webp": "image/webp", "gif": "image/gif"}
 IMAGE_CONVERT = {"bmp": "image/bmp"}
@@ -67,6 +70,7 @@ PROC_LABEL = {
     "pdf": "Arquivo disponível para análise (PDF nativo: texto e páginas)",
     "text": "Texto extraído",
     "stored": "Armazenado, mas não interpretável",
+    "archive": "Pacote ZIP (conteúdo extraído com segurança)",
     "failed": "Falha de processamento",
 }
 
@@ -132,11 +136,13 @@ def _is_junction(p: str) -> bool:
 
 # ── classificação e validação ─────────────────────────────────────────────────────────────────────────────────────────────
 def classify_ext(ext: str) -> str:
-    """kind: image|pdf|office|text|stored. Levanta AttachError para recusados."""
+    """kind: image|pdf|office|text|stored|archive. Levanta AttachError para recusados."""
+    if ext == "zip":        # P10.1.9: ZIP é aceito (extração segura em att_zip); os demais compactados continuam recusados
+        return "archive"
     if ext in MACRO_EXT:
         raise AttachError("macro_blocked", "Arquivos Office com macros (.docm/.xlsm/.pptm…) não são aceitos.", 415)
     if ext in BLOCKED_EXT:
-        raise AttachError("blocked_type", f"Tipo .{ext} não é aceito (executável ou arquivo compactado).", 415)
+        raise AttachError("blocked_type", f"Tipo .{ext} não é aceito (executável ou formato compactado não suportado; para pacotes use .zip).", 415)
     if ext in IMAGE_NATIVE or ext in IMAGE_CONVERT:
         return "image"
     if ext == "pdf":
@@ -151,6 +157,8 @@ def classify_ext(ext: str) -> str:
 
 
 def mime_for(ext: str) -> str:
+    if ext == "zip":
+        return "application/zip"
     return (IMAGE_NATIVE.get(ext) or IMAGE_CONVERT.get(ext) or OFFICE.get(ext) or TEXT_EXT.get(ext) or STORED_ONLY.get(ext)
             or ("application/pdf" if ext == "pdf" else "application/octet-stream"))
 
@@ -158,6 +166,10 @@ def mime_for(ext: str) -> str:
 def check_declared_mime(declared: str, kind: str, ext: str):
     d = (declared or "").split(";")[0].strip().lower()
     if not d or d in ("application/octet-stream", "binary/octet-stream"):
+        return
+    if kind == "archive":
+        if d not in ("application/zip", "application/x-zip-compressed", "application/x-zip", "multipart/x-zip"):
+            raise AttachError("mime_mismatch", "O tipo declarado não confere com a extensão do arquivo.", 415)
         return
     fam = d.split("/")[0]
     if kind == "image" and fam != "image":
@@ -189,6 +201,9 @@ def check_signature(path: str, ext: str, kind: str, size: int):
     elif kind == "pdf":
         if b"%PDF-" not in h[:1024]:
             raise bad
+    elif kind == "archive":
+        if not h.startswith((b"PK\x03\x04", b"PK\x05\x06")):
+            raise AttachError("zip_invalid", "O arquivo não é um ZIP válido.", 415)
     elif kind == "office":
         if not h.startswith(b"PK\x03\x04"):
             raise bad
@@ -458,6 +473,8 @@ def inspect_file(path: str, name: str, declared_mime: str = "") -> dict:
         elif kind == "office":
             out["text"] = extract_office(path, ext)
             out["proc"] = "text"
+        elif kind == "archive":
+            out["proc"] = "archive"       # o conteúdo é analisado por att_zip (extração segura) no serviço; aqui só o contêiner
         elif kind == "stored" and ext in IMAGE_HEIC:
             try:
                 import pillow_heif  # noqa: F401  (opcional: só se instalado)

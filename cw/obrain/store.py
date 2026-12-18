@@ -15,7 +15,7 @@ from contextlib import contextmanager
 
 from . import prompt_ids
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 GLOBAL_KEY = "__global__"
 MEMORY_KINDS = ("fact", "hypothesis", "decision", "plan", "result", "pending")
 MEMORY_STATUS = ("proposed", "active", "done", "rejected", "superseded")
@@ -86,6 +86,11 @@ MIGRATIONS = {
         cwd TEXT NOT NULL, tab_key TEXT, claude_session_id TEXT, run_msg_id TEXT, state TEXT NOT NULL, error TEXT,
         report_sent_at REAL, created_at REAL NOT NULL, updated_at REAL NOT NULL, UNIQUE(project_key, code, attempt));
     CREATE INDEX idx_pr_proj ON prompt_runs(project_key, code);
+    """,
+    6: """
+    ALTER TABLE attachments ADD COLUMN parent_id TEXT;
+    ALTER TABLE attachments ADD COLUMN zip_path TEXT;
+    CREATE INDEX idx_att_parent ON attachments(parent_id)
     """,
     2: """
     CREATE TABLE promotions(id TEXT PRIMARY KEY, project_key TEXT NOT NULL, base_id TEXT, source_rel TEXT,
@@ -632,12 +637,13 @@ class Store:
 
     # ── anexos (P10.1.6) ────────────────────────────────────────────────────
     ATT_PUBLIC = ("id", "conv_id", "msg_id", "name", "ext", "mime", "size", "sha256", "kind", "proc", "error", "text_chars", "text_truncated",
-                  "share", "shared_rel", "reused_from", "status", "created_at", "meta")
+                  "share", "shared_rel", "reused_from", "status", "created_at", "meta", "parent_id", "zip_path")
 
     @classmethod
     def _att_pub(cls, r) -> dict:
         d = {k: r[k] for k in cls.ATT_PUBLIC}
         d["meta"] = json.loads(d["meta"]) if d.get("meta") else {}
+        d["meta"].pop("entries", None)      # manifesto completo do ZIP só pela rota própria (pode ter centenas de itens)
         d["has_text"] = bool(r["text_rel"])
         d["text_truncated"] = bool(d["text_truncated"])
         return d
@@ -656,19 +662,39 @@ class Store:
                 m["attachments"] = by.get(m["id"], [])
         return msgs
 
-    def add_attachment(self, a: dict) -> dict:
+    _INS = ("INSERT INTO attachments(id,project_key,conv_id,msg_id,name,ext,mime,size,sha256,kind,proc,error,blob,text_rel,text_chars,"
+            "text_truncated,search_blob,meta,share,shared_rel,reused_from,status,created_at,parent_id,zip_path) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)")
+
+    @staticmethod
+    def _ins_args(aid, pk, a, now, parent_id=None, zip_path=None, status=None):
+        return (aid, pk, a["conv_id"], a.get("msg_id"), a["name"], a.get("ext"), a.get("mime"), a["size"], a["sha256"],
+                a["kind"], a["proc"], a.get("error") or "", a["blob"], a.get("text_rel"), int(a.get("text_chars") or 0),
+                int(bool(a.get("text_truncated"))), a.get("search_blob") or "", json.dumps(a.get("meta") or {}), "private", None,
+                a.get("reused_from"), status or a.get("status") or "pending", now, parent_id, zip_path)
+
+    def add_attachment(self, a: dict, children: list[dict] | None = None) -> dict:
+        """Grava o anexo (e, para ZIP, seus arquivos internos como filhos `status='child'`) numa ÚNICA transação."""
         with self.tx() as c:
             cv = c.execute("SELECT project_key FROM conversations WHERE id=?", (a["conv_id"],)).fetchone()
             if not cv:
                 raise StoreError("no_conv", "Conversa inexistente.")
-            aid = _id("att")
-            c.execute("INSERT INTO attachments(id,project_key,conv_id,msg_id,name,ext,mime,size,sha256,kind,proc,error,blob,text_rel,text_chars,"
-                      "text_truncated,search_blob,meta,share,shared_rel,reused_from,status,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-                      (aid, cv["project_key"], a["conv_id"], a.get("msg_id"), a["name"], a.get("ext"), a.get("mime"), a["size"], a["sha256"],
-                       a["kind"], a["proc"], a.get("error") or "", a["blob"], a.get("text_rel"), int(a.get("text_chars") or 0),
-                       int(bool(a.get("text_truncated"))), a.get("search_blob") or "", json.dumps(a.get("meta") or {}), "private", None,
-                       a.get("reused_from"), a.get("status") or "pending", _now()))
+            aid, now = _id("att"), _now()
+            c.execute(self._INS, self._ins_args(aid, cv["project_key"], a, now))
+            for ch in children or []:
+                ch = {**ch, "conv_id": a["conv_id"], "msg_id": None}
+                c.execute(self._INS, self._ins_args(_id("att"), cv["project_key"], ch, now, parent_id=aid, zip_path=ch["zip_path"], status="child"))
             return self._att_pub(c.execute("SELECT * FROM attachments WHERE id=?", (aid,)).fetchone())
+
+    def attachment_children(self, parent_id) -> list[dict]:
+        with self.tx(write=False) as c:
+            return [dict(r) for r in c.execute("SELECT * FROM attachments WHERE parent_id=? AND status='child' ORDER BY zip_path", (parent_id,))]
+
+    def project_children(self, project_key, *, limit=3000) -> list[dict]:
+        """Arquivos internos de ZIPs JÁ ENVIADOS do projeto (o pai tem de estar 'sent')."""
+        with self.tx(write=False) as c:
+            return [dict(r) for r in c.execute(
+                "SELECT ch.* FROM attachments ch JOIN attachments p ON p.id=ch.parent_id WHERE ch.project_key=? AND ch.status='child' AND p.status='sent' "
+                "ORDER BY p.created_at DESC, ch.zip_path LIMIT ?", (project_key, int(limit)))]
 
     def get_attachment(self, aid, *, full=False):
         with self.tx(write=False) as c:
@@ -686,6 +712,17 @@ class Store:
         with self.tx(write=False) as c:
             r = c.execute("SELECT blob,text_rel FROM attachments WHERE project_key=? AND sha256=? AND status!='deleted' LIMIT 1", (project_key, sha)).fetchone()
         return dict(r) if r else None
+
+    def find_blobs(self, project_key, shas) -> dict:
+        """Versão em lote de find_blob (um ZIP com centenas de arquivos faz UMA consulta, não uma por arquivo)."""
+        out, shas = {}, list(shas)
+        with self.tx(write=False) as c:
+            for i in range(0, len(shas), 400):
+                part = shas[i:i + 400]
+                for r in c.execute(f"SELECT sha256,blob,text_rel FROM attachments WHERE project_key=? AND status!='deleted' AND sha256 IN ({','.join('?' * len(part))})",
+                                   [project_key, *part]):
+                    out.setdefault(r["sha256"], {"blob": r["blob"], "text_rel": r["text_rel"]})
+        return out
 
     def blob_refs(self, blob, exclude_id=None) -> int:
         with self.tx(write=False) as c:
@@ -723,6 +760,9 @@ class Store:
                           "text_truncated,search_blob,meta,share,shared_rel,reused_from,status,created_at) "
                           "SELECT ?,project_key,?,?,name,ext,mime,size,sha256,kind,proc,error,blob,text_rel,text_chars,text_truncated,search_blob,meta,"
                           "share,shared_rel,?, 'sent',? FROM attachments WHERE id=?", (nid, cid, msg_id, aid, _now(), aid))
+                for ch in c.execute("SELECT * FROM attachments WHERE parent_id=? AND status='child'", (aid,)).fetchall():
+                    c.execute(self._INS, self._ins_args(_id("att"), ch["project_key"], {**dict(ch), "conv_id": cid, "msg_id": None, "meta": json.loads(ch["meta"] or "{}")}, _now(),
+                                                         parent_id=nid, zip_path=ch["zip_path"], status="child"))
                 ids = ids + [nid]
             rows = [c.execute("SELECT * FROM attachments WHERE id=?", (a,)).fetchone() for a in ids]
             out = [self._att_pub(r) for r in rows]
@@ -757,17 +797,24 @@ class Store:
             r = c.execute("SELECT * FROM attachments WHERE id=? AND conv_id=? AND status='pending'", (aid, cid)).fetchone()
             if not r:
                 raise StoreError("not_pending", "Só anexos ainda não enviados podem ser removidos.")
+            kids = [dict(k) for k in c.execute("SELECT * FROM attachments WHERE parent_id=?", (aid,))]
+            c.execute("DELETE FROM attachments WHERE parent_id=?", (aid,))
             c.execute("DELETE FROM attachments WHERE id=?", (aid,))
-            return dict(r)
+            return {**dict(r), "_children": kids}
 
     def expired_pending(self, max_age_s) -> list[dict]:
         with self.tx(write=False) as c:
             return [dict(r) for r in c.execute("SELECT * FROM attachments WHERE status='pending' AND created_at<?", (_now() - max_age_s,))]
 
-    def drop_rows(self, ids):
+    def drop_rows(self, ids) -> list[dict]:
+        """Apaga as linhas (e os filhos de ZIP); devolve os filhos removidos para o serviço limpar arquivos sem outra referência."""
+        kids = []
         with self.tx() as c:
             for i in ids:
+                kids += [dict(k) for k in c.execute("SELECT * FROM attachments WHERE parent_id=?", (i,))]
+                c.execute("DELETE FROM attachments WHERE parent_id=?", (i,))
                 c.execute("DELETE FROM attachments WHERE id=?", (i,))
+        return kids
 
     def project_attachments(self, project_key, *, limit=300) -> list[dict]:
         with self.tx(write=False) as c:

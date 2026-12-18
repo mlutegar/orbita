@@ -202,3 +202,9 @@
 .ob-instr-ta { width: 100%; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; resize: vertical; }
 .ob-instr-prev, .ob-layer { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; margin: 6px 0; }
 .ob-rules { margin: 4px 0 0 18px; padding: 0; font-size: 13px; }
+
+/* P10.1.9 — conteúdo de pacote ZIP */
+.ob-zip { display: flex; flex-direction: column; gap: 6px; max-height: 50vh; overflow: auto; }
+.ob-zip summary { cursor: pointer; overflow-wrap: anywhere; }
+.ob-ziplist { list-style: none; margin: 4px 0 4px 14px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.ob-ziplist li { overflow-wrap: anywhere; line-height: 1.35; }

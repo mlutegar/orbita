@@ -247,7 +247,7 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         cv = await _conv_ok(q(request, "conv"))
         cl = request.headers.get("content-length")
         r = await svc.upload_attachment(cv["id"], q(request, "name"), request.headers.get("x-file-type", ""), request.stream(),
-                                        int(cl) if cl and cl.isdigit() else None)
+                                        int(cl) if cl and cl.isdigit() else None, request.is_disconnected)
         return JSONResponse({"ok": True, "attachment": r})
 
     @guard()
@@ -299,6 +299,11 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         row = await _att_row(b.get("id"))
         return JSONResponse({"ok": True, **await t(svc.attachment_action, row["id"], b.get("action"), confirm=b.get("confirm") is True,
                                                     confirm_share=b.get("confirm_share") is True)})
+
+    @guard()
+    async def att_zip(request, _):
+        row = await _att_row(q(request, "id"))
+        return JSONResponse({"ok": True, **await t(svc.zip_manifest, row["id"])})
 
     @guard()
     async def att_verify(request, _):
@@ -624,7 +629,7 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         Route(f"{P}/attachments/upload", att_upload, methods=["POST"]), Route(f"{P}/attachments/pending", att_pending),
         Route(f"{P}/attachments", att_list), Route(f"{P}/attachments/delete", att_delete, methods=["POST"]),
         Route(f"{P}/attachments/info", att_info), Route(f"{P}/attachments/file", att_file), Route(f"{P}/attachments/text", att_text), Route(f"{P}/attachments/thumb", att_thumb),
-        Route(f"{P}/attachments/action", att_action, methods=["POST"]), Route(f"{P}/attachments/verify", att_verify),
+        Route(f"{P}/attachments/action", att_action, methods=["POST"]), Route(f"{P}/attachments/verify", att_verify), Route(f"{P}/attachments/zip", att_zip),
         Route(f"{P}/conversation", conv_open), Route(f"{P}/messages", messages), Route(f"{P}/send", send, methods=["POST"]),
         Route(f"{P}/conversation/engine", conv_engine, methods=["POST"]), Route(f"{P}/context", ctx_preview),
         Route(f"{P}/search", search), Route(f"{P}/cancel", cancel, methods=["POST"]), Route(f"{P}/run", run_state),
