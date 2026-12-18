@@ -1,0 +1,194 @@
+{
+  "minutes": 30.2,
+  "server_alive_at_end": true,
+  "agents": 8,
+  "req": 45395,
+  "bad": 0,
+  "sent": 4158,
+  "dups": 621,
+  "cancels": 207,
+  "losses": 410,
+  "checkpoints": 182,
+  "sse_events": 57904,
+  "sse_reconnects": 81,
+  "backups": 5,
+  "ext_edits": 117,
+  "stuck": 0,
+  "uploads": 5004,
+  "uploads_rejected_expected": 894,
+  "uploads_cut": 446,
+  "att_sends": 974,
+  "att_reuse": 82,
+  "att_only": 181,
+  "att_deleted": 322,
+  "att_msg_mismatch": 0,
+  "bytes_up": 1142911998,
+  "exec_runs": 358,
+  "exec_dups": 113,
+  "exec_new_attempts": 51,
+  "exec_cancel": 46,
+  "exec_reports": 135,
+  "exec_open_retries": 0,
+  "instr_saves": 1187,
+  "instr_conflicts": 220,
+  "cfg_polls": 2755,
+  "cfg_bad_dups": 0,
+  "syncs": 114,
+  "invariants": {
+    "running_left": 0,
+    "streaming_left": 0,
+    "dup_user_msgs": 0,
+    "runs_total": 404,
+    "runs_sent": 358,
+    "tab_sends_logged": 358,
+    "live_runs_duplicated": 0,
+    "sent_vs_logged_mismatch": 0,
+    "brains_listed_at_end": 7
+  },
+  "failure_rate": 0.0,
+  "attachments_final": {
+    "verify_ok": 1216,
+    "corrupt_or_missing": [],
+    "tmp_files_left": 0,
+    "blobs_on_disk": 1216,
+    "disk_mb": 449.5
+  },
+  "send": {
+    "n": 5949,
+    "p50_ms": 46.8,
+    "p95_ms": 132.9,
+    "max_ms": 1893.4,
+    "p95_ms_per_third": [
+      132.1,
+      122.9,
+      143.3
+    ]
+  },
+  "run": {
+    "n": 20945,
+    "p50_ms": 64.1,
+    "p95_ms": 156.5,
+    "max_ms": 2618.5,
+    "p95_ms_per_third": [
+      143.8,
+      155.5,
+      171.2
+    ]
+  },
+  "ping": {
+    "n": 3469,
+    "p50_ms": 4.3,
+    "p95_ms": 34.4,
+    "max_ms": 1192.2,
+    "p95_ms_per_third": [
+      30.4,
+      36.3,
+      36.7
+    ]
+  },
+  "health": {
+    "n": 6476,
+    "p50_ms": 17.9,
+    "p95_ms": 85.0,
+    "max_ms": 5908.8,
+    "p95_ms_per_third": [
+      73.2,
+      83.1,
+      101.3
+    ]
+  },
+  "turn": {
+    "n": 4158,
+    "p50_ms": 1148.8,
+    "p95_ms": 5394.6,
+    "max_ms": 10710.8,
+    "p95_ms_per_third": [
+      5435.1,
+      5245.6,
+      5519.0
+    ]
+  },
+  "checkpoint": {
+    "n": 182,
+    "p50_ms": 708.5,
+    "p95_ms": 3532.2,
+    "max_ms": 6240.2,
+    "p95_ms_per_third": [
+      3171.8,
+      3780.8,
+      2571.1
+    ]
+  },
+  "sync": {
+    "n": 228,
+    "p50_ms": 3786.3,
+    "p95_ms": 7909.9,
+    "max_ms": 12089.7,
+    "p95_ms_per_third": [
+      8248.6,
+      7391.9,
+      8054.7
+    ]
+  },
+  "upload": {
+    "n": 5004,
+    "p50_ms": 58.3,
+    "p95_ms": 183.5,
+    "max_ms": 2707.9,
+    "p95_ms_per_third": [
+      188.8,
+      179.7,
+      183.6
+    ]
+  },
+  "attsend": {
+    "n": 3142,
+    "p50_ms": 39.2,
+    "p95_ms": 118.6,
+    "max_ms": 1813.1,
+    "p95_ms_per_third": [
+      114.3,
+      111.1,
+      134.6
+    ]
+  },
+  "resource_rss_mb": {
+    "start_avg": 243.4,
+    "end_avg": 258.2,
+    "max": 263.5
+  },
+  "resource_threads": {
+    "start_avg": 22.3,
+    "end_avg": 20.1,
+    "max": 27
+  },
+  "resource_handles": {
+    "start_avg": 460.3,
+    "end_avg": 459.3,
+    "max": 475
+  },
+  "resource_children": {
+    "start_avg": 5.8,
+    "end_avg": 5,
+    "max": 9
+  },
+  "resource_cpu": {
+    "start_avg": 87.8,
+    "end_avg": 102.3,
+    "max": 200.3
+  },
+  "loop_health": {
+    "samples": 300,
+    "p50_ms": 0.0,
+    "p95_ms": 16.0,
+    "max_recent_ms": 281.0,
+    "max_since_start_ms": 609.0,
+    "stalls": 0,
+    "last_stall_file": "",
+    "since_beat_s": 0.33,
+    "stall_limit_s": 5.0
+  },
+  "children_at_end": 1,
+  "bad_breakdown": [],
+  "unexpected_5xx": 0
+}
