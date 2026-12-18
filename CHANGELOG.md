@@ -374,6 +374,14 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Backup criptografado v2** inclui os anexos privados e confere a integridade (SHA-256) ao restaurar; backups antigos continuam restauráveis.
 - Funciona no navegador e no celular (Tailscale): os arquivos são guardados no computador que roda o Órbita.
 - Limites: 25 MB por arquivo (20 MB por imagem), 8 anexos e 60 MB por mensagem, 2 GB por projeto.
+- **Uma única barra lateral**: o Brain não tem mais segunda barra. A barra principal ganhou a seção **BRAINS** (Brain global + um por projeto, com busca, indicador de atividade e opção de recolher, que é lembrada). Os Brains vêm do cadastro de projetos, **não das abas abertas**: o Brain de um projeto sem nenhuma aba continua acessível (conversa, anexos, conhecimento, prompts, decisões, pendências) sem criar aba de execução. Se a pasta do projeto não existe neste computador, o Brain abre normalmente e só pede a localização quando você for executar um prompt.
+- **Nome amigável do projeto** em todo lugar; renomear não cria outro Brain nem perde o histórico (o identificador é estável).
+- **Instruções do Brain em três níveis**: regras de segurança do Órbita (fixas), instruções globais (arquivo `BRAIN.md` da base) e instruções do projeto (`INSTRUCOES.md` na base) — com editor, Markdown renderizado, importar/copiar, aviso se o arquivo mudar fora (Obsidian/Git) e "instruções efetivas" mostrando origem e precedência. Valem na **próxima mensagem**, inclusive em sessões retomadas. Há um modelo opcional de gestão de projetos (não é imposto). Nenhuma instrução editável enfraquece as regras de segurança.
+- **Prompts legíveis**: prompts do Brain aparecem num cartão identificado (P98 — título) com quebra de linha, expandir, copiar e editar; o texto é preservado integralmente.
+- **Executar no Claude Code**: um clique (depois de revisar) abre uma aba **nomeada com o identificador do prompt** (ex.: P98) no diretório do projeto certo e envia o texto completo pelo mecanismo normal das abas. Protegido contra clique duplo, reenvio e projeto errado; cada execução fica registrada (prompt, projeto, mensagem de origem, texto enviado, sessão, estado). Nada é executado por texto gerado pelo modelo.
+- **Enviar relatório ao Brain**: depois da execução, você revisa o relatório e o encaminha ao Brain, que o recebe como dado a analisar (não aprova nem gera o próximo prompt sozinho).
+- Anexos compartilhados agora vão para `documentos-compartilhados/` na base, que **pode** ser versionada (só entra no Git se você fizer commit e push); os anexos privados (`attachments/`) continuam sempre fora do Git.
+- Correção: gravação do `config.json` do Brain podia falhar no Windows quando lida ao mesmo tempo por outra janela.
 
 ## Interno — notas de integração da 0.2.0-rc22
 

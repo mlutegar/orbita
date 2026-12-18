@@ -5,7 +5,7 @@ name: p1016-brain-attachments
 # real em cada sistema operacional (feita só no Windows do proprietário; ver docs/brain/P10_1_6_BRAIN_ATTACHMENTS.md).
 on:
   push:
-    branches: ["p10.1.6-**", "ci/**"]
+    branches: ["p10.1.6-**", "p10.1.7-**", "ci/**"]
     paths: ["cw/obrain/**", "claude_web.py", "scripts/fake_claude.py", "test_p10_1_*.py", ".github/workflows/p1016-brain-attachments.yml"]
   workflow_dispatch:
 
@@ -36,5 +36,5 @@ jobs:
           git config --global user.email "ci@example.invalid"
           git config --global user.name "CI"
           git config --global init.defaultBranch main
-      - name: Anexos do Brain + Brain (P10.1 a P10.1.6)
-        run: python -m pytest test_p10_1_6_attachments.py test_p10_1_brain.py test_p10_1_1_persistent.py test_p10_1_4_onboarding.py -q -p no:cacheprovider
+      - name: Brain unificado (P10.1.7) + anexos (P10.1.6) + Brain (P10.1 a P10.1.4)
+        run: python -m pytest test_p10_1_7_unified.py test_p10_1_6_attachments.py test_p10_1_brain.py test_p10_1_1_persistent.py test_p10_1_4_onboarding.py -q -p no:cacheprovider
