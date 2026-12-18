@@ -355,3 +355,27 @@ def test_registro_automatico_concorrente_do_mesmo_conteudo_nao_duplica(tmp_path)
     assert not errs
     assert len(svc.store.list_prompts("p")) == 1 and set(codes) == {"P0"}
     assert len([m for m in svc.store.list_memory("p") if m["kind"] == "decision"]) == 1
+
+
+# ───────────────────────── HTTP: permissões e rotas novas ─────────────────────────
+from test_p10_1_1_persistent import http  # noqa: E402,F401  (fixture do app real com CLI falso)
+
+
+def test_http_rotas_novas_exigem_autenticacao_e_mesma_origem(http):
+    anon = http.client(cookie=False)
+    assert anon.get("/api/obrain/instr/export", params={"scope": "personal"}).status_code in (401, 403)
+    assert anon.get("/api/obrain/prompts/versions", params={"project": http.pa, "code": "P0"}).status_code in (401, 403)
+    assert anon.post("/api/obrain/instr", json={"scope": "personal", "text": "x"}).status_code in (401, 403)
+    c = http.client()
+    bad = http.client(origin="http://evil.example")
+    assert bad.post("/api/obrain/instr", json={"scope": "personal", "text": "x"}).status_code == 403      # CSRF: outra origem
+    r = c.post("/api/obrain/instr", json={"scope": "personal", "text": "Meu estilo.", "project": "global"})
+    assert r.json()["ok"] and r.json()["scope"] == "personal"
+    e = c.get("/api/obrain/instr/export", params={"scope": "personal"})
+    assert e.status_code == 200 and e.text == "Meu estilo." and "attachment" in e.headers["content-disposition"]
+    ef = c.get("/api/obrain/instr/effective", params={"project": http.pa}).json()
+    assert [l["level"] for l in ef["layers"]] == [1, 2, 3, 4] and "Meu estilo." in ef["layers"][2]["text"]
+    nb = c.post("/api/obrain/instr", json={"scope": "corporate", "text": "x", "project": "global", "confirm": True}).json()
+    assert nb["ok"] is False and nb["code"] == "no_base"                                                   # sem base não há nível corporativo
+    assert c.post("/api/obrain/instr", json={"scope": "system", "text": "x", "project": "global"}).json()["code"] == "bad_scope"   # nível 1 não é editável
+    assert c.get("/api/obrain/prompts/versions", params={"project": "C:/fora", "code": "P0"}).status_code == 403   # projeto não autorizado

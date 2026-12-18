@@ -63,7 +63,7 @@ Branch `p10.1.10-brain-experience` (de `p10.1.9-brain-zip-attachments` @`26dcd0e
 `memory` (+`origin`, `conv_id`, `dedup`), `prompts` (+`conv_id`, `title`, `origin`), novas tabelas `prompt_versions`, `msg_prompts`, `user_instructions`. Inserções passaram a usar colunas nomeadas. Rollback: `scripts/p1018_rollback_db.py` com o backup `brain-v6-…` (a rc24/rc25 não abre v7: `db_too_new`; os dados novos ficam preservados em `orbita_brain.preservado-…`).
 
 ## 8. Testes e evidências
-Ver `docs/brain/p10-1-10-evidencias/RESULTADOS.md` e prints em `docs/brain/p10-1-10-prints/`. Testes novos: `test_p10_1_10_experience.py` (21). Testes antigos adaptados por mudança **intencional** de contrato: esquema 7, `instr_save` com `confirm` para arquivos compartilhados, limite de 60 000, camadas efetivas com `key`, memória automática no lugar de "proposed".
+Ver `docs/brain/p10-1-10-evidencias/RESULTADOS.md` e prints em `docs/brain/p10-1-10-prints/`. Testes novos: `test_p10_1_10_experience.py` (23). Testes antigos adaptados por mudança **intencional** de contrato: esquema 7, `instr_save` com `confirm` para arquivos compartilhados, limite de 60 000, camadas efetivas com `key`, memória automática no lugar de "proposed".
 
 ## 9. Limitações
 * A memória automática depende de o modelo emitir `orbita-memory`; não há segunda chamada ao modelo para "extrair" memória (evita custo/consumo). Se o modelo esquecer o bloco, nada é registrado.
@@ -74,3 +74,8 @@ Ver `docs/brain/p10-1-10-evidencias/RESULTADOS.md` e prints em `docs/brain/p10-1
 
 ## 10. Demandas futuras (registradas, **não** implementadas)
 P10.1.11 (conhecimento entre projetos), P10.1.12 (retorno automático de relatórios + acesso ao Brain por menu/abas), P10.1.13 (áudio/transcrição, a partir do IAZAN Assistente — sem copiar credenciais nem mexer no ERP), P10.1.14 (Brains avulsos). Ver `ORBITA_BACKLOG.md`.
+
+## 11. Versão candidata, publicação e rollback
+* **Publicado hoje:** rc24 (tag `v0.2.0-rc24`, pré-lançamento, canal Teste). A rc25 (P10.1.9, ZIP) é candidata **não publicada**; esta branch a contém. Candidata do P10.1.10: **`0.2.0-rc26`** (`VERSION`, `CHANGELOG`). Nenhuma tag existente foi alterada.
+* **Plano (só com autorização):** 1) homologar com **uma** interação real sintética no Claude e em celular/macOS/Tailscale; 2) PR → merge na `master` sem force push; 3) `git tag v0.2.0-rc26 <commit>` + `git push origin v0.2.0-rc26` (tag `-rc`: Windows, pré-lançamento, canal Teste); conferir Release, `latest.json` e assinatura; 4) atualizar a instalação principal pelo canal Teste só depois.
+* **Rollback:** o banco migra **v6→v7** com cópia automática em `orbita_brain/backups/pre-migracao/brain-v6-AAAAMMDD-HHMMSS.sqlite3` (e `config.json.pre-p10110.bak` na migração das instruções). A rc24/rc25 **não abre** banco v7 (`db_too_new`). Para voltar: encerrar o Órbita, `python scripts/p1018_rollback_db.py --data <pasta orbita_brain> --backup brain-v6-….sqlite3 --apply` (preserva cópia integral dos dados novos em `orbita_brain.preservado-…`), reinstalar a rc25/rc24. Instruções pessoais criadas depois ficam na cópia preservada.
