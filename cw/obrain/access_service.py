@@ -71,7 +71,13 @@ class AccessMixin:
             roots.append({"path": os.path.abspath(path), "label": label, "kind": kind})
         if key != GLOBAL_KEY:
             pp = self.project_path(key) or (key if isinstance(key, str) and os.path.isabs(key) else None)
-            if pp and not acc.is_sensitive_rel(os.path.basename(pp.rstrip("/\\"))):
+            too_broad = False
+            try:        # o diretório do projeto nunca pode ser a raiz de um disco nem a pasta pessoal inteira (acesso amplo demais)
+                rp = os.path.realpath(pp) if pp else ""
+                too_broad = bool(rp) and (os.path.dirname(rp) == rp or os.path.normcase(rp) == os.path.normcase(os.path.realpath(os.path.expanduser("~"))))
+            except OSError:
+                pass
+            if pp and not too_broad and not acc.is_sensitive_rel(os.path.basename(pp.rstrip("/\\"))):
                 add(pp, f"Projeto {self._project_name(cfg, key)}", "project")
         res = self._resolve_kb(cfg, key)
         if res:

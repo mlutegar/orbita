@@ -466,3 +466,23 @@ def test_grep_com_pasta_inexistente_em_uma_das_raizes_nao_falha(env):
     r = eng_run(env, [{"op": "grep", "query": "FILA-ZEBRA", "path": "docs", "glob": "*.md"}])[0]
     assert r.status == "encontrado" and "docs/a.md:1" in r.text
     assert eng_run(env, [{"op": "grep", "query": "x", "path": "../fora"}])[0].status in ("nao_encontrado", "bloqueado", "erro")
+
+
+@pytest.mark.skipif(os.name != "nt", reason="nomes curtos 8.3 existem só no Windows")
+def test_nome_curto_8_3_nao_contorna_o_bloqueio(env):
+    import ctypes
+    buf = ctypes.create_unicode_buffer(300)
+    n = ctypes.windll.kernel32.GetShortPathNameW(str(env.proj / ".env"), buf, 300)
+    short = os.path.basename(buf.value) if n else ""
+    if not short or short.lower() == ".env":
+        pytest.skip("este volume não gera nomes 8.3")
+    r = eng_run(env, [{"op": "read", "path": short}])[0]
+    assert r.status == "bloqueado" and "supersecreta123" not in r.text
+
+
+def test_projeto_na_pasta_pessoal_ou_raiz_nao_vira_raiz_de_leitura(env):
+    home = os.path.expanduser("~")
+    env.svc.sync_projects([{"path": home, "name": "Home"}])
+    hk = NORM(home)
+    kinds = [r["kind"] for r in env.svc.access_roots(hk)]
+    assert "project" not in kinds

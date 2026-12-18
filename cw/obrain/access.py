@@ -503,6 +503,11 @@ class AccessEngine:
             return Result("read", False, "bloqueado" if e.code != "not_found" else "nao_encontrado", rel=rel, note=e.message)
         relp = os.path.relpath(fp, root["path"]).replace("\\", "/")
         why = is_sensitive_rel(relp)
+        if not why:      # nomes curtos 8.3 do Windows (ENV~1 -> .env): confere também o nome REAL do arquivo
+            try:
+                why = is_sensitive_rel(os.path.relpath(os.path.realpath(fp), os.path.realpath(root["path"])).replace("\\", "/"))
+            except ValueError:
+                why = "caminho inválido"
         if why:
             return Result("read", False, "bloqueado", label=root["label"], rel=relp, note=f"Leitura bloqueada: {why}.")
         if os.path.isdir(fp):
