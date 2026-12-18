@@ -203,10 +203,11 @@ def test_somente_anexo_sem_texto(env):
 
 # ───────────────────────── validação / segurança ─────────────────────────
 @pytest.mark.parametrize("name,data,expect", [
-    ("x.exe", b"MZ\x90\x00", "blocked_type"), ("x.zip", b"PK\x03\x04", "blocked_type"), ("m.docm", docx(), "macro_blocked"),
+    ("x.exe", b"MZ\x90\x00", "blocked_type"), ("x.rar", b"Rar!\x1a\x07", "blocked_type"), ("x.zip", b"PK\x03\x04", "zip_invalid"), ("m.docm", docx(), "macro_blocked"),
     ("x.xyz", b"abc", "unsupported_type"), ("falso.png", b"isto nao e png", "bad_signature"), ("falso.pdf", b"nao pdf", "bad_signature"),
     ("vazio.txt", b"", "empty_file"), ("bin.txt", b"\x00\x01\x02\x03" * 50, "binary_as_text"), ("falso.docx", b"PK\x03\x04lixo", "bad_office"),
 ])
+# P10.1.9: .zip passou a ser aceito (PK sem estrutura = zip_invalid; o caminho feliz está em test_p10_1_9_zip.py)
 def test_arquivos_invalidos_sao_recusados_sem_deixar_rastro(env, name, data, expect):
     assert code(up, env.svc, env.ca, name, data) == expect
     assert env.svc.store.pending_attachments(env.ca) == []
