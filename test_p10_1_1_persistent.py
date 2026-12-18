@@ -184,7 +184,7 @@ def test_backup_criptografado_ida_e_volta(env):
     send(svc, cid, "meu codinome é Zebu")
     b = svc.backup_encrypted("senha-forte-1")
     raw = open(os.path.join(svc.backup_dir, b["name"]), "rb").read()
-    assert b"Zebu" not in raw and b"SQLite" not in raw
+    assert b"codinome" not in raw and b"SQLite format" not in raw          # P10.1.6: marcadores longos (um de 4 bytes casava por acaso em backups grandes)
     send(svc, cid, "mais uma")
     with pytest.raises(svcmod.ServiceError) as ex:
         svc.restore_encrypted(b["name"], "errada-errada", True)
@@ -513,7 +513,7 @@ def test_troca_de_maquina_backup_restaura_historico_identidade_e_checkpoints(env
     assert r["ok"] and "Zebu" in r["assistant_message"]["content"]
     assert outro.session_info(cid)["lost"] >= 1
     raw = open(os.path.join(svc.backup_dir, b["name"]), "rb").read()
-    assert b"Zebu" not in raw[:0] and b"codinome" not in raw          # P10.1.6: "Zebu" (4 chars) aparecia por acaso em ~8% dos backups grandes
+    assert b"codinome" not in raw and b"SQLite format" not in raw          # P10.1.6: marcadores longos (um de 4 bytes casava por acaso em backups grandes)
 
 
 def test_reabrir_app_mesmo_diretorio_preserva_conversa_e_retoma(env):
