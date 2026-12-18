@@ -1,0 +1,40 @@
+{
+  "label": "depois-P10.1.7",
+  "projects_listed": 7,
+  "config_list_projects": {
+    "n": 120,
+    "p50_ms": 20.5,
+    "p95_ms": 90.4,
+    "max_ms": 431.5
+  },
+  "open_brain_conversation": {
+    "n": 120,
+    "p50_ms": 62.2,
+    "p95_ms": 131.7,
+    "max_ms": 306.5
+  },
+  "switch_project_messages": {
+    "n": 120,
+    "p50_ms": 19.6,
+    "p95_ms": 49.4,
+    "max_ms": 87.0
+  },
+  "send_turn_fake_cli": {
+    "n": 12,
+    "p50_ms": 852.4,
+    "p95_ms": 1615.2,
+    "max_ms": 1615.2
+  },
+  "upload_480kb": {
+    "n": 30,
+    "p50_ms": 29.9,
+    "p95_ms": 112.4,
+    "max_ms": 137.2
+  },
+  "exec_prompt_flow_prepare_to_sent": {
+    "n": 10,
+    "p50_ms": 140.4,
+    "p95_ms": 497.3,
+    "max_ms": 497.3
+  }
+}

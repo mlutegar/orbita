@@ -1,0 +1,34 @@
+{
+  "label": "antes-P10.1.6",
+  "projects_listed": 3,
+  "config_list_projects": {
+    "n": 120,
+    "p50_ms": 7.9,
+    "p95_ms": 35.0,
+    "max_ms": 181.5
+  },
+  "open_brain_conversation": {
+    "n": 120,
+    "p50_ms": 61.0,
+    "p95_ms": 136.3,
+    "max_ms": 216.8
+  },
+  "switch_project_messages": {
+    "n": 120,
+    "p50_ms": 13.9,
+    "p95_ms": 34.1,
+    "max_ms": 43.2
+  },
+  "send_turn_fake_cli": {
+    "n": 12,
+    "p50_ms": 751.2,
+    "p95_ms": 1242.6,
+    "max_ms": 1242.6
+  },
+  "upload_480kb": {
+    "n": 30,
+    "p50_ms": 32.0,
+    "p95_ms": 102.1,
+    "max_ms": 105.7
+  }
+}
