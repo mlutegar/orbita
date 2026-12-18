@@ -11,6 +11,7 @@ import json
 import os
 import re
 import tempfile
+import time
 
 SCHEMA_NAME = "orbita-brain-kb"
 SCHEMA_VERSION = 1
@@ -96,7 +97,14 @@ def _atomic_write(path: str, text: str):
     try:
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
             f.write(text)
-        os.replace(tmp, path)
+        for i in range(14):              # Windows: leitor/antivírus/git com o arquivo aberto faz o replace falhar por instantes
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                if i == 13:
+                    raise
+                time.sleep(0.02 * (i + 1))
     except Exception:
         try:
             os.unlink(tmp)

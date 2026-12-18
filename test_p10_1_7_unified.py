@@ -391,3 +391,34 @@ def test_config_concorrente_nao_falha_nem_corrompe(env):
     [t.join() for t in ts]
     assert not errs, errs[:3]
     assert len(env.svc.load_cfg()["projects"]) == 1
+
+
+def test_instrucoes_da_base_leitura_e_gravacao_concorrentes(kbenv):
+    """Achado do soak (60 min): BRAIN.md/INSTRUCOES.md lidos a cada mensagem enquanto o editor grava — no Windows o replace falhava (500)."""
+    import threading
+    import time
+    env, _ = kbenv
+    errs, stop = [], threading.Event()
+
+    def reader():
+        while not stop.is_set():
+            try:
+                env.svc._guidelines(env.svc.load_cfg(), env.ka)
+                env.svc.instr_effective(env.ka)
+            except Exception as e:  # noqa: BLE001
+                errs.append(repr(e))
+
+    def writer(n):
+        i = 0
+        while not stop.is_set():
+            i += 1
+            try:
+                env.svc.instr_save(env.ka, "project" if n else "global", f"texto {n}-{i} " + "z" * 500, None)
+            except Exception as e:  # noqa: BLE001
+                errs.append(repr(e))
+    ts = [threading.Thread(target=reader) for _ in range(3)] + [threading.Thread(target=writer, args=(k,)) for k in range(2)]
+    [t.start() for t in ts]
+    time.sleep(3)
+    stop.set()
+    [t.join() for t in ts]
+    assert not errs, errs[:3]
