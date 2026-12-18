@@ -222,3 +222,12 @@ Prioridade: A (alta) · M (média) · B (baixa). Itens vindos do levantamento P0
 * Modelo/ambiente selecionáveis no diálogo de execução; reconciliação do estado `opened` ambíguo (mensagem possivelmente aceita).
 * Teste intermitente `test_p1_2_1::test_force_kill_so_orfaos…` (launcher do venv no Windows) e `test_p3_4…::test_falha_local_descongela` sob carga.
 * Continuam fora de escopo: P10.3 (orquestração multiagente), colaboração corporativa, novos motores, remoção do NTFY, notificações, indicadores de custo, P13.
+
+
+## P10.1.9 — pendências registradas (não implementadas)
+* **Homologação real do ZIP** com o Claude (um pacote sintético de contexto) — depende de autorização de interações reais.
+* ZIP com **senha** (pedir senha e extrair) e formatos rar/7z/tar/gz — hoje recusados/bloqueados por segurança.
+* **OCR local** para PDF/imagens de pacotes (hoje só visão do modelo, sem texto indexado).
+* Manifesto paginado e pastas vazias na interface para pacotes de centenas de arquivos; incorporação seletiva (escolher arquivos) em vez de "todos os documentos de texto".
+* Verificação em celular físico, macOS e Tailscale reais.
+* Soak longo (60+ min) específico de ZIP (só foi medido desempenho curto: `p10-1-9-evidencias/bench.txt`).

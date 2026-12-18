@@ -1,0 +1,3 @@
+500 arquivos x 2 KB: zip 0.6 MB -> ok 500 filhos em 6.72s; atraso máx. do event loop 30 ms (p99 17 ms)
+1000 arquivos x 20 KB: zip 9.6 MB -> ok 1000 filhos em 16.74s; atraso máx. do event loop 29 ms (p99 14 ms)
+20 arquivos x 1 MB: zip 9.0 MB -> ok 20 filhos em 6.74s; atraso máx. do event loop 215 ms (p99 214 ms)

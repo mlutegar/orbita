@@ -224,3 +224,7 @@ Gateway de agentes implementado em desenvolvimento, testado com cliente falso (3
 
 ## P10.1.8 — rc24 (status)
 rc24 = P10.1.6 + P10.1.7 + P10.1.8, publicada como pré-lançamento no canal Teste (ver `P10_1_8_RC24_RELEASE.md` para commit/tag/workflow/artefatos). Testes: 1714 passed/3 skipped (1 intermitente sob carga, reproduzível na master), E2E todos verdes, soak 60+30 min. Pendente: homologação pessoal do usuário e observação do travamento isolado de 8,5 s.
+
+
+## P10.1.9 — ZIP no Brain (status)
+Implementado na branch `p10.1.9-brain-zip-attachments`; candidata **rc25** (a rc24 já está publicada no canal Teste; tags existentes intactas). Pacotes `.zip` (≤25 MB compactados, ≤1 000 entradas, ≤200 MB descompactados, razão ≤100) são validados e extraídos com segurança; texto, Office, PDF e imagens do pacote ficam disponíveis ao Brain dentro do orçamento de contexto; executáveis, aninhados, criptografados e caminhos inseguros são bloqueados por arquivo, sem derrubar o pacote. Persistência/backup pela infraestrutura do P10.1.6. Pendente: homologação com o Claude real (não autorizada nesta etapa), celular físico/Tailscale/macOS reais, publicação da rc25.

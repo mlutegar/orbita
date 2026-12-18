@@ -161,3 +161,12 @@ Novo `cw/obrain/ui_service.py` (`UnifiedMixin` do `BrainService`): cadastro pers
 * `exec/opened` distingue **aba ainda não registrada** (`tab_not_ready`, recuperável, 409) de **aba de outro projeto** (`wrong_project`, fatal). O cliente repete a confirmação por ~15 s antes de enviar; o envio continua idempotente (`msg_id` = id da execução).
 * `claude_session_id` da execução é completado sob demanda (listagem/relatório) a partir da aba.
 * Migração do banco: transação única, backup prévio (`backups/pre-migracao`), restauração por `scripts/p1018_rollback_db.py`.
+
+
+## P10.1.9 — ZIP no Brain (arquitetura)
+* `cw/obrain/att_zip.py` (puro): `analyze_zip` valida o contêiner e extrai entrada por entrada para `attachments/_tmp/zip-<uuid>/<n>.part` contando bytes reais; o caminho interno é só metadado (`clean_path`), nunca caminho de disco. Classifica cada entrada: `analyzed`/`stored`/`ignored`/`blocked`.
+* `att_service._finalize_zip`: sob `_blob_lock`, grava o ZIP original e os arquivos aceitos como blobs por hash (`_put_blob`, dedupe por projeto, consultas em lote), e insere pai + filhos numa transação (`Store.add_attachment(a, children)`); rollback dos arquivos novos em qualquer falha; pasta temporária sempre removida.
+* Modelo de dados (migração **v6**): `attachments.parent_id`, `attachments.zip_path`; filhos têm `status='child'` (não aparecem como anexos da mensagem, contam para blobs/cota/backup/verificação). O manifesto completo fica em `meta.entries` do pai (fora das respostas comuns; rota `GET /api/obrain/attachments/zip`).
+* Turno: `_prepare_zip` (listagem + documentos-chave dentro de 12 000 caracteres + ≤3 nativos); perguntas seguintes: `retrieve_attachments` pontua também os filhos (`Store.project_children`). Reuso do pacote clona as linhas dos filhos.
+* Cancelamento: `threading.Event` acionado por cancelamento da tarefa **ou** desconexão detectada (`request.is_disconnected`) durante a extração; o que já foi gravado é desfeito/removido.
+* Ações: `zip_import` (só propõe), `save_zip_kb` (confirmação; um registro de fonte `unreviewed` por documento de texto; não sobrescreve; sem commit/push).

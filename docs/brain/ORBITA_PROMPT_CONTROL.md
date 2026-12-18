@@ -245,3 +245,14 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 * Banco: rc23 (v3) → rc24 (v5) com backup prévio; **rollback = restaurar o backup** com `scripts/p1018_rollback_db.py` (preserva cópia integral dos dados novos); reinstalar a rc23 sozinha não abre o banco v5 (`db_too_new`).
 * Soak final 60,2 min + 30,2 min: 0 5xx, 0 duplicidades, 0 execuções presas; 1 travamento isolado de 8,5 s não classificado (ver `p10-1-8-evidencias/RESULTADOS_P1018.md`).
 * Publicação: ver `P10_1_8_RC24_RELEASE.md`. Homologação pessoal **não concluída** (guia no mesmo documento).
+
+
+## P10.1.9 — Suporte a arquivos ZIP no Brain (candidata rc25)
+- **Status:** Implementado e testado (CLI falso; **nenhuma interação real com o Claude consumida**). **Sem merge na master, tag, release ou deploy.**
+- **Branch:** `p10.1.9-brain-zip-attachments` (de `master` @`6c05b33`, que contém a rc24 publicada). `VERSION` = `0.2.0-rc25` (candidata, não publicada).
+- **Causa:** `.zip` estava em `BLOCKED_EXT` ("Tipo .zip não é aceito (executável ou arquivo compactado)") desde o P10.1.6, por falta de extração segura.
+- **Entrega:** ZIP como anexo normal; extração segura (`cw/obrain/att_zip.py`) para área temporária privada, arquivos aceitos viram anexos filhos (blob por hash, dedupe, texto extraído, backup, recuperação seletiva); manifesto com estado/motivo por arquivo; interface com árvore, visualizador, cancelamento, remoção, download; incorporação à base só por confirmação, sem sobrescrever, sem commit/push.
+- **Segurança:** Zip Slip, absolutos, symlinks, executáveis (por extensão e conteúdo), aninhados, criptografados, bombas (conferido pelos bytes lidos), limites de entradas/tamanho/razão, prompt injection (dado cercado). Migração v5→v6 com cópia prévia.
+- **Documento:** `docs/brain/P10_1_9_BRAIN_ZIP_ATTACHMENTS.md`; evidências em `docs/brain/p10-1-9-evidencias/`; prints em `docs/brain/p10-1-9-prints/`.
+- **Achado do E2E corrigido:** cancelar o envio depois de o upload terminar (durante a extração) deixava um ZIP pendente no servidor; agora a desconexão interrompe a extração e remove o que já foi gravado.
+- **Fora de escopo (preservado):** colaboração corporativa (P10.2), orquestração (P10.3), novos motores (P10.4), notificações (P11), custos (P12), visualizador de caminhos (P13), OCR.

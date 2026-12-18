@@ -395,3 +395,11 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - Segurança: o Brain roda sem ferramentas, MCP, plugins ou hooks (`--tools ""`, `--permission-mode dontAsk`, verificação na inicialização).
 - Correções: checkpoint com sessão perdida deixou de falhar (502); conflito de execução responde 409; erros de motor trazem código explícito.
 - Publicada no canal Teste como pré-lançamento (P10.1.3).
+
+## 0.2.0-rc25
+
+- **Arquivos ZIP no Órbita Brain**: anexe um `.zip` (botão Anexar, arrastar e soltar ou "Anteriores") sem descompactar antes. O Órbita valida o pacote, extrai com segurança, mostra a lista de arquivos (analisados, ignorados e bloqueados, com o motivo) e disponibiliza Markdown, textos, código (só como texto), PDFs, imagens e Word/Excel/PowerPoint para o Brain, sem enviar o pacote inteiro ao modelo: documentos-chave primeiro e o resto por busca nas perguntas seguintes.
+- O ZIP original fica guardado (baixar, reutilizar, entra no backup criptografado); trocar de projeto, reiniciar ou perder a sessão do Claude não perde nada. Dá para propor e, **só com sua confirmação**, incorporar os documentos do pacote à base de conhecimento (sem sobrescrever e sem commit/push).
+- Segurança: protege contra ZIP bomb, Zip Slip, caminhos absolutos, links simbólicos, executáveis (inclusive disfarçados), ZIPs aninhados, arquivos protegidos por senha e excesso de arquivos; um arquivo bloqueado não derruba o pacote.
+- Cancelar o envio de um ZIP durante a extração agora interrompe de fato o processamento no servidor.
+- Banco do Brain migrado para a versão 6 (com cópia automática antes); para voltar à rc24 restaure a cópia pré-migração.
