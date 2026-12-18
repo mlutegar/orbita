@@ -406,9 +406,10 @@ O texto da seção vira o item "Novidades" das notas do Release.
 
 ## 0.2.0-rc26
 
+- Inclui tudo da rc25 (não publicada): **arquivos ZIP no Órbita Brain** — anexe um `.zip` sem descompactar; o Órbita valida (ZIP bomb, Zip Slip, links, executáveis, senha, ZIP aninhado), extrai com segurança, mostra a lista de arquivos analisados/ignorados/bloqueados e entrega ao Brain só o que importa, com busca nas perguntas seguintes. O original fica guardado (baixar, reutilizar, backup) e dá para incorporar documentos à base só com a sua confirmação.
 - Brain: a memória (contexto, preferências, objetivos, decisões, pendências, resultados) é registrada automaticamente, sem aceitar/rejeitar item por item; hipótese nunca vira fato sozinha, e informação sensível só é gravada depois da sua confirmação.
 - Brain: todo prompt numerado gerado na conversa é registrado sozinho (identificador, título, projeto, conversa de origem), com versões preservadas ao revisar; executar no Claude Code continua exigindo o seu clique.
 - Brain: conversa redesenhada (menos espaço vazio, listas, títulos e tabelas legíveis, sem cartões e bordas demais, sem rolagem horizontal); anexos aparecem pelo nome do arquivo, clicável.
 - Brain: instruções em quatro níveis — Sistema Órbita, Corporativo, Pessoal e Projeto — com editor, importação/exportação em Markdown, instruções efetivas e precedência; valem já na mensagem seguinte.
-- Banco do Brain migra para a versão 7 com cópia de segurança automática antes.
+- Banco do Brain migra direto da versão 5 (rc24) para a 7 (ZIP + memória/prompts/instruções) com cópia de segurança automática antes; a rc24 não abre o banco novo (há script de volta).
 
