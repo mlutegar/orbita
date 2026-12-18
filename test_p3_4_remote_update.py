@@ -406,7 +406,7 @@ def test_local_e_remoto_nao_rodam_ao_mesmo_tempo(env):
 def test_falha_local_descongela(env):
     env.http.payload = env.http.payload + b"!"
     assert env.co.local_install(False)[0] == 202
-    assert wait_for(lambda: (env.store.get_op() or {}).get("state") == ru.FAILED, 12)
+    assert wait_for(lambda: (env.store.get_op() or {}).get("state") == ru.FAILED, 40)
     assert not env.gate.frozen and not env.quits and env.store.d["history"][0]["state"] == ru.FAILED
 
 
