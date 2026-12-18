@@ -1,0 +1,40 @@
+name: p1016-brain-attachments
+
+# Órbita P10.1.6: testes dos anexos do Brain (armazenamento, validação, extração, backup v2, HTTP) e do Brain em geral
+# nas 4 plataformas do app, com o CLI do Claude FALSO (nenhuma IA real, nenhum dado de cliente). NÃO substitui a homologação
+# real em cada sistema operacional (feita só no Windows do proprietário; ver docs/brain/P10_1_6_BRAIN_ATTACHMENTS.md).
+on:
+  push:
+    branches: ["p10.1.6-**", "ci/**"]
+    paths: ["cw/obrain/**", "claude_web.py", "scripts/fake_claude.py", "test_p10_1_*.py", ".github/workflows/p1016-brain-attachments.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  brain-attachments:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: windows-x64, runner: windows-latest }
+          - { name: linux-x64,   runner: ubuntu-latest }
+          - { name: macos-arm64, runner: macos-15 }
+          - { name: macos-intel, runner: macos-15-intel }
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python -m pip install -r requirements.txt pytest httpx
+      - name: Pasta static/assets (não versionada; o servidor exige que exista)
+        run: python -c "import os; os.makedirs('static/assets', exist_ok=True)"
+      - name: Git (identidade para os testes com repositórios descartáveis)
+        run: |
+          git config --global user.email "ci@example.invalid"
+          git config --global user.name "CI"
+          git config --global init.defaultBranch main
+      - name: Anexos do Brain + Brain (P10.1 a P10.1.6)
+        run: python -m pytest test_p10_1_6_attachments.py test_p10_1_brain.py test_p10_1_1_persistent.py test_p10_1_4_onboarding.py -q -p no:cacheprovider
