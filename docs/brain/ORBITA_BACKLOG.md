@@ -197,3 +197,12 @@ Prioridade: A (alta) · M (média) · B (baixa). Itens vindos do levantamento P0
 - P12 Organização visual dos projetos, indicadores discretos, menu contextual de nova aba (agrupamento por projeto já antecipado no P10.1.4).
 - P13 Visualizador integrado de arquivos e pastas clicáveis nas conversas, com acesso autorizado pelo celular/Tailscale.
 - Backlog P10.1.5: botão "cancelar sincronização" na interface; homologação com GitHub real, macOS real e conflito real.
+
+## Pendências após P10.1.6 (anexos do Brain)
+- A — Homologar no Claude real DOCX/XLSX/PPTX/BMP e um PDF grande (≥10 MB), e usar anexos reais do dia a dia (a P10.1.6 só usou arquivos sintéticos).
+- A — Testar no celular físico/Tailscale real (galeria, captura de tela, câmera) e em macOS/Linux reais.
+- M — OCR/extração local de PDF e imagens (hoje a leitura é do modelo; sem busca por conteúdo nesses arquivos); conversão HEIC segura (`pillow-heif`).
+- M — Visualizador de PDF integrado (reaproveitar `PdfViewer` depois do P13) e resumo rastreável persistido por anexo (hoje só propostas do modelo).
+- M — Reenvio automático de imagens/PDFs antigos após perda de sessão (hoje só por pedido/referência inequívoca).
+- B — Opção de versionar anexos compartilhados (hoje o `.gitignore` do modelo ignora `attachments/`); limpeza de anexos antigos por idade; exclusão de anexos já enviados.
+- Preservado: P10.2, P10.3, P10.4, P11, P12, P13.

@@ -220,3 +220,12 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Autorizado:** merge fast-forward na master, push, tag e release. Não autorizado: instalar no computador principal; VPS/gateways/Telegram/Tailscale; repositório IazanBrain; iniciar P10.2+.
 - **Documentos:** `docs/brain/P10_1_5_RC23_RELEASE.md` (+ `_REGISTRO.md` pós-publicação).
 - **Roteiro futuro:** P10.2 colaboração corporativa; P10.3 orquestração automática; P10.4 múltiplos motores; P11 remoção do NTFY e notificações só de conclusão; P12 organização visual dos projetos, indicadores discretos e menu contextual de nova aba (agrupamento por projeto antecipado no P10.1.4); P13 visualizador integrado de arquivos/pastas clicáveis nas conversas, incluindo acesso autorizado pelo celular/Tailscale.
+
+### Órbita — P10.1.6 — Anexos, imagens e documentos no Brain (rc24)
+- **Objetivo:** permitir anexar arquivos às conversas do Brain (botão, vários arquivos, arrastar/soltar, colar, câmera/galeria no celular), com análise real pelo Claude Code, armazenamento permanente por projeto, histórico, reuso, recuperação seletiva, integração opcional com a base (Adapt Brain/Obsidian) e backup criptografado v2.
+- **Data:** 2026-12-17
+- **Status:** Implementado, testado e **homologado com o Claude real em 6 interações sintéticas** (imagem, PDF textual, Markdown com injeção, PDF digitalizado, referência ambígua, recuperação após perda de sessão). **Sem merge na master, tag, release ou deploy.**
+- **Branch:** `p10.1.6-brain-attachments` (de `master` @`97c0e7b`). `VERSION` = `0.2.0-rc24` (candidata, não publicada).
+- **Mecanismo:** `claude --print --input-format stream-json` com blocos `image`/`document` (base64) — continua `--tools ""`, `dontAsk`, sem MCP, sem API paga, sem fallback.
+- **Documento:** `docs/brain/P10_1_6_BRAIN_ATTACHMENTS.md`; evidências em `docs/brain/p10-1-6-evidencias/`.
+- **Fora de escopo (preservado):** colaboração corporativa (P10.2), orquestração (P10.3), novos provedores (P10.4), NTFY/notificações (P11), organização visual (P12), visualizador de caminhos dos agentes (P13).

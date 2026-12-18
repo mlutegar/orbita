@@ -149,3 +149,6 @@ Novos módulos em `cw/obrain/`: `paths.py` (pasta padrão/validação de destino
 
 ## Atualização P10.1.5
 `paths.check_target` ganhou `synced_folder` (OneDrive/Dropbox/iCloud/Google Drive: só aviso; nada é movido). Sem outras mudanças de arquitetura.
+
+## Atualização P10.1.6 — Anexos do Brain
+Novos módulos em `cw/obrain/`: `attachments.py` (puro: limites, validação por extensão/MIME/assinatura, extração de texto de texto/Office com ZIP/XML seguros, Pillow para imagens/miniaturas, caminhos seguros), `att_service.py` (`AttachmentsMixin` do `BrainService`: upload em fluxo, deduplicação por projeto com trava, recuperação seletiva, preparo dos blocos do turno, ações explícitas, integridade), `att_backup.py` (backup criptografado v2 em fluxo com manifesto SHA-256). `store.py` v4: tabela `attachments` (+cópia do banco antes de migrar). `claude_cli.py`: `stream_turn(blocks=…)` usa `--input-format stream-json` (blocos `image`/`document`), mantendo `--tools ""`. `routes.py`: `/api/obrain/attachments/{upload,pending,delete,info,file,thumb,text,action,verify}` e listagem por projeto. Frontend: `ObrainAttachments.jsx` (rascunho no servidor por conversa, chips, visualizador). Regra: **anexo é dado não confiável**, o motor segue sem ferramentas e o conteúdo privado nunca fica dentro da base de conhecimento.

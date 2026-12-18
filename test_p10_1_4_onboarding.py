@@ -618,6 +618,7 @@ def test_push_interrompido_mantem_commit_local_e_tenta_de_novo(kbrepo):
     run(svc.sync_run(bid, files=None, message="init", confirm=True, push=True))
     hook = bare / "hooks" / "pre-receive"
     hook.write_text("#!/bin/sh\necho 'bloqueado' >&2\nexit 1\n")
+    hook.chmod(0o755)          # P10.1.6: em Linux/macOS o hook só roda se for executável (o teste só era exercitado no Windows)
     (root / "global" / "P.md").write_text("p\n")
     with pytest.raises(GitError):
         run(svc.sync_run(bid, files=None, message="docs: p", confirm=True, push=True))

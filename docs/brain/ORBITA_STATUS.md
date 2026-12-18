@@ -210,3 +210,8 @@ Gateway de agentes implementado em desenvolvimento, testado com cliente falso (3
 
 ## Atualização P10.1.5 — rc23 [C]
 - Revisão de segurança da sincronização (6 testes novos), aviso de pasta em serviço de sincronização (OneDrive etc.), publicação conforme `P10_1_5_RC23_RELEASE_REGISTRO.md`. Homologação pessoal **pendente** (guia em `P10_1_5_RC23_RELEASE.md`).
+
+## Atualização P10.1.6 — Anexos do Brain (rc24 candidata) [C]
+- Branch `p10.1.6-brain-attachments`; `VERSION` = `0.2.0-rc24`; **não publicada**. Ver `P10_1_6_BRAIN_ATTACHMENTS.md` e `p10-1-6-evidencias/RESULTADOS.md`.
+- **Verificado [C]:** upload em fluxo/cancelável, validação por assinatura, extração local (Markdown/texto/código/DOCX/XLSX/PPTX), blocos nativos de imagem e PDF no Claude Code **real** (6 interações), reuso e recuperação de anexos, deduplicação por projeto, backup v2 com SHA-256, migração v4 com cópia prévia, segurança (traversal, symlink, zip-bomb, XXE, XSS, injeção, isolamento entre projetos), E2E (Playwright) e soak.
+- **Não verificado [?]:** DOCX/XLSX/PPTX/BMP no Claude real, macOS/Linux reais (só CI), celular físico/Tailscale real, GitHub real com anexos compartilhados, HEIC (não interpretável).
