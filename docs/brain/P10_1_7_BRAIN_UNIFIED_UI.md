@@ -63,7 +63,7 @@ Todas as rotas novas: autenticação + administrador + mesma origem nas mutaçõ
 
 ## 9. Testes e resultados
 
-Ver `p10-1-7-evidencias/RESULTADOS.md`.
+Suíte completa **1708 passed / 3 skipped / 0 failed** (baseline P10.1.6: 1686/3/0); E2E 27/27 (P10.1.7) e 26/26 (anexos P10.1.6 na nova interface); soak de 60 min + 15 min confirmatório no código final; benchmark antes×depois; CI nas 4 plataformas. Achados do soak e ressalvas: `p10-1-7-evidencias/RESULTADOS.md`.
 
 ## 10. Limitações
 
