@@ -119,7 +119,7 @@ Upload em **fluxo** (`request.stream()`), com hash/gravação em `asyncio.to_thr
 
 ## 13. Testes e resultados
 
-(Preenchido na seção "Resultados" de `p10-1-6-evidencias/RESULTADOS.md`.)
+Suíte completa 1686 passed / 3 skipped / 0 failed (baseline 1634/3/0); E2E 26/26; soak 60 min + 15 min confirmatório; 6/6 interações reais com Claude; CI 4 plataformas e dry-run do instalador (3 jobs) verdes. Detalhes e ressalvas em `p10-1-6-evidencias/RESULTADOS.md`.
 
 ## 14. Limitações conhecidas
 

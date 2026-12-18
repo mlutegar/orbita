@@ -1,0 +1,185 @@
+{
+  "minutes": 15.1,
+  "server_alive_at_end": true,
+  "agents": 8,
+  "req": 14577,
+  "bad": 1,
+  "sent": 1234,
+  "dups": 184,
+  "cancels": 72,
+  "losses": 133,
+  "checkpoints": 51,
+  "sse_events": 18264,
+  "sse_reconnects": 42,
+  "backups": 2,
+  "ext_edits": 59,
+  "stuck": 0,
+  "uploads": 2219,
+  "uploads_rejected_expected": 408,
+  "uploads_cut": 203,
+  "att_sends": 329,
+  "att_reuse": 52,
+  "att_only": 60,
+  "att_deleted": 141,
+  "att_msg_mismatch": 0,
+  "bytes_up": 457782669,
+  "syncs": 40,
+  "invariants": {
+    "running_left": 0,
+    "streaming_left": 0,
+    "dup_user_msgs": 0
+  },
+  "failure_rate": 7e-05,
+  "attachments_final": {
+    "verify_ok": 399,
+    "corrupt_or_missing": [],
+    "tmp_files_left": 0,
+    "blobs_on_disk": 399,
+    "disk_mb": 120.3
+  },
+  "send": {
+    "n": 2539,
+    "p50_ms": 63.1,
+    "p95_ms": 302.5,
+    "max_ms": 1981.0,
+    "p95_ms_per_third": [
+      277.4,
+      368.1,
+      252.9
+    ]
+  },
+  "run": {
+    "n": 6559,
+    "p50_ms": 110.6,
+    "p95_ms": 374.0,
+    "max_ms": 1952.7,
+    "p95_ms_per_third": [
+      326.2,
+      448.0,
+      338.3
+    ]
+  },
+  "ping": {
+    "n": 1680,
+    "p50_ms": 8.7,
+    "p95_ms": 101.7,
+    "max_ms": 1030.3,
+    "p95_ms_per_third": [
+      74.3,
+      167.0,
+      87.2
+    ]
+  },
+  "health": {
+    "n": 45,
+    "p50_ms": 30.0,
+    "p95_ms": 3131.0,
+    "max_ms": 4936.9,
+    "p95_ms_per_third": [
+      1519.7,
+      3131.0,
+      4936.9
+    ]
+  },
+  "turn": {
+    "n": 1234,
+    "p50_ms": 1639.9,
+    "p95_ms": 5838.4,
+    "max_ms": 14971.1,
+    "p95_ms_per_third": [
+      5347.4,
+      6578.1,
+      6449.4
+    ]
+  },
+  "checkpoint": {
+    "n": 51,
+    "p50_ms": 696.6,
+    "p95_ms": 2153.5,
+    "max_ms": 3706.6,
+    "p95_ms_per_third": [
+      1462.8,
+      3706.6,
+      2309.8
+    ]
+  },
+  "sync": {
+    "n": 80,
+    "p50_ms": 5245.5,
+    "p95_ms": 26655.8,
+    "max_ms": 33355.5,
+    "p95_ms_per_third": [
+      14712.4,
+      28180.0,
+      33355.5
+    ]
+  },
+  "upload": {
+    "n": 2219,
+    "p50_ms": 101.6,
+    "p95_ms": 455.8,
+    "max_ms": 1706.2,
+    "p95_ms_per_third": [
+      378.7,
+      496.0,
+      477.0
+    ]
+  },
+  "attsend": {
+    "n": 1404,
+    "p50_ms": 54.7,
+    "p95_ms": 239.9,
+    "max_ms": 1011.5,
+    "p95_ms_per_third": [
+      182.7,
+      251.1,
+      255.0
+    ]
+  },
+  "resource_rss_mb": {
+    "start_avg": 235.2,
+    "end_avg": 246.1,
+    "max": 288.0
+  },
+  "resource_threads": {
+    "start_avg": 23.3,
+    "end_avg": 20.3,
+    "max": 27
+  },
+  "resource_handles": {
+    "start_avg": 459.6,
+    "end_avg": 452.7,
+    "max": 478
+  },
+  "resource_children": {
+    "start_avg": 5.9,
+    "end_avg": 5.6,
+    "max": 11
+  },
+  "resource_cpu": {
+    "start_avg": 68.5,
+    "end_avg": 72.2,
+    "max": 142.0
+  },
+  "loop_health": {
+    "samples": 300,
+    "p50_ms": 0.0,
+    "p95_ms": 47.0,
+    "max_recent_ms": 172.0,
+    "max_since_start_ms": 453.0,
+    "stalls": 0,
+    "last_stall_file": "",
+    "since_beat_s": 0.14,
+    "stall_limit_s": 5.0
+  },
+  "children_at_end": 1,
+  "bad_breakdown": [
+    {
+      "route": "ping",
+      "status": "ERR:OSError",
+      "code": "",
+      "n": 1
+    }
+  ],
+  "unexpected_5xx": 1
+}
