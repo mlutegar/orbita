@@ -36,6 +36,19 @@ def shot(page, name):
     page.screenshot(path=os.path.join(A.out, name + ".png"))
 
 
+def _mobile_brain(pg, label):
+    """Celular: a barra principal é uma gaveta; abre e escolhe o Brain na seção BRAINS (P10.1.7 removeu o seletor do topo)."""
+    for sel in ("[data-testid=pk-drawer]", "[data-testid=ov-drawer]", "button[title*='barra lateral']", "[data-testid=ob-sbtoggle]", "[data-testid=tabbar] button"):
+        if pg.locator("[data-testid=sb-brain]:visible").count():
+            break
+        if pg.locator(sel).count():
+            try:
+                pg.locator(sel).first.click(timeout=3000); pg.wait_for_timeout(600)
+            except Exception:  # noqa: BLE001
+                pass
+    pg.locator("[data-testid=sb-brain]:visible", has_text=label).first.click(timeout=8000)
+
+
 def goto_app(pg):
     pg.goto(URL)
     pg.wait_for_selector("#screens", timeout=30000)
@@ -55,7 +68,7 @@ def open_brain(pg, label):
         btn.wait_for(state="visible", timeout=4000)
         btn.click()
     except Exception:
-        pg.select_option("[data-testid=ob-select]", label=label + " Brain")
+        _mobile_brain(pg, label)
     pg.wait_for_selector("[data-testid=ob-input]:not([disabled])", timeout=10000)
 
 
@@ -165,7 +178,7 @@ with sync_playwright() as p:
     sw = mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
     check("mobile: sem rolagem horizontal da pagina (tabela rola dentro do bloco)", sw)
     shot(mp, "08-mobile-markdown")
-    mp.locator("[data-testid=ob-tab-kb]").click()
+    mp.select_option("[data-testid=ob-tabs-select]", "kb")
     mp.wait_for_selector("details.ob-sync summary", timeout=10000)
     mp.click("details.ob-sync summary")
     mp.wait_for_selector("[data-testid=ob-sync-state]", timeout=15000)

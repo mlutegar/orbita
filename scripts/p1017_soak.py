@@ -228,7 +228,7 @@ def main():
                 rec("sync", dt, st, r.get("code", ""))
                 dt, st, r = cl.j("POST", "/api/obrain/sync/run", {"base": bid, "confirm": True, "push": True}, timeout=180)
                 rec("sync", dt, st, r.get("code", ""))
-                if st >= 400 or (st == 200 and r.get("ok") is False):
+                if (not isinstance(st, int)) or st >= 400 or (st == 200 and r.get("ok") is False):
                     with lock:
                         cnt["bad"] += 1                               # sync inesperadamente falhou/conflitou
                 with lock:
@@ -671,6 +671,12 @@ def main():
             pass
     try:
         shutil.copy(os.path.join(data, "server.log"), os.path.join(a.out, "server.log"))
+    except Exception:  # noqa: BLE001
+        pass
+    try:        # P10.1.8: preserva os diagnósticos de travamento do laço (só nomes de arquivo/função/linha) para classificar stalls
+        dg = os.path.join(data, "diag")
+        if os.path.isdir(dg):
+            shutil.copytree(dg, os.path.join(a.out, "diag"), dirs_exist_ok=True)
     except Exception:  # noqa: BLE001
         pass
     shutil.rmtree(data, ignore_errors=True)

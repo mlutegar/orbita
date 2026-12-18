@@ -128,7 +128,6 @@ with sync_playwright() as p:
     page.wait_for_selector("[data-testid=obrain-screen].on", timeout=10000)
     page.wait_for_timeout(600)
     # escolhe Charlote no seletor
-    page.select_option("[data-testid=ob-select]", label="Charlote Brain") if page.is_visible("[data-testid=ob-select]") else None
     page.locator("[data-testid=sb-brain]:visible", has_text="Charlote").first.click()
     page.wait_for_selector("[data-testid=ob-input]:not([disabled])", timeout=10000)
     check("brain: título da aba especial", "Charlote Brain" in page.inner_text("[data-testid=ob-title]"))
@@ -227,7 +226,7 @@ with sync_playwright() as p:
     page.wait_for_selector("#screens", timeout=30000)
     page.wait_for_timeout(1200)
     open_brain(page)
-    page.locator("[data-testid=sb-brain]:visible", has_text="Charlote").first.click()
+    page.wait_for_selector("[data-testid=ob-input], [data-testid=ob-tab-kb]", timeout=10000)   # o projeto e a aba escolhidos voltam sozinhos (clicar no Brain da barra abre o chat)
     check("persistência: aba escolhida é lembrada após reload", page.get_attribute("[data-testid=ob-tab-kb]", "aria-selected") == "true")
     page.click("[data-testid=ob-tab-chat]")
     try:
@@ -254,7 +253,7 @@ with sync_playwright() as p:
     check("retry: respondeu sem duplicar a pergunta", page.locator("[data-testid=ob-msg-user]").count() == 2)
 
     # Brain global e isolamento
-    page.click("[data-testid=ob-brain-global]")
+    page.locator("[data-testid=sb-brain]:visible", has_text="Brain global").first.click()
     page.wait_for_selector("[data-testid=ob-input]:not([disabled])")
     check("global: título", "global" in page.inner_text("[data-testid=ob-title]").lower())
     page.fill("[data-testid=ob-input]", "Zebrafish no global")
@@ -328,8 +327,13 @@ with sync_playwright() as p:
     mp.wait_for_timeout(1200)
     open_brain(mp)
     mp.wait_for_selector("[data-testid=obrain-screen].on", timeout=10000)
-    mp.wait_for_selector("[data-testid=ob-select]", state="visible")
-    check("mobile: seletor de Brain visível e lista lateral oculta", mp.is_visible("[data-testid=ob-select]") and not mp.is_visible("[data-testid=ob-brain-global]"))
+    for sel in ("[data-testid=pk-drawer]", "[data-testid=ov-drawer]", "button[title*='barra lateral']", "[data-testid=ob-sbtoggle]"):
+        if not mp.locator("[data-testid=sb-brain]:visible").count() and mp.locator(sel).count():
+            try:
+                mp.locator(sel).first.click(timeout=3000); mp.wait_for_timeout(600)
+            except Exception:  # noqa: BLE001
+                pass
+    check("mobile: Brains acessíveis pela barra única (sem segunda barra)", mp.locator("[data-testid=sb-brain]:visible").count() >= 1 and mp.locator("[data-testid=ob-select]").count() == 0)
     ow = mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1")
     check("mobile: sem rolagem horizontal", ow)
     shot(mp, "16-mobile")

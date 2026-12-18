@@ -382,6 +382,8 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Enviar relatório ao Brain**: depois da execução, você revisa o relatório e o encaminha ao Brain, que o recebe como dado a analisar (não aprova nem gera o próximo prompt sozinho).
 - Anexos compartilhados agora vão para `documentos-compartilhados/` na base, que **pode** ser versionada (só entra no Git se você fizer commit e push); os anexos privados (`attachments/`) continuam sempre fora do Git.
 - Correção: gravação do `config.json` do Brain podia falhar no Windows quando lida ao mesmo tempo por outra janela.
+- **Banco do Brain atualizado automaticamente (v3 → v5)**, com cópia de segurança prévia em `backups/pre-migracao/` (conversas, sessões, checkpoints, memória, prompts e anexos preservados). Uma versão anterior **não abre** o banco novo: para voltar à rc23 use o procedimento de restauração do guia de release (`scripts/p1018_rollback_db.py`), que preserva uma cópia integral dos dados mais recentes.
+- **Estabilidade e segurança**: leitura de configuração sem travar o servidor, gravações tolerantes a arquivo em uso no Windows (config, instruções e base de conhecimento), listagem de projetos fora do laço principal, abertura de aba de execução que aguarda a aba ficar pronta antes de enviar o prompt (nada é enviado para o projeto errado nem reenviado sozinho). O Brain continua sem ferramentas e sem API paga: instruções editáveis nunca autorizam ferramentas, execução ou acesso a outro projeto.
 
 ## Interno — notas de integração da 0.2.0-rc22
 
