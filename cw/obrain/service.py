@@ -5,6 +5,7 @@ Métodos síncronos de disco/SQLite rodam via asyncio.to_thread; só `send` e o 
 from __future__ import annotations
 
 import asyncio
+import copy
 import json
 import os
 import re
@@ -111,7 +112,8 @@ class BrainService(AttachmentsMixin, OnboardingMixin, UnifiedMixin):
         self.engines = eng.Registry() if engines is None else engines
         self.norm = norm
         self.allow_local_clone = allow_local_clone
-        self._cfg_lock = threading.RLock()      # leitura e escrita do config.json se excluem (no Windows os.replace falha com o arquivo aberto)
+        self._cfg_cache = None
+        self._cfg_lock = threading.RLock()      # serializa as GRAVAÇÕES do config.json (leitura não usa lock)
         self._blob_lock = threading.RLock()
         self._sem = asyncio.Semaphore(2)
         self.emit = lambda ev: None
@@ -125,12 +127,34 @@ class BrainService(AttachmentsMixin, OnboardingMixin, UnifiedMixin):
 
     # ── configuração ────────────────────────────────────────────────────────
     def load_cfg(self) -> dict:
+        """Leitura SEM lock e quase sem abrir o arquivo: um cache em memória validado por (mtime, tamanho) via os.stat evita manter o
+        config.json aberto (no Windows isso impede o os.replace da gravação) e nunca bloqueia o event loop atrás de uma gravação.
+        Se precisar ler e o arquivo estiver momentaneamente indisponível, repete em vez de devolver configuração vazia (perda de dados)."""
         try:
-            with self._cfg_lock:
-                with open(self.cfg_path, "r", encoding="utf-8") as f:
-                    c = json.load(f)
-        except (OSError, ValueError):
+            st = os.stat(self.cfg_path)
+            sig = (st.st_mtime_ns, st.st_size)
+        except OSError:
+            sig = None
+        cached = self._cfg_cache
+        if sig is not None and cached is not None and cached[0] == sig:
+            c = copy.deepcopy(cached[1])
+        else:
             c = {}
+            for i in range(8):
+                try:
+                    with open(self.cfg_path, "r", encoding="utf-8") as f:
+                        c = json.load(f)
+                    break
+                except FileNotFoundError:
+                    break
+                except (PermissionError, ValueError):
+                    if i == 7:
+                        raise
+                    time.sleep(0.01 * (i + 1))
+                except OSError:
+                    break
+            if sig is not None and c:
+                self._cfg_cache = (sig, copy.deepcopy(c))
         c.setdefault("version", CONFIG_VERSION)
         c.setdefault("bases", [])
         c.setdefault("global_base_id", "")
@@ -147,6 +171,7 @@ class BrainService(AttachmentsMixin, OnboardingMixin, UnifiedMixin):
         for i in range(12):                    # antivírus/indexador podem segurar o arquivo por instantes no Windows
             try:
                 os.replace(tmp, self.cfg_path)
+                self._cfg_cache = None          # nunca confiar em (mtime, tamanho) iguais após a NOSSA gravação
                 break
             except PermissionError:
                 if i == 11:
