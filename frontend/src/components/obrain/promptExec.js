@@ -48,7 +48,9 @@ export function usePromptExec() {
         await oPost('prompts/exec/fail', { run_id: run.id, state: 'failed', error: 'a aba não abriu' })
         return { status: 'error', error: 'A aba de execução não abriu (veja o aviso do Órbita). Nada foi enviado.' }
       }
-      const o = await oPost('prompts/exec/opened', { run_id: run.id, tab_key: key })
+      // a aba recém-aberta pode ainda não estar registrada no servidor (tab_not_ready): repete a CONFIRMAÇÃO (nada foi enviado até aqui)
+      let o = await oPost('prompts/exec/opened', { run_id: run.id, tab_key: key })
+      for (let i = 0; i < 30 && !o.ok && o.code === 'tab_not_ready'; i++) { await sleep(500); o = await oPost('prompts/exec/opened', { run_id: run.id, tab_key: key }) }
       if (!o.ok) { await oPost('prompts/exec/fail', { run_id: run.id, state: 'failed', error: o.error || '' }); return { status: 'error', error: o.error || 'Aba de outro projeto: nada foi enviado.' } }
       const s = await sendWithRetry(key, run.text, run.id)
       if (!s.ok) return { status: 'error', error: s.error, run: o.run, tab_key: key }

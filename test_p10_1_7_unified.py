@@ -192,13 +192,37 @@ def test_aba_de_outro_projeto_e_recusada_e_nada_e_enviado(env):
     env.svc.create_prompt(env.ka, "obj", "corpo", code="P5")
     run_id = env.svc.exec_prepare(env.ka, "P5")["run"]["id"]
     assert code(env.svc.exec_opened, run_id, "tabB", {"path": env.pb}) == "wrong_project"
-    assert code(env.svc.exec_opened, run_id, "tabB", None) == "wrong_project"
+    # aba ainda não registrada (abertura lazy do Claude real): erro RECUPERÁVEL, a execução continua "prepared" e nada é enviado
+    assert code(env.svc.exec_opened, run_id, "tabA", None) == "tab_not_ready"
+    assert env.svc.store.get_prompt_run(run_id)["state"] == "prepared"
     r = env.svc.exec_opened(run_id, "tabA", {"path": env.pa, "claude_session_id": "sess-1"})
     assert r["state"] == "opened" and r["tab_key"] == "tabA" and r["claude_session_id"] == "sess-1"
     assert code(env.svc.exec_opened, run_id, "tabOutra", {"path": env.pa}) == "already_bound"
     s = env.svc.exec_sent(run_id, "msg1")
     assert s["state"] == "sent" and env.svc.store.get_prompt(env.ka, "P5")["status"] == "sent"
     assert env.svc.exec_sent(run_id, "msg1")["state"] == "sent"                      # idempotente
+
+
+def test_falhas_intermediarias_nao_reenviam_nem_duplicam(env):
+    """P10.1.8 — matriz de falhas do fluxo prepare → abrir aba → enviar → confirmar."""
+    seen(env, env.pa)
+    env.svc.create_prompt(env.ka, "obj", "corpo", code="P6")
+    # (a) a aba não abriu: o cliente marca falha; nada foi enviado e uma nova tentativa é permitida sem confirmação extra
+    r1 = env.svc.exec_prepare(env.ka, "P6")["run"]
+    assert env.svc.exec_fail(r1["id"], "failed", "a aba não abriu")["state"] == "failed"
+    r2 = env.svc.exec_prepare(env.ka, "P6")["run"]
+    assert r2["attempt"] == 2 and r2["existing"] is False
+    # (b) aba aberta mas o envio não foi confirmado (queda do cliente/rede): a tentativa fica "opened"; outro clique NÃO cria execução nova
+    env.svc.exec_opened(r2["id"], "tabA", {"path": env.pa})
+    again = env.svc.exec_prepare(env.ka, "P6")["run"]
+    assert again["existing"] is True and again["id"] == r2["id"] and again["state"] == "opened"
+    # (c) reinício do Órbita: a tentativa viva continua viva (nada é reenviado sozinho) e a nova tentativa só com confirmação explícita
+    svc2 = svcmod.BrainService(str(env.tp / "data"), eng.Registry())
+    assert svc2.exec_prepare(env.ka, "P6")["run"]["id"] == r2["id"]
+    forced = svc2.exec_prepare(env.ka, "P6", force_new=True)["run"]
+    assert forced["attempt"] == 3 and forced["id"] != r2["id"] and forced["existing"] is False
+    # (d) o texto enviado é exatamente o texto gravado (hash), mesmo com edição prévia
+    assert forced["text_sha"] == kb.sha256(forced["text"])
 
 
 def test_brain_global_nao_executa_e_prompt_inexistente(env):

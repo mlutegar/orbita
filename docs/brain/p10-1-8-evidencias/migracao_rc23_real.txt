@@ -1,0 +1,11 @@
+rc23 schema 3
+ok True 
+antes ({'conversations': 1, 'prompts': 1, 'changelog': 2}, 3)
+rc24 integrity True 
+depois ({'conversations': 1, 'prompts': 2, 'changelog': 3}, 5)
+rc23 sobre banco v5:
+StoreError db_too_new 
+{'restored_from': 'C:\\tmp\\p1018mig\\orbita_brain\\backups\\pre-migracao\\brain-v3-20261218-065642.sqlite3', 'preserved_copy': 'C:\\tmp\\p1018mig\\orbita_brain.preservado-20261218-065642', 'user_version': 3}
+ 
+restaurado ({'conversations': 1, 'prompts': 1, 'changelog': 2}, 3)
+rc23 reabre True ['P1'] 

@@ -1,0 +1,58 @@
+{
+ "project": {
+  "key": "c:\\tmp\\p1018data_proj\\sinteticop1018",
+  "path": "C:/tmp/p1018data_proj\\SinteticoP1018"
+ },
+ "code": "P0",
+ "dialog_dir": "C:/tmp/p1018data_proj\\SinteticoP1018",
+ "tab_reply_seen": true,
+ "tab_secs": 4.1,
+ "tab_title_has_code": true,
+ "runs": [
+  {
+   "id": "run_74e60d87791f4591",
+   "project_key": "c:\\tmp\\p1018data_proj\\sinteticop1018",
+   "code": "P0",
+   "prompt_rev": 1,
+   "prompt_sha": "8243f6e2b04631961d5524dd896464ef4f7f52e2817b8013ef5ccf5c094ee53a",
+   "attempt": 1,
+   "source_msg": null,
+   "conv_id": "cv_f60a919e2ef441ae",
+   "text_sha": "8243f6e2b04631961d5524dd896464ef4f7f52e2817b8013ef5ccf5c094ee53a",
+   "cwd": "C:/tmp/p1018data_proj\\SinteticoP1018",
+   "tab_key": "c:\\tmp\\p1018data_proj\\sinteticop1018::e65b1465ccdf",
+   "claude_session_id": null,
+   "run_msg_id": "run_74e60d87791f4591",
+   "state": "sent",
+   "error": null,
+   "report_sent_at": null,
+   "created_at": 1797587638.3643856,
+   "updated_at": 1797587640.5712445
+  }
+ ],
+ "report_prefill": "ORBITA-P1018-OK",
+ "brain_reply": "Brain · claude · 18/12/2026, 06:54\nAnálise do relatório — P0 (run_74e60d87791f4591)\n\n\n\nO que o relatório diz: o agente retornou apenas o marcador ORBITA-P1018-OK, sem mais detalhes.\n\n\n\n\nLimitações:\n\n\n\n\n\nNão tenho no histórico desta conversa o texto do P0, então não consigo conferir se esse marcador era a saída esperada.\n\n\nO relatório não traz evidências: nenhum comando executado, arquivo alterado, saída de teste ou erro. É um resultado relatado, não verificado.\n\n\nA sessão está registrada como -, o que pode indicar que a execução não foi associada a uma sessão rastreável.\n\n\n\n\n\nLeitura provável:",
+ "runs_final": [
+  {
+   "id": "run_74e60d87791f4591",
+   "project_key": "c:\\tmp\\p1018data_proj\\sinteticop1018",
+   "code": "P0",
+   "prompt_rev": 1,
+   "prompt_sha": "8243f6e2b04631961d5524dd896464ef4f7f52e2817b8013ef5ccf5c094ee53a",
+   "attempt": 1,
+   "source_msg": null,
+   "conv_id": "cv_f60a919e2ef441ae",
+   "text_sha": "8243f6e2b04631961d5524dd896464ef4f7f52e2817b8013ef5ccf5c094ee53a",
+   "cwd": "C:/tmp/p1018data_proj\\SinteticoP1018",
+   "tab_key": "c:\\tmp\\p1018data_proj\\sinteticop1018::e65b1465ccdf",
+   "claude_session_id": null,
+   "run_msg_id": "run_74e60d87791f4591",
+   "state": "sent",
+   "error": null,
+   "report_sent_at": 1797587648.1159878,
+   "created_at": 1797587638.3643856,
+   "updated_at": 1797587648.1199894
+  }
+ ],
+ "js_errors": []
+}

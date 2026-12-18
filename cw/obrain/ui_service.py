@@ -292,7 +292,9 @@ class UnifiedMixin:
         run = self.store.get_prompt_run(run_id)
         if not run:
             raise ServiceError("not_found", "Execução inexistente.", 404)
-        if not tab or self.norm(tab.get("path") or "") != self.norm(run["cwd"]):
+        if not tab:   # a aba recém-aberta (lazy) pode ainda não estar registrada: NÃO é erro fatal, o cliente repete (nada foi enviado)
+            raise ServiceError("tab_not_ready", "A aba ainda está sendo preparada; aguarde.", 409)
+        if self.norm(tab.get("path") or "") != self.norm(run["cwd"]):
             raise ServiceError("wrong_project", "A aba aberta não pertence ao projeto deste prompt; nada foi enviado.", 409)
         if run["tab_key"] and run["tab_key"] != tab_key:
             raise ServiceError("already_bound", "Esta execução já está ligada a outra aba.", 409)

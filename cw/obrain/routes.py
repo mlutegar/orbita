@@ -478,9 +478,20 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
     async def exec_fail(request, b):
         return JSONResponse({"ok": True, "run": await t(svc.exec_fail, b.get("run_id") or "", b.get("state") or "failed", b.get("error") or "")})
 
+    def _fill_sid(run):
+        """O id da sessão Claude só existe depois da 1ª resposta: completa o rastreio (execução ↔ sessão) quando já houver."""
+        if run.get("tab_key") and not run.get("claude_session_id"):
+            info = tab_info(run["tab_key"])
+            sid = (info or {}).get("claude_session_id")
+            if sid:
+                return svc.store.update_prompt_run(run["id"], claude_session_id=sid)
+        return run
+
     @guard()
     async def exec_list(request, _):
-        return JSONResponse({"ok": True, "runs": await t(svc.store.list_prompt_runs, pkey(q(request, "project")), q(request, "code") or None)})
+        runs = await t(svc.store.list_prompt_runs, pkey(q(request, "project")), q(request, "code") or None)
+        runs = [await t(_fill_sid, r) if r["state"] == "sent" else r for r in runs]
+        return JSONResponse({"ok": True, "runs": runs})
 
     @guard(True)
     async def exec_report(request, b):
@@ -491,6 +502,7 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         rep = b.get("report")
         if not isinstance(rep, str) or not rep.strip() or len(rep) > 60_000:
             raise ServiceError("bad_report", "Relatório vazio ou acima de 60.000 caracteres.")
+        run = await t(_fill_sid, run)
         cv = await t(svc.store.get_or_create_conversation, run["project_key"], "Brain", svc.load_cfg()["default_engine"])
         cmid = "rep" + run["id"][-12:] + hashlib.sha256(rep.encode("utf-8")).hexdigest()[:10]
         r = await svc.start_run(cv["id"], svc.exec_report_text(run, rep), client_msg_id=cmid[:80])
