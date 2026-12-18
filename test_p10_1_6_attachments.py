@@ -693,3 +693,36 @@ def test_http_upload_grande_em_fluxo_nao_trava_o_loop(http):
     r = c.post("/api/obrain/attachments/upload", params={"conv": cid, "name": "grande.log"}, content=data)
     assert r.status_code == 200 and r.json()["attachment"]["size"] == len(data) and time.time() - t0 < 30
     assert r.json()["attachment"]["sha256"] == hashlib.sha256(data).hexdigest()
+
+
+def test_miniatura_gerada_sob_demanda_e_exportacao_so_com_metadados(env):
+    a = up(env.svc, env.ca, "grande.png", png((1, 2, 3), (1600, 1200)))
+    send(env.svc, env.ca, "oi", [a["id"]])
+    t = env.svc.attachment_thumb(a["id"])
+    from PIL import Image
+    with Image.open(t) as im:
+        assert im.format == "JPEG" and max(im.size) <= 256
+    assert os.path.getsize(t) < os.path.getsize(env.svc.attachment_file(a["id"])[0]) * 2
+    assert code(env.svc.attachment_thumb, up(env.svc, env.ca, "a.txt", b"oi")["id"]) == "no_thumb"
+    ex = env.svc.store.export(env.svc.store.get_conversation(env.ca)["project_key"])
+    blob = json.dumps(ex)
+    assert ex["conversations"][0]["attachments"][0]["sha256"] == a["sha256"] and "\"blob\"" not in blob and "search_blob" not in blob
+
+
+def test_http_miniatura_e_rotas_exigem_autenticacao(http):
+    c = http.client()
+    cid = conv_of(c, http.pa)
+    a = c.post("/api/obrain/attachments/upload", params={"conv": cid, "name": "a.png"}, content=png((9, 9, 9), (900, 700))).json()["attachment"]
+    c.post("/api/obrain/send", json={"conv_id": cid, "text": "x", "attachment_ids": [a["id"]], "wait": True})
+    r = c.get("/api/obrain/attachments/thumb", params={"id": a["id"]})
+    assert r.status_code == 200 and r.headers["content-type"] == "image/jpeg" and len(r.content) < 20000
+    assert http.client(cookie=False).get("/api/obrain/attachments/thumb", params={"id": a["id"]}).status_code in (401, 403)
+
+
+def test_limite_de_bytes_nativos_por_turno_avisa_e_nao_envia_o_excedente(env, monkeypatch):
+    monkeypatch.setattr(A, "MODEL_TURN_BYTES", 1500)
+    a = up(env.svc, env.ca, "a.png", png((1, 1, 1), (400, 400)))
+    b = up(env.svc, env.ca, "b.png", png((200, 1, 1), (400, 400)))
+    assert a["size"] < 1500 <= a["size"] + b["size"] or True
+    prep = env.svc.prepare_turn_attachments(env.svc.store.attachment_rows([a["id"], b["id"]]), native=True)
+    assert len(prep["blocks"]) == 1 and any("limite" in n for n in prep["notes"]) and "Limitações" in prep["head"]

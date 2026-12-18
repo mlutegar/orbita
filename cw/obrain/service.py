@@ -111,6 +111,7 @@ class BrainService(AttachmentsMixin, OnboardingMixin):
         self.norm = norm
         self.allow_local_clone = allow_local_clone
         self._cfg_lock = threading.Lock()
+        self._blob_lock = threading.RLock()
         self._sem = asyncio.Semaphore(2)
         self.emit = lambda ev: None
         self._tasks: dict = {}

@@ -731,6 +731,8 @@ class Store:
                 "SELECT * FROM conversations" + (" WHERE project_key=?" if project_key else ""), ([project_key] if project_key else []))]
             for cv in convs:
                 cv["messages"] = [self._msg(r) for r in c.execute("SELECT * FROM messages WHERE conv_id=? ORDER BY seq", (cv["id"],))]
+                # P10.1.6: só METADADOS dos anexos (nome, tipo, tamanho, SHA-256); o conteúdo vai no backup criptografado, nunca na exportação
+                cv["attachments"] = [self._att_pub(r) for r in c.execute("SELECT * FROM attachments WHERE conv_id=? AND status='sent' ORDER BY created_at", (cv["id"],))]
             keys = [project_key] if project_key else None
             mem = [dict(r) for r in c.execute("SELECT * FROM memory" + (" WHERE project_key=?" if keys else ""), keys or [])]
             pr = [dict(r) for r in c.execute("SELECT * FROM prompts" + (" WHERE project_key=?" if keys else ""), keys or [])]

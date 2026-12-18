@@ -266,6 +266,13 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         return FileResponse(path, media_type=mime, filename=row["name"], content_disposition_type="inline" if inline else "attachment", headers=hdr)
 
     @guard()
+    async def att_thumb(request, _):
+        row = await _att_row(q(request, "id"))
+        path = await t(svc.attachment_thumb, row["id"])
+        return FileResponse(path, media_type="image/jpeg", headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600",
+                                                                    "Cross-Origin-Resource-Policy": "same-origin"})
+
+    @guard()
     async def att_text(request, _):
         row = await _att_row(q(request, "id"))
         return JSONResponse({"ok": True, **await t(svc.attachment_text, row["id"])})
@@ -521,7 +528,7 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         Route(f"{P}/git/commit", git_commit, methods=["POST"]), Route(f"{P}/git/push", git_push, methods=["POST"]),
         Route(f"{P}/attachments/upload", att_upload, methods=["POST"]), Route(f"{P}/attachments/pending", att_pending),
         Route(f"{P}/attachments", att_list), Route(f"{P}/attachments/delete", att_delete, methods=["POST"]),
-        Route(f"{P}/attachments/info", att_info), Route(f"{P}/attachments/file", att_file), Route(f"{P}/attachments/text", att_text),
+        Route(f"{P}/attachments/info", att_info), Route(f"{P}/attachments/file", att_file), Route(f"{P}/attachments/text", att_text), Route(f"{P}/attachments/thumb", att_thumb),
         Route(f"{P}/attachments/action", att_action, methods=["POST"]), Route(f"{P}/attachments/verify", att_verify),
         Route(f"{P}/conversation", conv_open), Route(f"{P}/messages", messages), Route(f"{P}/send", send, methods=["POST"]),
         Route(f"{P}/conversation/engine", conv_engine, methods=["POST"]), Route(f"{P}/context", ctx_preview),

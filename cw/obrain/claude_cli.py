@@ -116,7 +116,7 @@ class ClaudeCliSessionEngine:
                 try:
                     if blocks:
                         msg = {"type": "user", "message": {"role": "user", "content": [*blocks, {"type": "text", "text": prompt}]}}
-                        proc.stdin.write((json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8"))
+                        proc.stdin.write(await asyncio.to_thread(lambda: (json.dumps(msg, ensure_ascii=False) + "\n").encode("utf-8")))   # arquivos grandes: fora do loop
                     else:
                         proc.stdin.write(prompt.encode("utf-8"))
                     await proc.stdin.drain()

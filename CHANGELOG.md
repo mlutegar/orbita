@@ -363,6 +363,18 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - A pasta padrão dentro do OneDrive/Dropbox/iCloud passa a vir com um aviso de cuidados (nada é movido).
 - **Agrupar abas por projeto agora vem ligado** (inclusive para quem já usava o Órbita, uma única vez); continua possível desligar.
 
+## 0.2.0-rc24
+
+- **Anexos no Brain**: agora dá para anexar arquivos às conversas do Brain, como nas conversas normais: botão **Anexar**, vários arquivos de uma vez, arrastar e soltar, colar capturas de tela, câmera/galeria no celular, pré-visualização, barra de progresso, cancelamento e remoção antes de enviar. Dá para enviar só texto, texto + anexos ou só anexos.
+- **O Brain realmente lê os anexos**: imagens (PNG, JPG, WEBP, GIF; BMP é convertido) chegam ao Claude como imagem de verdade; PDFs (inclusive digitalizados) chegam como documento; Markdown, texto, CSV, JSON, HTML, XML, YAML, logs e código chegam como texto; DOCX, XLSX e PPTX têm o texto extraído localmente. A interface diz claramente o que foi possível: *imagem para análise visual*, *disponível para análise*, *texto extraído*, *armazenado, não interpretável* ou *falha*. HEIC, DOC/XLS/PPT antigos, RTF e ODF ficam só guardados (o Brain avisa que não consegue lê-los).
+- **O Brain continua sem ferramentas**: nada é executado; macros, executáveis, arquivos compactados e Office com macros são recusados; HTML/SVG nunca são exibidos como página (só como texto); instruções escritas dentro de um documento ou imagem são tratadas como dado e não mudam as regras do Brain.
+- **Seus anexos ficam no seu computador**, em uma cópia controlada pelo Órbita (não dependem do caminho original), isolados por projeto, com SHA-256, e continuam disponíveis depois de reiniciar, compactar a conversa ou perder a sessão do Claude. Mensagens antigas continuam mostrando os anexos (abrir/ampliar imagem, ler Markdown/texto, baixar o original, copiar o texto extraído, ver informações).
+- **Reutilize e recupere anexos antigos**: "Anteriores" reaproveita um arquivo já enviado sem duplicá-lo, e pedir "analise novamente aquele PDF" faz o Órbita recuperar o documento certo (ou o Brain pergunta qual, se houver mais de um). Só trechos relevantes entram no contexto, nunca tudo.
+- **Ações explícitas** sobre um anexo: analisar, extrair conhecimento, propor memória/decisão/pendências, **salvar um registro de fonte na base de conhecimento** e **compartilhar o original** (pedem confirmação; nada vai ao GitHub sem o seu commit e push, e a pasta `attachments/` da base continua protegida pelo `.gitignore`).
+- **Backup criptografado v2** inclui os anexos privados e confere a integridade (SHA-256) ao restaurar; backups antigos continuam restauráveis.
+- Funciona no navegador e no celular (Tailscale): os arquivos são guardados no computador que roda o Órbita.
+- Limites: 25 MB por arquivo (20 MB por imagem), 8 anexos e 60 MB por mensagem, 2 GB por projeto.
+
 ## Interno — notas de integração da 0.2.0-rc22
 
 - **Órbita Brain persistente**: uma conversa permanente por projeto (e uma global), guardada localmente; o Claude Code é retomado a cada mensagem, com recuperação automática se a sessão interna sumir (o histórico reconstrói o contexto).

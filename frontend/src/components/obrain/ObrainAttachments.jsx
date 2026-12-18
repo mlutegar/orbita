@@ -19,6 +19,7 @@ export const PROC = {
 }
 export const fmtSize = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.max(1, Math.round(n / 1024))} KB` : `${n} B`)
 const fileUrl = (id, inline) => `/api/obrain/attachments/file?id=${encodeURIComponent(id)}${inline ? '&inline=1' : ''}&t=${encodeURIComponent(T)}`
+const thumbUrl = (id) => `/api/obrain/attachments/thumb?id=${encodeURIComponent(id)}&t=${encodeURIComponent(T)}`
 const isImg = (a) => a.kind === 'image' && ['png', 'jpg', 'jpeg', 'webp', 'gif'].includes(a.ext)
 const uid = () => Math.random().toString(36).slice(2, 10)
 
@@ -114,7 +115,7 @@ export function DraftChips({ draft, onOpen }) {
     <div className="ob-attlist" data-testid="ob-attlist">
       {draft.items.map(x => (
         <div key={x.key} className={`ob-attchip${x.state === 'error' ? ' ob-atterr' : ''}`} data-testid="ob-attchip" data-state={x.state}>
-          {(x.preview || (x.att && isImg(x.att))) ? <img className="ob-attthumb" alt="" src={x.preview || fileUrl(x.att.id, true)} /> : <span className="ob-attthumb ob-attico"><Icon name="file" size={18} /></span>}
+          {(x.preview || (x.att && isImg(x.att))) ? <img className="ob-attthumb" alt="" src={x.preview || thumbUrl(x.att.id)} /> : <span className="ob-attthumb ob-attico"><Icon name="file" size={18} /></span>}
           <div className="ob-attinfo">
             <button type="button" className="ob-link ob-attname" title={x.name} disabled={!x.att} onClick={() => x.att && onOpen?.(x.att)}>{x.name}</button>
             <span className="st-row-desc">{(x.att?.ext || x.name.split('.').pop() || '').toUpperCase()} · {fmtSize(x.size)}</span>
@@ -185,7 +186,7 @@ export function MessageAttachments({ items, onOpen }) {
     <div className="ob-msgatts" data-testid="ob-msgatts">
       {items.map(a => (
         <button key={a.id} type="button" className="ob-attchip ob-attbtn" onClick={() => onOpen(a)} title={a.name} data-testid="ob-msgatt">
-          {isImg(a) ? <img className="ob-attthumb" alt="" loading="lazy" src={fileUrl(a.id, true)} /> : <span className="ob-attthumb ob-attico"><Icon name="file" size={18} /></span>}
+          {isImg(a) ? <img className="ob-attthumb" alt="" loading="lazy" src={thumbUrl(a.id)} /> : <span className="ob-attthumb ob-attico"><Icon name="file" size={18} /></span>}
           <span className="ob-attinfo"><span className="ob-attname">{a.name}</span><span className="st-row-desc">{fmtSize(a.size)}</span><Badge proc={a.proc} /></span>
         </button>
       ))}

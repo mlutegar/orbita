@@ -32,6 +32,7 @@ MAX_INLINE_CHARS = 24_000                    # texto de anexo desta mensagem inl
 MODEL_IMAGE_BYTES = 4_500_000                # imagem enviada ao modelo (limite da API: 5 MB em base64 → mantemos folga)
 MODEL_IMAGE_SIDE = 2000
 MODEL_PDF_BYTES = 20 * 1024 * 1024           # PDF acima disso fica armazenado (limite de requisição do modelo)
+MODEL_TURN_BYTES = 22 * 1024 * 1024          # soma de imagens+PDFs nativos por turno (a requisição do modelo aceita ~32 MB já em base64)
 ZIP_MAX_ENTRIES = 3000
 ZIP_MAX_TOTAL = 150 * 1024 * 1024            # soma descompactada máxima (anti zip-bomb)
 ZIP_MAX_RATIO = 250
@@ -404,6 +405,22 @@ def image_for_model(path: str, ext: str) -> tuple[str, bytes]:
             if buf.tell() <= MODEL_IMAGE_BYTES:
                 return ("image/png" if fmt == "PNG" else "image/jpeg"), buf.getvalue()
     raise AttachError("image_too_big", "Não foi possível reduzir a imagem ao tamanho aceito pelo modelo.", 413)
+
+
+def make_thumb(src: str, dst: str, side=256) -> None:
+    """Miniatura JPEG (regenerável; não entra no backup). Mesmo limite de 'decompression bomb' do restante."""
+    from PIL import Image
+    Image.MAX_IMAGE_PIXELS = 80_000_000
+    with Image.open(src) as im:
+        im.draft("RGB", (side * 2, side * 2))
+        im = im.convert("RGBA") if im.mode in ("P", "LA", "PA", "RGBA") else im.convert("RGB")
+        im.thumbnail((side, side))
+        bg = Image.new("RGB", im.size, (255, 255, 255))
+        bg.paste(im, mask=im.split()[-1] if im.mode == "RGBA" else None)
+        os.makedirs(os.path.dirname(dst), exist_ok=True)
+        tmp = dst + ".part"
+        bg.save(tmp, "JPEG", quality=78)
+    os.replace(tmp, dst)
 
 
 def image_probe(path: str) -> dict:

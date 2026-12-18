@@ -55,9 +55,11 @@ class AttachmentsMixin:
     def att_startup_cleanup(self):
         """Temporários de uploads interrompidos e anexos pendentes abandonados (sem mensagem) há mais de 24 h."""
         att.clean_tmp(self._att_tmp())
-        for row in self.store.expired_pending(att.PENDING_TTL_S):
-            self._drop_files(row)
-        self.store.drop_rows([r["id"] for r in self.store.expired_pending(att.PENDING_TTL_S)])
+        with self._blob_lock:
+            rows = self.store.expired_pending(att.PENDING_TTL_S)
+            self.store.drop_rows([r["id"] for r in rows])
+            for row in rows:
+                self._drop_files(row)
 
     def _drop_files(self, row):
         """Apaga blob/texto SOMENTE se nenhuma outra linha os referencia."""
@@ -131,46 +133,50 @@ class AttachmentsMixin:
         if bytes_pending + size > att.MAX_MSG_BYTES:
             raise att.AttachError("msg_too_large", f"Os anexos desta mensagem passariam de {att.MAX_MSG_BYTES // 1048576} MB.", 413)
         info = att.inspect_file(tmp, name, declared_mime)
-        key = cv["project_key"]
-        dup = self.store.find_blob(key, sha)
-        new_blob = new_text = False
-        if dup:
-            blob = dup["blob"]
-        else:
-            if self.store.project_blob_bytes(key) + size > att.MAX_PROJECT_BYTES:
-                raise att.AttachError("quota", "Cota de anexos deste projeto esgotada.", 507)
-            att.check_space(self.attach_dir, size)
-            blob = f"{att.project_dirname(key)}/blobs/{sha}.dat"       # extensão neutra: o arquivo nunca é executável por associação
-            os.makedirs(os.path.dirname(self._att_abs(blob)), exist_ok=True)
-            os.replace(tmp, self._att_abs(blob))
-            new_blob = True
-        text_rel = None
-        if info["text"]:
-            text_rel = f"{blob.split('/')[0]}/text/{sha}.txt"
-            tp = self._att_abs(text_rel)
-            if not os.path.isfile(tp):
-                os.makedirs(os.path.dirname(tp), exist_ok=True)
-                with open(tp, "w", encoding="utf-8", newline="\n") as tf:
-                    tf.write(info["text"])
-                new_text = True
-        # índice leve: nome + termos distintos de TODO o texto extraído (a recuperação pontua aqui e só então abre os melhores arquivos)
-        sb = ctx.norm_text(info["name"]) + "\n" + " ".join(sorted(ctx.tokens(info["text"]), key=lambda w: (-len(w), w)))[:12000]
-        try:
-            return self.store.add_attachment({
-                "conv_id": cv["id"], "name": info["name"], "ext": info["ext"], "mime": info["mime"], "size": size, "sha256": sha, "kind": info["kind"],
-                "proc": info["proc"], "error": info["error"], "blob": blob, "text_rel": text_rel, "text_chars": len(info["text"]), "text_truncated": info["text_truncated"], "search_blob": sb, "meta": info["meta"], "status": "pending"})
-        except BaseException:
-            if new_blob:
-                try:
-                    os.unlink(self._att_abs(blob))
-                except OSError:
-                    pass
-            if new_text:
-                try:
-                    os.unlink(self._att_abs(text_rel))
-                except OSError:
-                    pass
-            raise
+        with self._blob_lock:       # dedupe/gravação/remoção de blobs são serializadas (evita apagar o arquivo que outro envio acabou de reaproveitar)
+            key = cv["project_key"]
+            dup = self.store.find_blob(key, sha)
+            new_blob = new_text = False
+            if dup:
+                blob = dup["blob"]
+                if not os.path.isfile(self._att_abs(blob)):      # linha existe mas o arquivo sumiu (disco/antivírus): o novo envio o restaura
+                    os.makedirs(os.path.dirname(self._att_abs(blob)), exist_ok=True)
+                    os.replace(tmp, self._att_abs(blob))
+            else:
+                if self.store.project_blob_bytes(key) + size > att.MAX_PROJECT_BYTES:
+                    raise att.AttachError("quota", "Cota de anexos deste projeto esgotada.", 507)
+                att.check_space(self.attach_dir, size)
+                blob = f"{att.project_dirname(key)}/blobs/{sha}.dat"       # extensão neutra: o arquivo nunca é executável por associação
+                os.makedirs(os.path.dirname(self._att_abs(blob)), exist_ok=True)
+                os.replace(tmp, self._att_abs(blob))
+                new_blob = True
+            text_rel = None
+            if info["text"]:
+                text_rel = f"{blob.split('/')[0]}/text/{sha}.txt"
+                tp = self._att_abs(text_rel)
+                if not os.path.isfile(tp):
+                    os.makedirs(os.path.dirname(tp), exist_ok=True)
+                    with open(tp, "w", encoding="utf-8", newline="\n") as tf:
+                        tf.write(info["text"])
+                    new_text = True
+            # índice leve: nome + termos distintos de TODO o texto extraído (a recuperação pontua aqui e só então abre os melhores arquivos)
+            sb = ctx.norm_text(info["name"]) + "\n" + " ".join(sorted(ctx.tokens(info["text"]), key=lambda w: (-len(w), w)))[:12000]
+            try:
+                return self.store.add_attachment({
+                    "conv_id": cv["id"], "name": info["name"], "ext": info["ext"], "mime": info["mime"], "size": size, "sha256": sha, "kind": info["kind"],
+                    "proc": info["proc"], "error": info["error"], "blob": blob, "text_rel": text_rel, "text_chars": len(info["text"]), "text_truncated": info["text_truncated"], "search_blob": sb, "meta": info["meta"], "status": "pending"})
+            except BaseException:
+                if new_blob:
+                    try:
+                        os.unlink(self._att_abs(blob))
+                    except OSError:
+                        pass
+                if new_text:
+                    try:
+                        os.unlink(self._att_abs(text_rel))
+                    except OSError:
+                        pass
+                raise
 
     # ── consultas ───────────────────────────────────────────────────────────
     def get_att(self, aid, *, conv_id=None):
@@ -188,6 +194,18 @@ class AttachmentsMixin:
             raise ServiceError("file_missing", "O arquivo deste anexo não está mais disponível no Órbita (restaure um backup).", 410)
         return p, row
 
+    def attachment_thumb(self, aid) -> str:
+        """Caminho da miniatura (gerada sob demanda, em thread, e guardada ao lado do arquivo). Só para imagens interpretáveis."""
+        from .service import ServiceError
+        row = self.get_att(aid)
+        if row["kind"] != "image" or row["ext"] not in att.IMAGE_NATIVE:
+            raise ServiceError("no_thumb", "Sem miniatura para este tipo.", 404)
+        rel = f"{row['blob'].split('/')[0]}/thumbs/{row['sha256']}.jpg"
+        dst = self._att_abs(rel)
+        if not os.path.isfile(dst):
+            att.make_thumb(self._att_abs(row["blob"]), dst)
+        return dst
+
     def attachment_text(self, aid, *, max_chars=200_000) -> dict:
         row = self.get_att(aid)
         if not row["text_rel"]:
@@ -199,11 +217,12 @@ class AttachmentsMixin:
 
     def delete_pending_attachment(self, conv_id, aid):
         from .service import ServiceError
-        try:
-            row = self.store.delete_pending(aid, conv_id)
-        except StoreError as e:
-            raise ServiceError(e.code, e.message, 400)
-        self._drop_files(row)
+        with self._blob_lock:
+            try:
+                row = self.store.delete_pending(aid, conv_id)
+            except StoreError as e:
+                raise ServiceError(e.code, e.message, 400)
+            self._drop_files(row)
         return {"deleted": aid}
 
     def list_project_attachments(self, project_key, q="", limit=60):
@@ -223,23 +242,30 @@ class AttachmentsMixin:
         """Converte os anexos DESTA mensagem em: blocos nativos (imagem/PDF), texto inline cercado e notas honestas."""
         blocks, lines, texts, notes, used = [], [], [], [], []
         budget = att.MAX_INLINE_CHARS
+        native_left = att.MODEL_TURN_BYTES
         for r in rows:
             tag = f"[anexo:{r['id']}] {r['name']} ({att.PROC_LABEL.get(r['proc'], r['proc'])}, {_human(r['size'])})"
             lines.append("- " + tag)
             try:
+                if r["proc"] in ("vision", "pdf") and native and r["size"] > native_left:
+                    notes.append(f"{r['name']}: o limite de {att.MODEL_TURN_BYTES // 1048576} MB de imagens/PDFs por mensagem foi atingido; reenvie em outra mensagem.")
+                    continue
                 if r["proc"] == "vision":
                     if not native:
                         notes.append(f"{r['name']}: este motor não recebe imagens.")
                         continue
                     mt, data = att.image_for_model(self._att_abs(r["blob"]), r["ext"])
                     blocks.append(att.to_b64_block("vision", mt, data))
+                    native_left -= len(data)
                     used.append(r)
                 elif r["proc"] == "pdf":
                     if not native:
                         notes.append(f"{r['name']}: este motor não recebe PDFs.")
                         continue
                     with open(self._att_abs(r["blob"]), "rb") as f:
-                        blocks.append(att.to_b64_block("pdf", "application/pdf", f.read(att.MODEL_PDF_BYTES + 1)))
+                        pdf_bytes = f.read(att.MODEL_PDF_BYTES + 1)
+                        blocks.append(att.to_b64_block("pdf", "application/pdf", pdf_bytes))
+                        native_left -= len(pdf_bytes)
                     used.append(r)
                 elif r["proc"] == "text" and r["text_rel"]:
                     with open(self._att_abs(r["text_rel"]), "r", encoding="utf-8", errors="replace") as f:
