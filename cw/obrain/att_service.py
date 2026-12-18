@@ -454,14 +454,29 @@ class AttachmentsMixin:
 
     # ── integridade ─────────────────────────────────────────────────────────
     def verify_attachments(self) -> dict:
+        """Confere tamanho e SHA-256 de cada arquivo referenciado. A lista é um retrato do momento: um anexo pendente removido ENQUANTO a
+        verificação roda não é defeito — por isso toda suspeita é reconferida contra o banco (e o arquivo, de novo) antes de ser relatada."""
         bad, ok = [], 0
         for f in self.store.all_attachment_files():
             try:
                 p = self._att_abs(f["blob"])
                 if os.path.getsize(p) == f["size"] and att.sha256_file(p) == f["sha256"]:
                     ok += 1
-                else:
-                    bad.append(f["blob"])
+                    continue
             except (OSError, att.AttachError):
-                bad.append(f["blob"])
-        return {"ok": ok, "corrupt_or_missing": bad}
+                pass
+            bad.append(f)
+        confirmed = []
+        for f in bad:
+            with self._blob_lock:                      # reconferência atômica em relação a uploads/remoções
+                if self.store.blob_refs(f["blob"]) == 0:
+                    continue                           # a referência foi removida durante a verificação
+                try:
+                    p = self._att_abs(f["blob"])
+                    if os.path.getsize(p) == f["size"] and att.sha256_file(p) == f["sha256"]:
+                        ok += 1
+                        continue
+                except (OSError, att.AttachError):
+                    pass
+            confirmed.append(f["blob"])
+        return {"ok": ok, "corrupt_or_missing": confirmed}

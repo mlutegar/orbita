@@ -726,3 +726,38 @@ def test_limite_de_bytes_nativos_por_turno_avisa_e_nao_envia_o_excedente(env, mo
     assert a["size"] < 1500 <= a["size"] + b["size"] or True
     prep = env.svc.prepare_turn_attachments(env.svc.store.attachment_rows([a["id"], b["id"]]), native=True)
     assert len(prep["blocks"]) == 1 and any("limite" in n for n in prep["notes"]) and "Limitações" in prep["head"]
+
+
+def test_upload_de_arquivo_grande_nao_carrega_tudo_na_memoria(env):
+    import tracemalloc
+    head = pdf()
+    big = head + b"\x00" * (19 * 1024 * 1024)                      # ~19 MB (PDF até 20 MB vai ao modelo)
+    tracemalloc.start()
+    try:
+        a = up(env.svc, env.ca, "grande.pdf", big)
+        _, peak = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert a["size"] == len(big) and a["proc"] == "pdf"
+    assert peak < 10 * 1024 * 1024, f"pico de {peak / 1048576:.1f} MB para um arquivo de {len(big) / 1048576:.0f} MB"    
+
+
+def test_verificacao_nao_acusa_anexo_removido_durante_a_verificacao_mas_acusa_corrupcao_real(env, monkeypatch):
+    a = up(env.svc, env.ca, "a.txt", b"conteudo a")
+    b = up(env.svc, env.ca, "b.txt", b"conteudo b")
+    real = A.sha256_file
+    done = []
+
+    def racing(path):
+        if not done:                                   # remove o pendente "b" no meio da verificação
+            done.append(1)
+            env.svc.delete_pending_attachment(env.ca, b["id"])
+        return real(path)
+    monkeypatch.setattr(A, "sha256_file", racing)
+    r = env.svc.verify_attachments()
+    assert r["corrupt_or_missing"] == []
+    monkeypatch.setattr(A, "sha256_file", real)
+    row = env.svc.store.get_attachment(a["id"], full=True)
+    with open(env.svc._att_abs(row["blob"]), "ab") as f:
+        f.write(b"adulterado")                         # corrupção de verdade
+    assert env.svc.verify_attachments()["corrupt_or_missing"] == [row["blob"]]

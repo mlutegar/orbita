@@ -119,6 +119,10 @@ with sync_playwright() as p:
     wait_reply(page, 1)
     check("mensagem exibe 3 anexos no histórico", page.locator("[data-testid=ob-msg-user] [data-testid=ob-msgatt]").count() == 3)
     check("chips do rascunho limpos após enviar", page.locator("[data-testid=ob-attlist]").count() == 0)
+    try:
+        page.wait_for_function("() => { const l = [...document.querySelectorAll('[data-testid=ob-msg-assistant]')].pop(); return !!l && l.innerText.includes('blocos:') && l.innerText.includes('document:application/pdf') }", timeout=15000)
+    except Exception:
+        pass
     reply = page.locator("[data-testid=ob-msg-assistant]").last.inner_text()
     check("o motor recebeu o bloco de imagem e o de documento", "image:image/png" in reply and "document:application/pdf" in reply, reply[-160:])
     shot(page, "02-mensagem-com-anexos")
@@ -226,6 +230,10 @@ with sync_playwright() as p:
     check("anexo anterior vira chip 'reaproveitado'", page.locator("[data-testid=ob-attchip][data-state=reuse]").count() == 1)
     page.click("[data-testid=ob-send]")
     wait_reply(page, 3)
+    try:
+        page.wait_for_function("() => [...document.querySelectorAll('[data-testid=ob-msg-assistant]')].pop()?.innerText.includes('document:application/pdf')", timeout=15000)
+    except Exception:
+        pass
     check("reuso enviou o PDF de novo ao motor", "document:application/pdf" in page.locator("[data-testid=ob-msg-assistant]").last.inner_text())
 
     # 11) mobile: sem rolagem horizontal, botões de anexar visíveis

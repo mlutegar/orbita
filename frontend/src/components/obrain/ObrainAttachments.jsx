@@ -86,7 +86,11 @@ export function useAttachmentDraft(convId) {
       uploadXhr(convId, file.name ? file : new File([file], name, { type: file.type }), (p) => setItems(c => c.map(x => (x.key === key ? { ...x, progress: p } : x))), holder).then(res => {
         if (res.cancelled) { setItems(c => c.filter(x => x.key !== key)); if (preview) URL.revokeObjectURL(preview); return }
         if (convRef.current !== convId) return
-        setItems(c => c.map(x => (x.key === key ? (res.ok ? { ...x, state: 'ready', att: res.attachment, progress: 100, holder: null } : { ...x, state: 'error', error: res.error, holder: null }) : x)))
+        setItems(c => {
+          const out = c.map(x => (x.key === key ? (res.ok ? { ...x, state: 'ready', att: res.attachment, progress: 100, holder: null } : { ...x, state: 'error', error: res.error, holder: null }) : x))
+          // uma releitura do servidor pode ter listado o mesmo anexo antes da resposta do envio chegar: nunca duplicar o chip
+          return res.ok ? out.filter(x => x.key === key || x.att?.id !== res.attachment.id) : out
+        })
       })
     }
   }, [convId, items.length, reuse.length])
@@ -98,7 +102,7 @@ export function useAttachmentDraft(convId) {
     if (r.ok) { setItems(c => c.filter(x => x.key !== item.key)); if (item.preview) URL.revokeObjectURL(item.preview) } else setErr(r.error || 'Não foi possível remover.')
   }, [convId])
 
-  const ids = items.filter(x => x.state === 'ready').map(x => x.att.id)
+  const ids = [...new Set(items.filter(x => x.state === 'ready').map(x => x.att.id))]
   const uploading = items.some(x => x.state === 'uploading')
   const clear = useCallback(() => { setItems([]); setReuse([]) }, [])
   const addReuse = useCallback((a) => setReuse(c => (c.some(x => x.id === a.id) || c.length + items.length >= LIMITS.files ? c : [...c, a])), [items.length])
