@@ -14591,6 +14591,7 @@ _OB_GATE = _GatedSem(2)
 
 
 def _obrain_projects():
+    """Projetos abertos agora (abas). O histórico persistente é somado pelo cadastro do Brain (P10.1.7)."""
     seen, out = set(), []
     for p in list(S.paths.values()):
         n = norm(p)
@@ -14598,6 +14599,33 @@ def _obrain_projects():
             seen.add(n)
             out.append({"path": p, "name": _brain_name_default(p)})
     return sorted(out, key=lambda x: x["name"].lower())
+
+
+def _obrain_history_projects():
+    """Projetos vistos no histórico de sessões (sem aba aberta): alimentam o cadastro do Brain; só pastas permitidas aqui."""
+    seen, out = set(), []
+    for meta in list(S.session_meta.values()):
+        p = (meta or {}).get("path") if isinstance(meta, dict) else None
+        if not p or not isinstance(p, str):
+            continue
+        n = norm(p)
+        if n in seen:
+            continue
+        seen.add(n)
+        try:
+            if not _brain_project_ok(p):
+                continue
+        except Exception:
+            continue
+        out.append({"path": p, "name": _brain_name_default(p)})
+    return out
+
+
+def _obrain_tab_info(key):
+    p = S.paths.get(key)
+    if not p:
+        return None
+    return {"path": p, "claude_session_id": (S.session_meta.get(key) or {}).get("claude_session_id")}
 
 
 def _obrain_claude_available():
@@ -14666,7 +14694,8 @@ def _obrain_routes():
             return getattr(_obrain_service(), name)
     # build_routes só usa atributos do serviço dentro dos handlers: o proxy preserva a resolução tardia.
     return _obroutes.build_routes(_Lazy(), authed=authed, is_admin=_is_admin_req, same_origin=_same_origin,
-                                  projects=_obrain_projects, project_ok=_brain_project_ok, norm=norm, log=log)
+                                  projects=_obrain_projects, project_ok=_brain_project_ok, norm=norm, log=log,
+                                  tab_info=_obrain_tab_info, extra=_obrain_history_projects)
 
 
 routes = [

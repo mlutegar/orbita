@@ -463,7 +463,7 @@ def test_segredo_no_anexo_bloqueia_gravacao_na_base(kbenv):
     assert code(env.svc.attachment_action, a["id"], "share", confirm=True, confirm_share=True) == "secret_detected"
 
 
-def test_compartilhar_original_exige_dupla_confirmacao_e_respeita_gitignore(kbenv):
+def test_compartilhar_original_exige_dupla_confirmacao_e_pasta_versionavel(kbenv):
     env, root = kbenv
     data = png((9, 9, 9))
     a = up(env.svc, env.ca, "diagrama.png", data)
@@ -472,8 +472,8 @@ def test_compartilhar_original_exige_dupla_confirmacao_e_respeita_gitignore(kben
     assert code(env.svc.attachment_action, a["id"], "share") == "needs_confirmation"
     assert code(env.svc.attachment_action, a["id"], "share", confirm=True) == "needs_confirmation"
     r = env.svc.attachment_action(a["id"], "share", confirm=True, confirm_share=True)
-    assert r["rel"] == "projects/proja/attachments/diagrama.png" and open(os.path.join(root, r["rel"]), "rb").read() == data
-    assert r["versioned"] is False and "NÃO será versionado" in r["note"]                     # .gitignore do modelo protege
+    assert r["rel"] == "projects/proja/documentos-compartilhados/diagrama.png" and open(os.path.join(root, r["rel"]), "rb").read() == data
+    assert r["versioned"] is True and "documentos-compartilhados" in r["note"]               # P10.1.7: pasta versionável; privados seguem ignorados
     assert env.svc.store.get_attachment(a["id"])["share"] == "shared"
     again = env.svc.attachment_action(a["id"], "share", confirm=True, confirm_share=True)
     assert again["existing"] is True

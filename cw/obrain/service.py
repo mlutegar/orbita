@@ -23,6 +23,7 @@ from . import att_backup
 from . import attachments as att_limits
 from . import kb, prompt_ids
 from .att_service import ONLY_ATTACH_TEXT, AttachmentsMixin
+from .ui_service import UnifiedMixin
 from .onboarding import OnboardingMixin
 from .store import GLOBAL_KEY, Store, StoreError
 
@@ -99,7 +100,7 @@ def _wrap(fn, *a, **k):
         raise ServiceError(e.code, e.message, 409 if e.code in ("conflict", "code_taken", "busy") else 400)
 
 
-class BrainService(AttachmentsMixin, OnboardingMixin):
+class BrainService(AttachmentsMixin, OnboardingMixin, UnifiedMixin):
     def __init__(self, data_dir: str, engines: eng.Registry, *, norm=lambda p: p, allow_local_clone=False):
         self.dir = os.path.join(data_dir, "orbita_brain")
         os.makedirs(self.dir, exist_ok=True)
@@ -336,8 +337,8 @@ class BrainService(AttachmentsMixin, OnboardingMixin):
         return {"global": c.get("instructions", {}).get("global", ""), "projects": c.get("instructions", {}).get("projects", {})}
 
     def set_instructions(self, scope, text, project_key=None):
-        if not isinstance(text, str) or len(text) > 6000:
-            raise ServiceError("bad_text", "Diretrizes até 6000 caracteres.")
+        if not isinstance(text, str) or len(text) > ctx.INSTR_MAX:
+            raise ServiceError("bad_text", f"Diretrizes até {ctx.INSTR_MAX} caracteres.")
 
         def go(c):
             ins = c.setdefault("instructions", {"global": "", "projects": {}})
@@ -350,16 +351,13 @@ class BrainService(AttachmentsMixin, OnboardingMixin):
         self._mutate(go)
 
     def _guidelines(self, cfg, project_key):
+        """Relida a CADA mensagem: edição externa (Obsidian/Git) e alteração no editor valem na próxima mensagem, mesmo em sessão retomada."""
         ins = cfg.get("instructions") or {}
-        kbtxt = ""
-        res = self._resolve_kb(cfg, project_key)
-        base = (res["project"][0] if res and res["project"] else (res["globals"][0] if res and res["globals"] else None))
-        if base:
-            try:
-                kbtxt = kb.read_doc(base["path"], "BRAIN.md")
-            except kb.KBError:
-                pass
-        return ctx.system_prompt(ins.get("global", ""), (ins.get("projects") or {}).get(project_key, ""), kbtxt)
+        try:
+            kbtxt, projtxt = self.instr_read_all(cfg, project_key)
+        except Exception:
+            kbtxt, projtxt = "", ""
+        return ctx.system_prompt(ins.get("global", ""), (ins.get("projects") or {}).get(project_key, ""), kbtxt, projtxt)
 
     def run_status(self, conv_id):
         r = self.store.running_run(conv_id)

@@ -15,7 +15,7 @@ from contextlib import contextmanager
 
 from . import prompt_ids
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 GLOBAL_KEY = "__global__"
 MEMORY_KINDS = ("fact", "hypothesis", "decision", "plan", "result", "pending")
 MEMORY_STATUS = ("proposed", "active", "done", "rejected", "superseded")
@@ -79,6 +79,13 @@ MIGRATIONS = {
     CREATE INDEX idx_att_conv ON attachments(conv_id, status);
     CREATE INDEX idx_att_proj ON attachments(project_key, created_at);
     CREATE INDEX idx_att_msg ON attachments(msg_id);
+    """,
+    5: """
+    CREATE TABLE prompt_runs(id TEXT PRIMARY KEY, project_key TEXT NOT NULL, code TEXT NOT NULL, prompt_rev INTEGER NOT NULL,
+        prompt_sha TEXT NOT NULL, attempt INTEGER NOT NULL, source_msg TEXT, conv_id TEXT, text TEXT NOT NULL, text_sha TEXT NOT NULL,
+        cwd TEXT NOT NULL, tab_key TEXT, claude_session_id TEXT, run_msg_id TEXT, state TEXT NOT NULL, error TEXT,
+        report_sent_at REAL, created_at REAL NOT NULL, updated_at REAL NOT NULL, UNIQUE(project_key, code, attempt));
+    CREATE INDEX idx_pr_proj ON prompt_runs(project_key, code);
     """,
     2: """
     CREATE TABLE promotions(id TEXT PRIMARY KEY, project_key TEXT NOT NULL, base_id TEXT, source_rel TEXT,
@@ -191,10 +198,61 @@ class Store:
             if c.execute("SELECT 1 FROM conversations WHERE project_key=?", (new,)).fetchone():
                 raise StoreError("exists", "O caminho novo já tem uma conversa; nada foi alterado.")
             n = 0
-            for tb in ("conversations", "memory", "prompts", "checkpoints", "promotions", "attachments"):
+            for tb in ("conversations", "memory", "prompts", "checkpoints", "promotions", "attachments", "prompt_runs"):
                 n += c.execute(f"UPDATE {tb} SET project_key=? WHERE project_key=?", (new, old)).rowcount
             self._log(c, "project", old, "rekey", old, new)
             return {"moved": n}
+
+    # ── execuções de prompt (P10.1.7) ──────────────────────────────────────
+    RUN_STATES = ("prepared", "opened", "sent", "failed", "cancelled")
+
+    def create_prompt_run(self, project_key, code, *, text, cwd, source_msg=None, conv_id=None, force_new=False) -> dict:
+        """Uma tentativa por (projeto, prompt). Se já existe tentativa viva (preparada/aberta/enviada) devolve-a com `existing`
+        — salvo `force_new` (confirmação explícita do usuário). Tudo numa transação IMMEDIATE: clique duplo não cria duas."""
+        from .kb import sha256
+        with self.tx() as c:
+            pr = c.execute("SELECT * FROM prompts WHERE project_key=? AND code=?", (project_key, code)).fetchone()
+            if not pr:
+                raise StoreError("not_found", "Prompt inexistente.")
+            rows = [dict(r) for r in c.execute("SELECT * FROM prompt_runs WHERE project_key=? AND code=? ORDER BY attempt", (project_key, code))]
+            live = [r for r in rows if r["state"] in ("prepared", "opened", "sent")]
+            if live and not force_new:
+                return {**live[-1], "existing": True}
+            t = _now()
+            rid, n = _id("run"), (rows[-1]["attempt"] + 1 if rows else 1)
+            c.execute("INSERT INTO prompt_runs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      (rid, project_key, code, pr["rev"], pr["sha"], n, source_msg or pr["source_msg"], conv_id, text, sha256(text), cwd,
+                       None, None, None, "prepared", None, None, t, t))
+            self._log(c, "prompt_run", rid, "create", None, f"{code}#{n}")
+            return {**dict(c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone()), "existing": False}
+
+    def get_prompt_run(self, rid):
+        with self.tx(write=False) as c:
+            r = c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone()
+            return dict(r) if r else None
+
+    def list_prompt_runs(self, project_key, code=None) -> list[dict]:
+        with self.tx(write=False) as c:
+            if code:
+                q = c.execute("SELECT * FROM prompt_runs WHERE project_key=? AND code=? ORDER BY attempt", (project_key, code))
+            else:
+                q = c.execute("SELECT * FROM prompt_runs WHERE project_key=? ORDER BY created_at", (project_key,))
+            return [dict(r) for r in q]
+
+    def update_prompt_run(self, rid, **f) -> dict:
+        allowed = {"tab_key", "claude_session_id", "run_msg_id", "state", "error", "report_sent_at"}
+        if set(f) - allowed:
+            raise StoreError("bad_field", "Campo não editável.")
+        if "state" in f and f["state"] not in self.RUN_STATES:
+            raise StoreError("bad_state", "Estado inválido.")
+        with self.tx() as c:
+            r = c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone()
+            if not r:
+                raise StoreError("not_found", "Execução inexistente.")
+            if f:
+                keys = ", ".join(f"{k}=?" for k in f)
+                c.execute(f"UPDATE prompt_runs SET {keys}, updated_at=? WHERE id=?", (*f.values(), _now(), rid))
+            return dict(c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone())
 
     def get_conversation(self, cid):
         with self.tx(write=False) as c:
@@ -293,6 +351,11 @@ class Store:
         with self.tx(write=False) as c:
             r = c.execute("SELECT * FROM runs WHERE conv_id=? AND status='running'", (cid,)).fetchone()
             return dict(r) if r else None
+
+    def active_project_keys(self) -> set:
+        """Projetos com resposta do Brain em andamento (indicador discreto de atividade na barra lateral)."""
+        with self.tx(write=False) as c:
+            return {r[0] for r in c.execute("SELECT DISTINCT cv.project_key FROM runs r JOIN conversations cv ON cv.id=r.conv_id WHERE r.status='running'")}
 
     def recover_interrupted(self) -> int:
         """Reinício inesperado: execuções 'running' viram 'interrupted' e a resposta parcial é preservada (nunca reenviada)."""

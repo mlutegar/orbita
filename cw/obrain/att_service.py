@@ -42,6 +42,8 @@ def _human(n: int) -> str:
     return f"{n / 1048576:.1f} MB" if n >= 1048576 else f"{max(1, n // 1024)} KB" if n >= 1024 else f"{n} B"
 
 
+SHARED_DIR = "documentos-compartilhados"
+
 class AttachmentsMixin:
     # ── caminhos ────────────────────────────────────────────────────────────
     def _att_tmp(self) -> str:
@@ -422,14 +424,14 @@ class AttachmentsMixin:
             raise ServiceError("needs_confirmation", "Compartilhar o arquivo ORIGINAL exige confirmação explícita (confirm_share).")
         src, _ = self.attachment_file(aid)
         base_name = att.safe_name(row["name"])
-        rel = f"{folder}/attachments/{base_name}"
+        rel = f"{folder}/{SHARED_DIR}/{base_name}"
         dest = kb.safe_join(b["path"], rel)
         if os.path.lexists(dest):
             if att.sha256_file(dest) == row["sha256"]:
                 self.store.set_share(aid, "shared", rel)
                 return {"rel": rel, "base": b["id"], "existing": True, **self._share_info(b["path"], rel)}
             stem, ext = os.path.splitext(base_name)
-            rel = f"{folder}/attachments/{stem}-{row['sha256'][:8]}{ext}"
+            rel = f"{folder}/{SHARED_DIR}/{stem}-{row['sha256'][:8]}{ext}"
             dest = kb.safe_join(b["path"], rel)
         os.makedirs(os.path.dirname(dest), exist_ok=True)
         import shutil
@@ -441,16 +443,28 @@ class AttachmentsMixin:
 
     @staticmethod
     def _share_info(base_path, rel):
-        ignored = False
-        try:
-            with open(os.path.join(base_path, ".gitignore"), "r", encoding="utf-8", errors="replace") as f:
-                ignored = any(re.fullmatch(r"/?(\*\*/)?attachments/?", ln.strip()) for ln in f)
-        except OSError:
-            pass
+        """Só `documentos-compartilhados/` é versionável; `attachments/` (privado) continua ignorado pelo .gitignore do modelo.
+        Confere com `git check-ignore` quando a base é um repositório (regras reais do usuário, inclusive globais)."""
+        import subprocess
+        ignored = None
+        if os.path.isdir(os.path.join(base_path, ".git")):
+            try:
+                r = subprocess.run(["git", "-C", base_path, "check-ignore", "-q", "--", rel], capture_output=True, timeout=15,
+                                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+                ignored = (r.returncode == 0) if r.returncode in (0, 1) else None
+            except (OSError, subprocess.SubprocessError):
+                ignored = None
+        if ignored is None:
+            try:
+                with open(os.path.join(base_path, ".gitignore"), "r", encoding="utf-8", errors="replace") as f:
+                    ignored = any(re.fullmatch(r"/?(\*\*/)?(" + re.escape(SHARED_DIR) + r"|\*)/?", ln.strip()) for ln in f)
+            except OSError:
+                ignored = False
         return {"versioned": not ignored,
-                "note": ("O .gitignore da base ignora attachments/: o arquivo foi copiado, mas NÃO será versionado no Git (proteção padrão). "
-                         "Para versioná-lo, ajuste o .gitignore conscientemente." if ignored else
-                         "O arquivo está em uma pasta versionável: só será publicado se você incluí-lo num commit e fizer push (confirmados).")}
+                "note": ("Uma regra do .gitignore desta base ignora esta pasta: o arquivo foi copiado, mas NÃO será versionado. Ajuste a regra conscientemente se quiser versioná-lo."
+                         if ignored else
+                         "O arquivo está em `documentos-compartilhados/`, pasta versionável: só será publicado se você incluí-lo num commit e fizer push (ações confirmadas por você). "
+                         "Anexos privados continuam fora do Git (`attachments/` ignorada).")}
 
     # ── integridade ─────────────────────────────────────────────────────────
     def verify_attachments(self) -> dict:

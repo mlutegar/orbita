@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import json
+import os
+import time
 
 from starlette.responses import FileResponse, JSONResponse, PlainTextResponse
 from starlette.routing import Route
@@ -12,7 +15,7 @@ from .service import BrainService, ServiceError
 from .store import GLOBAL_KEY
 
 
-def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, project_ok, norm, log=None):
+def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, project_ok, norm, log=None, tab_info=lambda key: None, extra=None):
     """projects() -> [{path, name}] conhecidos; project_ok(path) -> bool (pertence ao Órbita/pastas permitidas)."""
 
     def guard(mutate=False, raw=False):
@@ -51,7 +54,7 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         """'global' -> chave global; caminho -> chave normalizada, só se o projeto for conhecido/permitido."""
         if v in ("global", GLOBAL_KEY):
             return GLOBAL_KEY
-        if not isinstance(v, str) or not v or not project_ok(v):
+        if not isinstance(v, str) or not v or not (project_ok(v) or svc.registry_has(v)):
             raise ServiceError("bad_project", "Projeto não permitido.", 403)
         return norm(v)
 
@@ -60,16 +63,28 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
 
     t = asyncio.to_thread
 
+    def extra_projects():
+        return extra() if extra else []
+
     @guard()
     async def cfg_get(request, _):
         c = svc.load_cfg()
-        known = projects()
+        open_now = {norm(p["path"]) for p in projects()}
+        known = await t(svc.sync_projects, [p for p in projects()] + list(extra_projects()))
         assoc = c["associations"]
+        active = await t(svc.store.active_project_keys)
+
+        def row(e):
+            av = os.path.isdir(e["path"])
+            return {"path": e["path"], "name": e["name"], "key": e["key"], "association": assoc.get(e["key"]), "available": av,
+                    "open_tab": e["key"] in open_now or any(a in open_now for a in e.get("aliases", [])), "active": e["key"] in active,
+                    "last_seen": e.get("last_seen")}
+        rows = await t(lambda: [row(e) for e in known])
+        rows.sort(key=lambda r: r["name"].lower())
         return JSONResponse({
             "bases": c["bases"], "global_base_id": c["global_base_id"], "default_base_id": c.get("default_base_id", ""), "scopes": ["personal", "corporate", "project"],
             "engines": svc.engines.describe(c["engines_allowed"]), "default_engine": c["default_engine"],
-            "projects": [{"path": p["path"], "name": p["name"], "key": norm(p["path"]), "association": assoc.get(norm(p["path"]))}
-                         for p in known],
+            "projects": rows, "global_active": GLOBAL_KEY in active,
             "instructions": svc.instructions(), "data_dir": svc.dir})
 
     @guard(True)
@@ -414,6 +429,72 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         return JSONResponse({"ok": True, **await t(lambda: svc.publish_prompt(pkey(b.get("project")), b.get("code"),
                                                                               overwrite=b.get("overwrite") is True))})
 
+
+    # ── P10.1.7: instruções, projetos, execução de prompts ──
+    @guard()
+    async def instr2_get(request, _):
+        return JSONResponse({"ok": True, **await t(svc.instr_get, pkey(q(request, "project", "global")), q(request, "scope", "global"))})
+
+    @guard(True)
+    async def instr2_save(request, b):
+        return JSONResponse({"ok": True, **await t(svc.instr_save, pkey(b.get("project", "global")), b.get("scope"), b.get("text"), b.get("sha"))})
+
+    @guard(True)
+    async def instr2_migrate(request, b):
+        return JSONResponse({"ok": True, **await t(svc.instr_migrate, pkey(b.get("project", "global")), b.get("scope"))})
+
+    @guard()
+    async def instr_effective(request, _):
+        return JSONResponse({"ok": True, **await t(svc.instr_effective, pkey(q(request, "project", "global")))})
+
+    @guard()
+    async def instr_template(request, _):
+        from .ui_service import TEMPLATE
+        return JSONResponse({"ok": True, "text": TEMPLATE})
+
+    @guard(True)
+    async def project_locate(request, b):
+        return JSONResponse({"ok": True, **await t(svc.locate_project, pkey(b.get("project")), b.get("path"), path_ok=project_ok)})
+
+    @guard(True)
+    async def exec_prepare(request, b):
+        r = await t(lambda: svc.exec_prepare(pkey(b.get("project")), b.get("code"), text=b.get("text"), force_new=b.get("force_new") is True,
+                                             source_msg=b.get("source_msg"), path_ok=project_ok))
+        return JSONResponse({"ok": True, **r})
+
+    @guard(True)
+    async def exec_opened(request, b):
+        run = await t(svc.store.get_prompt_run, b.get("run_id") or "")
+        info = tab_info(str(b.get("tab_key") or "")) if run else None
+        return JSONResponse({"ok": True, "run": await t(svc.exec_opened, b.get("run_id") or "", str(b.get("tab_key") or ""), info)})
+
+    @guard(True)
+    async def exec_sent(request, b):
+        return JSONResponse({"ok": True, "run": await t(svc.exec_sent, b.get("run_id") or "", str(b.get("msg_id") or "")[:64])})
+
+    @guard(True)
+    async def exec_fail(request, b):
+        return JSONResponse({"ok": True, "run": await t(svc.exec_fail, b.get("run_id") or "", b.get("state") or "failed", b.get("error") or "")})
+
+    @guard()
+    async def exec_list(request, _):
+        return JSONResponse({"ok": True, "runs": await t(svc.store.list_prompt_runs, pkey(q(request, "project")), q(request, "code") or None)})
+
+    @guard(True)
+    async def exec_report(request, b):
+        from .service import ServiceError
+        run = await t(svc.store.get_prompt_run, b.get("run_id") or "")
+        if not run:
+            raise ServiceError("not_found", "Execução inexistente.", 404)
+        rep = b.get("report")
+        if not isinstance(rep, str) or not rep.strip() or len(rep) > 60_000:
+            raise ServiceError("bad_report", "Relatório vazio ou acima de 60.000 caracteres.")
+        cv = await t(svc.store.get_or_create_conversation, run["project_key"], "Brain", svc.load_cfg()["default_engine"])
+        cmid = "rep" + run["id"][-12:] + hashlib.sha256(rep.encode("utf-8")).hexdigest()[:10]
+        r = await svc.start_run(cv["id"], svc.exec_report_text(run, rep), client_msg_id=cmid[:80])
+        await t(svc.store.update_prompt_run, run["id"], report_sent_at=time.time())
+        return JSONResponse({"ok": True, "conv_id": cv["id"], **{k: v for k, v in (r or {}).items() if isinstance(v, (str, int, bool))}})
+
     # ── backup / export ──
     @guard()
     async def backups(request, _):
@@ -535,6 +616,12 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         Route(f"{P}/search", search), Route(f"{P}/cancel", cancel, methods=["POST"]), Route(f"{P}/run", run_state),
         Route(f"{P}/checkpoints", ck_list), Route(f"{P}/checkpoints", ck_create, methods=["POST"]),
         Route(f"{P}/checkpoints/update", ck_update, methods=["POST"]), Route(f"{P}/checkpoints/publish", ck_publish, methods=["POST"]),
+        Route(f"{P}/instr", instr2_get), Route(f"{P}/instr", instr2_save, methods=["POST"]),
+        Route(f"{P}/instr/migrate", instr2_migrate, methods=["POST"]), Route(f"{P}/instr/effective", instr_effective),
+        Route(f"{P}/instr/template", instr_template), Route(f"{P}/projects/locate", project_locate, methods=["POST"]),
+        Route(f"{P}/prompts/exec", exec_prepare, methods=["POST"]), Route(f"{P}/prompts/exec/opened", exec_opened, methods=["POST"]),
+        Route(f"{P}/prompts/exec/sent", exec_sent, methods=["POST"]), Route(f"{P}/prompts/exec/fail", exec_fail, methods=["POST"]),
+        Route(f"{P}/prompts/exec/report", exec_report, methods=["POST"]), Route(f"{P}/prompts/runs", exec_list),
         Route(f"{P}/instructions", instr_get), Route(f"{P}/instructions", instr_set, methods=["POST"]),
         Route(f"{P}/kb/inspect", kb_inspect, methods=["POST"]), Route(f"{P}/kb/upgrade", kb_upgrade, methods=["POST"]),
         Route(f"{P}/backups/encrypted", backup_enc, methods=["POST"]), Route(f"{P}/backups/restore-encrypted", restore_enc, methods=["POST"]),
