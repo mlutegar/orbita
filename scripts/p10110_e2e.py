@@ -155,6 +155,8 @@ with sync_playwright() as p:
     open_brain(page)
     page.locator("[data-testid=sb-brain]:visible", has_text="Charlote").first.click()
     page.wait_for_selector("[data-testid=ob-msg-assistant]", timeout=15000)
+    page.wait_for_function("document.querySelector('[data-testid=ob-pdraft-body]')?.innerText.includes('editado v2')", timeout=8000)
+    check("prompt: após recarregar mostra a versão ATUAL (a que será executada)", "v2" in page.inner_text("[data-testid=ob-pdraft] .ob-badge"))
     shot(page, "07-desktop-claro")
     theme(page, "dark")
     open_brain(page)

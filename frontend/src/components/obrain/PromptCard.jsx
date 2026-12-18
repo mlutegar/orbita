@@ -110,6 +110,13 @@ export function PromptDraftBlock({ code }) {
   const [edit, setEdit] = useState(null)
   const [err, setErr] = useState('')
   const [live, setLive] = useState(null)         // versão editada aqui (o texto da mensagem original não muda)
+  // prompt revisado/editado: o texto exibido (e enviado na execução) tem de ser o da VERSÃO ATUAL, não o do bloco original da mensagem
+  useEffect(() => {
+    if (!ref || !ctx || !(ref.rev > 1)) return undefined
+    let alive = true
+    oGet('prompts', { project: ctx.project }).then(r => { const p = (r.prompts || []).find(x => x.code === ref.code); if (alive && p) setLive({ body: p.body }) })
+    return () => { alive = false }
+  }, [ref?.code, ref?.rev, ctx?.project])   // eslint-disable-line react-hooks/exhaustive-deps
   const shown = live?.body ?? code
   const lines = shown.split('\n').length
   const long = lines > COLLAPSED_LINES
