@@ -122,7 +122,7 @@ export default function ObrainPrompts({ project }) {
           {['dependencies', 'decisions', 'report', 'commits', 'pending'].map(f => (
             <label key={f} className="ob-field"><span className="st-row-label">{{ dependencies: 'Dependências', decisions: 'Decisões', report: 'Relatório', commits: 'Commits relacionados', pending: 'Pendências' }[f]}</span>
               <textarea className="txt" rows={f === 'report' ? 4 : 2} defaultValue={cur[f] || ''} onBlur={e => { if (e.target.value !== (cur[f] || '')) update({ [f]: e.target.value }) }} /></label>))}
-          <div className="st-row-desc">"Executar no Claude Code" abre uma aba nomeada {cur.code} neste projeto e envia o texto completo. A orquestração autônoma de vários agentes é o P10.3.</div>
+          <div className="st-row-desc">&ldquo;Executar no Claude Code&rdquo; abre uma aba nomeada {cur.code} neste projeto e envia o texto completo. A orquestração autônoma de vários agentes é o P10.3.</div>
         </div>}
       </div>
     </div>
