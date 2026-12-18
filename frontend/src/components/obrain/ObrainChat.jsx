@@ -2,8 +2,9 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from '../Icon'
 import { oGet, oPost, copyText, fmtDate } from './obrainApi'
-import BrainMarkdown from './BrainMarkdown'
+import BrainMarkdown, { AttachRefCtx } from './BrainMarkdown'
 import { BrainPromptCtx } from './PromptCard'
+import { KIND_LABEL } from './obrainApi'
 import ObrainSetup from './ObrainSetup'
 import { useAttachmentDraft, DraftChips, AttachButtons, PreviousPicker, MessageAttachments, AttachmentViewer } from './ObrainAttachments'
 
@@ -14,6 +15,20 @@ function SourceList({ sources }) {
     <details className="ob-sources" data-testid="ob-sources">
       <summary>Origem do contexto ({s.length})</summary>
       <ul>{s.map((x, i) => <li key={i}>{x.type === 'attachment' ? <>anexo <code>{x.name}</code> <i>({x.mode === 'retrieved' ? 'trechos recuperados' : x.mode === 'vision' ? 'imagem' : x.mode === 'pdf' ? 'PDF' : 'texto'})</i></> : x.type === 'kb' ? <><code>{x.path}</code> <i>({x.scope === 'global' ? 'global' : 'projeto'})</i></> : <>memória <code>{x.id}</code> ({x.kind})</>}</li>)}</ul>
+    </details>
+  )
+}
+
+// P10.1.10: indicação discreta de memória atualizada (sem cartões). Itens sensíveis aguardam confirmação inline; o resto já está registrado.
+function MemoryNote({ items, onConfirm }) {
+  const list = (items || []).filter(i => i.status !== 'rejected' && i.kind !== 'activity')
+  if (!list.length) return null
+  const pending = list.filter(i => i.status === 'proposed')
+  return (
+    <details className="ob-memnote" data-testid="ob-memnote">
+      <summary><Icon name="check" size={11} /> Memória atualizada · {list.length - pending.length} registrado{list.length - pending.length === 1 ? '' : 's'}{pending.length > 0 && <b> · {pending.length} aguardando confirmação</b>}</summary>
+      <ul>{list.map(i => <li key={i.id}><span className="ob-badge ob-muted">{KIND_LABEL[i.kind] || i.kind}</span> {i.text}
+        {i.status === 'proposed' && <> <button className="ob-link" onClick={() => onConfirm(i, true)} data-testid="ob-mem-confirm">confirmar</button> <button className="ob-link" onClick={() => onConfirm(i, false)}>descartar</button></>}</li>)}</ul>
     </details>
   )
 }
@@ -38,8 +53,6 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
   const [run, setRun] = useState(null)          // execução em andamento (vale para TODAS as janelas)
   const [session, setSession] = useState(null)
   const [engine, setEngine] = useState('')
-  const [drafts, setDrafts] = useState([])
-  const [proposals, setProposals] = useState([])
   const [err, setErr] = useState('')
   const [q, setQ] = useState('')
   const [hits, setHits] = useState(null)
@@ -65,7 +78,7 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
     setMsgs(r.messages); setLinked(r.linked); setLinkInfo(r.link || null); setSuggestion(r.suggestion || null); setSession(r.session || null); setRun(r.run || null)
     setEngine(e => e || r.conversation.engine || defaultEngine || '')
   }, [project, defaultEngine])
-  useEffect(() => { setConv(null); convRef.current = null; setMsgs([]); setDrafts([]); setProposals([]); setHits(null); setQ(''); setRun(null); load() }, [load])
+  useEffect(() => { setConv(null); convRef.current = null; setMsgs([]); setHits(null); setQ(''); setRun(null); load() }, [load])
 
   // rascunho protegido: sobrevive a recarga/reconexão/troca de janela (por conversa; nunca sobrescreve o que está sendo digitado)
   useEffect(() => { if (draftKey && !textRef.current) { try { setText(localStorage.getItem(draftKey) || '') } catch { /* sem storage */ } } }, [draftKey])
@@ -98,7 +111,7 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
       else if (m.event === 'run_end') {
         setRun(null)
         if (m.assistant_message) setMsgs(c => upsert(c, m.assistant_message))   // sem janela em que a resposta pronta ainda aparece como "streaming"
-        if (m.ok) { setDrafts(m.prompt_drafts || []); setProposals(m.memory_proposals || []); onSaved?.() }
+        if (m.ok) onSaved?.(m.prompts_registered?.length ? `${m.prompts_registered.map(p => p.code).join(', ')} registrado${m.prompts_registered.length > 1 ? 's' : ''} em Prompts` : undefined)
         else if (m.code && m.code !== 'cancelled') setErr(`${m.error || 'Motor indisponível.'} A conversa foi preservada.`)
         sync()
       } else if (m.event === 'session' || m.event === 'checkpoint' || m.event === 'memory') sync()
@@ -141,29 +154,19 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
   }
   const cancel = async () => { await oPost('cancel', { conv_id: conv.id }); sync() }
 
-  // P10.1.7: blocos orbita-prompt viram cartões; salvar é idempotente por texto (clique duplo não cria dois prompts)
-  const savedByBody = useRef(new Map())
-  const promptCtx = React.useMemo(() => ({
-    project, canExecute: project !== 'global',
-    save: async (d) => {
-      if (savedByBody.current.has(d.body)) return savedByBody.current.get(d.body)
-      // já salvo antes (outra montagem/janela)? reaproveita o mesmo prompt numerado em vez de criar outro
-      const have = await oGet('prompts', { project })
-      const same = (have.prompts || []).find(x => x.body === d.body)
-      if (same) { const o = { code: same.code }; savedByBody.current.set(d.body, o); return o }
-      const r = await oPost('prompts', { project, objective: d.objective, body: d.body, source_msg: undefined })
-      const out = r.ok ? { code: r.prompt.code } : { error: r.error }
-      if (r.ok) { savedByBody.current.set(d.body, out); onSaved?.(`${r.prompt.code} salvo em Prompts`) }
-      return out
-    },
-  }), [project, onSaved])
-  const saveDraft = async (d) => {
-    const r = await oPost('prompts', { project, objective: d.objective, body: d.body })
-    if (r.ok) { setDrafts(x => x.filter(y => y !== d)); onSaved?.(`${r.prompt.code} salvo em Prompts`) } else setErr(r.error || 'Falhou.')
-  }
-  const decide = async (item, status) => {
-    const r = await oPost('memory/update', { id: item.id, status })
-    if (r.ok) { setProposals(x => x.filter(y => y.id !== item.id)); onSaved?.() }
+  // P10.1.10: os blocos orbita-prompt já chegam registrados pelo servidor (código/título/estado em m.prompt_refs); aqui só se executa, com clique.
+  const promptCtx = React.useMemo(() => ({ project, canExecute: project !== 'global' }), [project])
+  // anexos conhecidos da conversa: troca [anexo:ID] pelo nome do arquivo e abre o visualizador ao clicar
+  const attMap = React.useMemo(() => { const o = {}; for (const m of msgs) for (const a of m.attachments || []) o[a.id] = a; return o }, [msgs])
+  const openAttRef = useCallback(async (id) => {
+    if (attMap[id]) { setViewer(attMap[id]); return }
+    const r = await oGet('attachments/info', { id })
+    if (r.ok && r.attachment) setViewer(r.attachment); else setErr('Este anexo não está mais disponível.')
+  }, [attMap])
+  const attCtx = React.useMemo(() => ({ byId: attMap, open: openAttRef }), [attMap, openAttRef])
+  const confirmMem = async (item, ok) => {
+    const r = await oPost('memory/update', { id: item.id, status: ok ? 'active' : 'rejected' })
+    if (r.ok) { sync(); onSaved?.() }
   }
   const search = async () => { if (!q.trim()) { setHits(null); return } const r = await oGet('search', { q, project }); setHits(r.results || []) }
 
@@ -173,6 +176,7 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
 
   return (
     <BrainPromptCtx.Provider value={promptCtx}>
+    <AttachRefCtx.Provider value={attCtx}>
     <div className="ob-chat" data-testid="ob-chat">
       {!linked && project !== 'global' && (setupOpen || (suggestion && !setupOpen)
         ? <ObrainSetup project={project} projectName={projectName} suggestion={suggestion} onLater={() => { setSetupOpen(false); setSuggestion(null) }} onDone={() => { setSetupOpen(false); load() }} />
@@ -201,10 +205,11 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
         {msgs.map(m => (
           <div key={m.id} className={`ob-msg ob-${m.role}${m.status === 'error' ? ' ob-errmsg' : ''}`} data-testid={`ob-msg-${m.role}`}>
             <div className="ob-meta">{m.role === 'user' ? 'Você' : m.role === 'assistant' ? `Brain${m.engine ? ' · ' + m.engine : ''}` : 'Sistema'} · {fmtDate(m.created_at)}</div>
-            <div className={'ob-body' + (m.role === 'assistant' ? '' : ' ob-plain')} data-testid="ob-body">{m.role === 'assistant' ? <BrainMarkdown text={m.content} streaming={m.status === 'streaming'} /> : (m.attachments?.length && m.content === '(somente anexos)' ? <i className="st-row-desc">{m.attachments.length} anexo(s) enviado(s) sem texto</i> : m.content)}{m.status === 'streaming' && <span className="ob-caret" aria-hidden>▍</span>}</div>
+            <div className={'ob-body' + (m.role === 'assistant' ? '' : ' ob-plain')} data-testid="ob-body">{m.role === 'assistant' ? <BrainMarkdown text={m.content} streaming={m.status === 'streaming'} refs={m.prompt_refs} attachments={attMap} /> : (m.attachments?.length && m.content === '(somente anexos)' ? <i className="st-row-desc">{m.attachments.length} anexo(s) enviado(s) sem texto</i> : m.content)}{m.status === 'streaming' && <span className="ob-caret" aria-hidden>▍</span>}</div>
             <MessageAttachments items={m.attachments} onOpen={setViewer} />
             {STATUS_NOTE[m.status] && <div className="st-row-desc" data-testid="ob-status-note">{STATUS_NOTE[m.status]}</div>}
             {m.role === 'assistant' && <div className="ob-actions"><button className="ob-link" onClick={() => copyText(m.content)}><Icon name="copy" size={12} /> copiar</button></div>}
+            <MemoryNote items={m.memory_refs} onConfirm={confirmMem} />
             <SourceList sources={m.sources} />
           </div>
         ))}
@@ -213,11 +218,6 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
       </div>
       {retryTarget && !busy && <div className="ob-actions"><button className="confirm-btn" onClick={() => send(retryTarget.id)} data-testid="ob-retry"><Icon name="refresh" /> Tentar de novo</button>
         {allowed.length > 1 && <span className="st-row-desc">ou escolha outro motor autorizado abaixo</span>}</div>}
-      {proposals.length > 0 && <div className="ob-proposals" data-testid="ob-proposals"><b>Memória proposta pelo Brain (revise):</b>
-        {proposals.map(p => <div key={p.id} className="ob-prop"><span className="ob-badge ob-muted">{p.kind}</span> {p.text}
-          <button className="ob-link" onClick={() => decide(p, 'active')}>aceitar</button><button className="ob-link" onClick={() => decide(p, 'rejected')}>rejeitar</button></div>)}</div>}
-      {drafts.length > 0 && <div className="ob-proposals" data-testid="ob-drafts"><b>Prompts propostos:</b>
-        {drafts.map((d, i) => <div key={i} className="ob-prop">{d.objective}<button className="ob-link" onClick={() => saveDraft(d)} data-testid="ob-save-draft">salvar como prompt numerado</button><button className="ob-link" onClick={() => copyText(d.body)}>copiar</button></div>)}</div>}
       {err && <div className="st-msg err" role="alert" data-testid="ob-err">{err}</div>}
       {draft.err && <div className="st-msg err" role="alert" data-testid="ob-att-err">{draft.err}</div>}
       <div className={`ob-composer${dragOver ? ' ob-dragover' : ''}`} data-testid="ob-composer"
@@ -241,6 +241,7 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
       {viewer && <AttachmentViewer att={viewer} onClose={() => setViewer(null)} onReuse={draft.addReuse}
         onSuggest={(t, a) => { setText(t); draft.addReuse(a) }} />}
     </div>
+    </AttachRefCtx.Provider>
     </BrainPromptCtx.Provider>
   )
 }

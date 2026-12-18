@@ -403,3 +403,12 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - Segurança: protege contra ZIP bomb, Zip Slip, caminhos absolutos, links simbólicos, executáveis (inclusive disfarçados), ZIPs aninhados, arquivos protegidos por senha e excesso de arquivos; um arquivo bloqueado não derruba o pacote.
 - Cancelar o envio de um ZIP durante a extração agora interrompe de fato o processamento no servidor.
 - Banco do Brain migrado para a versão 6 (com cópia automática antes); para voltar à rc24 restaure a cópia pré-migração.
+
+## 0.2.0-rc26
+
+- Brain: a memória (contexto, preferências, objetivos, decisões, pendências, resultados) é registrada automaticamente, sem aceitar/rejeitar item por item; hipótese nunca vira fato sozinha, e informação sensível só é gravada depois da sua confirmação.
+- Brain: todo prompt numerado gerado na conversa é registrado sozinho (identificador, título, projeto, conversa de origem), com versões preservadas ao revisar; executar no Claude Code continua exigindo o seu clique.
+- Brain: conversa redesenhada (menos espaço vazio, listas, títulos e tabelas legíveis, sem cartões e bordas demais, sem rolagem horizontal); anexos aparecem pelo nome do arquivo, clicável.
+- Brain: instruções em quatro níveis — Sistema Órbita, Corporativo, Pessoal e Projeto — com editor, importação/exportação em Markdown, instruções efetivas e precedência; valem já na mensagem seguinte.
+- Banco do Brain migra para a versão 7 com cópia de segurança automática antes.
+

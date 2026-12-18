@@ -1,11 +1,11 @@
 name: p1016-brain-attachments
 
-# Órbita P10.1.6 e P10.1.9: testes dos anexos do Brain (armazenamento, validação, extração, backup v2, HTTP) e do Brain em geral
+# Órbita P10.1.6, P10.1.9 e P10.1.10: testes dos anexos do Brain (armazenamento, validação, extração, backup v2, HTTP) e do Brain em geral
 # nas 4 plataformas do app, com o CLI do Claude FALSO (nenhuma IA real, nenhum dado de cliente). NÃO substitui a homologação
 # real em cada sistema operacional (feita só no Windows do proprietário; ver docs/brain/P10_1_6_BRAIN_ATTACHMENTS.md).
 on:
   push:
-    branches: ["p10.1.6-**", "p10.1.7-**", "p10.1.9-**", "ci/**"]
+    branches: ["p10.1.6-**", "p10.1.7-**", "p10.1.9-**", "p10.1.10-**", "ci/**"]
     paths: ["cw/obrain/**", "claude_web.py", "scripts/fake_claude.py", "test_p10_1_*.py", ".github/workflows/p1016-brain-attachments.yml"]
   workflow_dispatch:
 
@@ -37,4 +37,4 @@ jobs:
           git config --global user.name "CI"
           git config --global init.defaultBranch main
       - name: Brain unificado (P10.1.7) + anexos (P10.1.6) + Brain (P10.1 a P10.1.4)
-        run: python -m pytest test_p10_1_7_unified.py test_p10_1_6_attachments.py test_p10_1_brain.py test_p10_1_1_persistent.py test_p10_1_4_onboarding.py -q -p no:cacheprovider
+        run: python -m pytest test_p10_1_7_unified.py test_p10_1_6_attachments.py test_p10_1_brain.py test_p10_1_1_persistent.py test_p10_1_4_onboarding.py test_p10_1_8_migration.py test_p10_1_9_zip.py test_p10_1_10_experience.py -q -p no:cacheprovider

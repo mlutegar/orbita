@@ -18,7 +18,7 @@ import '../obrain/obrain.css'
 const TABS = [
   ['chat', 'Conversa'], ['kb', 'Conhecimento'], ['prompts', 'Prompts'], ['decisions', 'Decisões'], ['pending', 'Pendências'], ['memory', 'Memória'], ['instr', 'Instruções'], ['session', 'Sessão'],
 ]
-const DEC = ['decision'], PEN = ['pending'], MEM = ['fact', 'hypothesis', 'plan', 'result']
+const DEC = ['decision'], PEN = ['pending'], MEM = ['fact', 'hypothesis', 'plan', 'result', 'context', 'preference', 'goal', 'activity']
 
 function LocateBar({ project, onDone }) {
   const [path, setPath] = useState('')

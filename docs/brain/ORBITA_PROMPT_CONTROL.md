@@ -256,3 +256,14 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Documento:** `docs/brain/P10_1_9_BRAIN_ZIP_ATTACHMENTS.md`; evidências em `docs/brain/p10-1-9-evidencias/`; prints em `docs/brain/p10-1-9-prints/`.
 - **Achado do E2E corrigido:** cancelar o envio depois de o upload terminar (durante a extração) deixava um ZIP pendente no servidor; agora a desconexão interrompe a extração e remove o que já foi gravado.
 - **Fora de escopo (preservado):** colaboração corporativa (P10.2), orquestração (P10.3), novos motores (P10.4), notificações (P11), custos (P12), visualizador de caminhos (P13), OCR.
+
+### Órbita — P10.1.10 — Experiência de conversa, memória automática e instruções do Brain (candidata rc26)
+- **Objetivo:** tirar a burocracia do Brain: memória e prompts registrados automaticamente, conversa com aparência natural, instruções em quatro níveis (Sistema, Corporativo, Pessoal, Projeto) com editor simples e preferências pessoais fora do código.
+- **Data:** 2026-12-18
+- **Status:** Implementado e testado (motor MOCK / CLI falso; **nenhuma interação real com o Claude**). **Sem merge na master, tag, release, deploy, VPS ou atualização da instalação principal.**
+- **Branch:** `p10.1.10-brain-experience` (de `p10.1.9-brain-zip-attachments` @`26dcd0e`). Publicada: rc24 (tag `v0.2.0-rc24`); rc25 (P10.1.9) é candidata não publicada; esta é a **rc26**.
+- **Documento:** `docs/brain/P10_1_10_BRAIN_EXPERIENCE.md`; evidências em `docs/brain/p10-1-10-evidencias/`; prints em `docs/brain/p10-1-10-prints/`.
+- **Banco:** migração v6→v7 com backup prévio (`memory`: origin/conv_id/dedup; `prompts`: conv_id/title/origin; `prompt_versions`, `msg_prompts`, `user_instructions`).
+- **Preservado:** P1.3 (estabilidade), sidebar unificada (P10.1.7), anexos/ZIP (P10.1.6/9), execução integrada, isolamento, sem API paga/fallback.
+- **Demandas futuras registradas (não implementadas):** P10.1.11 (conhecimento entre projetos), P10.1.12 (retorno automático de relatórios + acesso ao Brain por menu/abas), P10.1.13 (áudio e transcrição a partir do IAZAN Assistente), P10.1.14 (Brains avulsos).
+

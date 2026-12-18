@@ -18,12 +18,12 @@ export default function ObrainMemory({ project, kinds, title, defaultKind }) {
 
   const call = async (path, body) => { setErr(''); const r = await oPost(path, body); if (!r.ok) setErr(r.error || 'Falhou.'); else await load(); return r }
   const add = async () => { if (!text.trim()) return; const r = await call('memory', { project, kind, text }); if (r.ok) setText('') }
-  const proposed = items.filter(i => i.status === 'proposed')
+  const proposed = items.filter(i => i.status === 'proposed')   // só o que exige confirmação (sensível/comercial); o resto é automático
   const rest = items.filter(i => i.status !== 'proposed' && i.status !== 'rejected')
 
   const Row = ({ it }) => (
     <div className={`ob-mem ob-k-${it.kind} ob-s-${it.status}`} data-testid="ob-mem">
-      <div className="ob-meta"><span className="ob-badge ob-muted">{KIND_LABEL[it.kind]}</span> {STATUS_LABEL[it.status]} · {fmtDate(it.updated_at)}</div>
+      <div className="ob-meta"><span className="ob-badge ob-muted">{KIND_LABEL[it.kind]}</span> {STATUS_LABEL[it.status]}{it.origin === 'auto' ? ' · registrado automaticamente' : ''} · {fmtDate(it.updated_at)}</div>
       {edit?.id === it.id
         ? <><textarea className="txt" rows={3} value={edit.text} onChange={e => setEdit({ ...edit, text: e.target.value })} />
           <div className="ob-actions"><button className="confirm-btn" onClick={async () => { const r = await call('memory/update', { id: it.id, text: edit.text }); if (r.ok) setEdit(null) }}>Salvar</button>
@@ -51,7 +51,7 @@ export default function ObrainMemory({ project, kinds, title, defaultKind }) {
         <button className="confirm-btn" onClick={add} disabled={!text.trim()} data-testid="ob-mem-add"><Icon name="plus" /> Adicionar</button>
       </div>
       {err && <div className="st-msg err" role="alert">{err}</div>}
-      {proposed.length > 0 && <><div className="st-row-label">Propostas do Brain (aguardando sua revisão)</div>{proposed.map(i => <Row key={i.id} it={i} />)}</>}
+      {proposed.length > 0 && <><div className="st-row-label">Aguardando sua confirmação (informação sensível ou compartilhável)</div>{proposed.map(i => <Row key={i.id} it={i} />)}</>}
       {rest.length === 0 && proposed.length === 0 && <div className="ob-empty">Nada registrado ainda.</div>}
       {rest.map(i => <Row key={i.id} it={i} />)}
     </div>

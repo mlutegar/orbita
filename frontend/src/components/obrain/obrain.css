@@ -23,7 +23,7 @@
 .ob-msg.ob-errmsg { border-color: var(--red); background: var(--red-dim); }
 .ob-thinking { opacity: .7; font-style: italic; }
 .ob-meta { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
-.ob-body { white-space: pre-wrap; word-break: break-word; line-height: 1.45; }
+.ob-body { white-space: normal; word-break: break-word; line-height: 1.55; }   /* pre-wrap aqui criava vãos enormes entre os blocos do Markdown */
 .ob-sources { font-size: 12px; margin-top: 6px; color: var(--muted); }
 .ob-sources ul { margin: 4px 0 0 16px; padding: 0; }
 .ob-composer { display: flex; flex-direction: column; gap: 6px; }
@@ -208,3 +208,66 @@
 .ob-zip summary { cursor: pointer; overflow-wrap: anywhere; }
 .ob-ziplist { list-style: none; margin: 4px 0 4px 14px; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .ob-ziplist li { overflow-wrap: anywhere; line-height: 1.35; }
+
+
+/* ── P10.1.10: conversa natural (referência: assistentes conversacionais modernos, sem copiar identidade visual) ───────────── */
+.ob-msgs { gap: 14px; }
+.ob-msg.ob-assistant { align-self: stretch; max-width: 100%; padding: 2px 2px 2px 0; background: transparent; border: 0; border-radius: 0; }
+.ob-msg.ob-user { max-width: min(680px, 88%); padding: 8px 12px; border: 0; border-radius: 16px 16px 4px 16px; background: var(--blue-dim); }
+.ob-msg.ob-system { max-width: 100%; padding: 2px 4px; }
+.ob-msg.ob-errmsg { border: 1px solid var(--red); border-radius: 10px; padding: 8px 12px; }
+.ob-msg .ob-meta { font-size: 11px; opacity: .7; margin-bottom: 2px; }
+.ob-msg.ob-user .ob-meta { display: none; }
+.ob-msg.ob-assistant .ob-actions { margin: 2px 0 0; opacity: .55; }
+.ob-msg.ob-assistant:hover .ob-actions, .ob-msg.ob-assistant:focus-within .ob-actions { opacity: 1; }
+.ob-md { font-size: 14.5px; line-height: 1.6; }
+.ob-md p, .ob-md .md-p { margin: .35em 0; }
+.ob-md ul, .ob-md ol { padding-left: 1.3em; margin: .3em 0; }
+.ob-md li { margin: .12em 0; padding: 0; } .ob-md li > p, .ob-md li > .md-p { margin: 0; } .ob-md li > ul, .ob-md li > ol { margin: .1em 0; }
+.ob-md h1, .ob-md h2, .ob-md h3, .ob-md h4, .ob-md h5 { font-weight: 650; line-height: 1.3; margin: 1em 0 .3em; }
+.ob-md h1 { font-size: 1.35em; letter-spacing: -.01em; } .ob-md h2 { font-size: 1.18em; } .ob-md h3 { font-size: 1.06em; }
+.ob-md h4, .ob-md h5 { font-size: 1em; color: var(--muted); text-transform: none; }
+.ob-md strong { font-weight: 650; }
+.ob-md hr { margin: .8em 0; opacity: .6; }
+.ob-md blockquote { margin: .45em 0; padding: .05em .85em; border-left: 3px solid var(--border); opacity: .9; }
+.ob-md code:not(pre code) { padding: .08em .35em; border-radius: 5px; background: rgba(127,127,127,.16); font-size: .9em; overflow-wrap: anywhere; }
+.ob-md .md-codeblock { margin: .5em 0; border-radius: 8px; }
+.ob-md-tablewrap { margin: .5em 0; overflow-x: auto; max-width: 100%; border: 1px solid var(--border); border-radius: 8px; }
+.ob-md table { width: 100%; border-collapse: collapse; font-size: .92em; }
+.ob-md th, .ob-md td { border: 0; border-bottom: 1px solid var(--border); padding: 6px 10px; text-align: left; vertical-align: top; overflow-wrap: anywhere; }
+.ob-md tr:last-child td { border-bottom: 0; }
+.ob-md th { background: rgba(127,127,127,.1); font-weight: 650; white-space: nowrap; }
+.ob-md tbody tr:nth-child(even) td { background: rgba(127,127,127,.05); }
+.ob-attchip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 0 8px; margin: 0 1px; border: 1px solid var(--border); border-radius: 999px; background: var(--card2); color: inherit; font: inherit; font-size: .9em; line-height: 1.5; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: baseline; }
+.ob-attchip::before { content: "📎"; font-size: .85em; }
+.ob-attchip:hover { background: var(--blue-dim); }
+.ob-memnote { font-size: 11.5px; color: var(--muted); margin: 2px 0 0; }
+.ob-memnote > summary { cursor: pointer; list-style: none; display: inline-flex; align-items: center; gap: 4px; opacity: .8; }
+.ob-memnote > summary::-webkit-details-marker { display: none; }
+.ob-memnote ul { margin: 4px 0 0; padding-left: 16px; } .ob-memnote li { margin: 2px 0; }
+/* bloco de prompt: barra discreta; sem cartão pesado */
+.ob-pcard { margin: .5em 0; border-radius: 10px; }
+.ob-pcard-head { padding: 6px 8px 6px 10px; gap: 6px; border-bottom: 0; flex-wrap: wrap; }
+.ob-pcard-id { font-size: 11.5px; padding: 0 7px; }
+.ob-pcard-title { font-size: 13px; font-weight: 600; min-width: 0; }
+.ob-pcard-body { padding: 4px 12px 10px; font-size: 12.5px; border-top: 1px solid var(--border); padding-top: 8px; overflow-x: hidden; }
+.ob-pcard-edit { padding: 8px 12px; border-top: 1px solid var(--border); }
+.ob-ico { display: inline-flex; align-items: center; gap: 4px; min-height: 28px; min-width: 28px; justify-content: center; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; font: inherit; font-size: 12px; }
+.ob-ico:hover, .ob-ico:focus-visible { background: var(--card2); color: var(--fg); }
+.ob-ico-primary { color: var(--blue, inherit); font-weight: 600; }
+.ob-ico-t { font-size: 12px; }
+.ob-composer textarea.txt { resize: vertical; }
+@media (max-width: 700px) {
+  .ob-msg.ob-user { max-width: 94%; }
+  .ob-md { font-size: 14px; }
+  .ob-ico-t { display: none; } .ob-ico-primary .ob-ico-t { display: inline; }
+  .ob-md th { white-space: normal; }
+}
+/* instruções em 4 níveis */
+.ob-lvl { border: 1px solid var(--border); border-radius: 10px; margin: 8px 0; padding: 10px 12px; }
+.ob-lvl-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.ob-lvl-affects { font-size: 12px; color: var(--muted); }
+.ob-lvl-lock { opacity: .85; }
+.ob-warn-box { font-size: 12.5px; padding: 6px 10px; margin: 6px 0; border-radius: 8px; background: var(--amber-dim); color: var(--amber); }
+.ob-tabs-lvl { display: flex; gap: 6px; flex-wrap: wrap; margin: 6px 0; }
+.ob-tabs-lvl button[aria-pressed="true"] { background: var(--blue-dim); }

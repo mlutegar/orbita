@@ -228,3 +228,8 @@ rc24 = P10.1.6 + P10.1.7 + P10.1.8, publicada como pré-lançamento no canal Tes
 
 ## P10.1.9 — ZIP no Brain (status)
 Implementado na branch `p10.1.9-brain-zip-attachments`; candidata **rc25** (a rc24 já está publicada no canal Teste; tags existentes intactas). Pacotes `.zip` (≤25 MB compactados, ≤1 000 entradas, ≤200 MB descompactados, razão ≤100) são validados e extraídos com segurança; texto, Office, PDF e imagens do pacote ficam disponíveis ao Brain dentro do orçamento de contexto; executáveis, aninhados, criptografados e caminhos inseguros são bloqueados por arquivo, sem derrubar o pacote. Persistência/backup pela infraestrutura do P10.1.6. Pendente: homologação com o Claude real (não autorizada nesta etapa), celular físico/Tailscale/macOS reais, publicação da rc25.
+
+
+## P10.1.10 — Experiência do Brain (status)
+Implementado na branch `p10.1.10-brain-experience`; candidata **rc26** (rc24 publicada; rc25 = P10.1.9, candidata). Memória automática (`origin='auto'`, dedup, sensíveis só com confirmação, hipótese ≠ fato), prompts registrados sozinhos com versões, instruções em 4 níveis (pessoal em SQLite local, incluído no backup criptografado), conversa redesenhada (sem `pre-wrap` no Markdown, sem cartões, chips de anexo, bloco de prompt discreto). Banco **v7**. Pendências: homologação real (Claude, celular, macOS, Tailscale); P10.1.11–P10.1.14 no backlog.
+

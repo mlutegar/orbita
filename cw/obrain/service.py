@@ -35,7 +35,10 @@ MEMORY_BLOCK = re.compile(r"```orbita-memory[ \t]*\n(.*?)```", re.S)
 DELTA_THROTTLE_S = 0.3
 CTX_TOKENS_WARN = 150_000
 MSGS_CHECKPOINT_WARN = 60
-ASSIGNABLE_KINDS = ("decision", "plan", "hypothesis", "pending", "result")
+ASSIGNABLE_KINDS = ("decision", "plan", "hypothesis", "pending", "result", "context", "preference", "goal", "activity")
+# P10.1.10: informação sensível/comercial/pessoal de terceiros NÃO é gravada sozinha: fica "proposta" até o usuário confirmar
+SENSITIVE_RE = re.compile(r"(\bcpf\b|\bcnpj\b|\b\d{3}\.\d{3}\.\d{3}-\d{2}\b|\b\d{2}\.\d{3}\.\d{3}/\d{4}-\d{2}\b|\bsalári|\bsalari|\bcontrato\b|"
+                          r"\bdesconto\b|\bor[cç]amento\b|\bpre[cç]o\b|R\$\s*\d|\bproposta comercial\b|\bcart[aã]o de cr[eé]dito\b|\bdiagn[oó]stico\b)", re.I)
 
 
 ENC_RE = re.compile(r"^[A-Za-z0-9._-]{1,80}\.sqlite3\.enc$")
@@ -120,6 +123,10 @@ class BrainService(AttachmentsMixin, OnboardingMixin, UnifiedMixin):
         self._tasks: dict = {}
         self._cancel_flags: set = set()
         self.store.recover_interrupted()
+        try:
+            self._migrate_instructions()
+        except Exception:       # a migração é idempotente e refeita no próximo início; nunca impede o Brain de abrir
+            pass
         try:
             self.att_startup_cleanup()
         except Exception:       # limpeza é oportunista: nunca impede o Brain de abrir
@@ -367,21 +374,43 @@ class BrainService(AttachmentsMixin, OnboardingMixin, UnifiedMixin):
 
     def instructions(self) -> dict:
         c = self.load_cfg()
-        return {"global": c.get("instructions", {}).get("global", ""), "projects": c.get("instructions", {}).get("projects", {})}
+        pers = self.store.get_user_instruction("personal", "")
+        return {"global": c.get("instructions", {}).get("global", ""), "projects": c.get("instructions", {}).get("projects", {}),
+                "personal": pers["text"] if pers else ""}
 
     def set_instructions(self, scope, text, project_key=None):
         if not isinstance(text, str) or len(text) > ctx.INSTR_MAX:
-            raise ServiceError("bad_text", f"Diretrizes até {ctx.INSTR_MAX} caracteres.")
+            raise ServiceError("bad_text", f"Instruções até {ctx.INSTR_MAX} caracteres.")
+        if scope in ("global", "personal"):       # 'global' (legado, só local) = pessoal: vale para todos os Brains deste usuário
+            _wrap(self.store.set_user_instruction, "personal", "", text)
+            return
 
         def go(c):
             ins = c.setdefault("instructions", {"global": "", "projects": {}})
-            if scope == "global":
-                ins["global"] = text
-            else:
-                if not project_key:
-                    raise ServiceError("bad_project", "Projeto obrigatório.")
-                ins.setdefault("projects", {})[project_key] = text
+            if not project_key:
+                raise ServiceError("bad_project", "Projeto obrigatório.")
+            ins.setdefault("projects", {})[project_key] = text
         self._mutate(go)
+
+    def _migrate_instructions(self):
+        """P10.1.10: o antigo texto 'global' local (3 níveis) passa a ser o nível PESSOAL (4 níveis). Cópia, nunca remoção: o texto legado
+        permanece em config.json (rollback). Antes de gravar, o config.json é copiado para config.json.pre-p10110.bak."""
+        cfg = self.load_cfg()
+        ins = cfg.get("instructions") or {}
+        if ins.get("personal_migrated"):
+            return
+        legacy = (ins.get("global") or "").strip()
+        if legacy and not self.store.get_user_instruction("personal", ""):
+            try:
+                shutil.copy2(self.cfg_path, self.cfg_path + ".pre-p10110.bak")
+            except OSError:
+                pass
+            self.store.set_user_instruction("personal", "", ins["global"])
+
+        def go(c):
+            c.setdefault("instructions", {"global": "", "projects": {}})["personal_migrated"] = True
+        if legacy or ins:
+            self._mutate(go)
 
     def _guidelines(self, cfg, project_key):
         """Relida a CADA mensagem: edição externa (Obsidian/Git) e alteração no editor valem na próxima mensagem, mesmo em sessão retomada."""
@@ -390,7 +419,8 @@ class BrainService(AttachmentsMixin, OnboardingMixin, UnifiedMixin):
             kbtxt, projtxt = self.instr_read_all(cfg, project_key)
         except Exception:
             kbtxt, projtxt = "", ""
-        return ctx.system_prompt(ins.get("global", ""), (ins.get("projects") or {}).get(project_key, ""), kbtxt, projtxt)
+        pers = self.store.get_user_instruction("personal", "")
+        return ctx.system_prompt(pers["text"] if pers else "", (ins.get("projects") or {}).get(project_key, ""), kbtxt, projtxt)
 
     def run_status(self, conv_id):
         r = self.store.running_run(conv_id)
@@ -607,11 +637,16 @@ class BrainService(AttachmentsMixin, OnboardingMixin, UnifiedMixin):
                     "user_message": um, "assistant_message": await asyncio.to_thread(st.get_message, am["id"]), "notice": n, "engine": e.id}
         await asyncio.to_thread(st.update_message, am["id"], content=res["text"], status="ok", sources=sources, model=res["model"])
         amf = await asyncio.to_thread(st.get_message, am["id"])
-        proposals = await asyncio.to_thread(self._ingest_proposals, key, amf)
-        if proposals:
+        mem_r = await asyncio.to_thread(self._auto_memory, key, amf, conv_id)
+        registered = await asyncio.to_thread(self._auto_prompts, key, amf, conv_id)
+        if mem_r["created"] or mem_r["updated"] or mem_r["needs_confirmation"] or registered:
             self.emit({"type": "obrain", "event": "memory", "conv_id": conv_id, "project_key": key})
+        if registered or mem_r["created"] or mem_r["needs_confirmation"]:
+            amf = await asyncio.to_thread(st.get_message, am["id"])
         return {"ok": True, "user_message": um, "assistant_message": amf, "engine": e.id,
-                "prompt_drafts": extract_prompt_drafts(res["text"]), "memory_proposals": proposals}
+                "prompt_drafts": extract_prompt_drafts(res["text"]), "prompts_registered": registered,
+                "memory_updates": {"created": mem_r["created"], "updated": mem_r["updated"], "blocked": mem_r["blocked"]},
+                "memory_proposals": mem_r["needs_confirmation"]}
 
     # ── checkpoints ──────────────────────────────────────────────────────────
     CHECKPOINT_ASK = ("Gere um CHECKPOINT desta conversa para recuperação futura: (1) decisões tomadas, (2) pendências abertas, "
@@ -690,9 +725,11 @@ class BrainService(AttachmentsMixin, OnboardingMixin, UnifiedMixin):
         self.store.update_checkpoint(kid, published_rel=rel)
         return {"rel": rel, "base": b["id"]}
 
-    def _ingest_proposals(self, project_key, msg) -> list[dict]:
-        """Propostas de memória do modelo entram como 'proposed' e NUNCA como fato."""
-        out = []
+    def _auto_memory(self, project_key, msg, conv_id=None) -> dict:
+        """P10.1.10 — registro automático e silencioso. Itens rotineiros entram como 'active' (origem 'auto'), sem aprovação item a item.
+        Exigem confirmação (ficam 'proposed'): sensíveis/comerciais, marcados pelo modelo como sensíveis ou compartilháveis.
+        Nunca grava segredos. Hipótese NUNCA vira fato (kind 'fact' vindo do modelo é rebaixado a hipótese). Idempotente (deduplicação)."""
+        out = {"created": [], "updated": [], "needs_confirmation": [], "blocked": 0}
         for m in MEMORY_BLOCK.finditer(msg["content"]):
             try:
                 items = json.loads(m.group(1))
@@ -703,11 +740,70 @@ class BrainService(AttachmentsMixin, OnboardingMixin, UnifiedMixin):
             for it in items[:10]:
                 if not isinstance(it, dict) or not isinstance(it.get("text"), str):
                     continue
+                text = it["text"].strip()
+                if not text:
+                    continue
+                if kb.scan_secrets(text):
+                    out["blocked"] += 1
+                    continue
                 kind = it.get("kind") if it.get("kind") in ASSIGNABLE_KINDS else "hypothesis"
+                sensitive = bool(it.get("sensitive")) or it.get("scope") in ("corporate", "shared", "public") or bool(SENSITIVE_RE.search(text))
+                status = "proposed" if sensitive else "active"
+                dup = self.store.find_memory_dup(project_key, text)
+                if dup:
+                    # mesma informação dita de novo: não duplica; só atualiza o tipo se o novo for mais específico que "hipótese"
+                    if dup["kind"] == "hypothesis" and kind in ("decision", "result") and dup["status"] == "active" and not sensitive:
+                        try:
+                            out["updated"].append(self.store.update_memory(dup["id"], kind=kind))
+                        except StoreError:
+                            pass
+                    continue
                 try:
-                    out.append(self.store.add_memory(project_key, kind, it["text"], status="proposed", source_msg=msg["id"]))
+                    row = self.store.add_memory(project_key, kind, text, status=status, source_msg=msg["id"], origin="auto", conv_id=conv_id, dedupe=True)
                 except StoreError:
-                    pass
+                    continue
+                if row.get("_reused"):
+                    continue
+                (out["needs_confirmation"] if sensitive else out["created"]).append(row)
+        return out
+
+    def _ingest_proposals(self, project_key, msg) -> list[dict]:     # compat: nome antigo
+        r = self._auto_memory(project_key, msg)
+        return r["created"] + r["needs_confirmation"]
+
+    def _auto_prompts(self, project_key, msg, conv_id=None) -> list[dict]:
+        """P10.1.10 — todo bloco orbita-prompt da resposta FINAL vira prompt numerado (rascunho), sem clique. Idempotente: o mesmo texto no mesmo
+        projeto reaproveita o código existente (retry/reprocessamento não duplicam). 'Revisa: Pn' cria nova versão preservando a anterior.
+        Registrar NÃO autoriza executar: a execução continua exigindo o clique do usuário."""
+        out = []
+        for idx, d in enumerate(extract_prompt_drafts(msg["content"])):
+            body, sha = d["body"], kb.sha256(d["body"])
+            try:
+                same = self.store.find_prompt_by_sha(project_key, sha)
+                if same:
+                    self.store.set_msg_prompt(msg["id"], idx, project_key, same["code"])
+                    out.append({"idx": idx, "code": same["code"], "title": same["title"] or same["objective"], "status": same["status"], "action": "existing"})
+                    continue
+                rev = d.get("revises")
+                cur = self.store.get_prompt(project_key, rev) if rev else None
+                if cur:
+                    p = self.store.update_prompt(project_key, rev, None, objective=d["objective"], body=body, status="draft",
+                                                 **({"title": d["title"]} if d["title"] else {}))
+                    action = "revised"
+                else:
+                    p = self.create_prompt(project_key, d["objective"], body, source_msg=msg["id"], conv_id=conv_id, title=d["title"], origin="auto",
+                                           reuse_same_body=True)
+                    action = "existing" if p.get("_reused") else "created"
+                self.store.set_msg_prompt(msg["id"], idx, project_key, p["code"])
+                out.append({"idx": idx, "code": p["code"], "title": p.get("title") or p["objective"], "status": p["status"], "action": action})
+                if action == "created":
+                    try:
+                        self.store.add_memory(project_key, "activity", f"Prompt {p['code']} gerado pelo Brain: {(p.get('title') or p['objective'])[:200]}",
+                                              status="active", source_msg=msg["id"], origin="auto", conv_id=conv_id)
+                    except StoreError:
+                        pass
+            except (ServiceError, StoreError):
+                continue
         return out
 
     # ── prompts ─────────────────────────────────────────────────────────────
@@ -1035,7 +1131,15 @@ def extract_prompt_drafts(text: str) -> list[dict]:
         body = m.group(1).strip()
         first, _, rest = body.partition("\n")
         obj = re.sub(r"^\s*objetivo\s*:\s*", "", first, flags=re.I).strip() or "Prompt proposto pelo Brain"
-        out.append({"objective": obj[:300], "body": body})
+        title, revises = "", None
+        for ln in body.splitlines()[:6]:
+            mt = re.match(r"^\s*t[ií]tulo\s*:\s*(.+)$", ln, re.I)
+            mr = re.match(r"^\s*revis(?:a|ão|ao)\s*:\s*(P\d[\d.]*)\s*$", ln, re.I)
+            if mt and not title:
+                title = mt.group(1).strip()[:200]
+            if mr and not revises:
+                revises = mr.group(1).upper()
+        out.append({"objective": obj[:300], "body": body, "title": title, "revises": revises})
     return out
 
 

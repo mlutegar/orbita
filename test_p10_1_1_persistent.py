@@ -378,7 +378,7 @@ def test_http_checkpoint_instrucoes_backup_e_inspecao(http):
     assert c.post("/api/obrain/checkpoints/update", json={"conv_id": cv, "id": ck["id"], "status": "validated", "text": "editado pelo usuário"}).json()["checkpoint"]["status"] == "validated"
     assert c.post("/api/obrain/instructions", json={"scope": "global", "text": "Seja objetivo."}).json()["ok"]
     assert c.post("/api/obrain/instructions", json={"scope": "project", "project": http.pa, "text": "Projeto X."}).json()["ok"]
-    assert c.get("/api/obrain/instructions").json()["global"] == "Seja objetivo."
+    assert c.get("/api/obrain/instructions").json()["personal"] == "Seja objetivo."
     assert c.post("/api/obrain/instructions", json={"scope": "project", "project": "C:/fora", "text": "x"}).status_code == 403
     # inspeção não cria nada; pasta dentro dos dados do Brain é recusada
     p = http.tmp / "novaBase"

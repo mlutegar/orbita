@@ -170,3 +170,11 @@ Novo `cw/obrain/ui_service.py` (`UnifiedMixin` do `BrainService`): cadastro pers
 * Turno: `_prepare_zip` (listagem + documentos-chave dentro de 12 000 caracteres + ≤3 nativos); perguntas seguintes: `retrieve_attachments` pontua também os filhos (`Store.project_children`). Reuso do pacote clona as linhas dos filhos.
 * Cancelamento: `threading.Event` acionado por cancelamento da tarefa **ou** desconexão detectada (`request.is_disconnected`) durante a extração; o que já foi gravado é desfeito/removido.
 * Ações: `zip_import` (só propõe), `save_zip_kb` (confirmação; um registro de fonte `unreviewed` por documento de texto; não sobrescreve; sem commit/push).
+
+
+## Atualização P10.1.10 — memória/prompts automáticos e instruções em 4 níveis [C]
+* **Pós-resposta** (`service.start_run` → após `update_message(... status='ok')`): `_auto_memory` e `_auto_prompts` rodam em `to_thread`, só para a resposta final. Registrar não executa nada (sem Git, sem `prompt_runs`, sem aba).
+* **Esquema v7:** `memory(origin, conv_id, dedup)`, `prompts(conv_id, title, origin)`, `prompt_versions(project_key, code, rev, …)`, `msg_prompts(msg_id, idx → code)`, `user_instructions(scope, key, text, rev)`. Mensagens do assistente saem de `Store.messages*` com `prompt_refs` e `memory_refs` (`_with_refs`).
+* **Contexto em 4 níveis** (`context.system_prompt`): SYSTEM → corporativo (BRAIN.md, cercado) → pessoal (SQLite) → projeto (local + INSTRUCOES.md, cercado) → PRECEDENCE. Relido a cada mensagem. `ui_service.instr_*` com escopos `corporate|personal|project` (`global` = alias de `corporate`); `PUBLIC_GUIDELINES` para o nível 1.
+* **Front:** `BrainMarkdown` (chips de anexo, índice de blocos orbita-prompt por texto → `prompt_refs`, bloco de memória oculto), `PromptCard.PromptDraftBlock` (barra discreta), `ObrainChat.MemoryNote`, `ObrainInstructions` (4 níveis + efetivas).
+

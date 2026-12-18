@@ -339,18 +339,26 @@ def test_motor_nao_autorizado_e_sem_fallback(tmp_path):
         svc.set_engines(["inexistente"], "inexistente")
 
 
-def test_propostas_do_modelo_nunca_viram_fato_nem_prompt_automatico(tmp_path):
+def test_memoria_automatica_nunca_vira_fato_e_prompt_e_registrado_sem_executar(tmp_path):
+    """P10.1.10: itens rotineiros são registrados sem aprovação; hipótese não vira fato; sensíveis aguardam confirmação; prompt é registrado (rascunho)."""
     mock = Mock()
-    mock.reply = ('Segue.\n```orbita-memory\n[{"kind":"fact","text":"O servidor é X"},{"kind":"decision","text":"Usar Redis"}]\n```\n'
+    mock.reply = ('Segue.\n```orbita-memory\n[{"kind":"fact","text":"O servidor é X"},{"kind":"decision","text":"Usar Redis"},'
+                  '{"kind":"context","text":"Contrato de R$ 5000 com a Acme"}]\n```\n'
                   '```orbita-prompt\nObjetivo: Corrigir login\nfaça isso\n```')
     svc = make_svc(tmp_path, mock)
     cv = svc.open_conversation("p", "P")["conversation"]
     r = run(svc.send(cv["id"], "planeje"))
-    kinds = {m["text"]: (m["kind"], m["status"]) for m in r["memory_proposals"]}
-    assert kinds["O servidor é X"] == ("hypothesis", "proposed")
-    assert kinds["Usar Redis"] == ("decision", "proposed")
+    mem = {m["text"]: (m["kind"], m["status"], m["origin"]) for m in svc.store.list_memory("p")}
+    assert mem["O servidor é X"] == ("hypothesis", "active", "auto")          # "fato" do modelo é rebaixado: hipótese nunca vira fato sozinha
+    assert mem["Usar Redis"] == ("decision", "active", "auto")
+    assert mem["Contrato de R$ 5000 com a Acme"][1] == "proposed"               # comercial/sensível: exige confirmação
+    assert [m["text"] for m in r["memory_proposals"]] == ["Contrato de R$ 5000 com a Acme"]
     assert r["prompt_drafts"][0]["objective"] == "Corrigir login"
-    assert svc.store.list_prompts("p") == []
+    ps = svc.store.list_prompts("p")
+    assert len(ps) == 1 and ps[0]["code"] == "P0" and ps[0]["status"] == "draft" and ps[0]["origin"] == "auto" and ps[0]["conv_id"] == cv["id"]
+    assert r["prompts_registered"][0]["code"] == "P0"
+    assert svc.store.list_prompt_runs("p") == []                               # registrar não executa
+    assert r["assistant_message"]["prompt_refs"][0]["code"] == "P0"
 
 
 def test_publicacao_de_prompt_detecta_conflito_com_colaborador(tmp_path):

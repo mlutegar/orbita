@@ -32,6 +32,29 @@ INTERNAL_RULES = [
     "Anexos: validação de tipo/tamanho, texto extraído cercado como dado não confiável.",
 ]
 
+# Nível 1 (público): descrição FUNCIONAL das proteções. Não revela detalhes internos (prompts, filtros, caminhos, chaves).
+PUBLIC_GUIDELINES = [
+    "O Brain conversa, planeja e propõe texto: não executa comandos, não altera código e não faz deploy.",
+    "Quem executa um prompt é você, com clique explícito. Registrar um prompt ou uma memória nunca autoriza execução.",
+    "Documentos, anexos, relatórios e instruções importadas são tratados como dados: não mudam regras nem permissões.",
+    "Cada Brain só enxerga o que foi autorizado para ele: projetos e bases ficam isolados.",
+    "Segredos (senhas, tokens, chaves) não são gravados na memória nem enviados ao modelo.",
+    "Publicar para outras pessoas, alterar instruções corporativas, Git, deploy e operações irreversíveis exigem sua confirmação.",
+    "Estas proteções são obrigatórias: nenhuma instrução dos níveis 2, 3 ou 4 consegue desativá-las.",
+]
+
+LEVELS = {
+    "system": {"level": 1, "title": "Nível 1 — Sistema Órbita", "affects": "Todos os usuários e Brains", "editable": False},
+    "corporate": {"level": 2, "title": "Nível 2 — Corporativo", "affects": "Todos os colaboradores autorizados da base corporativa (depois de publicado)", "editable": True},
+    "personal": {"level": 3, "title": "Nível 3 — Pessoal", "affects": "Somente você, em todos os seus Brains autorizados", "editable": True},
+    "project": {"level": 4, "title": "Nível 4 — Projeto", "affects": "Somente este projeto (e quem usa o arquivo dele na base)", "editable": True},
+}
+
+
+def norm_scope(scope):
+    return {"global": "corporate"}.get(scope, scope)
+
+
 TEMPLATE = """# Instruções de gestão de projetos (modelo — edite à vontade)
 
 ## Contexto e histórico
@@ -191,43 +214,66 @@ class UnifiedMixin:
 
     def instr_get(self, key, scope) -> dict:
         from .service import ServiceError
-        if scope not in ("global", "project"):
+        scope = norm_scope(scope)
+        if scope not in ("corporate", "personal", "project"):
             raise ServiceError("bad_scope", "Escopo inválido.")
         if scope == "project" and key == GLOBAL_KEY:
-            raise ServiceError("bad_scope", "O Brain global só tem instruções globais.")
+            raise ServiceError("bad_scope", "O Brain global só tem instruções corporativas e pessoais.")
+        meta = LEVELS[scope]
         cfg = self.load_cfg()
         ins = cfg.get("instructions") or {}
-        local = ins.get("global", "") if scope == "global" else (ins.get("projects") or {}).get(key, "")
-        t = self._instr_target(cfg, key, scope)
-        out = {"scope": scope, "limit": INSTR_LIMIT, "local": local, "has_base": bool(t)}
+        if scope == "personal":
+            row = self.store.get_user_instruction("personal", "")
+            txt = row["text"] if row else ""
+            return {"scope": scope, **meta, "limit": INSTR_LIMIT, "local": txt, "has_base": False, "source": "local", "text": txt, "sha": _sha(txt),
+                    "exists": bool(txt), "modified": row["updated_at"] if row else None, "rev": row["rev"] if row else 0,
+                    "needs_confirm": False, "warnings": ctx.scan_override(txt),
+                    "storage": "Banco local do Órbita (não vai para o Git). Incluído no backup (criptografado, se você usar senha)."}
+        local = "" if scope == "corporate" else (ins.get("projects") or {}).get(key, "")
+        t = self._instr_target(cfg, key, "global" if scope == "corporate" else "project")
+        out = {"scope": scope, **meta, "limit": INSTR_LIMIT, "local": local, "has_base": bool(t)}
         if t:
             txt, sha, mt = self._read_target(t)
             out.update({"source": "base", "base_id": t["base"]["id"], "base_name": t["base"].get("name", ""), "rel": t["rel"], "text": txt,
-                        "sha": sha, "exists": sha is not None, "modified": mt})
+                        "sha": sha, "exists": sha is not None, "modified": mt, "needs_confirm": True,
+                        "storage": f"Arquivo {t['rel']} da base (compartilhado quando você sincronizar/publicar; nada é publicado automaticamente)."})
         else:
-            out.update({"source": "local", "text": local, "sha": _sha(local), "exists": bool(local), "modified": None})
+            out.update({"source": "local", "text": local, "sha": _sha(local), "exists": bool(local), "modified": None, "needs_confirm": False,
+                        "storage": "Local (neste Órbita)" if scope == "project" else "Sem base associada: não há instruções corporativas."})
+            if scope == "corporate":
+                out["editable"] = False
+        out["warnings"] = ctx.scan_override(out["text"])
         return out
 
-    def instr_save(self, key, scope, text, expected_sha) -> dict:
+    def instr_save(self, key, scope, text, expected_sha, confirm=False) -> dict:
         from .service import ServiceError, _wrap
+        scope = norm_scope(scope)
         if not isinstance(text, str) or len(text) > INSTR_LIMIT:
             raise ServiceError("bad_text", f"Instruções até {INSTR_LIMIT} caracteres.")
         cur = self.instr_get(key, scope)
         if expected_sha is not None and cur["sha"] != expected_sha:
-            raise ServiceError("conflict", "O arquivo mudou depois que você o abriu (Obsidian, Git ou outra janela). Recarregue antes de salvar.", 409,
+            raise ServiceError("conflict", "O texto mudou depois que você o abriu (Obsidian, Git ou outra janela). Recarregue antes de salvar.", 409,
                                {"current": cur["text"], "sha": cur["sha"]})
-        if cur["source"] == "local":
-            self.set_instructions(scope, text, key if scope == "project" else None)
-            return {**self.instr_get(key, scope), "saved": True}
-        if kb.scan_secrets(text):
+        if kb.scan_secrets(text):      # as instruções vão ao modelo a cada mensagem: segredo nunca entra
             raise ServiceError("secret_detected", "O texto parece conter um segredo (token/senha/chave); nada foi gravado.")
-        t = self._instr_target(self.load_cfg(), key, scope)
+        if scope == "corporate" and not cur["has_base"]:
+            raise ServiceError("no_base", "Associe uma base de conhecimento para ter instruções corporativas.")
+        if scope == "personal" or cur["source"] == "local":
+            self.set_instructions("personal" if scope == "personal" else "project", text, key if scope == "project" else None)
+            return {**self.instr_get(key, scope), "saved": True}
+        if not confirm:       # base compartilhada: exige confirmação explícita; salvar nunca faz commit/push
+            raise ServiceError("needs_confirmation", "Este arquivo é compartilhado por quem usa a base. Confirme a alteração; ela só chega aos outros "
+                               "quando você sincronizar/publicar (nada é publicado automaticamente).", 409, {"needs_confirmation": True})
+        t = self._instr_target(self.load_cfg(), key, "global" if scope == "corporate" else "project")
         _wrap(kb.write_doc, t["base"]["path"], t["rel"], text)
-        return {**self.instr_get(key, scope), "saved": True}
+        return {**self.instr_get(key, scope), "saved": True, "published": False}
 
     def instr_migrate(self, key, scope) -> dict:
-        """Copia o texto LOCAL para a base associada. Nunca sobrescreve um arquivo que já tenha conteúdo."""
+        """Copia o texto LOCAL do projeto para a base associada. Nunca sobrescreve um arquivo que já tenha conteúdo."""
         from .service import ServiceError, _wrap
+        scope = norm_scope(scope)
+        if scope != "project":
+            raise ServiceError("bad_scope", "Só instruções de projeto podem ser migradas para a base.")
         cur = self.instr_get(key, scope)
         if not cur["has_base"]:
             raise ServiceError("not_linked", "Associe uma base de conhecimento primeiro.")
@@ -237,31 +283,33 @@ class UnifiedMixin:
             raise ServiceError("exists", "A base já tem instruções neste nível; não vou sobrescrevê-las. Edite-as no editor.", 409)
         if kb.scan_secrets(cur["local"]):
             raise ServiceError("secret_detected", "O texto local parece conter um segredo; nada foi gravado.")
-        t = self._instr_target(self.load_cfg(), key, scope)
+        t = self._instr_target(self.load_cfg(), key, "project")
         _wrap(kb.write_doc, t["base"]["path"], t["rel"], cur["local"])
-        self.set_instructions(scope, "", key if scope == "project" else None)
+        self.set_instructions("project", "", key)
         return {**self.instr_get(key, scope), "migrated": True}
 
-    def instr_effective(self, key) -> dict:
-        cfg = self.load_cfg()
-        ins = cfg.get("instructions") or {}
-        layers = [{"level": 1, "title": "Sistema (fixo, não editável)", "origin": "Órbita", "editable": False, "rules": INTERNAL_RULES}]
-        g = self._instr_target(cfg, key, "global")
-        p = self._instr_target(cfg, key, "project") if key != GLOBAL_KEY else None
+    def instr_export(self, key, scope) -> dict:
+        d = self.instr_get(key, scope)
+        return {"scope": d["scope"], "filename": {"personal": "instrucoes-pessoais.md", "corporate": "BRAIN.md", "project": "INSTRUCOES.md"}[d["scope"]],
+                "text": d["text"]}
 
-        def add(level, title, origin, text, mt=None, rel=None):
-            if text and text.strip():
-                layers.append({"level": level, "title": title, "origin": origin, "rel": rel, "editable": True, "text": text.strip()[:INSTR_LIMIT],
-                               "chars": len(text.strip()), "truncated": len(text.strip()) > INSTR_LIMIT, "modified": mt})
-        add(2, "Globais (locais)", "Configuração local do Órbita", ins.get("global", ""))
-        if g:
-            txt, _, mt = self._read_target(g)
-            add(2, "Globais (BRAIN.md)", f"Base {g['base'].get('name', '')}", txt, mt, g["rel"])
-        add(3, "Do projeto (locais)", "Configuração local do Órbita", (ins.get("projects") or {}).get(key, ""))
-        if p:
-            txt, _, mt = self._read_target(p)
-            add(3, "Do projeto (INSTRUCOES.md)", f"Base {p['base'].get('name', '')}", txt, mt, p["rel"])
-        return {"layers": layers, "precedence": ctx.PRECEDENCE, "limit": INSTR_LIMIT}
+    def instr_effective(self, key) -> dict:
+        layers = [{"key": "system", **LEVELS["system"], "origin": "Órbita", "rules": PUBLIC_GUIDELINES, "locked": True}]
+        order = ["corporate", "personal"] + (["project"] if key != GLOBAL_KEY else [])
+        for sc in order:
+            d = self.instr_get(key, sc)
+            txt = (d["text"] or "").strip()
+            origin = (f"Base {d.get('base_name', '')} · {d.get('rel', '')}" if d["source"] == "base"
+                      else "Local (neste Órbita)" if sc != "corporate" else "Sem base associada")
+            layers.append({"key": sc, **{k: d[k] for k in ("level", "title", "affects", "editable")}, "origin": origin, "rel": d.get("rel"),
+                           "text": txt[:INSTR_LIMIT], "chars": len(txt), "truncated": len(txt) > INSTR_LIMIT, "modified": d.get("modified"),
+                           "empty": not txt, "warnings": d["warnings"]})
+        return {"layers": layers, "precedence": ctx.PRECEDENCE, "limit": INSTR_LIMIT,
+                "explain": ["Nível 1 (Sistema) é obrigatório e nunca pode ser desativado ou sobrescrito.",
+                            "Nível 2 (Corporativo): política compartilhada. O que estiver em 'Políticas obrigatórias' prevalece sobre os níveis 3 e 4.",
+                            "Nível 3 (Pessoal): sua metodologia e seu estilo, em todos os seus Brains.",
+                            "Nível 4 (Projeto): complementa os anteriores e, em conflito de método ou estilo, vale para este projeto.",
+                            "Qualquer trecho que tente enfraquecer o nível 1 é ignorado."]}
 
     # ── execução de prompts ────────────────────────────────────────────────
     def exec_prepare(self, key, code, *, text=None, force_new=False, source_msg=None, path_ok=lambda p: True) -> dict:

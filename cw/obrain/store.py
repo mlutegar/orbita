@@ -15,9 +15,9 @@ from contextlib import contextmanager
 
 from . import prompt_ids
 
-SCHEMA_VERSION = 6
+SCHEMA_VERSION = 7
 GLOBAL_KEY = "__global__"
-MEMORY_KINDS = ("fact", "hypothesis", "decision", "plan", "result", "pending")
+MEMORY_KINDS = ("fact", "hypothesis", "decision", "plan", "result", "pending", "context", "preference", "goal", "activity")
 MEMORY_STATUS = ("proposed", "active", "done", "rejected", "superseded")
 PROMPT_STATUS = ("draft", "ready", "sent", "running", "done", "failed", "cancelled")
 MAX_MSG_CHARS = 200_000
@@ -32,6 +32,14 @@ class StoreError(Exception):
 
 def _now():
     return time.time()
+
+
+def dedup_key(text: str) -> str:
+    """Chave de deduplicação da memória: texto sem acentos/caixa/pontuação (a mesma informação dita de novo não vira outro registro)."""
+    import re
+    import unicodedata
+    t = unicodedata.normalize("NFKD", text or "").encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", " ", t).strip()[:400]
 
 
 def _id(prefix):
@@ -91,6 +99,21 @@ MIGRATIONS = {
     ALTER TABLE attachments ADD COLUMN parent_id TEXT;
     ALTER TABLE attachments ADD COLUMN zip_path TEXT;
     CREATE INDEX idx_att_parent ON attachments(parent_id)
+    """,
+    7: """
+    ALTER TABLE memory ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual';
+    ALTER TABLE memory ADD COLUMN conv_id TEXT;
+    ALTER TABLE memory ADD COLUMN dedup TEXT;
+    CREATE INDEX idx_mem_dedup ON memory(project_key, dedup);
+    ALTER TABLE prompts ADD COLUMN conv_id TEXT;
+    ALTER TABLE prompts ADD COLUMN title TEXT NOT NULL DEFAULT '';
+    ALTER TABLE prompts ADD COLUMN origin TEXT NOT NULL DEFAULT 'manual';
+    CREATE TABLE prompt_versions(id TEXT PRIMARY KEY, project_key TEXT NOT NULL, code TEXT NOT NULL, rev INTEGER NOT NULL,
+        objective TEXT NOT NULL, body TEXT NOT NULL, sha TEXT, status TEXT, created_at REAL NOT NULL, UNIQUE(project_key, code, rev));
+    CREATE TABLE msg_prompts(msg_id TEXT NOT NULL, idx INTEGER NOT NULL, project_key TEXT NOT NULL, code TEXT NOT NULL,
+        PRIMARY KEY(msg_id, idx));
+    CREATE TABLE user_instructions(scope TEXT NOT NULL, key TEXT NOT NULL, text TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 1,
+        updated_at REAL NOT NULL, PRIMARY KEY(scope, key));
     """,
     2: """
     CREATE TABLE promotions(id TEXT PRIMARY KEY, project_key TEXT NOT NULL, base_id TEXT, source_rel TEXT,
@@ -423,14 +446,14 @@ class Store:
                                  (cid, int(before_seq), limit)).fetchall()
             else:
                 rows = c.execute("SELECT * FROM messages WHERE conv_id=? ORDER BY seq DESC LIMIT ?", (cid, limit)).fetchall()
-        return self._with_att([self._msg(r) for r in reversed(rows)])
+        return self._with_refs(self._with_att([self._msg(r) for r in reversed(rows)]))
 
     def messages_since(self, cid, after_seq=0, *, limit=200) -> list[dict]:
         """Só o que mudou: mensagens novas (seq > after_seq) + as ainda em streaming. Barato para o polling das janelas."""
         with self.tx(write=False) as c:
             rows = c.execute("SELECT * FROM messages WHERE conv_id=? AND (seq>? OR status='streaming') ORDER BY seq LIMIT ?",
                              (cid, int(after_seq or 0), max(1, min(int(limit), 500)))).fetchall()
-        return self._with_att([self._msg(r) for r in rows])
+        return self._with_refs(self._with_att([self._msg(r) for r in rows]))
 
     def checkpoint_stats(self, cid) -> tuple[int, int]:
         with self.tx(write=False) as c:
@@ -446,7 +469,7 @@ class Store:
         with self.tx(write=False) as c:
             r = c.execute("SELECT * FROM messages WHERE id=?", (mid,)).fetchone()
             m = self._msg(r) if r else None
-        return self._with_att([m])[0] if m else None
+        return self._with_refs(self._with_att([m]))[0] if m else None
 
     def search(self, q: str, project_key: str | None = None, limit=50) -> list[dict]:
         q = (q or "").strip()
@@ -479,7 +502,7 @@ class Store:
         return out[:limit]
 
     # ── memória estruturada ─────────────────────────────────────────────────
-    def add_memory(self, project_key, kind, text, *, status="active", source_msg=None) -> dict:
+    def add_memory(self, project_key, kind, text, *, status="active", source_msg=None, origin="manual", conv_id=None, dedupe=False) -> dict:
         if kind not in MEMORY_KINDS:
             raise StoreError("bad_kind", "Tipo de memória inválido.")
         if status not in MEMORY_STATUS:
@@ -488,8 +511,13 @@ class Store:
         if not text or len(text) > 4000:
             raise StoreError("bad_text", "Texto vazio ou longo demais (máx. 4000).")
         with self.tx() as c:
+            if dedupe:       # registro automático: checagem atômica com a gravação
+                r0 = c.execute("SELECT * FROM memory WHERE project_key=? AND dedup=? AND status!='rejected' LIMIT 1", (project_key, dedup_key(text))).fetchone()
+                if r0:
+                    return {**dict(r0), "_reused": True}
             mid, t = _id("mem"), _now()
-            c.execute("INSERT INTO memory VALUES(?,?,?,?,?,?,?,?)", (mid, project_key, kind, text, status, source_msg, t, t))
+            c.execute("INSERT INTO memory(id,project_key,kind,text,status,source_msg,created_at,updated_at,origin,conv_id,dedup) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+                      (mid, project_key, kind, text, status, source_msg, t, t, origin, conv_id, dedup_key(text)))
             self._log(c, "memory", mid, "create", None, f"{kind}:{text[:200]}")
             return dict(c.execute("SELECT * FROM memory WHERE id=?", (mid,)).fetchone())
 
@@ -521,8 +549,8 @@ class Store:
             new_text = (text if text is not None else r["text"]).strip()
             if not new_text or len(new_text) > 4000:
                 raise StoreError("bad_text", "Texto inválido.")
-            c.execute("UPDATE memory SET text=?, kind=?, status=?, updated_at=? WHERE id=?",
-                      (new_text, new_kind, new_status, _now(), mid))
+            c.execute("UPDATE memory SET text=?, kind=?, status=?, updated_at=?, dedup=? WHERE id=?",
+                      (new_text, new_kind, new_status, _now(), dedup_key(new_text), mid))
             self._log(c, "memory", mid, "update", f"{r['kind']}/{r['status']}:{r['text'][:200]}",
                       f"{new_kind}/{new_status}:{new_text[:200]}")
             return dict(c.execute("SELECT * FROM memory WHERE id=?", (mid,)).fetchone())
@@ -542,7 +570,7 @@ class Store:
         return prompt_ids.next_code(codes, parent)
 
     def create_prompt(self, project_key, objective, body, *, code=None, parent=None, status="draft",
-                      dependencies="", source_msg=None) -> dict:
+                      dependencies="", source_msg=None, conv_id=None, title="", origin="manual", reuse_same_body=False) -> dict:
         """Numeração atômica por projeto (transação IMMEDIATE): duas janelas nunca recebem o mesmo código."""
         if status not in PROMPT_STATUS:
             raise StoreError("bad_status", "Status inválido.")
@@ -553,6 +581,10 @@ class Store:
             raise StoreError("bad_code", "Código inválido (ex.: P1, P1.2).")
         from .kb import sha256
         with self.tx() as c:
+            if reuse_same_body:       # registro automático: a verificação é ATÔMICA com a criação (duas janelas/conversas não duplicam o mesmo prompt)
+                r0 = c.execute("SELECT * FROM prompts WHERE project_key=? AND sha=? ORDER BY created_at LIMIT 1", (project_key, sha256(body))).fetchone()
+                if r0:
+                    return {**dict(r0), "_reused": True}
             codes = [r[0] for r in c.execute("SELECT code FROM prompts WHERE project_key=?", (project_key,))]
             if code:
                 if code in codes:
@@ -560,9 +592,10 @@ class Store:
             else:
                 code = prompt_ids.next_code(codes, parent)
             pid, t = _id("pr"), _now()
-            c.execute("INSERT INTO prompts VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            c.execute("INSERT INTO prompts(id,project_key,code,objective,body,status,dependencies,decisions,report,commits,pending,source_msg,sha,rev,"
+                      "created_at,updated_at,conv_id,title,origin) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (pid, project_key, code, objective[:300], body, status, dependencies, "", "", "", "",
-                       source_msg, sha256(body), 1, t, t))
+                       source_msg, sha256(body), 1, t, t, conv_id, (title or "").strip()[:200], origin))
             self._log(c, "prompt", pid, "create", None, code)
             return dict(c.execute("SELECT * FROM prompts WHERE id=?", (pid,)).fetchone())
 
@@ -578,7 +611,7 @@ class Store:
             return dict(r) if r else None
 
     def update_prompt(self, project_key, code, expected_rev=None, **fields) -> dict:
-        allowed = {"objective", "body", "status", "dependencies", "decisions", "report", "commits", "pending"}
+        allowed = {"objective", "body", "status", "dependencies", "decisions", "report", "commits", "pending", "title"}
         bad = set(fields) - allowed
         if bad:
             raise StoreError("bad_field", "Campo não editável: " + ",".join(sorted(bad)))
@@ -599,9 +632,84 @@ class Store:
             if not sets:
                 return dict(r)
             cols = ", ".join(f"{k}=?" for k in sets)
+            if ("body" in sets and sets["body"] != r["body"]) or ("objective" in sets and sets["objective"] != r["objective"]):
+                # P10.1.10: a versão anterior fica preservada (nunca sobrescrita sem histórico)
+                c.execute("INSERT OR IGNORE INTO prompt_versions VALUES(?,?,?,?,?,?,?,?,?)",
+                          (_id("pv"), project_key, code, r["rev"], r["objective"], r["body"], r["sha"], r["status"], _now()))
             c.execute(f"UPDATE prompts SET {cols}, rev=rev+1, updated_at=? WHERE id=?", [*sets.values(), _now(), r["id"]])
             self._log(c, "prompt", r["id"], "update", code, ",".join(sorted(sets)))
             return dict(c.execute("SELECT * FROM prompts WHERE id=?", (r["id"],)).fetchone())
+
+    # ── P10.1.10: memória automática, prompts automáticos, versões, instruções pessoais ──────────────
+    def find_memory_dup(self, project_key, text):
+        k = dedup_key(text)
+        with self.tx(write=False) as c:
+            r = c.execute("SELECT * FROM memory WHERE project_key=? AND dedup=? AND status NOT IN ('rejected') ORDER BY updated_at DESC LIMIT 1",
+                          (project_key, k)).fetchone()
+            return dict(r) if r else None
+
+    def memory_for_msgs(self, msg_ids) -> dict:
+        if not msg_ids:
+            return {}
+        out: dict = {}
+        with self.tx(write=False) as c:
+            q = ",".join("?" * len(msg_ids))
+            for r in c.execute(f"SELECT id,kind,text,status,origin,source_msg FROM memory WHERE source_msg IN ({q}) ORDER BY created_at", list(msg_ids)):
+                out.setdefault(r["source_msg"], []).append({"id": r["id"], "kind": r["kind"], "text": r["text"][:300],
+                                                            "status": r["status"], "origin": r["origin"]})
+        return out
+
+    def find_prompt_by_sha(self, project_key, sha):
+        with self.tx(write=False) as c:
+            r = c.execute("SELECT * FROM prompts WHERE project_key=? AND sha=? ORDER BY created_at LIMIT 1", (project_key, sha)).fetchone()
+            return dict(r) if r else None
+
+    def set_msg_prompt(self, msg_id, idx, project_key, code):
+        with self.tx() as c:
+            c.execute("INSERT OR REPLACE INTO msg_prompts VALUES(?,?,?,?)", (msg_id, int(idx), project_key, code))
+
+    def prompt_versions(self, project_key, code) -> list[dict]:
+        with self.tx(write=False) as c:
+            rows = [dict(r) for r in c.execute("SELECT * FROM prompt_versions WHERE project_key=? AND code=? ORDER BY rev", (project_key, code))]
+            cur = c.execute("SELECT * FROM prompts WHERE project_key=? AND code=?", (project_key, code)).fetchone()
+        if cur:
+            rows.append({"id": cur["id"], "project_key": project_key, "code": code, "rev": cur["rev"], "objective": cur["objective"], "body": cur["body"],
+                         "sha": cur["sha"], "status": cur["status"], "created_at": cur["updated_at"], "current": True})
+        return rows
+
+    def _with_refs(self, msgs: list[dict]) -> list[dict]:
+        ids = [m["id"] for m in msgs if m and m["role"] == "assistant"]
+        if not ids:
+            return msgs
+        q = ",".join("?" * len(ids))
+        refs: dict = {}
+        with self.tx(write=False) as c:
+            for r in c.execute(f"SELECT mp.msg_id, mp.idx, p.code, p.title, p.objective, p.status, p.rev, p.origin FROM msg_prompts mp "
+                               f"JOIN prompts p ON p.project_key=mp.project_key AND p.code=mp.code WHERE mp.msg_id IN ({q}) ORDER BY mp.idx", ids):
+                refs.setdefault(r["msg_id"], []).append({"idx": r["idx"], "code": r["code"], "title": r["title"] or r["objective"],
+                                                         "status": r["status"], "rev": r["rev"]})
+        mem = self.memory_for_msgs(ids)
+        for m in msgs:
+            if m and m["role"] == "assistant":
+                m["prompt_refs"] = refs.get(m["id"], [])
+                m["memory_refs"] = mem.get(m["id"], [])
+        return msgs
+
+    def get_user_instruction(self, scope, key="") -> dict | None:
+        with self.tx(write=False) as c:
+            r = c.execute("SELECT * FROM user_instructions WHERE scope=? AND key=?", (scope, key)).fetchone()
+            return dict(r) if r else None
+
+    def set_user_instruction(self, scope, key, text) -> dict:
+        with self.tx() as c:
+            r = c.execute("SELECT * FROM user_instructions WHERE scope=? AND key=?", (scope, key)).fetchone()
+            t = _now()
+            if r:
+                c.execute("UPDATE user_instructions SET text=?, rev=rev+1, updated_at=? WHERE scope=? AND key=?", (text, t, scope, key))
+            else:
+                c.execute("INSERT INTO user_instructions VALUES(?,?,?,?,?)", (scope, key, text, 1, t))
+            self._log(c, "instruction", f"{scope}:{key}", "update", None, f"{len(text)} chars")
+            return dict(c.execute("SELECT * FROM user_instructions WHERE scope=? AND key=?", (scope, key)).fetchone())
 
     # ── promoções (projeto -> global, com revisão) ──────────────────────────
     def add_promotion(self, project_key, base_id, source_rel, title, text) -> dict:

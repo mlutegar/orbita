@@ -43,7 +43,9 @@ def build_v3(dbdir):
 def dump(db, tables=V3_TABLES):
     c = sqlite3.connect(db)
     try:
-        return {t: sorted(map(repr, c.execute(f"SELECT * FROM {t}").fetchall())) for t in tables}
+        # P10.1.10 (v7) só ACRESCENTA colunas ao fim de memory/prompts: a comparação é pelas colunas originais (dados preservados)
+        orig = {"memory": 8, "prompts": 16}
+        return {t: sorted(repr(tuple(r)[:orig.get(t, len(r))]) for r in c.execute(f"SELECT * FROM {t}").fetchall()) for t in tables}
     finally:
         c.close()
 
@@ -64,12 +66,12 @@ def tables(db):
         c.close()
 
 
-def test_v3_para_v6_preserva_tudo_faz_backup_e_reabre(tmp_path):
+def test_v3_para_v7_preserva_tudo_faz_backup_e_reabre(tmp_path):
     d = str(tmp_path / "orbita_brain")
     db = build_v3(d)
     antes = dump(db)
     st = S.Store(db)
-    assert version(db) == 6 and st.integrity()
+    assert version(db) == 7 and st.integrity()
     assert dump(db) == antes                                              # conversas, mensagens, memória, prompts, sessões, checkpoints, runs…
     assert {"attachments", "prompt_runs"} <= tables(db)
     bk = [p for p in os.listdir(os.path.join(d, "backups", "pre-migracao")) if p.startswith("brain-v3-")]
@@ -93,7 +95,7 @@ def test_falha_na_migracao_e_atomica_e_recupera(tmp_path, monkeypatch):
     assert any(p.startswith("brain-v3-") for p in os.listdir(os.path.join(d, "backups", "pre-migracao")))
     monkeypatch.setitem(S.MIGRATIONS, 5, ok5)                              # corrigido: nova abertura conclui
     st = S.Store(db)
-    assert version(db) == 6 and st.integrity() and dump(db) == antes
+    assert version(db) == 7 and st.integrity() and dump(db) == antes
 
 
 def test_processo_encerrado_no_meio_da_migracao_recupera(tmp_path):
@@ -122,7 +124,7 @@ def test_processo_encerrado_no_meio_da_migracao_recupera(tmp_path):
     assert r.returncode == 9, r.stderr
     assert version(db) == 3 and dump(db) == antes                          # nada foi gravado pela metade
     st = S.Store(db)                                                       # reabertura após a interrupção
-    assert version(db) == 6 and st.integrity() and dump(db) == antes
+    assert version(db) == 7 and st.integrity() and dump(db) == antes
 
 
 def test_versao_antiga_recusa_banco_novo_e_rollback_seguro_restaura(tmp_path, monkeypatch):
@@ -146,7 +148,7 @@ def test_versao_antiga_recusa_banco_novo_e_rollback_seguro_restaura(tmp_path, mo
     old = S.Store(db)                                                      # agora a versão antiga abre normalmente (esquema 3)
     assert old.integrity() and version(db) == 3
     kept = os.path.join(res["preserved_copy"], "brain.sqlite3")            # os dados mais recentes foram preservados integralmente
-    assert version(kept) == 6 and dump(kept, ("prompts",)) == depois
+    assert version(kept) == 7 and dump(kept, ("prompts",)) == depois
     assert "P9" in repr(dump(kept, ("prompts",)))
     assert "P9" not in repr(dump(db, ("prompts",)))                        # …e deixam de aparecer no histórico ativo (documentado)
 

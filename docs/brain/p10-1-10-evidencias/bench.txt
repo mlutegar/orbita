@@ -1,0 +1,6 @@
+send+registro automático (300 turnos): p50=140.8 ms  p95=183.3 ms  max=232.8 ms
+  prompts=300 memória=500
+messages(200) com prompt_refs/memory_refs: p50=17.6 ms p95=25.1 ms
+montagem do prompt de sistema (4 níveis, 50 KB pessoal): p50=2.63 ms p95=3.11 ms
+migração v6->v7 (50 mil mensagens, 20 mil memórias, 5 mil prompts) com backup: 0.21 s; integridade=True
+somente registro automático (2 memórias + 1 prompt + atividade): p50=37.7 ms p95=55.1 ms

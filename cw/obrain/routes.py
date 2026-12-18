@@ -348,7 +348,7 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
     @guard(True)
     async def instr_set(request, b):
         scope = b.get("scope")
-        if scope not in ("global", "project"):
+        if scope not in ("global", "personal", "project"):
             raise ServiceError("bad_scope", "Escopo inválido.")
         await t(svc.set_instructions, scope, b.get("text") or "", pkey(b.get("project")) if scope == "project" else None)
         return JSONResponse({"ok": True})
@@ -421,13 +421,13 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
     async def prompt_create(request, b):
         p = await t(svc.create_prompt, pkey(b.get("project")), b.get("objective"), b.get("body"), code=b.get("code") or None,
                     parent=b.get("parent") or None, status=b.get("status", "draft"), dependencies=b.get("dependencies", ""),
-                    source_msg=b.get("source_msg"))
+                    source_msg=b.get("source_msg"), title=b.get("title") or "")
         return JSONResponse({"ok": True, "prompt": p})
 
     @guard(True)
     async def prompt_update(request, b):
         from .service import _wrap
-        fields = {k: b[k] for k in ("objective", "body", "status", "dependencies", "decisions", "report", "commits", "pending") if k in b}
+        fields = {k: b[k] for k in ("objective", "body", "status", "dependencies", "decisions", "report", "commits", "pending", "title") if k in b}
         p = await t(_wrap, svc.store.update_prompt, pkey(b.get("project")), b.get("code"), b.get("rev"), **fields)
         return JSONResponse({"ok": True, "prompt": p})
 
@@ -444,7 +444,8 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
 
     @guard(True)
     async def instr2_save(request, b):
-        return JSONResponse({"ok": True, **await t(svc.instr_save, pkey(b.get("project", "global")), b.get("scope"), b.get("text"), b.get("sha"))})
+        return JSONResponse({"ok": True, **await t(svc.instr_save, pkey(b.get("project", "global")), b.get("scope"), b.get("text"), b.get("sha"),
+                                                                  b.get("confirm") is True)})
 
     @guard(True)
     async def instr2_migrate(request, b):
@@ -453,6 +454,16 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
     @guard()
     async def instr_effective(request, _):
         return JSONResponse({"ok": True, **await t(svc.instr_effective, pkey(q(request, "project", "global")))})
+
+    @guard()
+    async def instr_export(request, _):
+        e = await t(svc.instr_export, pkey(q(request, "project", "global")), q(request, "scope", "personal"))
+        return PlainTextResponse(e["text"], media_type="text/markdown; charset=utf-8",
+                                 headers={"Content-Disposition": f'attachment; filename="{e["filename"]}"'})
+
+    @guard()
+    async def prompt_versions(request, _):
+        return JSONResponse({"ok": True, "versions": await t(svc.store.prompt_versions, pkey(q(request, "project")), q(request, "code"))})
 
     @guard()
     async def instr_template(request, _):
@@ -637,7 +648,7 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         Route(f"{P}/checkpoints/update", ck_update, methods=["POST"]), Route(f"{P}/checkpoints/publish", ck_publish, methods=["POST"]),
         Route(f"{P}/instr", instr2_get), Route(f"{P}/instr", instr2_save, methods=["POST"]),
         Route(f"{P}/instr/migrate", instr2_migrate, methods=["POST"]), Route(f"{P}/instr/effective", instr_effective),
-        Route(f"{P}/instr/template", instr_template), Route(f"{P}/projects/locate", project_locate, methods=["POST"]),
+        Route(f"{P}/instr/template", instr_template), Route(f"{P}/instr/export", instr_export), Route(f"{P}/prompts/versions", prompt_versions), Route(f"{P}/projects/locate", project_locate, methods=["POST"]),
         Route(f"{P}/prompts/exec", exec_prepare, methods=["POST"]), Route(f"{P}/prompts/exec/opened", exec_opened, methods=["POST"]),
         Route(f"{P}/prompts/exec/sent", exec_sent, methods=["POST"]), Route(f"{P}/prompts/exec/fail", exec_fail, methods=["POST"]),
         Route(f"{P}/prompts/exec/report", exec_report, methods=["POST"]), Route(f"{P}/prompts/runs", exec_list),

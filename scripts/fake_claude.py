@@ -95,10 +95,15 @@ PROMPT_REPLY = ("Segue o prompt proposto:\n\n```orbita-prompt\nObjetivo: P98 —
 if "[[PROMPT]]" in CMD:  # P10.1.7: bloco orbita-prompt longo (renderização/execução)
     reply = PROMPT_REPLY
     n = 3
+if "[[AUTO" in CMD:      # P10.1.10: memória + prompt automáticos; k pequeno => muitas repetições entre agentes (dedup/colisão)
+    _k = int(CMD.split("[[AUTO", 1)[1].split("]]")[0].strip() or 0)
+    reply = ("Registrado.\n\n```orbita-memory\n[{\"kind\":\"decision\",\"text\":\"Decisão sintética %d\"},{\"kind\":\"hypothesis\",\"text\":\"Hipótese sintética %d\"},"
+             "{\"kind\":\"context\",\"text\":\"Contrato sintético %d no valor de R$ 100\"}]\n```\n\n```orbita-prompt\nObjetivo: Prompt sintético %d\nCorpo do prompt %d.\n```" % (_k, _k, _k, _k, _k))
+    n = 3
 if "[[MD]]" in CMD:      # resposta fixa em Markdown (renderizacao/XSS nos E2E)
     reply = MD_REPLY
     n = 3
-words = (reply + " " + " ".join(f"p{i}" for i in range(max(0, n - 3)))).split(" ") if ("[[MD]]" not in CMD and "[[PROMPT]]" not in CMD) else reply.split(" ")
+words = (reply + " " + " ".join(f"p{i}" for i in range(max(0, n - 3)))).split(" ") if ("[[MD]]" not in CMD and "[[PROMPT]]" not in CMD and "[[AUTO" not in CMD) else reply.split(" ")
 step = 0.15 if "[[SLOW" in CMD else 0.01
 sofar = ""
 for i, w in enumerate(words):

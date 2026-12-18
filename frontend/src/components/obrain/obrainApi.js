@@ -12,6 +12,7 @@ export const GLOBAL = 'global'
 
 export const KIND_LABEL = {
   fact: 'Fato confirmado', hypothesis: 'Hipótese', decision: 'Decisão', plan: 'Plano', result: 'Resultado relatado', pending: 'Pendência',
+  context: 'Contexto informado', preference: 'Preferência', goal: 'Objetivo', activity: 'Atividade',
 }
 export const STATUS_LABEL = { proposed: 'proposta', active: 'ativo', done: 'concluído', rejected: 'rejeitado', superseded: 'substituído' }
 export const PROMPT_STATUS_LABEL = {
