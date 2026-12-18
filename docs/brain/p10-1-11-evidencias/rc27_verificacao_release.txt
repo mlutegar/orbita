@@ -1,0 +1,8 @@
+assinatura Ed25519 do latest.json (chave pública embutida no atualizador): VÁLIDA
+manifesto adulterado: recusado -> assinatura do manifesto inválida
+load_manifest ok: versão 0.2.0-rc27 canal rc arquivos 3
+is_newer(rc27, rc26): True | is_newer(rc27, rc27): False
+Orbita-0.2.0-rc27-arm64.dmg bytes 30688030 tamanho ok True | sha256 96a0e4fe273bb5bb5cad0f5aa3ba861843728b7f8f0c72525516a36844951fa8 ok True
+Orbita-0.2.0-rc27-intel.dmg bytes 31813874 tamanho ok True | sha256 2d1e5ffd726d695d4be5e359cc7dfc0ca0434fdf40b28931261d039f103078b1 ok True
+Orbita-Setup-0.2.0-rc27.exe bytes 27465322 tamanho ok True | sha256 4919cf62639bcc744e0e6460a232482d50bfbe2bc6175b8233561ee91decc6b5 ok True
+notas incluem acesso a arquivos: True
