@@ -69,8 +69,10 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
     @guard()
     async def cfg_get(request, _):
         c = svc.load_cfg()
-        open_now = {norm(p["path"]) for p in projects()}
-        known = await t(svc.sync_projects, [p for p in projects()] + list(extra_projects()))
+        open_list = projects()                                   # só abas abertas: barato, sem disco
+        open_now = {norm(p["path"]) for p in open_list}
+        # histórico de sessões (varre metadados e confere pastas): SEMPRE fora do event loop
+        known = await t(lambda: svc.sync_projects(open_list + list(extra_projects())))
         assoc = c["associations"]
         active = await t(svc.store.active_project_keys)
 

@@ -395,6 +395,8 @@ def main():
               "instr_conflicts": 0, "cfg_polls": 0, "cfg_bad_dups": 0}
     cnt.update(ex_cnt)
 
+    open_tabs = []
+
     def exec_agent(i):
         rnd = random.Random(i * 104729)
         n = 0
@@ -455,6 +457,9 @@ def main():
                         break
                     time.sleep(0.4)
                 if sd.get("ok"):
+                    open_tabs.append(key)
+                    while len(open_tabs) > 5:                          # uso realista: poucas abas abertas (fechar não apaga nada)
+                        cl.j("POST", "/api/close", {"key": open_tabs.pop(0)})
                     cl.j("POST", "/api/obrain/prompts/exec/sent", {"run_id": run["id"], "msg_id": run["id"]})
                     with lock:
                         cnt["exec_runs"] += 1

@@ -206,3 +206,11 @@ Prioridade: A (alta) · M (média) · B (baixa). Itens vindos do levantamento P0
 - M — Reenvio automático de imagens/PDFs antigos após perda de sessão (hoje só por pedido/referência inequívoca).
 - B — Opção de versionar anexos compartilhados (hoje o `.gitignore` do modelo ignora `attachments/`); limpeza de anexos antigos por idade; exclusão de anexos já enviados.
 - Preservado: P10.2, P10.3, P10.4, P11, P12, P13.
+
+## Pendências após P10.1.7 (Brain unificado)
+- A — Homologar com o Claude Code **real**: "Executar no Claude Code" de ponta a ponta (aba nomeada, relatório de volta) e instruções editadas pelo Obsidian; testar em macOS real e celular físico/Tailscale.
+- M — Escolher modelo/ambiente por execução no diálogo; captura estruturada do relatório (hoje, a última resposta da aba, editável); detectar conclusão da aba para sugerir o envio do relatório.
+- M — Branch/worktree: o diálogo só mostra o diretório; criação de worktree por prompt (autorizada) fica para o P10.3.
+- M — Importar vários projetos de uma vez no cadastro; tela para consultar/mesclar cadastros duplicados com confirmação (hoje só `locate` com recusa de pasta de outro projeto).
+- B — Opção de versionar `attachments/` privados (continua não recomendado); instruções por escopo corporativo (P10.2).
+- Preservado: P10.2, P10.3, P10.4, P11 (NTFY), P12 (custos/execução/organização visual), P13 (visualizador de caminhos).

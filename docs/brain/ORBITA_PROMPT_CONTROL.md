@@ -229,3 +229,12 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Mecanismo:** `claude --print --input-format stream-json` com blocos `image`/`document` (base64) — continua `--tools ""`, `dontAsk`, sem MCP, sem API paga, sem fallback.
 - **Documento:** `docs/brain/P10_1_6_BRAIN_ATTACHMENTS.md`; evidências em `docs/brain/p10-1-6-evidencias/`.
 - **Fora de escopo (preservado):** colaboração corporativa (P10.2), orquestração (P10.3), novos provedores (P10.4), NTFY/notificações (P11), organização visual (P12), visualizador de caminhos dos agentes (P13).
+
+### Órbita — P10.1.7 — Interface unificada, instruções personalizadas e execução integrada de prompts (rc24)
+- **Objetivo:** eliminar a segunda barra lateral do Brain (seção BRAINS na barra principal), tornar os Brains independentes das abas abertas, editar instruções globais/do projeto, exibir prompts em cartões legíveis e **executar no Claude Code por clique** (aba nomeada com o identificador), com rastreabilidade e retorno do relatório ao Brain.
+- **Data:** 2026-12-18
+- **Status:** Implementado e testado (CLI falso + abas simuladas; **nenhuma nova interação real com o Claude**). **Sem merge na master, tag, release ou deploy.**
+- **Branch:** `p10.1.7-brain-unified-ui` (de `p10.1.6-brain-attachments` @`3dea49c`, que contém os anexos). `VERSION` = `0.2.0-rc24` (candidata, não publicada; P10.1.6 + P10.1.7 saem juntos).
+- **Documento:** `docs/brain/P10_1_7_BRAIN_UNIFIED_UI.md`; evidências em `docs/brain/p10-1-7-evidencias/`; prints em `docs/brain/p10-1-7-prints/`.
+- **Também corrigido:** compartilhamento autorizado de anexo agora vai a `documentos-compartilhados/` (versionável só por commit explícito; `attachments/` privada segue ignorada); gravação concorrente do `config.json` no Windows.
+- **Fora de escopo (preservado):** colaboração corporativa (P10.2), orquestração autônoma (P10.3), novos motores (P10.4), NTFY/notificações (P11), organização visual/custos (P12), visualizador de caminhos (P13).

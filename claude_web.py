@@ -14601,8 +14601,22 @@ def _obrain_projects():
     return sorted(out, key=lambda x: x["name"].lower())
 
 
+_OB_HIST_CACHE = {"t": 0.0, "v": [], "k": None}
+
+
 def _obrain_history_projects():
-    """Projetos vistos no histórico de sessões (sem aba aberta): alimentam o cadastro do Brain; só pastas permitidas aqui."""
+    """Projetos vistos no histórico de sessões (sem aba aberta): alimentam o cadastro do Brain; só pastas permitidas aqui.
+    Chamado numa THREAD (nunca no event loop); resultado em cache por 5 s para não repetir a varredura a cada consulta da barra lateral."""
+    now = time.monotonic()
+    k = (id(S.session_meta), len(S.session_meta), tuple(_allowed_open_roots()))
+    if _OB_HIST_CACHE["k"] == k and now - _OB_HIST_CACHE["t"] < 5.0:
+        return list(_OB_HIST_CACHE["v"])
+    out = _obrain_history_projects_scan()
+    _OB_HIST_CACHE.update(t=now, v=out, k=k)
+    return list(out)
+
+
+def _obrain_history_projects_scan():
     seen, out = set(), []
     for meta in list(S.session_meta.values()):
         p = (meta or {}).get("path") if isinstance(meta, dict) else None
