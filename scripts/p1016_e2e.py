@@ -76,13 +76,11 @@ def open_brain(pg, label):
         pg.wait_for_selector("[data-testid=menu-obrain]", timeout=8000)
         pg.click("[data-testid=menu-obrain]")
         pg.wait_for_selector("[data-testid=obrain-screen].on", timeout=10000)
-    btn = pg.locator("[data-testid=ob-brain-proj]", has_text=label).first
-    try:
-        btn.wait_for(state="visible", timeout=4000)
-        btn.click()
-    except Exception:
-        opt = pg.evaluate("l => [...document.querySelectorAll('[data-testid=ob-select] option')].find(o => o.textContent.startsWith(l + ' Brain'))?.value", label)
-        pg.select_option("[data-testid=ob-select]", value=opt)
+    for sel in ("[data-testid=ob-sbtoggle]:visible", "[data-testid=pk-drawer]:visible", "[data-testid=ov-drawer]:visible", "button[title*='barra lateral']:visible"):     # celular: abre o menu lateral
+        if not pg.locator("[data-testid=sb-brain]:visible").count() and pg.locator(sel).count():
+            pg.locator(sel).first.click(timeout=3000)
+            pg.wait_for_timeout(600)
+    pg.locator("[data-testid=sb-brain]:visible", has_text=label + " Brain").first.click()
     pg.wait_for_selector("[data-testid=ob-input]:not([disabled])", timeout=10000)
 
 

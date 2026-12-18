@@ -1,36 +1,52 @@
 // P10.1 — Órbita Brain: Brain global + um Brain permanente por projeto (conversa, conhecimento, prompts, decisões, pendências, memória).
+// P10.1.7 — a navegação entre Brains vive na barra lateral ÚNICA (seção BRAINS); aqui só a área principal, em largura total.
 import React, { useCallback, useEffect, useState } from 'react'
 import { useApp } from '../../context/AppContext'
+import useIsMobile from '../../hooks/useIsMobile'
 import Icon from '../Icon'
 import ObrainChat from '../obrain/ObrainChat'
 import ObrainKnowledge from '../obrain/ObrainKnowledge'
 import ObrainPrompts from '../obrain/ObrainPrompts'
 import ObrainMemory from '../obrain/ObrainMemory'
 import ObrainSession from '../obrain/ObrainSession'
+import ObrainInstructions from '../obrain/ObrainInstructions'
 import { GitBadge } from '../obrain/GitPanel'
-import { oGet, GLOBAL } from '../obrain/obrainApi'
-import { obrainSet, useObrain } from '../obrain/obrainStore'
+import { oPost, GLOBAL } from '../obrain/obrainApi'
+import { obrainSet, refreshBrainCfg, useBrainCfg, useObrain } from '../obrain/obrainStore'
 import '../obrain/obrain.css'
 
 const TABS = [
-  ['chat', 'Conversa'], ['kb', 'Conhecimento'], ['prompts', 'Prompts'], ['decisions', 'Decisões'], ['pending', 'Pendências'], ['memory', 'Memória'], ['session', 'Sessão'],
+  ['chat', 'Conversa'], ['kb', 'Conhecimento'], ['prompts', 'Prompts'], ['decisions', 'Decisões'], ['pending', 'Pendências'], ['memory', 'Memória'], ['instr', 'Instruções'], ['session', 'Sessão'],
 ]
 const DEC = ['decision'], PEN = ['pending'], MEM = ['fact', 'hypothesis', 'plan', 'result']
+
+function LocateBar({ project, onDone }) {
+  const [path, setPath] = useState('')
+  const [err, setErr] = useState('')
+  const go = async () => {
+    const r = await oPost('projects/locate', { project, path })
+    if (r.ok) { setErr(''); onDone() } else setErr(r.error || 'Não foi possível usar esta pasta.')
+  }
+  return (
+    <div className="ob-locate" data-testid="ob-locate">
+      <span>A pasta deste projeto não está neste computador. Você pode consultar o Brain normalmente; para <b>executar prompts</b>, informe onde o repositório está:</span>
+      <div className="ob-line"><input className="txt ob-grow" placeholder="Caminho do repositório neste computador" value={path} onChange={e => setPath(e.target.value)} data-testid="ob-locate-path" />
+        <button className="confirm-btn" disabled={!path.trim()} onClick={go} data-testid="ob-locate-go">Usar esta pasta</button></div>
+      {err && <div className="st-msg err" role="alert">{err}</div>}
+    </div>
+  )
+}
 
 export default function ObrainScreen({ active }) {
   const { dispatch } = useApp()
   const ui = useObrain()
-  const [cfg, setCfg] = useState(null)
-  const [denied, setDenied] = useState('')
+  const isMobile = useIsMobile()
+  const { cfg, denied } = useBrainCfg()
   const [tick, setTick] = useState(0)
   const [flash, setFlash] = useState('')
 
-  const load = useCallback(async () => {
-    const r = await oGet('config')
-    if (r.status === 403) { setDenied(r.error || 'Apenas o administrador usa o Órbita Brain.'); return }
-    if (r.ok !== false) { setDenied(''); setCfg(r) }
-  }, [])
-  useEffect(() => { if (active) load() }, [active, load])
+  const load = useCallback(() => refreshBrainCfg({ force: true }), [])
+  useEffect(() => { if (active) refreshBrainCfg() }, [active])
   // P10.1.4: base associada/removida/padrão alterada (nesta ou em outra janela) → recarrega já; sem reiniciar o Órbita
   useEffect(() => {
     const f = (e) => { if ((e.detail || {}).event === 'config' || (e.detail || {}).event === 'reconnected') load() }
@@ -38,59 +54,49 @@ export default function ObrainScreen({ active }) {
     return () => window.removeEventListener('orbita-obrain', f)
   }, [load])
 
-  const close = () => dispatch({ type: 'SET_SCREEN', screen: 'chat' })
   const openSettings = () => { dispatch({ type: 'SET_SCREEN', screen: 'settings' }); setTimeout(() => window.dispatchEvent(new CustomEvent('orbita-settings-section', { detail: 'obrain' })), 0) }
 
   const isGlobal = ui.project === GLOBAL
   const proj = cfg?.projects?.find(p => p.path === ui.project)
   const assoc = isGlobal ? (cfg?.global_base_id ? { base_id: cfg.global_base_id, project_id: '' } : null) : proj?.association
   const name = isGlobal ? 'Órbita Brain (global)' : `${proj?.name || 'Projeto'} Brain`
-  const tab = TABS.some(t => t[0] === ui.tab) ? ui.tab : 'chat'
+  const tab = TABS.some(t => t[0] === ui.tab) && !(isGlobal && ui.tab === 'prompts') ? ui.tab : 'chat'
+  const tabs = TABS.filter(([id]) => !(isGlobal && id === 'prompts'))
 
   return (
     <div className={'scr' + (active ? ' on' : '')} id="obrain" data-testid="obrain-screen">
-      <div className="top">
-        <button onClick={close} style={{ background: 'var(--gray)', color: 'var(--fg)' }}>‹ Voltar</button>
-        <div className="title">Órbita Brain</div>
-        <button onClick={openSettings} aria-label="Configurar bases" title="Configurar bases" style={{ background: 'var(--gray)', color: 'var(--fg)' }}><Icon name="settings" /></button>
-      </div>
       {denied ? <div className="pad"><div className="st-msg err" role="status">{denied}</div></div> : !cfg ? <div className="pad st-row-desc">Carregando…</div> : (
         <div className="ob-wrap">
-          <aside className="ob-side" aria-label="Brains">
-            <select className="txt ob-side-select" value={ui.project} onChange={e => obrainSet({ project: e.target.value, tab: 'chat' })} aria-label="Brain" data-testid="ob-select">
-              <option value={GLOBAL}>Órbita Brain (global)</option>
-              {cfg.projects.map(p => <option key={p.key} value={p.path}>{p.name} Brain{p.association ? '' : ' (sem base)'}</option>)}
-            </select>
-            <button className={'ob-brain' + (isGlobal ? ' on' : '')} onClick={() => obrainSet({ project: GLOBAL })} data-testid="ob-brain-global">
-              <Icon name="brain" /> <span className="ob-grow">Brain global</span></button>
-            <div className="ob-side-sep">Projetos</div>
-            {cfg.projects.length === 0 && <div className="st-row-desc" style={{ padding: 8 }}>Nenhum projeto aberto.</div>}
-            {cfg.projects.map(p => (
-              <button key={p.key} className={'ob-brain ob-brain-proj' + (ui.project === p.path ? ' on' : '')} onClick={() => obrainSet({ project: p.path })} data-testid="ob-brain-proj" title={p.path}>
-                <Icon name="brain" /> <span className="ob-grow">{p.name} Brain</span>
-                <span className={'ob-dot ' + (p.association ? 'ob-ok' : 'ob-muted')} title={p.association ? 'base associada' : 'sem base'} />
-              </button>))}
-          </aside>
           <main className="ob-main">
             <header className="ob-head">
-              <div className="ob-title"><Icon name="brain" /> <b data-testid="ob-title">{name}</b>
+              <div className="ob-title">
+                <button className="ob-iconbtn" data-testid="ob-sbtoggle" onClick={() => dispatch({ type: isMobile ? 'SIDEBAR_TOGGLE' : 'SET_SIDEBAR' })}
+                  aria-label={isMobile ? 'Abrir menu' : 'Recolher ou expandir a barra lateral'} title={isMobile ? 'Menu' : 'Recolher/expandir barra lateral'}>☰</button>
+                <Icon name="brain" /> <b data-testid="ob-title">{name}</b>
                 <span className="ob-badge ob-brain-tag">Brain · permanente</span></div>
               <div className="ob-head-r"><GitBadge baseId={assoc?.base_id} onClick={() => obrainSet({ tab: 'kb' })} />
-                {!assoc && <button className="ob-link" onClick={openSettings}>configurar base</button>}</div>
+                <button className="ob-link" onClick={() => obrainSet({ tab: 'instr' })} data-testid="ob-open-instr">Instruções</button>
+                {!assoc && <button className="ob-link" onClick={openSettings}>configurar base</button>}
+                <button className="ob-iconbtn" onClick={openSettings} aria-label="Configurar bases" title="Configurar bases"><Icon name="settings" /></button></div>
             </header>
-            <nav className="ob-tabs" role="tablist">
-              {TABS.map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => obrainSet({ tab: id })} data-testid={`ob-tab-${id}`}>{label}</button>)}
+            {proj && !proj.available && <LocateBar project={proj.path} onDone={load} />}
+            <nav className="ob-tabs" role="tablist" aria-label="Seções do Brain">
+              {tabs.map(([id, label]) => <button key={id} role="tab" aria-selected={tab === id} className={tab === id ? 'on' : ''} onClick={() => obrainSet({ tab: id })} data-testid={`ob-tab-${id}`}>{label}</button>)}
             </nav>
+            <select className="txt ob-tabs-select" value={tab} onChange={e => obrainSet({ tab: e.target.value })} aria-label="Seção do Brain" data-testid="ob-tabs-select">
+              {tabs.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
+            </select>
             {flash && <div className="st-msg ok" role="status">{flash}</div>}
             <div className="ob-content" key={ui.project + tab + (tab === 'chat' ? '' : tick)}>
               {tab === 'chat' && <ObrainChat project={ui.project} projectName={name} engines={cfg.engines} defaultEngine={cfg.default_engine}
                 onSaved={(m) => { setTick(t => t + 1); if (typeof m === 'string') { setFlash(m); setTimeout(() => setFlash(''), 3500) } }} />}
               {tab === 'kb' && <ObrainKnowledge project={ui.project} baseId={assoc?.base_id} projectId={assoc?.project_id} isGlobal={isGlobal} />}
-              {tab === 'prompts' && <ObrainPrompts project={ui.project} />}
+              {tab === 'prompts' && <ObrainPrompts project={ui.project} projectName={proj?.name || ''} />}
               {tab === 'decisions' && <ObrainMemory project={ui.project} kinds={DEC} title="Decisões registradas" />}
               {tab === 'pending' && <ObrainMemory project={ui.project} kinds={PEN} title="Pendências" />}
               {tab === 'session' && <ObrainSession project={ui.project} onSaved={() => setTick(t => t + 1)} />}
               {tab === 'memory' && <ObrainMemory project={ui.project} kinds={MEM} title="Memória estruturada" defaultKind="hypothesis" />}
+              {tab === 'instr' && <ObrainInstructions project={ui.project} projectName={name} />}
             </div>
           </main>
         </div>)}

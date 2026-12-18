@@ -357,3 +357,37 @@ def test_migracao_v4_para_v5_preserva_dados_e_faz_copia(tmp_path):
     st = S.Store(str(db))
     assert st.get_conversation("c1")["title"] == "t" and st.list_prompt_runs("k") == []
     assert len(list((db.parent / "backups" / "pre-migracao").glob("brain-v4-*.sqlite3"))) == 1
+
+
+# ───────────────────────── config.json: leitura × escrita concorrentes ─────────────────────────
+def test_config_concorrente_nao_falha_nem_corrompe(env):
+    """Achado do soak do P10.1.7: no Windows, os.replace do config.json falhava (PermissionError) quando outra thread o lia. A barra lateral
+    consulta o cadastro o tempo todo, então leitura e escrita precisam conviver."""
+    import threading
+    import time
+    errs, stop = [], threading.Event()
+
+    def reader():
+        while not stop.is_set():
+            try:
+                c = env.svc.load_cfg()
+                assert isinstance(c.get("bases"), list)
+            except Exception as e:  # noqa: BLE001
+                errs.append(repr(e))
+
+    def writer(n):
+        i = 0
+        while not stop.is_set():
+            i += 1
+            try:
+                env.svc.sync_projects([{"path": env.pa, "name": f"Lowtax{n}-{i % 3}"}])
+                env.svc.set_instructions("global", f"g{n}-{i}")
+            except Exception as e:  # noqa: BLE001
+                errs.append(repr(e))
+    ts = [threading.Thread(target=reader) for _ in range(4)] + [threading.Thread(target=writer, args=(k,)) for k in range(2)]
+    [t.start() for t in ts]
+    time.sleep(2.5)
+    stop.set()
+    [t.join() for t in ts]
+    assert not errs, errs[:3]
+    assert len(env.svc.load_cfg()["projects"]) == 1

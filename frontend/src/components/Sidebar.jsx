@@ -21,7 +21,7 @@ import MiddleEllipsis from './MiddleEllipsis'
 import Icon from './Icon'
 import TabTag, { tagRest } from './TabTag'
 import ProjectGroupHeader from './ProjectGroupHeader'
-import { obrainSet } from './obrain/obrainStore'
+import SidebarBrains from './obrain/SidebarBrains'
 import './obrain/obrain.css'
 import useHideEmptyGroups from '../hooks/useHideEmptyGroups'
 import { visibleGroupIds } from '../utils/emptyGroups'
@@ -1115,6 +1115,9 @@ export default function Sidebar() {
         ))}
       </nav>
 
+      {/* P10.1.7: seção BRAINS — independente das abas abertas */}
+      {!collapsed && <SidebarBrains onNavigate={closeMobile} externalQuery={searchMode === 'tabs' ? search : ''} />}
+
       {/* ── Lista de abas abertas com busca e grupos ─────────────────── */}
       {!collapsed && tabOrder.length > 0 && (
         <div ref={listScrollRef} className="sb-scroll" style={{ flex: 1, overflowY: 'auto', borderTop: '1px solid var(--z800)', padding: '8px 6px', display: 'flex', flexDirection: 'column', gap: 2 }}>
@@ -1607,12 +1610,6 @@ export default function Sidebar() {
                     return (
                       <div key={pg.id} data-testid="pg-section" style={{ marginBottom: 2 }}>
                         <ProjectGroupHeader group={pg} collapsed={isCol} onToggle={() => byProject.toggleCollapsed(pg.id)} />
-                        {!isCol && pg.path && (
-                          <button type="button" className="ob-sidebar-brain" data-testid="sidebar-brain" title="Brain permanente do projeto (planejamento, conhecimento e prompts)"
-                            onClick={() => { obrainSet({ project: pg.path, tab: 'chat' }); dispatch({ type: 'SET_SCREEN', screen: 'obrain' }) }}>
-                            <Icon name="brain" size="sm" /> <span>{pg.name} Brain</span>
-                          </button>
-                        )}
                         {!isCol && pg.keys.map(key => renderTab(key, { indented: true }))}
                       </div>
                     )
@@ -1729,6 +1726,7 @@ export default function Sidebar() {
           { k: 'abas', icon: <LayoutGrid size={20} />, tip: 'Abas', onClick: goOverview, active: screen === 'overview', dot: badge },
           { k: 'nova', icon: <Plus size={20} />, tip: withShortcut('Nova aba', 'newTab'), onClick: newTab, active: false },
           { k: 'term', icon: <Terminal size={20} />, tip: 'Terminal', onClick: () => dispatch({ type: 'SET_SCREEN', screen: 'terminal' }), active: screen === 'terminal', disabled: !activeKey },
+          { k: 'brain', icon: <Icon name="brain" />, tip: 'Brains', onClick: () => dispatch({ type: 'SET_SCREEN', screen: 'obrain' }), active: screen === 'obrain' },
         ].map(railButton)}
       </div>
 

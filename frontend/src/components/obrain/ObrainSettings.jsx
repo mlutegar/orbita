@@ -5,9 +5,24 @@ import Icon from '../Icon'
 import SyncPanel from './SyncPanel'
 import FolderBrowserModal from '../FolderBrowserModal'
 import { oGet, oPost, fmtDate } from './obrainApi'
+import ObrainInstructions from './ObrainInstructions'
 
 const SCOPE_LABEL = { personal: 'Pessoal', corporate: 'Corporativo', project: 'Específico de projeto' }
 const slug = (s) => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
+
+function InstructionsCard({ cfg }) {
+  const [target, setTarget] = useState('global')
+  const proj = cfg.projects?.find(p => p.path === target)
+  return (
+    <Card icon="brain" title="Instruções" desc="Instruções globais e específicas por projeto (também no cabeçalho de cada Brain). As regras de segurança do Órbita são fixas e não editáveis.">
+      <select className="txt" value={target} onChange={e => setTarget(e.target.value)} aria-label="Brain" data-testid="ob-instr-target">
+        <option value="global">Brain global</option>
+        {(cfg.projects || []).map(p => <option key={p.key} value={p.path}>{p.name}</option>)}
+      </select>
+      <ObrainInstructions key={target} project={target} projectName={target === 'global' ? 'Brain global' : `${proj?.name || ''} Brain`} />
+    </Card>
+  )
+}
 
 export default function ObrainSettings() {
   const [cfg, setCfg] = useState(null)
@@ -134,6 +149,8 @@ export default function ObrainSettings() {
         {browsing && <FolderBrowserModal mode="root" title="Pasta da base de conhecimento" onClose={() => setBrowsing(false)}
           onAddRoot={(p) => { setForm(f => ({ ...f, path: p })); setBrowsing(false); inspect(p) }} />}
       </Card>
+
+      <InstructionsCard cfg={cfg} />
 
       <Card icon="folder" title="Projetos do Órbita ↔ bases" desc="Cada projeto tem um identificador estável na base. O Brain do projeto só enxerga a pasta do próprio projeto e, se autorizado, o conhecimento global.">
         {projects.length === 0 && <div className="st-row-desc">Abra um projeto no Órbita para associá-lo.</div>}

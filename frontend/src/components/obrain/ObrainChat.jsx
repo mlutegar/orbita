@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from '../Icon'
 import { oGet, oPost, copyText, fmtDate } from './obrainApi'
 import BrainMarkdown from './BrainMarkdown'
+import { BrainPromptCtx } from './PromptCard'
 import ObrainSetup from './ObrainSetup'
 import { useAttachmentDraft, DraftChips, AttachButtons, PreviousPicker, MessageAttachments, AttachmentViewer } from './ObrainAttachments'
 
@@ -140,6 +141,22 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
   }
   const cancel = async () => { await oPost('cancel', { conv_id: conv.id }); sync() }
 
+  // P10.1.7: blocos orbita-prompt viram cartões; salvar é idempotente por texto (clique duplo não cria dois prompts)
+  const savedByBody = useRef(new Map())
+  const promptCtx = React.useMemo(() => ({
+    project, canExecute: project !== 'global',
+    save: async (d) => {
+      if (savedByBody.current.has(d.body)) return savedByBody.current.get(d.body)
+      // já salvo antes (outra montagem/janela)? reaproveita o mesmo prompt numerado em vez de criar outro
+      const have = await oGet('prompts', { project })
+      const same = (have.prompts || []).find(x => x.body === d.body)
+      if (same) { const o = { code: same.code }; savedByBody.current.set(d.body, o); return o }
+      const r = await oPost('prompts', { project, objective: d.objective, body: d.body, source_msg: undefined })
+      const out = r.ok ? { code: r.prompt.code } : { error: r.error }
+      if (r.ok) { savedByBody.current.set(d.body, out); onSaved?.(`${r.prompt.code} salvo em Prompts`) }
+      return out
+    },
+  }), [project, onSaved])
   const saveDraft = async (d) => {
     const r = await oPost('prompts', { project, objective: d.objective, body: d.body })
     if (r.ok) { setDrafts(x => x.filter(y => y !== d)); onSaved?.(`${r.prompt.code} salvo em Prompts`) } else setErr(r.error || 'Falhou.')
@@ -155,6 +172,7 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
   const retryTarget = lastErrUser && [...msgs].reverse().find(m => m.role === 'user' && m.seq < lastErrUser.seq)
 
   return (
+    <BrainPromptCtx.Provider value={promptCtx}>
     <div className="ob-chat" data-testid="ob-chat">
       {!linked && project !== 'global' && (setupOpen || (suggestion && !setupOpen)
         ? <ObrainSetup project={project} projectName={projectName} suggestion={suggestion} onLater={() => { setSetupOpen(false); setSuggestion(null) }} onDone={() => { setSetupOpen(false); load() }} />
@@ -183,7 +201,7 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
         {msgs.map(m => (
           <div key={m.id} className={`ob-msg ob-${m.role}${m.status === 'error' ? ' ob-errmsg' : ''}`} data-testid={`ob-msg-${m.role}`}>
             <div className="ob-meta">{m.role === 'user' ? 'Você' : m.role === 'assistant' ? `Brain${m.engine ? ' · ' + m.engine : ''}` : 'Sistema'} · {fmtDate(m.created_at)}</div>
-            <div className={'ob-body' + (m.role === 'assistant' ? '' : ' ob-plain')} data-testid="ob-body">{m.role === 'assistant' ? <BrainMarkdown text={m.content} /> : (m.attachments?.length && m.content === '(somente anexos)' ? <i className="st-row-desc">{m.attachments.length} anexo(s) enviado(s) sem texto</i> : m.content)}{m.status === 'streaming' && <span className="ob-caret" aria-hidden>▍</span>}</div>
+            <div className={'ob-body' + (m.role === 'assistant' ? '' : ' ob-plain')} data-testid="ob-body">{m.role === 'assistant' ? <BrainMarkdown text={m.content} streaming={m.status === 'streaming'} /> : (m.attachments?.length && m.content === '(somente anexos)' ? <i className="st-row-desc">{m.attachments.length} anexo(s) enviado(s) sem texto</i> : m.content)}{m.status === 'streaming' && <span className="ob-caret" aria-hidden>▍</span>}</div>
             <MessageAttachments items={m.attachments} onOpen={setViewer} />
             {STATUS_NOTE[m.status] && <div className="st-row-desc" data-testid="ob-status-note">{STATUS_NOTE[m.status]}</div>}
             {m.role === 'assistant' && <div className="ob-actions"><button className="ob-link" onClick={() => copyText(m.content)}><Icon name="copy" size={12} /> copiar</button></div>}
@@ -223,5 +241,6 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
       {viewer && <AttachmentViewer att={viewer} onClose={() => setViewer(null)} onReuse={draft.addReuse}
         onSuggest={(t, a) => { setText(t); draft.addReuse(a) }} />}
     </div>
+    </BrainPromptCtx.Provider>
   )
 }

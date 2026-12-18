@@ -129,7 +129,7 @@ with sync_playwright() as p:
     page.wait_for_timeout(600)
     # escolhe Charlote no seletor
     page.select_option("[data-testid=ob-select]", label="Charlote Brain") if page.is_visible("[data-testid=ob-select]") else None
-    page.locator("[data-testid=ob-brain-proj]", has_text="Charlote").first.click()
+    page.locator("[data-testid=sb-brain]:visible", has_text="Charlote").first.click()
     page.wait_for_selector("[data-testid=ob-input]:not([disabled])", timeout=10000)
     check("brain: título da aba especial", "Charlote Brain" in page.inner_text("[data-testid=ob-title]"))
     check("brain: badge permanente", "permanente" in page.inner_text(".ob-head"))
@@ -227,7 +227,7 @@ with sync_playwright() as p:
     page.wait_for_selector("#screens", timeout=30000)
     page.wait_for_timeout(1200)
     open_brain(page)
-    page.locator("[data-testid=ob-brain-proj]", has_text="Charlote").first.click()
+    page.locator("[data-testid=sb-brain]:visible", has_text="Charlote").first.click()
     check("persistência: aba escolhida é lembrada após reload", page.get_attribute("[data-testid=ob-tab-kb]", "aria-selected") == "true")
     page.click("[data-testid=ob-tab-chat]")
     try:
@@ -272,9 +272,9 @@ with sync_playwright() as p:
     pageB.wait_for_selector("#screens", timeout=30000)
     pageB.wait_for_timeout(1200)
     open_brain(pageB)
-    pageB.locator("[data-testid=ob-brain-proj]", has_text="Charlote").first.click()
+    pageB.locator("[data-testid=sb-brain]:visible", has_text="Charlote").first.click()
     pageB.wait_for_selector("[data-testid=ob-input]:not([disabled])")
-    page.locator("[data-testid=ob-brain-proj]", has_text="Charlote").first.click()
+    page.locator("[data-testid=sb-brain]:visible", has_text="Charlote").first.click()
     page.wait_for_selector("[data-testid=ob-input]:not([disabled])")
     page.fill("[data-testid=ob-input]", "mensagem da janela A")
     pageB.fill("[data-testid=ob-input]", "mensagem da janela B")
@@ -294,7 +294,7 @@ with sync_playwright() as p:
     page.wait_for_selector("#screens", timeout=30000)
     page.wait_for_timeout(1200)
     open_brain(page)
-    page.locator("[data-testid=ob-brain-proj]", has_text="Charlote").first.click()
+    page.locator("[data-testid=sb-brain]:visible", has_text="Charlote").first.click()
     page.click("[data-testid=ob-tab-chat]")
     page.wait_for_selector("[data-testid=ob-msg-user]")
     txt = page.inner_text(".ob-msgs")

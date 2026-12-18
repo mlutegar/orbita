@@ -1,8 +1,5 @@
 /* P10.1 — Órbita Brain. Usa só as variáveis do tema (claro/escuro). Mobile-first: lista vira <select>. */
 #obrain .ob-wrap { flex: 1; min-height: 0; display: flex; }
-.ob-side { width: 230px; flex-shrink: 0; border-right: 1px solid var(--border); padding: 10px 8px; overflow: auto; display: flex; flex-direction: column; gap: 4px; }
-.ob-side-select { display: none; }
-.ob-side-sep { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); padding: 10px 6px 4px; }
 .ob-brain { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 8px 10px; border-radius: 10px; border: 1px solid transparent; background: transparent; color: var(--fg); cursor: pointer; font: inherit; }
 .ob-brain:hover { background: var(--card); }
 .ob-brain.on { background: var(--blue-dim); border-color: var(--blue); }
@@ -13,7 +10,8 @@
 .ob-title { display: flex; align-items: center; gap: 8px; font-size: 15px; flex-wrap: wrap; }
 .ob-head-r { display: flex; align-items: center; gap: 8px; }
 .ob-brain-tag { background: var(--purple); color: #fff; }
-.ob-tabs { display: flex; gap: 2px; padding: 6px 10px 0; border-bottom: 1px solid var(--border); overflow-x: auto; flex-shrink: 0; }
+.ob-tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 6px 10px 0; border-bottom: 1px solid var(--border); flex-shrink: 0; }
+.ob-tabs-select { display: none; margin: 8px 10px; width: calc(100% - 20px); }
 .ob-tabs button { padding: 8px 12px; background: transparent; border: 0; border-bottom: 2px solid transparent; color: var(--muted); cursor: pointer; font: inherit; white-space: nowrap; }
 .ob-tabs button.on { color: var(--fg); border-bottom-color: var(--blue); font-weight: 600; }
 .ob-content { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px; }
@@ -65,10 +63,6 @@
 .ob-sync { margin-top: 10px; }
 .ob-editor { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: 13px; }
 @media (max-width: 760px) {
-  .ob-side { width: auto; flex-shrink: 0; overflow: visible; border-right: 0; border-bottom: 1px solid var(--border); padding: 8px; flex-direction: row; }
-  #obrain .ob-wrap { flex-direction: column; }
-  .ob-side > :not(.ob-side-select) { display: none; }
-  .ob-side-select { display: block; width: 100%; }
   .ob-split { flex-direction: column; } .ob-list { width: 100%; }
   .ob-msg { max-width: 100%; }
 }
@@ -151,3 +145,60 @@
 .ob-prevlist { display: flex; flex-direction: column; gap: 4px; max-height: 50vh; overflow: auto; }
 .ob-prevrow { text-align: left; padding: 6px 8px; border: 1px solid var(--border, #444); border-radius: 6px; background: var(--card2); color: inherit; font: inherit; cursor: pointer; }
 @media (max-width: 600px) { .ob-attname { max-width: 150px; } .ob-modalbox { max-height: 96vh; } }
+
+/* ── P10.1.7: barra lateral única (seção BRAINS) ─────────────────────────────────────────── */
+.sb-brains { flex-shrink: 0; border-top: 1px solid var(--z800); padding: 6px 6px 4px; max-height: 38%; display: flex; flex-direction: column; min-height: 0; }
+.sb-brains-head { display: flex; align-items: center; gap: 6px; width: 100%; background: none; border: 0; cursor: pointer; padding: 4px 6px; color: var(--z700); font: inherit; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; text-align: left; }
+.sb-brains-title { flex: 1; }
+.sb-brains-count { font-size: 10px; opacity: .7; }
+.sb-brains-caret { display: inline-block; transition: transform .15s; }
+.sb-brains-caret.open { transform: rotate(90deg); }
+.sb-brains-body { display: flex; flex-direction: column; gap: 3px; min-height: 0; }
+.sb-brains-list { max-height: 190px; overflow-y: auto; display: flex; flex-direction: column; gap: 1px; min-height: 0; }
+.sb-brains-q { margin: 2px 4px; padding: 4px 8px; border-radius: 6px; border: 1px solid var(--z800); background: transparent; color: inherit; font: inherit; font-size: 12px; }
+.sb-brain { display: flex; align-items: center; gap: 7px; width: 100%; padding: 5px 8px; border-radius: 8px; border: 0; background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
+.sb-brain:hover { background: var(--z900); }
+.sb-brain.on { background: var(--z900); box-shadow: inset 2px 0 0 var(--purple, #8b5cf6); font-weight: 600; }
+.sb-brain-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-brain-dot { width: 7px; height: 7px; border-radius: 50%; background: #22c55e; flex-shrink: 0; animation: sbpulse 1.4s ease-in-out infinite; }
+.sb-brain-off { font-size: 11px; opacity: .6; }
+.sb-brain-nobase { width: 6px; height: 6px; border-radius: 50%; border: 1px solid currentColor; opacity: .45; flex-shrink: 0; }
+.sb-brains-empty { font-size: 12px; opacity: .6; padding: 4px 8px; }
+@keyframes sbpulse { 50% { opacity: .35; } }
+@media (prefers-reduced-motion: reduce) { .sb-brain-dot { animation: none; } }
+
+/* área principal em largura total */
+#obrain .ob-wrap { flex: 1; min-height: 0; display: flex; }
+.ob-iconbtn { background: transparent; border: 1px solid var(--border); border-radius: 8px; color: var(--fg); cursor: pointer; padding: 3px 8px; font: inherit; }
+.ob-iconbtn:hover { background: var(--card); }
+.ob-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.ob-locate { margin: 8px 14px 0; padding: 10px; border: 1px dashed var(--border); border-radius: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
+@media (max-width: 760px) {
+  .ob-tabs { display: none; }
+  .ob-tabs-select { display: block; }
+  .ob-head { padding: 8px 10px; }
+  .ob-badge.ob-brain-tag { display: none; }
+}
+@media (min-width: 761px) { .ob-iconbtn[data-testid="ob-sbtoggle"] { display: inline-flex; } }
+
+/* ── cartão de prompt ───────────────────────────────────────────────────────────────────── */
+.ob-pcard { border: 1px solid var(--border); border-radius: 10px; background: var(--card); margin: 8px 0; overflow: hidden; }
+.ob-pcard-head { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--border); }
+.ob-pcard-id { font-weight: 700; padding: 1px 8px; border-radius: 6px; background: var(--purple, #8b5cf6); color: #fff; font-size: 12px; white-space: nowrap; }
+.ob-pcard-title { font-weight: 600; overflow-wrap: anywhere; }
+.ob-pcard-body { margin: 0; padding: 10px 12px; white-space: pre-wrap; overflow-wrap: anywhere; word-break: break-word; font: 13px/1.5 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; max-width: 100%; overflow-x: hidden; tab-size: 4; }
+.ob-pcard-body.clamp { max-height: 15em; overflow-y: hidden; -webkit-mask-image: linear-gradient(#000 70%, transparent); mask-image: linear-gradient(#000 70%, transparent); }
+.ob-pcard-actions { padding: 8px 12px; border-top: 1px solid var(--border); flex-wrap: wrap; }
+.ob-execbox { max-width: 760px; width: 100%; max-height: 92vh; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+.ob-exec-ta { width: 100%; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; resize: vertical; }
+.ob-facts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 12px; margin: 0; font-size: 13px; }
+.ob-facts dt { color: var(--muted); } .ob-facts dd { margin: 0; min-width: 0; }
+.ob-wrap-any { overflow-wrap: anywhere; }
+.ob-runs { display: flex; flex-direction: column; gap: 4px; margin: 8px 0; font-size: 13px; }
+.ob-report { border: 1px solid var(--border); border-radius: 8px; padding: 10px; margin-top: 6px; }
+
+/* ── instruções ─────────────────────────────────────────────────────────────────────────── */
+.ob-instr-ed { border: 1px solid var(--border); border-radius: 10px; padding: 12px; margin: 10px 0; }
+.ob-instr-ta { width: 100%; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; resize: vertical; }
+.ob-instr-prev, .ob-layer { border: 1px solid var(--border); border-radius: 8px; padding: 8px 12px; margin: 6px 0; }
+.ob-rules { margin: 4px 0 0 18px; padding: 0; font-size: 13px; }

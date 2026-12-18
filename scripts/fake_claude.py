@@ -79,6 +79,9 @@ if "FATO-SINTETICO" in prompt:
     reply += " | usei o contexto recuperado"
 if sysfile and os.path.exists(sysfile):
     reply += " | sistema ok"
+    _sys = open(sysfile, encoding="utf-8").read()
+    for _m in __import__("re").findall(r"MARCADOR-[A-Z0-9]+", _sys):      # P10.1.7: prova que as instruções editáveis chegaram ao motor
+        reply += f" | instrucao: {_m}"
 if BLOCKS:
     reply += " | blocos: " + ", ".join(f"{b['type']}:{b['media_type']}:{b['bytes']}:{b['sha']}" for b in BLOCKS)
 if "[[COMPACT]]" in CMD:
@@ -86,10 +89,16 @@ if "[[COMPACT]]" in CMD:
 n = 3
 if "[[SLOW" in CMD:
     n = int(CMD.split("[[SLOW", 1)[1].split("]]")[0].strip() or 20)
+PROMPT_REPLY = ("Segue o prompt proposto:\n\n```orbita-prompt\nObjetivo: P98 — Auditoria dos robôs\n\nDiretório: <repo>\nBranch: p98-auditoria\n"
+                "    Passo 1 (indentado): investigar o código existente " + "e registrar tudo com muito detalhe; " * 12 + "\n\n  - item A\n  - item B\n"
+                "Linha final com uma sequência longa: " + "x" * 220 + "\n```\n\nRevise antes de executar.")
+if "[[PROMPT]]" in CMD:  # P10.1.7: bloco orbita-prompt longo (renderização/execução)
+    reply = PROMPT_REPLY
+    n = 3
 if "[[MD]]" in CMD:      # resposta fixa em Markdown (renderizacao/XSS nos E2E)
     reply = MD_REPLY
     n = 3
-words = (reply + " " + " ".join(f"p{i}" for i in range(max(0, n - 3)))).split(" ") if "[[MD]]" not in CMD else reply.split(" ")
+words = (reply + " " + " ".join(f"p{i}" for i in range(max(0, n - 3)))).split(" ") if ("[[MD]]" not in CMD and "[[PROMPT]]" not in CMD) else reply.split(" ")
 step = 0.15 if "[[SLOW" in CMD else 0.01
 sofar = ""
 for i, w in enumerate(words):

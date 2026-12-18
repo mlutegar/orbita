@@ -111,7 +111,7 @@ class BrainService(AttachmentsMixin, OnboardingMixin, UnifiedMixin):
         self.engines = eng.Registry() if engines is None else engines
         self.norm = norm
         self.allow_local_clone = allow_local_clone
-        self._cfg_lock = threading.Lock()
+        self._cfg_lock = threading.RLock()      # leitura e escrita do config.json se excluem (no Windows os.replace falha com o arquivo aberto)
         self._blob_lock = threading.RLock()
         self._sem = asyncio.Semaphore(2)
         self.emit = lambda ev: None
@@ -126,8 +126,9 @@ class BrainService(AttachmentsMixin, OnboardingMixin, UnifiedMixin):
     # ── configuração ────────────────────────────────────────────────────────
     def load_cfg(self) -> dict:
         try:
-            with open(self.cfg_path, "r", encoding="utf-8") as f:
-                c = json.load(f)
+            with self._cfg_lock:
+                with open(self.cfg_path, "r", encoding="utf-8") as f:
+                    c = json.load(f)
         except (OSError, ValueError):
             c = {}
         c.setdefault("version", CONFIG_VERSION)
@@ -143,7 +144,14 @@ class BrainService(AttachmentsMixin, OnboardingMixin, UnifiedMixin):
         fd, tmp = tempfile.mkstemp(prefix=".cfg-", dir=self.dir)
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(c, f, ensure_ascii=False, indent=2)
-        os.replace(tmp, self.cfg_path)
+        for i in range(12):                    # antivírus/indexador podem segurar o arquivo por instantes no Windows
+            try:
+                os.replace(tmp, self.cfg_path)
+                break
+            except PermissionError:
+                if i == 11:
+                    raise
+                time.sleep(0.03 * (i + 1))
         try:
             os.chmod(self.cfg_path, 0o600)
         except OSError:

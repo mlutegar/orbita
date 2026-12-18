@@ -6,6 +6,7 @@ import React, { memo } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { makeMdComponents } from '../chat/Message'
+import { PromptDraftBlock, StreamCtx } from './PromptCard'
 
 const SAFE_HREF = /^(https?:\/\/|mailto:)/i
 
@@ -13,6 +14,12 @@ export const brainMdComponents = (() => {
   const base = makeMdComponents(null)
   return {
     ...base,
+    pre(props) {
+      const ch = props.children
+      const el = Array.isArray(ch) ? ch[0] : ch
+      if (/language-orbita-prompt/.test(el?.props?.className || '')) return <PromptDraftBlock code={String(el.props.children ?? '').replace(/\n$/, '')} />
+      return base.pre(props)
+    },
     a({ href, children }) {
       if (!href || !SAFE_HREF.test(href)) return <span className="ob-md-badlink" title="Link bloqueado por segurança">{children}</span>
       return <a href={href} target="_blank" rel="noopener noreferrer nofollow">{children}</a>
@@ -22,7 +29,7 @@ export const brainMdComponents = (() => {
   }
 })()
 
-function BrainMarkdown({ text }) {
-  return <div className="ob-md"><ReactMarkdown remarkPlugins={[remarkGfm]} components={brainMdComponents}>{text || ''}</ReactMarkdown></div>
+function BrainMarkdown({ text, streaming = false }) {
+  return <StreamCtx.Provider value={streaming}><div className="ob-md"><ReactMarkdown remarkPlugins={[remarkGfm]} components={brainMdComponents}>{text || ''}</ReactMarkdown></div></StreamCtx.Provider>
 }
 export default memo(BrainMarkdown)

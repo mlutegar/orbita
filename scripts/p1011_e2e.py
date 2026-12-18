@@ -50,7 +50,7 @@ def open_brain(pg, label):
     pg.wait_for_selector("[data-testid=menu-obrain]", timeout=8000)
     pg.click("[data-testid=menu-obrain]")
     pg.wait_for_selector("[data-testid=obrain-screen].on", timeout=10000)
-    btn = pg.locator("[data-testid=ob-brain-proj]", has_text=label).first
+    btn = pg.locator("[data-testid=sb-brain]", has_text=label + " Brain").first
     try:
         btn.wait_for(state="visible", timeout=4000)
         btn.click()
