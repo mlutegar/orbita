@@ -155,3 +155,9 @@ Novos módulos em `cw/obrain/`: `attachments.py` (puro: limites, validação por
 
 ## Atualização P10.1.7 — Brain unificado
 Novo `cw/obrain/ui_service.py` (`UnifiedMixin` do `BrainService`): cadastro persistente de projetos (`config.json["projects"]`, chave estável + apelidos de caminho, `sync_projects`/`locate_project`), instruções em camadas (`instr_get/save/migrate/effective`; `_guidelines` relê `BRAIN.md` e `projects/<id>/INSTRUCOES.md` a cada mensagem) e execução de prompts (`exec_prepare/opened/sent/fail`, `exec_report_text`). Esquema SQLite v5: tabela `prompt_runs` (precedida de cópia em `backups/pre-migracao/`). `context.py`: regra 8 (execução só por clique; relatório é dado) e `PRECEDENCE`. `routes.py`: `/instr*`, `/projects/locate`, `/prompts/exec*`, `/prompts/runs`; `/config` devolve o cadastro com `available/open_tab/active`. `claude_web.py` injeta `tab_info`/histórico de sessões. Fluxo de execução: servidor valida e registra → cliente usa `/api/open` e `/api/send` existentes (idempotentes por `request_id`/`msg_id`) → servidor confere projeto da aba. Frontend: `SidebarBrains.jsx`, `obrainStore.js` (cadastro compartilhado), `ObrainInstructions.jsx`, `PromptCard.jsx`, `promptExec.js`; `ObrainScreen` sem segunda barra. `att_service.py`: `documentos-compartilhados/` + `git check-ignore`. `config.json`: `RLock` + repetição de `os.replace` no Windows.
+
+
+## P10.1.8 — ajustes de arquitetura
+* `exec/opened` distingue **aba ainda não registrada** (`tab_not_ready`, recuperável, 409) de **aba de outro projeto** (`wrong_project`, fatal). O cliente repete a confirmação por ~15 s antes de enviar; o envio continua idempotente (`msg_id` = id da execução).
+* `claude_session_id` da execução é completado sob demanda (listagem/relatório) a partir da aba.
+* Migração do banco: transação única, backup prévio (`backups/pre-migracao`), restauração por `scripts/p1018_rollback_db.py`.

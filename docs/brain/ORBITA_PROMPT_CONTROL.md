@@ -238,3 +238,10 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Documento:** `docs/brain/P10_1_7_BRAIN_UNIFIED_UI.md`; evidências em `docs/brain/p10-1-7-evidencias/`; prints em `docs/brain/p10-1-7-prints/`.
 - **Também corrigido:** compartilhamento autorizado de anexo agora vai a `documentos-compartilhados/` (versionável só por commit explícito; `attachments/` privada segue ignorada); gravação concorrente do `config.json` no Windows.
 - **Fora de escopo (preservado):** colaboração corporativa (P10.2), orquestração autônoma (P10.3), novos motores (P10.4), NTFY/notificações (P11), organização visual/custos (P12), visualizador de caminhos (P13).
+
+
+## P10.1.8 — validação final e publicação da rc24 (canal Teste)
+* Candidata: P10.1.7 + correções do P10.1.8. Fluxo de execução validado com **uma** interação real sintética (projeto descartável, assinatura, sem API paga): achado e correção de `tab_not_ready` (aba lazy), rastreio da sessão Claude completado depois da 1ª resposta.
+* Banco: rc23 (v3) → rc24 (v5) com backup prévio; **rollback = restaurar o backup** com `scripts/p1018_rollback_db.py` (preserva cópia integral dos dados novos); reinstalar a rc23 sozinha não abre o banco v5 (`db_too_new`).
+* Soak final 60,2 min + 30,2 min: 0 5xx, 0 duplicidades, 0 execuções presas; 1 travamento isolado de 8,5 s não classificado (ver `p10-1-8-evidencias/RESULTADOS_P1018.md`).
+* Publicação: ver `P10_1_8_RC24_RELEASE.md`. Homologação pessoal **não concluída** (guia no mesmo documento).

@@ -214,3 +214,11 @@ Prioridade: A (alta) · M (média) · B (baixa). Itens vindos do levantamento P0
 - M — Importar vários projetos de uma vez no cadastro; tela para consultar/mesclar cadastros duplicados com confirmação (hoje só `locate` com recusa de pasta de outro projeto).
 - B — Opção de versionar `attachments/` privados (continua não recomendado); instruções por escopo corporativo (P10.2).
 - Preservado: P10.2, P10.3, P10.4, P11 (NTFY), P12 (custos/execução/organização visual), P13 (visualizador de caminhos).
+
+
+## P10.1.8 — pendências registradas (não implementadas)
+* Observar/classificar o travamento isolado de 8,5 s do laço no soak de 60 min (diagnóstico agora preservado pelo harness).
+* `hello` do SSE com ~100 abas abertas (histórico; sem refatoração ampla).
+* Modelo/ambiente selecionáveis no diálogo de execução; reconciliação do estado `opened` ambíguo (mensagem possivelmente aceita).
+* Teste intermitente `test_p1_2_1::test_force_kill_so_orfaos…` (launcher do venv no Windows) e `test_p3_4…::test_falha_local_descongela` sob carga.
+* Continuam fora de escopo: P10.3 (orquestração multiagente), colaboração corporativa, novos motores, remoção do NTFY, notificações, indicadores de custo, P13.

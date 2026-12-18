@@ -220,3 +220,7 @@ Gateway de agentes implementado em desenvolvimento, testado com cliente falso (3
 - Branch `p10.1.7-brain-unified-ui`; `VERSION` = `0.2.0-rc24`; **não publicada**. Ver `P10_1_7_BRAIN_UNIFIED_UI.md` e `p10-1-7-evidencias/RESULTADOS.md`.
 - **Verificado [C]:** seção BRAINS na barra única (Brain sem aba, busca, recolher persistente), cadastro persistente de projetos, instruções em 3 níveis (arquivos da base, edição externa, vale na próxima mensagem), cartão de prompt, execução por clique em aba **simulada** com nome = identificador, anti-duplicidade, relatório ao Brain, compartilhamento em pasta versionável, anexos do P10.1.6 intactos (E2E de 26 verificações), soak, CI.
 - **Não verificado [?]:** execução de ponta a ponta com o Claude Code **real** a partir do Brain, macOS/Linux reais (só CI), celular físico/Tailscale real, GitHub real com documento compartilhado.
+
+
+## P10.1.8 — rc24 (status)
+rc24 = P10.1.6 + P10.1.7 + P10.1.8, publicada como pré-lançamento no canal Teste (ver `P10_1_8_RC24_RELEASE.md` para commit/tag/workflow/artefatos). Testes: 1714 passed/3 skipped (1 intermitente sob carga, reproduzível na master), E2E todos verdes, soak 60+30 min. Pendente: homologação pessoal do usuário e observação do travamento isolado de 8,5 s.
