@@ -245,3 +245,9 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 
 ### Pendências após o P10.1.11
 * Papéis/permissões corporativas granulares para consulta entre projetos e pastas extras (P10.2); integração dos metadados de auditoria ao P14 (Analytics, sem dashboard ainda); busca semântica/índice persistente de arquivos grandes; homologação em macOS e celular/Tailscale reais; autorizar consulta entre projetos com um clique a partir da mensagem de bloqueio.
+
+### Pendências após o P10.1.11.1
+* Homologar o composer e o teclado virtual em **iPhone/Safari físico** (e via Tailscale) — a validação atual é emulada.
+* Investigar a verificação intermitente "ZIP pendente preservado após recarregar" (E2E P10.1.9) e o teste antigo `p1011_e2e` "diretrizes: salvas" (editor global do P10.1.1 não corresponde mais ao seletor; falha também na rc27).
+* Capturas adicionais para apresentação: consultar o proprietário.
+* Demandas P10.1.12–P10.1.14 preservadas como estavam.

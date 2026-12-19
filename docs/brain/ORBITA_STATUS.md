@@ -236,3 +236,6 @@ Implementado na branch `p10.1.10-brain-experience`; candidata **rc26** (rc24 pub
 
 ## Atualização P10.1.11 — Acesso do Brain a arquivos e entre projetos (2026-12-18) [C]
 - rc26 publicada (P10.1.9 ZIP + P10.1.10 experiência) e rc27 com o P10.1.11. O Brain lê, sob demanda e só para leitura, as pastas autorizadas do projeto, a base de conhecimento e pastas extras; consulta a base de **outro** projeto somente com autorização por projeto. Motor sem ferramentas preservado. Banco do Brain permanece v7 (sem migração nova; config.json ganha a chave `access`). Documento: `P10_1_11_BRAIN_FILE_ACCESS.md`.
+
+## Atualização P10.1.11.1 — Brain no menu principal e composer fixo (2026-12-19) [C]
+- rc28 (somente frontend): item **Brain** no menu principal, composer arredondado e fixo, histórico rolável isolado, ajustes de safe area/teclado/rolagem no celular. Validado em Chromium emulado (320/390/430/768/1280, claro/escuro, duas janelas) e suíte completa; **dispositivo iOS físico e Tailscale ainda sem homologação**. Ver `P10_1_11_1_BRAIN_COMPOSER_MOBILE.md`.

@@ -275,3 +275,11 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Primeira entrega do prompt:** publicação da **rc26** (rc25 absorvida) — ver `P10_1_11_RC26_RELEASE.md`.
 - **Política permanente de publicação (autorizada pelo proprietário neste prompt):** novas versões do Órbita desktop podem ser integradas e publicadas **no canal Teste** após cada implementação concluída e validada, sem autorização separada por release (commit, push, master sem force push, nova tag, pré-lançamento, instaladores, manifesto assinado), condicionada aos critérios técnicos e de segurança. **Não contempla:** deploy na VPS, infraestrutura externa, reinício forçado do app instalado, interrupção de sessões ativas, projetos de clientes, operações destrutivas, canal estável. Registrada também em `CLAUDE.md` e `docs/PUBLICAR_VERSAO.md`.
 - **Pendências:** papéis corporativos granulares (P10.2); homologação em macOS/celular reais; demais demandas futuras preservadas (P10.1.12–P10.1.14, P10.3, P10.4, P11–P14).
+
+
+## P10.1.11.1 — Acesso rápido ao Brain e composer fixo (rc28)
+- **Data:** 2026-12-19 · **Status:** implementado e testado (Chromium emulado, motor MOCK); **Safari/iOS físico e Tailscale não homologados**. Ver `P10_1_11_1_BRAIN_COMPOSER_MOBILE.md` e `p10-1-11-1-evidencias/`.
+- **Entrega:** item principal **Brain** na barra lateral (último Brain usado / seleção na primeira vez, sem aba de execução, BRAINS preservada); composer fixo e arredondado (+ com menu de anexos, texto com crescimento automático, envio/cancelamento compactos); histórico como única área rolável; safe areas/teclado/orientação; rolagem inteligente com "ir ao final".
+- **Não alterado:** motor Claude, permissões, autenticação por assinatura, gateways, backend, anexos/ZIP, memória, leitura de arquivos, execução integrada. Sem API paga/fallback.
+- **Fora de escopo (preservado no backlog):** P10.1.12 retorno automático de relatórios, P10.1.13 áudio (sem microfone inoperante), P10.1.14 Brains avulsos, dashboard.
+- **Política permanente de publicação (P10.1.11):** vigente; rc28 publicada no canal Teste conforme a política, sem autorização separada.

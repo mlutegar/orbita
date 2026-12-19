@@ -47,7 +47,7 @@ class Mock(eng.Engine):
         import re
         Mock.calls.append(prompt)
         if "RESULTADO DAS CONSULTAS" in prompt:
-            await asyncio.sleep(2.0)         # janela para a interface mostrar a etapa e permitir cancelar
+            await asyncio.sleep(float(os.environ.get("MOCK_HOLD", "2.0")))         # janela para a interface mostrar a etapa e permitir cancelar
             heads = re.findall(r"\[(?:READ|FIND|GREP|PROJECT|KB|LIST)\] [^\n]*", prompt.split("RESULTADO DAS CONSULTAS", 1)[1])
             return eng.EngineResult(True, model="mock", text="Conferi diretamente nos arquivos:\n\n" + "\n".join("- " + h for h in heads))
         if "[[CONSULTA" in prompt:

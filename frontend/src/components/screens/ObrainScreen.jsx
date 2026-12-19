@@ -37,6 +37,27 @@ function LocateBar({ project, onDone }) {
   )
 }
 
+// P10.1.11.1: sem Brain usado antes (ou o último não existe mais), o item "Brain" da barra mostra a seleção.
+function BrainPicker({ cfg }) {
+  const { dispatch } = useApp()
+  const isMobile = useIsMobile()
+  const items = [{ path: GLOBAL, name: 'Brain global' }, ...(cfg?.projects || []).map(p => ({ path: p.path, name: `${p.name} Brain`, off: !p.available }))]
+  return (
+    <div className="ob-picker pad" data-testid="ob-picker" role="region" aria-label="Escolher um Brain">
+      <div className="ob-line"><button className="ob-iconbtn" data-testid="ob-sbtoggle" onClick={() => dispatch({ type: isMobile ? 'SIDEBAR_TOGGLE' : 'SET_SIDEBAR' })} aria-label={isMobile ? 'Abrir menu' : 'Recolher ou expandir a barra lateral'}>☰</button>
+        <h2 className="ob-h">Escolha um Brain</h2></div>
+      <p className="st-row-desc">Selecione o Brain para conversar. Da próxima vez o item <b>Brain</b> abre o último usado.</p>
+      <div className="ob-picker-list" role="list">
+        {items.map(it => (
+          <button key={it.path} type="button" role="listitem" className="ob-picker-item" onClick={() => obrainSet({ project: it.path, tab: 'chat' })} data-testid="ob-picker-item">
+            <Icon name="brain" /> <span>{it.name}</span>{it.off && <span className="st-row-desc"> · pasta indisponível aqui</span>}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export default function ObrainScreen({ active }) {
   const { dispatch } = useApp()
   const ui = useObrain()
@@ -62,10 +83,11 @@ export default function ObrainScreen({ active }) {
   const name = isGlobal ? 'Órbita Brain (global)' : `${proj?.name || 'Projeto'} Brain`
   const tab = TABS.some(t => t[0] === ui.tab) && !(isGlobal && ui.tab === 'prompts') ? ui.tab : 'chat'
   const tabs = TABS.filter(([id]) => !(isGlobal && id === 'prompts'))
+  const needPick = !ui.chosen || (!isGlobal && !proj)
 
   return (
     <div className={'scr' + (active ? ' on' : '')} id="obrain" data-testid="obrain-screen">
-      {denied ? <div className="pad"><div className="st-msg err" role="status">{denied}</div></div> : !cfg ? <div className="pad st-row-desc">Carregando…</div> : (
+      {denied ? <div className="pad"><div className="st-msg err" role="status">{denied}</div></div> : !cfg ? <div className="pad st-row-desc">Carregando…</div> : needPick ? <BrainPicker cfg={cfg} /> : (
         <div className="ob-wrap">
           <main className="ob-main">
             <header className="ob-head">
@@ -87,7 +109,7 @@ export default function ObrainScreen({ active }) {
               {tabs.map(([id, label]) => <option key={id} value={id}>{label}</option>)}
             </select>
             {flash && <div className="st-msg ok" role="status">{flash}</div>}
-            <div className="ob-content" key={ui.project + tab + (tab === 'chat' ? '' : tick)}>
+            <div className={'ob-content' + (tab === 'chat' ? ' ob-content-chat' : '')} key={ui.project + tab + (tab === 'chat' ? '' : tick)}>
               {tab === 'chat' && <ObrainChat project={ui.project} projectName={name} engines={cfg.engines} defaultEngine={cfg.default_engine}
                 onSaved={(m) => { setTick(t => t + 1); if (typeof m === 'string') { setFlash(m); setTimeout(() => setFlash(''), 3500) } }} />}
               {tab === 'kb' && <ObrainKnowledge project={ui.project} baseId={assoc?.base_id} projectId={assoc?.project_id} isGlobal={isGlobal} />}

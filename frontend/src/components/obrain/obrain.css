@@ -274,3 +274,71 @@
 
 /* P10.1.11 — etapa discreta de consulta a arquivos */
 .ob-consulta { font-size: 12px; color: var(--muted); padding: 2px 4px; display: flex; align-items: center; gap: 4px; }
+
+/* ── P10.1.11.1: composer fixo e arredondado, histórico rolável, mobile ─────────────────────────────── */
+[hidden] { display: none !important; }
+.ob-content.ob-content-chat { overflow: hidden; padding: 0; display: flex; flex-direction: column; }
+.ob-content-chat > .ob-chat { flex: 1; min-height: 0; height: 100%; gap: 0; position: relative; }
+.ob-chat > .ob-linkbar, .ob-chat > .ob-sessionbar, .ob-chat > .ob-searchrow, .ob-chat > .ob-searchbar, .ob-chat > .ob-hits, .ob-chat > .ob-actions, .ob-chat > .st-msg, .ob-chat > .ob-setup { flex-shrink: 0; margin-left: 14px; margin-right: 14px; }
+.ob-chat > .ob-sessionbar { margin-left: 0; margin-right: 0; padding-left: 14px; padding-right: 14px; }
+.ob-searchrow { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; margin-bottom: 2px; }
+.ob-searchrow .ob-iconbtn { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; text-decoration: none; }
+.ob-searchbar { margin-bottom: 6px; }
+.ob-scrollwrap { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
+.ob-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 6px 14px 10px; }
+.ob-scroll > .ob-msgs { min-height: 0; flex: none; }
+.ob-tobottom { position: absolute; right: 18px; bottom: 10px; z-index: 5; width: 38px; height: 38px; border-radius: 50%; border: 1px solid var(--border); background: var(--card); color: var(--fg); display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 2px 10px rgba(0,0,0,.35); }
+.ob-dock { flex-shrink: 0; padding: 6px 12px calc(8px + var(--sab, 0px)); background: var(--bg); }
+.ob-composer { gap: 4px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 26px; background: var(--card); max-width: 820px; margin: 0 auto; width: 100%; box-sizing: border-box; }
+.ob-composer:focus-within { border-color: var(--blue); }
+.ob-composer.ob-dragover { border-radius: 26px; }
+.ob-composer .ob-attlist { margin: 2px 4px 0; max-height: 28vh; overflow-y: auto; }
+.ob-bar { display: flex; align-items: flex-end; gap: 6px; }
+.ob-composer textarea.ob-ta { flex: 1; min-width: 0; width: auto; resize: none; border: 0; outline: 0; background: transparent; color: var(--fg); font: inherit; font-size: 16px; line-height: 1.4; padding: 8px 4px; max-height: 220px; overflow-y: auto; box-shadow: none; }
+.ob-plusbox { position: relative; flex-shrink: 0; }
+.ob-plus, .ob-sendbtn, .ob-stop { width: 40px; height: 40px; min-width: 40px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; padding: 0; flex-shrink: 0; }
+.ob-plus { background: var(--card2); color: var(--fg); }
+.ob-sendbtn { background: var(--blue); color: #fff; }
+.ob-stop { background: var(--red); color: #fff; }
+.ob-plusmenu { position: absolute; left: 0; bottom: 48px; z-index: 20; min-width: 230px; display: flex; flex-direction: column; gap: 2px; padding: 6px; border: 1px solid var(--border); border-radius: 14px; background: var(--card); box-shadow: 0 6px 24px rgba(0,0,0,.45); }
+.ob-plusmenu > button { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border-radius: 10px; background: transparent; color: var(--fg); font-weight: 500; text-align: left; }
+.ob-plusmenu > button:hover, .ob-plusmenu > button:focus-visible { background: var(--card2); }
+.ob-menu-engine { display: flex; flex-direction: column; gap: 3px; padding: 6px 12px; font-size: 12px; color: var(--muted); }
+.ob-hint { text-align: center; font-size: 11px; margin-top: 4px; }
+.ob-plus:focus-visible, .ob-sendbtn:focus-visible, .ob-stop:focus-visible, .ob-tobottom:focus-visible, .ob-searchrow .ob-iconbtn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+@media (max-width: 700px) {
+  .ob-hint { display: none; }
+  .ob-scroll { padding: 4px 10px 8px; }
+  .ob-chat > .ob-linkbar, .ob-chat > .ob-searchrow, .ob-chat > .ob-searchbar, .ob-chat > .ob-hits, .ob-chat > .ob-actions, .ob-chat > .st-msg, .ob-chat > .ob-setup { margin-left: 10px; margin-right: 10px; }
+  .ob-chat > .ob-sessionbar { padding-left: 10px; padding-right: 10px; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ob-dock { padding: 4px 8px calc(6px + var(--sab, 0px)); }
+  .ob-plusmenu { min-width: min(260px, calc(100vw - 32px)); }
+  .ob-head { flex-wrap: nowrap; }
+  .ob-title b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+}
+body.kb-open .ob-dock { padding-bottom: 6px; }  /* teclado aberto: sem espaço do home indicator */
+.ob-msg { min-width: 0; } .ob-body img, .ob-md img { max-width: 100%; height: auto; }
+/* seleção de Brain (primeiro uso do item "Brain") */
+.ob-picker { max-width: 520px; margin: 0 auto; width: 100%; box-sizing: border-box; overflow-y: auto; }
+.ob-picker-list { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+.ob-picker-item { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 0 14px; border: 1px solid var(--border); border-radius: 12px; background: var(--card); color: var(--fg); font-weight: 500; text-align: left; }
+.ob-picker-item:hover, .ob-picker-item:focus-visible { border-color: var(--blue); }
+/* teclado virtual / viewport baixa: sobra espaço só para a conversa e o composer */
+@media (max-height: 560px) {
+  .ob-chat > .ob-sessionbar, .ob-chat > .ob-linkbar, .ob-chat > .ob-searchrow, .ob-chat > .ob-hint { display: none; }
+  .ob-tabs-select, .ob-wrap .ob-head .ob-badge { display: none; }
+  .ob-composer textarea.ob-ta { max-height: 30vh; }
+  .ob-composer .ob-attlist { max-height: 18vh; }
+}
+body.kb-open .ob-chat > .ob-sessionbar, body.kb-open .ob-chat > .ob-linkbar, body.kb-open .ob-chat > .ob-searchrow { display: none; }
+body.kb-open .ob-tabs-select { display: none; }
+/* celular: cabeçalho enxuto — mais espaço para a conversa */
+@media (max-width: 700px) {
+  .ob-chat > .ob-sessionbar { display: none; }   /* o estado da sessão continua na aba "Sessão" */
+  .ob-chat > .ob-linkbar { gap: 4px; font-size: 12px; margin-top: 2px; margin-bottom: 2px; }
+  .ob-chat > .ob-linkbar .confirm-btn { min-height: 32px; padding: 4px 10px; font-size: 12px; }
+  .ob-tabs-select { margin: 4px 10px; width: calc(100% - 20px); min-height: 38px; }
+  .ob-head { padding: 6px 10px; }
+  .ob-head-r { gap: 4px; flex-shrink: 0; }
+  .ob-head-r .ob-link { font-size: 12px; padding: 0 2px; }
+}

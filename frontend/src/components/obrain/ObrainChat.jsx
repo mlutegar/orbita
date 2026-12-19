@@ -1,5 +1,5 @@
 // P10.1 — conversa master do Brain (projeto ou global). O histórico é local e independe do provedor.
-import React, { useCallback, useEffect, useRef, useState } from 'react'
+import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Icon from '../Icon'
 import { oGet, oPost, copyText, fmtDate } from './obrainApi'
 import BrainMarkdown, { AttachRefCtx } from './BrainMarkdown'
@@ -59,7 +59,11 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
   const [err, setErr] = useState('')
   const [q, setQ] = useState('')
   const [hits, setHits] = useState(null)
-  const end = useRef(null)
+  const scroller = useRef(null)
+  const stick = useRef(true)      // P10.1.11.1: só acompanha o final se o usuário já estava perto dele
+  const [away, setAway] = useState(false)
+  const taRef = useRef(null)
+  const [searchOpen, setSearchOpen] = useState(false)
   const convRef = useRef(null)
   const textRef = useRef('')
   textRef.current = text
@@ -130,12 +134,27 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
     document.addEventListener('visibilitychange', f)
     return () => { clearInterval(t); document.removeEventListener('visibilitychange', f) }
   }, [run, sync, draft.refresh])
-  useEffect(() => { end.current?.scrollIntoView?.({ block: 'end' }) }, [msgs.length, run])
+  // rolagem: abre no final; durante a resposta acompanha só se o usuário está perto do final; senão oferece "ir ao final"
+  const toBottom = useCallback((smooth) => { const el = scroller.current; if (!el) return; el.scrollTo ? el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' }) : (el.scrollTop = el.scrollHeight); stick.current = true; setAway(false) }, [])
+  const onScroll = useCallback(() => { const el = scroller.current; if (!el) return; const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80; stick.current = near; setAway(a => (a === !near ? a : !near)) }, [])
+  useEffect(() => { stick.current = true; setAway(false) }, [conv?.id])
+  const lastContent = msgs.length ? `${msgs[msgs.length - 1].id}:${(msgs[msgs.length - 1].content || '').length}:${msgs[msgs.length - 1].status || ''}` : ''
+  useLayoutEffect(() => { if (stick.current) toBottom(false); else setAway(true) }, [lastContent, msgs.length, run, consulta, toBottom])
+  // mudança de tamanho do histórico/teclado/orientação com o usuário no final: mantém o final visível
+  useEffect(() => {
+    const el = scroller.current; if (!el || typeof ResizeObserver === 'undefined') return undefined
+    const ro = new ResizeObserver(() => { if (stick.current) { el.scrollTop = el.scrollHeight } })
+    ro.observe(el); if (el.firstElementChild) ro.observe(el.firstElementChild)
+    return () => ro.disconnect()
+  }, [conv?.id])
+  // campo de texto cresce até um limite (depois rola por dentro)
+  useLayoutEffect(() => { const t = taRef.current; if (!t) return; t.style.height = 'auto'; t.style.height = `${Math.min(t.scrollHeight, Math.round((window.visualViewport?.height || window.innerHeight) * 0.3), 220)}px` }, [text, conv?.id])
 
   const busy = !!run
   const send = async (retryId) => {
     if (busy || !conv || draft.uploading || (!retryId && !text.trim() && !hasAtt)) return
     setErr('')
+    stick.current = true
     const t0 = text
     const body = retryId ? { conv_id: conv.id, retry_message_id: retryId, engine, client_msg_id: newId() } : { conv_id: conv.id, text, engine, client_msg_id: newId(), attachment_ids: draft.ids, reuse_attachment_ids: draft.reuseIds }
     if (!retryId) setText('')
@@ -196,14 +215,19 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
         {session.lost > 0 && <> · contexto restaurado {session.lost}×</>}
         {session.needs_checkpoint && <b data-testid="ob-needs-ck"> · recomendado criar um checkpoint (aba Sessão)</b>}
       </div>}
-      <div className="ob-searchbar">
-        <input className="txt" placeholder="Pesquisar neste Brain…" value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && search()} data-testid="ob-search" />
-        <button className="confirm-btn" onClick={search} aria-label="Pesquisar"><Icon name="search" /></button>
-        <a className="confirm-btn" href={`/api/obrain/export?format=md&project=${encodeURIComponent(project)}`} download title="Exportar esta conversa"><Icon name="download" /></a>
+      <div className="ob-searchrow">
+        <button type="button" className="ob-iconbtn" onClick={() => setSearchOpen(o => !o)} aria-expanded={searchOpen} aria-label="Pesquisar neste Brain" title="Pesquisar neste Brain" data-testid="ob-search-toggle"><Icon name="search" size={14} /></button>
+        <a className="ob-iconbtn" href={`/api/obrain/export?format=md&project=${encodeURIComponent(project)}`} download title="Exportar esta conversa" aria-label="Exportar esta conversa"><Icon name="download" size={14} /></a>
       </div>
+      {searchOpen && <div className="ob-searchbar">
+        <input className="txt" placeholder="Pesquisar neste Brain…" value={q} onChange={e => setQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && search()} data-testid="ob-search" aria-label="Pesquisar neste Brain" />
+        <button className="confirm-btn" onClick={search} aria-label="Pesquisar"><Icon name="search" /></button>
+      </div>}
       {hits && <div className="ob-hits" data-testid="ob-hits">
         {hits.length === 0 ? <div className="st-row-desc">Nada encontrado.</div> : hits.map(h => <div key={h.type + h.id} className="ob-hit"><b>{h.type === 'prompt' ? h.code : h.type}</b> {h.snippet}</div>)}
         <button className="ob-link" onClick={() => setHits(null)}>fechar resultados</button></div>}
+      <div className="ob-scrollwrap">
+      <div className="ob-scroll" ref={scroller} onScroll={onScroll} data-testid="ob-scroll">
       <div className="ob-msgs" role="log" aria-live="polite">
         {msgs.length === 0 && <div className="ob-empty">Comece descrevendo a demanda. O Brain planeja, gera prompts numerados e registra decisões — não executa comandos nem altera código.</div>}
         {msgs.map(m => (
@@ -219,28 +243,35 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
         ))}
         {busy && consulta && <div className="ob-consulta" role="status" data-testid="ob-consulta"><Icon name="search" size={11} /> {consulta}…</div>}
         {busy && !consulta && !msgs.some(m => m.status === 'streaming') && <div className="ob-msg ob-assistant ob-thinking" data-testid="ob-thinking">Brain pensando…</div>}
-        <div ref={end} />
+      </div>
+      </div>
+      {away && <button type="button" className="ob-tobottom" onClick={() => toBottom(false)} aria-label="Ir para o final da conversa" title="Ir para o final" data-testid="ob-tobottom"><Icon name="chevron-down" size={18} /></button>}
       </div>
       {retryTarget && !busy && <div className="ob-actions"><button className="confirm-btn" onClick={() => send(retryTarget.id)} data-testid="ob-retry"><Icon name="refresh" /> Tentar de novo</button>
         {allowed.length > 1 && <span className="st-row-desc">ou escolha outro motor autorizado abaixo</span>}</div>}
       {err && <div className="st-msg err" role="alert" data-testid="ob-err">{err}</div>}
       {draft.err && <div className="st-msg err" role="alert" data-testid="ob-att-err">{draft.err}</div>}
+      <div className="ob-dock">
       <div className={`ob-composer${dragOver ? ' ob-dragover' : ''}`} data-testid="ob-composer"
         onDragOver={e => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); setDragOver(true) } }}
         onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(false) }}
         onDrop={e => { if (e.dataTransfer?.files?.length) { e.preventDefault(); draft.add(e.dataTransfer.files) } setDragOver(false) }}>
         <DraftChips draft={draft} onOpen={setViewer} />
-        <textarea className="txt" rows={3} placeholder={`Mensagem para o ${projectName || 'Brain'}… (arraste ou cole imagens e arquivos)`} value={text} disabled={!conv}
-          onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send() } }}
-          onPaste={e => { const fs = Array.from(e.clipboardData?.files || []); if (fs.length) { e.preventDefault(); draft.add(fs) } }} data-testid="ob-input" />
-        <div className="ob-actions">
-          <AttachButtons draft={draft} disabled={!conv || busy} onPickPrevious={() => setPicker(true)} />
-          {allowed.length > 1 && <select className="txt ob-engine" value={engine} onChange={e => setEngine(e.target.value)} aria-label="Motor" data-testid="ob-engine">
-            {allowed.map(e => <option key={e.id} value={e.id}>{e.label}</option>)}</select>}
-          <span className="st-row-desc ob-grow">Ctrl+Enter envia · o Brain lê anexos, mas não executa nada</span>
-          {busy && <button className="confirm-btn" onClick={cancel} data-testid="ob-cancel"><Icon name="x" /> Cancelar resposta</button>}
-          <button className="confirm-btn ob-primary" disabled={busy || draft.uploading || (!text.trim() && !hasAtt) || !conv} onClick={() => send()} data-testid="ob-send"><Icon name="send" /> {draft.uploading ? 'Enviando anexos…' : 'Enviar'}</button>
+        <div className="ob-bar">
+          <AttachButtons draft={draft} disabled={!conv} onPickPrevious={() => setPicker(true)}>
+            {allowed.length > 1 && <label className="ob-menu-engine">Motor<select className="txt ob-engine" value={engine} onChange={e => setEngine(e.target.value)} aria-label="Motor" data-testid="ob-engine">
+              {allowed.map(e => <option key={e.id} value={e.id}>{e.label}</option>)}</select></label>}
+          </AttachButtons>
+          <textarea ref={taRef} className="ob-ta" rows={1} placeholder={`Mensagem para o ${projectName || 'Brain'}`} aria-label={`Mensagem para o ${projectName || 'Brain'}`} value={text} disabled={!conv}
+            enterKeyHint="enter"
+            onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send() } }}
+            onPaste={e => { const fs = Array.from(e.clipboardData?.files || []); if (fs.length) { e.preventDefault(); draft.add(fs) } }} data-testid="ob-input" />
+          {busy && <button type="button" className="ob-stop" onClick={cancel} aria-label="Cancelar resposta" title="Cancelar resposta" data-testid="ob-cancel"><Icon name="x" size={18} /></button>}
+          <button type="button" className="ob-sendbtn" hidden={busy} disabled={busy || draft.uploading || (!text.trim() && !hasAtt) || !conv} onClick={() => send()}
+            aria-label={draft.uploading ? 'Enviando anexos…' : 'Enviar mensagem'} title={draft.uploading ? 'Enviando anexos…' : 'Enviar (Ctrl+Enter)'} data-testid="ob-send"><Icon name="send" size={18} /></button>
         </div>
+      </div>
+      <div className="ob-hint st-row-desc" aria-hidden="true">{draft.uploading ? 'Enviando anexos…' : 'Ctrl+Enter envia · o Brain lê anexos, mas não executa nada'}</div>
       </div>
       {picker && <PreviousPicker project={project} onPick={draft.addReuse} onClose={() => setPicker(false)} />}
       {viewer && <AttachmentViewer att={viewer} onClose={() => setViewer(null)} onReuse={draft.addReuse}

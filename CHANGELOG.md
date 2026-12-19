@@ -421,3 +421,10 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Seguro por desenho**: o Brain continua sem ferramentas — não executa comandos nem altera arquivos. Chaves privadas, `.env`, tokens, certificados e bancos nunca são lidos; segredos em trechos são redigidos; links, junções, caminhos UNC e `..` são bloqueados; conteúdo lido é tratado como dado não confiável.
 - Recuperação enxuta: pesquisa antes de ler, intervalos de linhas, limites por mensagem (arquivos, caracteres, rodadas), cache invalidado quando o arquivo muda e aviso quando a consulta foi limitada.
 - Interface discreta: etapa "Lendo arquivo…/Consultando outro Brain…" com cancelamento, fontes expansíveis (arquivo, projeto de origem, linhas, estado) e auditoria sem conteúdo nas configurações.
+
+## 0.2.0-rc28
+
+- **Acesso rápido ao Brain**: novo item **Brain** no menu principal (ao lado de Chat, Abas, Nova e Terminal), no computador e no celular. Abre o último Brain usado; na primeira vez mostra a lista de Brains (global e projetos). Não cria aba de execução e a seção BRAINS continua com todos os projetos.
+- **Campo de mensagem fixo e arredondado**: o histórico rola e o campo fica sempre visível embaixo, com o botão **+** à esquerda (anexar arquivos, foto/câmera, anexos anteriores), texto que cresce sozinho e envio compacto à direita. Durante a resposta aparece o botão de cancelar e você pode seguir escrevendo o próximo texto.
+- **Melhor no iPhone**: respeita a área segura e o teclado virtual, sem rolagem dupla nem horizontal, cabeçalho mais enxuto no celular e sem a instrução longa de teclado. Durante a resposta a tela só acompanha o final se você já estava lá; lendo mensagens antigas aparece o botão "ir ao final".
+- Rascunhos, anexos pendentes (inclusive ZIP), colar e arrastar continuam como antes. Nenhuma mudança no motor, nas permissões ou na autenticação.

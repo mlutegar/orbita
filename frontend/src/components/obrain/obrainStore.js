@@ -5,13 +5,17 @@ import { oGet } from './obrainApi'
 
 const LS = 'obrain_ui_v1'
 function load() {
-  try { return { project: 'global', tab: 'chat', sbOpen: true, ...JSON.parse(localStorage.getItem(LS) || '{}') } } catch { return { project: 'global', tab: 'chat', sbOpen: true } }
+  try {
+    const o = JSON.parse(localStorage.getItem(LS) || '{}')
+    // 'chosen': o usuário já abriu algum Brain (preferências antigas com projeto salvo contam como escolha)
+    return { project: 'global', tab: 'chat', sbOpen: true, ...o, chosen: o.chosen !== undefined ? !!o.chosen : !!o.project }
+  } catch { return { project: 'global', tab: 'chat', sbOpen: true, chosen: false } }
 }
 let state = load()
 const subs = new Set()
 export function obrainSet(patch) {
-  state = { ...state, ...patch }
-  try { localStorage.setItem(LS, JSON.stringify({ project: state.project, tab: state.tab, sbOpen: state.sbOpen })) } catch { /* sem localStorage */ }
+  state = { ...state, ...patch, ...(patch.project !== undefined ? { chosen: true } : {}) }
+  try { localStorage.setItem(LS, JSON.stringify({ project: state.project, tab: state.tab, sbOpen: state.sbOpen, chosen: state.chosen })) } catch { /* sem localStorage */ }
   subs.forEach(f => f())
 }
 export const obrainGet = () => state

@@ -187,20 +187,37 @@ export function DraftChips({ draft, onOpen }) {
   )
 }
 
-/** Botões Anexar / Câmera / Anteriores + entradas de arquivo escondidas. */
-export function AttachButtons({ draft, disabled, onPickPrevious }) {
+/** P10.1.11.1: botão "+" do composer. Abre um menu com Anexar arquivos / Foto (câmera) / Anexos anteriores; entradas de arquivo escondidas. */
+export function AttachButtons({ draft, disabled, onPickPrevious, children }) {
   const fileRef = useRef(null)
   const camRef = useRef(null)
+  const boxRef = useRef(null)
+  const [open, setOpen] = useState(false)
   const canCam = typeof navigator !== 'undefined' && /Android|iPhone|iPad|Mobile/i.test(navigator.userAgent || '')
   const onFiles = (e) => { draft.add(e.target.files); e.target.value = '' }
+  useEffect(() => {
+    if (!open) return undefined
+    const down = (e) => { if (boxRef.current && !boxRef.current.contains(e.target)) setOpen(false) }
+    const key = (e) => { if (e.key === 'Escape') { setOpen(false); boxRef.current?.querySelector('[data-testid=ob-plus]')?.focus() } }
+    document.addEventListener('pointerdown', down); document.addEventListener('keydown', key)
+    return () => { document.removeEventListener('pointerdown', down); document.removeEventListener('keydown', key) }
+  }, [open])
+  useEffect(() => { if (disabled) setOpen(false) }, [disabled])
+  const pick = (fn) => () => { setOpen(false); fn() }
   return (
-    <>
+    <div className="ob-plusbox" ref={boxRef}>
       <input ref={fileRef} type="file" multiple accept={ACCEPT} hidden onChange={onFiles} data-testid="ob-file-input" />
       <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={onFiles} data-testid="ob-cam-input" />
-      <button type="button" className="confirm-btn" disabled={disabled} onClick={() => fileRef.current?.click()} aria-label="Anexar arquivos" title="Anexar arquivos (ou arraste/cole imagens)" data-testid="ob-attach"><Icon name="file" /> Anexar</button>
-      {canCam && <button type="button" className="confirm-btn" disabled={disabled} onClick={() => camRef.current?.click()} aria-label="Tirar foto" data-testid="ob-camera"><Icon name="image" /> Foto</button>}
-      <button type="button" className="confirm-btn" disabled={disabled} onClick={onPickPrevious} aria-label="Reutilizar anexo anterior" title="Reutilizar um anexo já enviado a este projeto" data-testid="ob-reuse-btn"><Icon name="refresh" /> Anteriores</button>
-    </>
+      <button type="button" className="ob-plus" disabled={disabled} aria-haspopup="menu" aria-expanded={open} aria-label="Adicionar anexo" title="Adicionar (arquivos, foto, anexos anteriores)" onClick={() => setOpen(o => !o)} data-testid="ob-plus"><Icon name="plus" size={20} /></button>
+      {open && (
+        <div className="ob-plusmenu" role="menu" aria-label="Adicionar" data-testid="ob-plusmenu">
+          <button type="button" role="menuitem" autoFocus onClick={pick(() => fileRef.current?.click())} title="Anexar arquivos (ou arraste/cole imagens)" data-testid="ob-attach"><Icon name="file" /> Anexar arquivos</button>
+          {canCam && <button type="button" role="menuitem" onClick={pick(() => camRef.current?.click())} data-testid="ob-camera"><Icon name="image" /> Foto / câmera</button>}
+          <button type="button" role="menuitem" onClick={pick(onPickPrevious)} title="Reutilizar um anexo já enviado a este projeto" data-testid="ob-reuse-btn"><Icon name="refresh" /> Anexos anteriores</button>
+          {children}
+        </div>
+      )}
+    </div>
   )
 }
 

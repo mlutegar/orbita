@@ -219,6 +219,7 @@ with sync_playwright() as p:
 
     # 10) reutilizar anexo anterior
     page.fill("[data-testid=ob-input]", "reveja o PDF de antes")
+    page.click("[data-testid=ob-plus]")
     page.click("[data-testid=ob-reuse-btn]")
     page.wait_for_selector("[data-testid=ob-prev-picker]")
     page.fill("[data-testid=ob-prev-search]", "proposta")
@@ -241,6 +242,7 @@ with sync_playwright() as p:
     mp.wait_for_function("document.querySelectorAll('[data-testid=ob-attchip][data-state=ready]').length === 2", timeout=15000)
     sw = mp.evaluate("document.documentElement.scrollWidth <= window.innerWidth + 1 && document.body.scrollWidth <= window.innerWidth + 1")
     check("mobile (390px) sem rolagem horizontal com anexos", sw)
+    mp.click("[data-testid=ob-plus]")
     check("mobile: botão Foto (câmera) disponível", mp.locator("[data-testid=ob-camera]").count() == 1 or mp.evaluate("!/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent)"))
     check("mobile: botão Anexar visível", mp.locator("[data-testid=ob-attach]").is_visible())
     shot(mp, "09-mobile")

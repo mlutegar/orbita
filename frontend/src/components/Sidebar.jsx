@@ -1072,9 +1072,13 @@ export default function Sidebar() {
           { icon: <LayoutGrid size={16} />, label: 'Abas', action: () => { goOverview(); closeMobile() }, active: screen === 'overview', badge, tip: 'Todas as abas' },
           { icon: <Plus size={16} />, label: 'Nova', action: () => { newTab(); closeMobile() }, active: false, tip: withShortcut('Nova aba', 'newTab') },
           { icon: <Terminal size={16} />, label: 'Terminal', action: () => { dispatch({ type: 'SET_SCREEN', screen: 'terminal' }); closeMobile() }, active: screen === 'terminal', disabled: !activeKey, tip: 'Terminal do projeto', badgeCount: 0 },
-        ].map(({ icon, label, action, active: isActive, disabled, badge: hasBadge, badgeCount, tip }) => (
+          // P10.1.11.1: acesso rápido ao Brain (último usado; sem histórico, a tela mostra a seleção). Não cria aba de execução.
+          { icon: <Icon name="brain" size={16} />, label: 'Brain', action: () => { dispatch({ type: 'SET_SCREEN', screen: 'obrain' }); closeMobile() }, active: screen === 'obrain', tip: 'Órbita Brain (último usado)', testid: 'nav-brain' },
+        ].map(({ icon, label, action, active: isActive, disabled, badge: hasBadge, badgeCount, tip, testid }) => (
           <button
             key={label}
+            data-testid={testid}
+            aria-current={isActive ? 'page' : undefined}
             onClick={action}
             disabled={disabled}
             title={tip}
@@ -1726,7 +1730,7 @@ export default function Sidebar() {
           { k: 'abas', icon: <LayoutGrid size={20} />, tip: 'Abas', onClick: goOverview, active: screen === 'overview', dot: badge },
           { k: 'nova', icon: <Plus size={20} />, tip: withShortcut('Nova aba', 'newTab'), onClick: newTab, active: false },
           { k: 'term', icon: <Terminal size={20} />, tip: 'Terminal', onClick: () => dispatch({ type: 'SET_SCREEN', screen: 'terminal' }), active: screen === 'terminal', disabled: !activeKey },
-          { k: 'brain', icon: <Icon name="brain" />, tip: 'Brains', onClick: () => dispatch({ type: 'SET_SCREEN', screen: 'obrain' }), active: screen === 'obrain' },
+          { k: 'brain', icon: <Icon name="brain" />, tip: 'Brain', onClick: () => dispatch({ type: 'SET_SCREEN', screen: 'obrain' }), active: screen === 'obrain' },
         ].map(railButton)}
       </div>
 

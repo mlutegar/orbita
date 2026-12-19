@@ -1,0 +1,84 @@
+OK   sidebar: item principal Brain presente 
+OK   sidebar: Brain junto a Chat, Abas, Nova e Terminal ['Chat', 'Abas', 'Nova', 'Terminal', 'Brain']
+OK   sem Brain usado: mostra a seleção com o global e os projetos 
+OK   seção BRAINS preservada (todos os projetos) 
+OK   seleção abre a conversa do projeto 
+OK   item Brain destacado como ativo 
+OK   item Brain reabre o último Brain usado (sem seleção) 
+OK   último Brain lembrado após recarregar 
+OK   histórico longo rola dentro da área de conversa {'sh': 7178, 'ch': 513, 'top': 6665}
+OK   abre/acompanha no final da conversa {'sh': 7178, 'ch': 513, 'top': 6665}
+OK   página e área de conteúdo não rolam (sem rolagem dupla) 
+OK   composer fixo ao rolar o histórico 739.15625 -> 739.15625
+OK   botão 'ir ao final' aparece ao ler mensagens antigas 
+OK   'ir ao final' leva ao fim e some 
+OK   campo de texto cresce e respeita limite com rolagem interna 38/150/220
+OK   composer visível com prompt expandido 
+OK   sem botões soltos de anexo; só o + 
+OK   menu +: anexar e anexos anteriores 
+OK   menu +: sem câmera no desktop; sem microfone 
+OK   Esc fecha o menu e devolve o foco ao + 
+OK   anexos anteriores abre o seletor 
+OK   anexo adicionado aparece como chip 
+OK   composer visível com anexo pendente 
+OK   anexo pendente preservado após recarregar 
+OK   remoção do anexo 
+OK   rascunho preservado na troca de projeto 
+OK   rascunho preservado após recarregar 
+OK   durante a resposta: cancelar disponível e enviar oculto 
+OK   rascunho editável durante a resposta 
+OK   lendo mensagens antigas: a resposta não força a rolagem 0
+OK   2 janelas: a segunda vê a execução e o cancelar 
+OK   cancelar encerra a execução e preserva o rascunho 
+OK   sem duplicidade: uma mensagem do usuário a mais 14 -> 15
+OK   tema claro: composer usa as cores do tema rgb(255, 255, 255)
+OK   desktop: sem rolagem horizontal 
+OK   desktop: sem erros de JavaScript []
+OK   320px: item Brain acessível no menu 
+OK   320px: menu fecha após abrir o Brain 
+OK   320px: composer visível e sem rolagem horizontal 
+OK   320px: sem rolagem dupla 
+OK   320px: alvos de toque >= 40px 
+OK   320px: sem instrução longa de teclado no celular 
+OK   320px: composer visível com teclado virtual (viewport reduzida) 
+OK   320px: prompt expandido não esconde o composer 
+OK   320px: paisagem mantém o composer visível 
+OK   320px: menu + cabe na tela 
+OK   320px: menu + oferece foto/câmera 
+OK   320px: sem erros de JavaScript []
+OK   390px: item Brain acessível no menu 
+OK   390px: menu fecha após abrir o Brain 
+OK   390px: composer visível e sem rolagem horizontal 
+OK   390px: sem rolagem dupla 
+OK   390px: alvos de toque >= 40px 
+OK   390px: sem instrução longa de teclado no celular 
+OK   390px: composer visível com teclado virtual (viewport reduzida) 
+OK   390px: prompt expandido não esconde o composer 
+OK   390px: paisagem mantém o composer visível 
+OK   390px: menu + cabe na tela 
+OK   390px: menu + oferece foto/câmera 
+OK   390px: sem erros de JavaScript []
+OK   430px: item Brain acessível no menu 
+OK   430px: menu fecha após abrir o Brain 
+OK   430px: composer visível e sem rolagem horizontal 
+OK   430px: sem rolagem dupla 
+OK   430px: alvos de toque >= 40px 
+OK   430px: sem instrução longa de teclado no celular 
+OK   430px: composer visível com teclado virtual (viewport reduzida) 
+OK   430px: prompt expandido não esconde o composer 
+OK   430px: paisagem mantém o composer visível 
+OK   430px: menu + cabe na tela 
+OK   430px: menu + oferece foto/câmera 
+OK   430px: sem erros de JavaScript []
+OK   768px: item Brain acessível no menu 
+OK   768px: composer visível e sem rolagem horizontal 
+OK   768px: sem rolagem dupla 
+OK   768px: alvos de toque >= 40px 
+OK   768px: sem instrução longa de teclado no celular 
+OK   768px: composer visível com teclado virtual (viewport reduzida) 
+OK   768px: prompt expandido não esconde o composer 
+OK   768px: paisagem mantém o composer visível 
+OK   768px: menu + cabe na tela 
+OK   768px: sem erros de JavaScript []
+
+FALHAS: nenhuma
