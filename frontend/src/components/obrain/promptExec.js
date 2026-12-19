@@ -6,6 +6,7 @@ import { api } from '../../api'
 import { openProject } from '../../utils/openProject'
 import { buildOpenBody, baseName } from '../../utils/tabName'
 import { oPost } from './obrainApi'
+import { putRun, setPref } from './execStore'
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms))
 
@@ -35,14 +36,18 @@ export function usePromptExec() {
   }, [state.tabs, dispatch])
 
   /** Resultado: {status:'sent'|'existing'|'needs_location'|'error', run?, error?} */
-  const execute = useCallback(async ({ project, code, text, sourceMsg, forceNew = false }) => {
+  const execute = useCallback(async ({ project, code, text, sourceMsg, forceNew = false, returnMode, autoAnalyze, savePref = false, stay = true }) => {
     if (busy) return { status: 'error', error: 'Já há uma execução sendo iniciada.' }
     setBusy(true)
     try {
-      const p = await oPost('prompts/exec', { project, code, text, source_msg: sourceMsg, force_new: forceNew })
+      const p = await oPost('prompts/exec', { project, code, text, source_msg: sourceMsg, force_new: forceNew, return_mode: returnMode, auto_analyze: autoAnalyze, save_pref: savePref })
       if (!p.ok) return p.code === 'project_unavailable' ? { status: 'needs_location', error: p.error } : { status: 'error', error: p.error || 'Falhou.' }
       const run = p.run
+      if (p.pref) setPref(p.pref)
+      putRun(project, run)
       if (run.existing && !forceNew) return { status: 'existing', run }
+      // por padrão o usuário PERMANECE no Brain: a aba técnica nasce normalmente, mas a tela não troca (a ação "Abrir aba técnica" fica no painel)
+      if (stay && state.screen === 'obrain') dispatch({ type: 'HOLD_SCREEN', value: true })
       const key = await openProject(dispatch, { ...buildOpenBody({ path: p.path, name: p.label, folderName: baseName(p.path) }), label: p.label, request_id: run.id })
       if (!key || key === true) {
         await oPost('prompts/exec/fail', { run_id: run.id, state: 'failed', error: 'a aba não abriu' })
@@ -51,13 +56,15 @@ export function usePromptExec() {
       // a aba recém-aberta pode ainda não estar registrada no servidor (tab_not_ready): repete a CONFIRMAÇÃO (nada foi enviado até aqui)
       let o = await oPost('prompts/exec/opened', { run_id: run.id, tab_key: key })
       for (let i = 0; i < 30 && !o.ok && o.code === 'tab_not_ready'; i++) { await sleep(500); o = await oPost('prompts/exec/opened', { run_id: run.id, tab_key: key }) }
+      if (o.ok && o.run) putRun(project, o.run)
       if (!o.ok) { await oPost('prompts/exec/fail', { run_id: run.id, state: 'failed', error: o.error || '' }); return { status: 'error', error: o.error || 'Aba de outro projeto: nada foi enviado.' } }
       const s = await sendWithRetry(key, run.text, run.id)
       if (!s.ok) return { status: 'error', error: s.error, run: o.run, tab_key: key }
       const done = await oPost('prompts/exec/sent', { run_id: run.id, msg_id: s.msg_id })
+      if (done.run) putRun(project, done.run)
       return { status: 'sent', run: done.run || o.run, tab_key: key }
-    } finally { setBusy(false) }
-  }, [busy, dispatch])
+    } finally { setBusy(false); setTimeout(() => dispatch({ type: 'HOLD_SCREEN', value: false }), 4000) }
+  }, [busy, dispatch, state.screen])
 
   const cancel = useCallback((runId) => oPost('prompts/exec/fail', { run_id: runId, state: 'cancelled', error: 'cancelado pelo usuário' }), [])
   return { execute, cancel, openTab, busy }

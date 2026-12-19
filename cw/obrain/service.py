@@ -25,6 +25,7 @@ from . import attachments as att_limits
 from . import kb, prompt_ids
 from .att_service import ONLY_ATTACH_TEXT, AttachmentsMixin
 from .ui_service import UnifiedMixin
+from .exec_loop import ExecLoopMixin
 from . import access as acc_mod
 from .access_service import AccessMixin
 from .onboarding import OnboardingMixin
@@ -106,7 +107,7 @@ def _wrap(fn, *a, **k):
         raise ServiceError(e.code, e.message, 409 if e.code in ("conflict", "code_taken", "busy") else 400)
 
 
-class BrainService(AttachmentsMixin, OnboardingMixin, UnifiedMixin, AccessMixin):
+class BrainService(AttachmentsMixin, OnboardingMixin, ExecLoopMixin, UnifiedMixin, AccessMixin):
     def __init__(self, data_dir: str, engines: eng.Registry, *, norm=lambda p: p, allow_local_clone=False):
         self.dir = os.path.join(data_dir, "orbita_brain")
         os.makedirs(self.dir, exist_ok=True)
@@ -548,6 +549,7 @@ class BrainService(AttachmentsMixin, OnboardingMixin, UnifiedMixin, AccessMixin)
         self.emit({"type": "obrain", "event": "run_end", "conv_id": conv_id, "run_id": run["id"], "ok": final["ok"], "code": code, "error": final.get("error", ""),
                    "assistant_message": final.get("assistant_message"), "prompt_drafts": final.get("prompt_drafts", []),
                    "memory_proposals": final.get("memory_proposals", [])})
+        asyncio.create_task(self.after_brain_run(conv_id, run["id"], bool(final.get("ok"))))     # P10.1.12: 'analisado' + fila de relatórios
         return final
 
     async def _finish_failed(self, run, am, conv_id, e, partial, status, why):
@@ -561,6 +563,7 @@ class BrainService(AttachmentsMixin, OnboardingMixin, UnifiedMixin, AccessMixin)
         await asyncio.to_thread(st.update_run, run["id"], status="cancelled" if status == "cancelled" else "error", ended_at=time.time(), error_code=status)
         self.emit({"type": "obrain", "event": "run_end", "conv_id": conv_id, "run_id": run["id"], "ok": False, "code": status,
                    "assistant_message": st.get_message(am["id"]), "reload": True})
+        asyncio.create_task(self.after_brain_run(conv_id, run["id"], False))
 
     async def _do_turn(self, run, cv, um, am, e, text, on_delta, acc) -> dict:
         conv_id, key, st = cv["id"], cv["project_key"], self.store

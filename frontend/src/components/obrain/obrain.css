@@ -342,3 +342,30 @@ body.kb-open .ob-tabs-select { display: none; }
   .ob-head-r { gap: 4px; flex-shrink: 0; }
   .ob-head-r .ob-link { font-size: 12px; padding: 0 2px; }
 }
+
+/* ── P10.1.12: execução integrada (painel, relatório, faixa na aba técnica) ── */
+.ob-xruns, .ob-xpending { display: flex; flex-direction: column; gap: 8px; margin: 8px 10px 10px; }
+.ob-xpending { margin: 10px 0; }
+.ob-xrun { border: 1px solid var(--border); border-radius: 10px; background: var(--card2, var(--card)); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ob-xrun.compact { opacity: .92; }
+.ob-xrun.reportonly { border-color: var(--amber, var(--border)); }
+.ob-xhead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.ob-xtitle { font-weight: 600; font-size: 13px; margin-right: 2px; overflow-wrap: break-word; word-break: normal; }
+.ob-xline { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.ob-xactions { margin: 2px 0 0; }
+.ob-xbtn { min-height: 40px; padding: 6px 12px; }
+.ob-xstream { border-top: 1px dashed var(--border); padding-top: 6px; max-height: 340px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 4px; }
+.ob-xtext { font-size: 13px; overflow-wrap: anywhere; }
+.ob-xtool { font: 12px/1.4 ui-monospace, Menlo, Consolas, monospace; color: var(--muted); overflow-wrap: anywhere; }
+.ob-xreport { border-top: 1px solid var(--border); padding-top: 6px; display: flex; flex-direction: column; gap: 4px; }
+.ob-xrephead { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.ob-xrep { border: 1px solid var(--border); border-radius: 8px; padding: 8px; display: flex; flex-direction: column; gap: 6px; background: var(--card); min-width: 0; }
+.ob-xrep-md { max-height: 380px; overflow-y: auto; overflow-wrap: anywhere; overscroll-behavior: contain; }
+.ob-xmeta { display: flex; flex-wrap: wrap; gap: 6px; }
+.ob-retfs { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; margin: 0; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ob-radio { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; min-height: 32px; }
+.ob-radio input { margin-top: 3px; min-width: 18px; min-height: 18px; flex: none; }
+.ob-radio.ob-sub { margin-left: 22px; }
+.ob-xbanner { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: space-between; padding: 6px max(12px, env(safe-area-inset-left)); border-bottom: 1px solid var(--border); background: var(--card2, var(--card)); font-size: 13px; }
+.ob-xb-t { min-width: 0; overflow-wrap: break-word; }
+@media (max-width: 700px) { .ob-xactions .confirm-btn { flex: 1 1 calc(50% - 8px); } .ob-xrep .ob-actions .confirm-btn { flex: 1 1 calc(50% - 8px); } .ob-xstream { max-height: 260px; } }

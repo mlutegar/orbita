@@ -521,22 +521,27 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
     @guard(True)
     async def exec_prepare(request, b):
         r = await t(lambda: svc.exec_prepare(pkey(b.get("project")), b.get("code"), text=b.get("text"), force_new=b.get("force_new") is True,
-                                             source_msg=b.get("source_msg"), path_ok=project_ok))
+                                             source_msg=b.get("source_msg"), path_ok=project_ok, return_mode=b.get("return_mode"),
+                                             auto_analyze=(b.get("auto_analyze") if isinstance(b.get("auto_analyze"), bool) else None),
+                                             save_pref=b.get("save_pref") is True))
         return JSONResponse({"ok": True, **r})
 
     @guard(True)
     async def exec_opened(request, b):
         run = await t(svc.store.get_prompt_run, b.get("run_id") or "")
         info = tab_info(str(b.get("tab_key") or "")) if run else None
-        return JSONResponse({"ok": True, "run": await t(svc.exec_opened, b.get("run_id") or "", str(b.get("tab_key") or ""), info)})
+        from .exec_loop import public_run
+        return JSONResponse({"ok": True, "run": public_run(await t(svc.exec_opened, b.get("run_id") or "", str(b.get("tab_key") or ""), info))})
 
     @guard(True)
     async def exec_sent(request, b):
-        return JSONResponse({"ok": True, "run": await t(svc.exec_sent, b.get("run_id") or "", str(b.get("msg_id") or "")[:64])})
+        from .exec_loop import public_run
+        return JSONResponse({"ok": True, "run": public_run(await t(svc.exec_sent, b.get("run_id") or "", str(b.get("msg_id") or "")[:64]))})
 
     @guard(True)
     async def exec_fail(request, b):
-        return JSONResponse({"ok": True, "run": await t(svc.exec_fail, b.get("run_id") or "", b.get("state") or "failed", b.get("error") or "")})
+        from .exec_loop import public_run
+        return JSONResponse({"ok": True, "run": public_run(await t(svc.exec_fail, b.get("run_id") or "", b.get("state") or "failed", b.get("error") or ""))})
 
     def _fill_sid(run):
         """O id da sessão Claude só existe depois da 1ª resposta: completa o rastreio (execução ↔ sessão) quando já houver."""
@@ -549,25 +554,62 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
 
     @guard()
     async def exec_list(request, _):
+        from .exec_loop import public_run
+        await t(svc.reconcile_exec_runs)                                  # 1x por processo: execução órfã vira 'desconhecido', nunca reexecuta
         runs = await t(svc.store.list_prompt_runs, pkey(q(request, "project")), q(request, "code") or None)
-        runs = [await t(_fill_sid, r) if r["state"] == "sent" else r for r in runs]
-        return JSONResponse({"ok": True, "runs": runs})
+        runs = [await t(_fill_sid, r) if r["state"] in ("sent", "completed") else r for r in runs]
+        if any(r["report_state"] == "queued" for r in runs):          # fila durável: reinício/Brain livre → tenta de novo (idempotente)
+            for r in runs:
+                if r["report_state"] == "queued" and r.get("conv_id"):
+                    asyncio.create_task(svc.after_brain_run(r["conv_id"], "-", False))
+                    break
+        return JSONResponse({"ok": True, "runs": [public_run(r) for r in runs], "pref": svc.report_pref_get()})
 
-    @guard(True)
-    async def exec_report(request, b):
-        from .service import ServiceError
-        run = await t(svc.store.get_prompt_run, b.get("run_id") or "")
+    async def _run_checked(rid):
+        run = await t(svc.store.get_prompt_run, rid or "")
         if not run:
             raise ServiceError("not_found", "Execução inexistente.", 404)
+        if not (svc.registry_has(run["project_key"]) or project_ok(run["cwd"])):
+            raise ServiceError("bad_project", "Projeto não permitido.", 403)
+        return run
+
+    @guard()
+    async def exec_report_get(request, _):
+        await _run_checked(q(request, "run_id"))
+        return JSONResponse({"ok": True, "report": await t(svc.report_view, q(request, "run_id"))})
+
+    @guard(True)
+    async def exec_report(request, b):                 # compatível com o P10.1.7: {run_id, report}
+        run = await _run_checked(b.get("run_id"))
         rep = b.get("report")
         if not isinstance(rep, str) or not rep.strip() or len(rep) > 60_000:
             raise ServiceError("bad_report", "Relatório vazio ou acima de 60.000 caracteres.")
         run = await t(_fill_sid, run)
-        cv = await t(svc.store.get_or_create_conversation, run["project_key"], "Brain", svc.load_cfg()["default_engine"])
-        cmid = "rep" + run["id"][-12:] + hashlib.sha256(rep.encode("utf-8")).hexdigest()[:10]
-        r = await svc.start_run(cv["id"], svc.exec_report_text(run, rep), client_msg_id=cmid[:80])
-        await t(svc.store.update_prompt_run, run["id"], report_sent_at=time.time())
-        return JSONResponse({"ok": True, "conv_id": cv["id"], **{k: v for k, v in (r or {}).items() if isinstance(v, (str, int, bool))}})
+        return JSONResponse({"ok": True, **await svc.report_forward(run["id"], text=rep)})
+
+    @guard(True)
+    async def report_forward(request, b):
+        await _run_checked(b.get("run_id"))
+        txt = b.get("text")
+        return JSONResponse({"ok": True, **await svc.report_forward(b.get("run_id"), text=txt if isinstance(txt, str) else None)})
+
+    @guard(True)
+    async def report_edit(request, b):
+        await _run_checked(b.get("run_id"))
+        return JSONResponse({"ok": True, "run": await t(svc.report_edit, b.get("run_id"), b.get("text"))})
+
+    @guard(True)
+    async def report_dismiss(request, b):
+        await _run_checked(b.get("run_id"))
+        return JSONResponse({"ok": True, "run": await t(svc.report_dismiss, b.get("run_id"))})
+
+    @guard()
+    async def report_pref_get(request, _):
+        return JSONResponse({"ok": True, "pref": svc.report_pref_get()})
+
+    @guard(True)
+    async def report_pref_set(request, b):
+        return JSONResponse({"ok": True, "pref": await t(svc.report_pref_set, b.get("mode"), b.get("auto_analyze") is True)})
 
     # ── backup / export ──
     @guard()
@@ -700,6 +742,9 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         Route(f"{P}/prompts/exec", exec_prepare, methods=["POST"]), Route(f"{P}/prompts/exec/opened", exec_opened, methods=["POST"]),
         Route(f"{P}/prompts/exec/sent", exec_sent, methods=["POST"]), Route(f"{P}/prompts/exec/fail", exec_fail, methods=["POST"]),
         Route(f"{P}/prompts/exec/report", exec_report, methods=["POST"]), Route(f"{P}/prompts/runs", exec_list),
+        Route(f"{P}/prompts/runs/report", exec_report_get), Route(f"{P}/prompts/runs/report/forward", report_forward, methods=["POST"]),
+        Route(f"{P}/prompts/runs/report/edit", report_edit, methods=["POST"]), Route(f"{P}/prompts/runs/report/dismiss", report_dismiss, methods=["POST"]),
+        Route(f"{P}/report-pref", report_pref_get), Route(f"{P}/report-pref", report_pref_set, methods=["POST"]),
         Route(f"{P}/instructions", instr_get), Route(f"{P}/instructions", instr_set, methods=["POST"]),
         Route(f"{P}/kb/inspect", kb_inspect, methods=["POST"]), Route(f"{P}/kb/upgrade", kb_upgrade, methods=["POST"]),
         Route(f"{P}/backups/encrypted", backup_enc, methods=["POST"]), Route(f"{P}/backups/restore-encrypted", restore_enc, methods=["POST"]),

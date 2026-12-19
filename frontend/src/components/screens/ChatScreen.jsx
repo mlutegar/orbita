@@ -1,3 +1,4 @@
+import ExecTabBanner from '../obrain/ExecTabBanner'
 import useDefaultModel, { saveDefaultModel } from '../../hooks/useDefaultModel'
 import React, { useEffect, useState, useRef } from 'react'
 import { createPortal } from 'react-dom'
@@ -573,6 +574,7 @@ export default function ChatScreen({ active }) {
     >
       {PIPELINE_ENABLED && <PipelineKickoffPanel />}
       <PromptHistoryPanel />
+      {activeKey && <ExecTabBanner tabKey={activeKey} />}
       {/* ── Barra de contexto (nova) ───────────────────────────────────── */}
       {!focusMode && <div
         ref={hdrRef}

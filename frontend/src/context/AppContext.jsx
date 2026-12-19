@@ -271,6 +271,10 @@ function _reducer(state, action) {
     case 'SET_ACTIVE_KEY':
       return { ...state, activeKey: action.key }
 
+    // P10.1.12: enquanto o Brain inicia uma execução, a aba técnica nasce mas a tela NÃO sai do Brain
+    case 'HOLD_SCREEN':
+      return state.holdScreen === !!action.value ? state : { ...state, holdScreen: !!action.value }
+
     case 'TOGGLE_FOCUS_MODE':
       return { ...state, focusMode: !state.focusMode }
 
@@ -1157,7 +1161,7 @@ function _reducer(state, action) {
             activeKey = key
             const updatedTab2 = { ...updated, unread: false }
             newTabs[key] = updatedTab2
-            screen = 'chat'
+            if (!(state.holdScreen && state.screen === 'obrain')) screen = 'chat'
             openingNew = false
           }
           let pendingNewGroupId = state.pendingNewGroupId || null

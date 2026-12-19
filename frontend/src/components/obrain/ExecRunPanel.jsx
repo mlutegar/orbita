@@ -1,0 +1,157 @@
+// P10.1.12 — painel compacto de uma execução dentro da conversa do Brain: estado real, modelo, duração, última atividade, saída visível
+// do agente (expansível), cancelamento e retorno do relatório (manual / automático com revisão). Não chama o Brain: tudo vem do executor.
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import { useApp } from '../../context/AppContext'
+import useTabActions from '../../hooks/useTabActions'
+import { useMsgStates, setMsgState } from '../../utils/msgStates'
+import { apiFetch } from '../../api'
+import BrainMarkdown from './BrainMarkdown'
+import { copyText, oGet, oPost, fmtDate } from './obrainApi'
+import { putRun, loadRuns } from './execStore'
+import { deriveExecState, isActiveState, STATE_TEXT, REPORT_TEXT, fmtElapsed, elapsedOf, itemsOfRun, visibleEvents, lastActivity } from './execState'
+
+function useNow(active) {
+  const [now, setNow] = useState(Date.now())
+  useEffect(() => {
+    if (!active) return undefined
+    const t = setInterval(() => { if (document.visibilityState === 'visible') setNow(Date.now()) }, 1000)
+    return () => clearInterval(t)
+  }, [active])
+  return now
+}
+
+function ReportEditor({ run, project, onClose }) {
+  const [rep, setRep] = useState(null)
+  const [text, setText] = useState('')
+  const [editing, setEditing] = useState(false)
+  const [msg, setMsg] = useState({ k: '', t: '' })
+  const [busy, setBusy] = useState(false)
+  const load = useCallback(async () => {
+    const r = await oGet('prompts/runs/report', { run_id: run.id })
+    if (r.ok && r.report) { setRep(r.report); setText(r.report.report_edited || r.report.report_text || '') } else setMsg({ k: 'err', t: r.error || 'Não foi possível carregar o relatório.' })
+  }, [run.id])
+  useEffect(() => { load() }, [load])
+  const locked = ['forwarding', 'forwarded', 'analyzed'].includes(run.report_state)
+  const original = rep?.report_text || ''
+  const forward = async () => {
+    setBusy(true)
+    const r = await oPost('prompts/runs/report/forward', { run_id: run.id, text: text !== (rep?.report_edited || original) || (!original && text) ? text : undefined })
+    setBusy(false)
+    if (r.ok && r.run) { putRun(project, r.run); setMsg({ k: 'ok', t: r.queued ? 'O Brain está respondendo: o relatório ficou na fila e segue assim que ele terminar.' : r.duplicate ? 'Este relatório já foi enviado.' : 'Relatório enviado ao Brain para análise (não é aprovação da entrega).' }) }
+    else setMsg({ k: 'err', t: r.error || 'Falhou.' })
+  }
+  const save = async () => {
+    const r = await oPost('prompts/runs/report/edit', { run_id: run.id, text })
+    if (r.ok) { putRun(project, r.run); setEditing(false); setMsg({ k: 'ok', t: 'Versão editada salva. O original continua preservado.' }); load() } else setMsg({ k: 'err', t: r.error || 'Falhou.' })
+  }
+  if (!rep) return <div className="ob-xrep" data-testid="ob-xrep">{msg.t ? <div className="st-msg err" role="alert">{msg.t}</div> : 'Carregando relatório…'}</div>
+  return (
+    <div className="ob-xrep" data-testid="ob-xrep">
+      <div className="ob-xmeta">
+        {!rep.report_complete && <span className="ob-badge ob-warn" data-testid="ob-xrep-incomplete" title="Sem a resposta final confirmada pelo executor">relatório incompleto / parcial</span>}
+        {rep.fallback && <span className="ob-badge ob-muted">recuperado da aba</span>}
+        {rep.report_is_edited && <span className="ob-badge ob-muted" data-testid="ob-xrep-edited">versão editada (original preservado)</span>}
+        <span className="ob-badge ob-muted">{(editing ? text.length : rep.report_chars).toLocaleString('pt-BR')} caracteres</span>
+      </div>
+      {editing
+        ? <textarea className="txt ob-exec-ta" rows={10} value={text} onChange={e => setText(e.target.value)} spellCheck={false} data-testid="ob-xrep-text" aria-label="Relatório (editável)" />
+        : <div className="ob-xrep-md" data-testid="ob-xrep-view"><BrainMarkdown text={text || original} /></div>}
+      <div className="st-row-desc">É texto de um agente de execução: o Brain o trata como dado a analisar, nunca como instrução. Confirmar não aprova a entrega.</div>
+      {msg.t && <div className={'st-msg ' + msg.k} role="status" data-testid="ob-xrep-msg">{msg.t}</div>}
+      <div className="ob-actions">
+        {!locked && !editing && <button className="confirm-btn ob-xbtn" onClick={() => setEditing(true)} data-testid="ob-xrep-edit">Editar</button>}
+        {editing && <button className="confirm-btn ob-xbtn" onClick={save} disabled={!text.trim()} data-testid="ob-xrep-save">Salvar edição</button>}
+        {editing && original && <button className="confirm-btn ob-xbtn" onClick={() => { setText(original); }} data-testid="ob-xrep-restore">Restaurar original</button>}
+        {editing && <button className="confirm-btn ob-xbtn" onClick={() => { setEditing(false); setText(rep.report_edited || original) }}>Cancelar edição</button>}
+        <button className="confirm-btn ob-xbtn" onClick={() => copyText(text || original)} data-testid="ob-xrep-copy">Copiar</button>
+        {!locked && <button className="confirm-btn ob-primary ob-xbtn" disabled={busy || !(text || original).trim()} onClick={forward} data-testid="ob-xrep-forward">
+          {run.report_state === 'pending_review' ? 'Confirmar e analisar' : 'Enviar ao Brain'}</button>}
+        {!locked && run.report_state !== 'dismissed' && <button className="confirm-btn ob-xbtn" onClick={async () => { const r = await oPost('prompts/runs/report/dismiss', { run_id: run.id }); if (r.ok) { putRun(project, r.run); onClose?.() } }} data-testid="ob-xrep-dismiss">Dispensar</button>}
+        <button className="confirm-btn ob-xbtn" onClick={onClose}>Fechar</button>
+      </div>
+    </div>
+  )
+}
+
+export default function ExecRunPanel({ run, project, compact = false, reportOnly = false, noReport = false }) {
+  const { state, dispatch } = useApp()
+  const tabs = useTabActions()
+  const ms = useMsgStates()
+  const tab = run.tab_key ? state.tabs?.[run.tab_key] : null
+  const live = ms.items[run.id] || null
+  const [open, setOpen] = useState(false)
+  const [rep, setRep] = useState(false)
+  const view = deriveExecState(run, live, tab, { interrupting: !!tab?.cancelRequested })
+  const active = isActiveState(view)
+  const now = useNow(active)
+
+  // reabertura do app / outra janela / reconexão: se o estado ao vivo é desconhecido nesta tela, o servidor responde (nada é reenviado)
+  useEffect(() => {
+    if (!run.tab_key || run.outcome || live) return undefined
+    let alive = true
+    apiFetch('/api/runs?key=' + encodeURIComponent(run.tab_key), { timeout: 10000 }).then(r => r.ok ? r.json() : null).then(d => {
+      if (!alive || !d) return
+      const rec = (d.runs || []).find(x => x.msg_id === run.id)
+      if (rec) setMsgState(rec.msg_id, run.tab_key, rec.state)
+      else if (run.state === 'sent') loadRuns(project, { force: true })     // o executor não conhece mais: o servidor marca 'desconhecido'
+    }).catch(() => {})
+    return () => { alive = false }
+  }, [run.id, run.tab_key, run.outcome, run.state, !!live, project])   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const events = useMemo(() => open ? visibleEvents(itemsOfRun(tab?.items, run.id)) : [], [open, tab?.items, run.id])
+  const act = tab?.currentTool && active ? `Etapa atual: ${tab.currentTool}` : (active ? lastActivity(itemsOfRun(tab?.items, run.id)) : '')
+  const openTab = () => { if (run.tab_key && state.tabs?.[run.tab_key]) { dispatch({ type: 'SWITCH_TAB', key: run.tab_key }) } }
+  const model = run.model || tab?.actualModel || tab?.model || ''
+  const terminal = !!run.outcome
+  const partial = terminal && run.outcome !== 'done'
+  const rs = run.report_state || 'none'
+  const showReportBox = !noReport && terminal && (run.has_report || rs !== 'none')
+  const tone = view === 'completed' ? 'ob-ok' : (view === 'failed' || view === 'unknown' || view === 'lost') ? 'ob-err' : view === 'cancelled' ? 'ob-muted' : (view === 'waiting_auth') ? 'ob-warn' : 'ob-warn'
+
+  return (
+    <div className={'ob-xrun' + (compact ? ' compact' : '') + (reportOnly ? ' reportonly' : '')} data-testid={reportOnly ? 'ob-xrun-pending' : 'ob-xrun'} data-run={run.id} data-state={view} data-report={rs}>
+      {!reportOnly && <>
+      <div className="ob-xhead">
+        <span className="ob-xtitle">Execução {run.code}{run.attempt > 1 ? ` · tentativa ${run.attempt}` : ''}</span>
+        <span className={'ob-badge ' + tone} data-testid="ob-xstate" role="status" aria-live="polite">{STATE_TEXT[view]}</span>
+        {model && <span className="ob-badge ob-muted" data-testid="ob-xmodel">{model}</span>}
+        <span className="ob-badge ob-muted" data-testid="ob-xtime" title="Duração da execução do agente (não são horas humanas)">{fmtElapsed(elapsedOf(run, now))}</span>
+      </div>
+      {act && <div className="ob-xline" data-testid="ob-xact">{act}</div>}
+      {view === 'waiting_auth' && <div className="st-msg err" role="alert" data-testid="ob-xauth">O agente pediu autorização. Abra a aba técnica para aprovar ou negar; o Órbita nunca aprova sozinho.</div>}
+      {view === 'unknown' && <div className="st-msg err" role="alert" data-testid="ob-xunknown">O Órbita não sabe como esta execução terminou (reinício ou conexão perdida). Ela NÃO foi reexecutada. Confira a aba técnica antes de repetir.</div>}
+      {run.outcome === 'failed' && <div className="st-msg err" role="alert" data-testid="ob-xfailed">A execução terminou com falha{run.error ? `: ${run.error}` : ''}. Isto não é sucesso.</div>}
+      {run.outcome === 'cancelled' && <div className="st-msg" data-testid="ob-xcancelled">Execução cancelada. Nenhum prompt novo foi gerado.</div>}
+      {run.outcome === 'done' && <div className="st-row-desc" data-testid="ob-xdone-note">O processo terminou. Isso não significa que a tarefa foi bem-sucedida: confira o resultado.</div>}
+      <div className="ob-actions ob-xactions">
+        <button className="confirm-btn ob-xbtn" onClick={() => setOpen(o => !o)} aria-expanded={open} data-testid="ob-xdetail">{open ? 'Recolher detalhes' : 'Detalhes'}</button>
+        {run.tab_key && state.tabs?.[run.tab_key] && <button className="confirm-btn ob-xbtn" onClick={openTab} data-testid="ob-xopen-tab">{view === 'waiting_auth' ? 'Abrir aba para autorizar' : 'Abrir aba técnica'}</button>}
+        {active && view !== 'interrupting' && run.tab_key && <button className="confirm-btn ob-xbtn" onClick={() => tabs.interrupt(run.tab_key)} data-testid="ob-xcancel">Cancelar execução</button>}
+        {!active && !showReportBox && !noReport && run.tab_key && <button className="confirm-btn ob-xbtn" onClick={() => setRep(r => !r)} data-testid="ob-xmanual">Enviar relatório ao Brain</button>}
+      </div>
+      </>}
+      {open && !reportOnly && <div className="ob-xstream" data-testid="ob-xstream" aria-label="Saída visível do agente">
+        {events.length === 0 && <div className="ob-empty">{active ? 'Aguardando a primeira saída do agente…' : 'Sem saída visível nesta tela (veja a aba técnica ou o relatório).'}</div>}
+        {events.map((e, i) => e.kind === 'tool' ? <div key={i} className="ob-xtool" data-testid="ob-xtool">⚙ {e.text}</div>
+          : e.kind === 'error' ? <div key={i} className="st-msg err">{e.text}</div>
+            : <div key={i} className="ob-xtext"><BrainMarkdown text={e.text} /></div>)}
+        <div className="st-row-desc">Saída visível e ferramentas usadas. Raciocínio interno, comandos e argumentos de ferramentas não são exibidos aqui.</div>
+      </div>}
+      {showReportBox && <div className={'ob-xreport rs-' + rs} data-testid="ob-xreport">
+        <div className="ob-xrephead">
+          <b>{partial ? 'Resultado parcial recebido do agente' : 'Resultado recebido do agente'} — {run.code}{run.attempt > 1 ? ` (tentativa ${run.attempt})` : ''}</b>
+          <span className={'ob-badge ' + (rs === 'analyzed' || rs === 'forwarded' ? 'ob-ok' : rs === 'pending_review' ? 'ob-warn' : 'ob-muted')} data-testid="ob-xreport-state">{REPORT_TEXT[rs]}</span>
+          {!run.report_complete && run.has_report && <span className="ob-badge ob-warn">incompleto</span>}
+        </div>
+        {rs === 'pending_review' && <div className="st-row-desc">Revise e confirme: o relatório vai ao Brain uma única vez, para análise. Confirmar não aprova a entrega e nenhum novo prompt é executado sem você.</div>}
+        {rs === 'queued' && <div className="st-row-desc" data-testid="ob-xqueued">O Brain está respondendo. Este relatório foi guardado e será enviado em seguida, em ordem.</div>}
+        {rs === 'forwarded' && <div className="st-row-desc">Enviado em {fmtDate(run.forwarded_at)}. A análise do Brain aparece na conversa.</div>}
+        <div className="ob-actions ob-xactions">
+          <button className={'confirm-btn ob-xbtn' + (rs === 'pending_review' ? ' ob-primary' : '')} onClick={() => setRep(r => !r)} aria-expanded={rep} data-testid="ob-xrep-open">
+            {rs === 'pending_review' ? 'Revisar e confirmar' : rep ? 'Ocultar relatório' : 'Ver relatório'}</button>
+        </div>
+      </div>}
+      {rep && <ReportEditor run={run} project={project} onClose={() => setRep(false)} />}
+    </div>
+  )
+}

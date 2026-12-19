@@ -3563,6 +3563,40 @@ def _run_state(key, msg_id, state, error=None):
                    "state": rec["state"]})
 
 
+def _obrain_exec_done(key, msg_id, end_state, st):
+    """P10.1.12: o executor terminou. Se a mensagem era uma execução de prompt do Brain (msg_id = id da execução), grava o desfecho REAL
+    e o relatório final (idempotente; fora do event loop). Nunca levanta: falha aqui não pode afetar a aba nem a próxima execução."""
+    try:
+        if not (msg_id and re.fullmatch(r"run_[0-9a-f]{16}", msg_id)):
+            return
+        fin = getattr(st, "final_result", None)
+        ok_final = bool(fin) and not getattr(st, "result_is_error", False)
+        text = fin if fin else (getattr(st, "last_text", "") or "")
+        outcome = {"done": "done", "failed": "failed", "cancelled": "cancelled"}.get(end_state, "unknown")
+        # Só é relatório COMPLETO quando o executor entregou o resultado final e terminou normalmente.
+        complete = bool(outcome == "done" and ok_final)
+        source = "result_message" if fin else ("last_assistant_text" if text else None)
+        model = None
+        try:
+            model = claude_actual_model_for_key(key) or claude_model_for_key(key)
+        except Exception:
+            pass
+        svc = _obrain_service()
+        asyncio.get_running_loop().create_task(svc.exec_finalize_async(
+            msg_id, outcome=outcome, report=text or None, source=source, complete=complete,
+            started_at=getattr(st, "started_at", None), model=model, tool_count=getattr(st, "tool_count", 0)))
+    except Exception:
+        log.exception("P10.1.12: falha ao registrar o desfecho da execução (nao afeta a aba)")
+
+
+def _obrain_tab_last_text(key):
+    """Última resposta do assistente na aba (só para execuções anteriores ao P10.1.12, sem relatório capturado)."""
+    for it in reversed(S.transcripts.get(key) or []):
+        if isinstance(it, dict) and it.get("type") == "assistant" and (it.get("text") or "").strip():
+            return it["text"]
+    return ""
+
+
 def _emit_classified_error(key, text, exc=None, msg_id=None, st=None):
     """Erro do motor Claude em portugues claro (tipo + proximo passo + detalhes tecnicos sanitizados).
     Aprende o minimo de versao do erro 400 da API. Devolve a classificacao."""
@@ -3645,6 +3679,7 @@ def _claude_handle_msg(key, msg, st):
             elif isinstance(block, ToolUseBlock):
                 _inp = dict(block.input or {})
                 st.activity = True          # P1.1: ja houve ferramenta -> nunca reenviar sozinho
+                st.tool_count = getattr(st, "tool_count", 0) + 1
                 _run_state(key, _mid, "waiting_tool")
                 S.current_tool[key] = block.name
                 _ot = getattr(st, "open_tools", None)
@@ -3700,6 +3735,10 @@ def _claude_handle_msg(key, msg, st):
             st.model_error = st.model_error or _mstatus.model_from_error_text(msg.result) or claude_model_for_key(key)
             return
         st.cost = getattr(msg, "total_cost_usd", None)
+        # P10.1.12: a resposta FINAL do agente vem do metadado do executor (ResultMessage.result), não do último trecho de texto
+        _fr = getattr(msg, "result", None)
+        st.final_result = _fr if isinstance(_fr, str) and _fr.strip() else None
+        st.result_is_error = bool(getattr(msg, "is_error", False))
         set_claude_session_id(key, getattr(msg, "session_id", None))
         # Fallback defensivo: alguns SDKs expõem o modelo também no result.
         _rm = getattr(msg, "model", None)
@@ -4118,7 +4157,8 @@ async def _run_send_locked(text, key, display_text=None, file_names=None, attach
     _exec_begin(key)
     broadcast({"type": "busy", "busy": True, "key": key})
     st = types.SimpleNamespace(last_text="", cost=None, cost_estimated=False, model_error=None,
-                               msg_id=_mid, activity=False, runtime_error=None, open_tools={})
+                               msg_id=_mid, activity=False, runtime_error=None, open_tools={},
+                               final_result=None, result_is_error=False, tool_count=0, started_at=time.time())
     _run_state(key, _mid, "running")
     completed = False
 
@@ -4188,6 +4228,7 @@ async def _run_send_locked(text, key, display_text=None, file_names=None, attach
                    (st.runtime_error or {}).get("kind") if st.runtime_error else None)
         _jr_cancel(key)
         _exec_end(key, _end_state, (st.runtime_error or {}).get("kind", "") if st.runtime_error else "")
+        _obrain_exec_done(key, _mid, _end_state, st)
         if st.model_error:
             MODEL_STATUS.mark_unavailable(st.model_error)
             broadcast(_model_unavailable_event(key, st.model_error))
@@ -14639,7 +14680,11 @@ def _obrain_tab_info(key):
     p = S.paths.get(key)
     if not p:
         return None
-    return {"path": p, "claude_session_id": (S.session_meta.get(key) or {}).get("claude_session_id")}
+    try:
+        model = claude_model_for_key(key) or None
+    except Exception:
+        model = None
+    return {"path": p, "claude_session_id": (S.session_meta.get(key) or {}).get("claude_session_id"), "model": model}
 
 
 def _obrain_claude_available():
@@ -14697,6 +14742,7 @@ def _obrain_service():
     if _OB_SVC is None or _OB_SVC.dir != os.path.join(DATA_DIR, "orbita_brain"):
         _OB_SVC = _obsvc.BrainService(DATA_DIR, _OB_ENGINES, norm=norm)
         _OB_SVC.set_emit(_obrain_emit)
+        _OB_SVC.set_tab_reader(_obrain_tab_last_text)
         _OB_SVC.backup_legacy_brain_connect(BRAIN_FILE)      # cópia não destrutiva do config do Brain Connect antigo
     return _OB_SVC
 

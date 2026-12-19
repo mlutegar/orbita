@@ -7,9 +7,35 @@ import FolderBrowserModal from '../FolderBrowserModal'
 import { oGet, oPost, fmtDate } from './obrainApi'
 import ObrainInstructions from './ObrainInstructions'
 import ObrainAccess from './ObrainAccess'
+import { setPref } from './execStore'
 
 const SCOPE_LABEL = { personal: 'Pessoal', corporate: 'Corporativo', project: 'Específico de projeto' }
 const slug = (s) => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
+
+// P10.1.12 — preferência pessoal: retorno automático de relatórios (padrão Manual; análise automática desligada).
+function ReportReturnCard() {
+  const [pref, setP] = useState(null)
+  const [msg, setMsg] = useState('')
+  useEffect(() => { oGet('report-pref').then(r => { if (r.ok) setP(r.pref) }) }, [])
+  const save = async (mode, auto) => {
+    const r = await oPost('report-pref', { mode, auto_analyze: auto })
+    if (r.ok) { setP(r.pref); setPref(r.pref); setMsg('Preferência salva.') } else setMsg(r.error || 'Falhou.')
+  }
+  if (!pref) return null
+  return (
+    <Card icon="brain" title="Retorno automático de relatórios" desc="O que acontece quando um prompt executado no Claude Code termina. Você ainda pode escolher outro modo a cada execução.">
+      <div data-testid="ob-pref-return">
+        <label className="ob-radio"><input type="radio" name="pref-ret" checked={pref.mode === 'manual'} onChange={() => save('manual', false)} data-testid="ob-pref-manual" />
+          <span><b>Manual</b> (padrão) — você envia o resultado ao Brain quando quiser.</span></label>
+        <label className="ob-radio"><input type="radio" name="pref-ret" checked={pref.mode === 'review'} onChange={() => save('review', pref.auto_analyze)} data-testid="ob-pref-review" />
+          <span><b>Automático com revisão</b> — o resultado aparece na conversa; você revisa e confirma o envio.</span></label>
+        <label className="ob-radio ob-sub"><input type="checkbox" disabled={pref.mode !== 'review'} checked={pref.auto_analyze} onChange={e => save('review', e.target.checked)} data-testid="ob-pref-auto" />
+          <span>Analisar automaticamente, sem esperar minha confirmação. Consome uma interação adicional do Brain por execução concluída. Desligado por padrão.</span></label>
+        {msg && <div className="st-msg ok" role="status">{msg}</div>}
+      </div>
+    </Card>
+  )
+}
 
 function InstructionsCard({ cfg }) {
   const [target, setTarget] = useState('global')
@@ -152,6 +178,7 @@ export default function ObrainSettings() {
       </Card>
 
       <InstructionsCard cfg={cfg} />
+      <ReportReturnCard />
 
       <ObrainAccess projects={cfg.projects || []} />
 

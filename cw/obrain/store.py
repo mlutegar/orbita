@@ -15,7 +15,7 @@ from contextlib import contextmanager
 
 from . import prompt_ids
 
-SCHEMA_VERSION = 7
+SCHEMA_VERSION = 8
 GLOBAL_KEY = "__global__"
 MEMORY_KINDS = ("fact", "hypothesis", "decision", "plan", "result", "pending", "context", "preference", "goal", "activity")
 MEMORY_STATUS = ("proposed", "active", "done", "rejected", "superseded")
@@ -114,6 +114,27 @@ MIGRATIONS = {
         PRIMARY KEY(msg_id, idx));
     CREATE TABLE user_instructions(scope TEXT NOT NULL, key TEXT NOT NULL, text TEXT NOT NULL, rev INTEGER NOT NULL DEFAULT 1,
         updated_at REAL NOT NULL, PRIMARY KEY(scope, key));
+    """,
+    8: """
+    ALTER TABLE prompt_runs ADD COLUMN outcome TEXT;
+    ALTER TABLE prompt_runs ADD COLUMN started_at REAL;
+    ALTER TABLE prompt_runs ADD COLUMN finished_at REAL;
+    ALTER TABLE prompt_runs ADD COLUMN duration_s REAL;
+    ALTER TABLE prompt_runs ADD COLUMN model TEXT;
+    ALTER TABLE prompt_runs ADD COLUMN tool_count INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE prompt_runs ADD COLUMN report_text TEXT;
+    ALTER TABLE prompt_runs ADD COLUMN report_sha TEXT;
+    ALTER TABLE prompt_runs ADD COLUMN report_source TEXT;
+    ALTER TABLE prompt_runs ADD COLUMN report_complete INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE prompt_runs ADD COLUMN report_state TEXT NOT NULL DEFAULT 'none';
+    ALTER TABLE prompt_runs ADD COLUMN report_edited TEXT;
+    ALTER TABLE prompt_runs ADD COLUMN return_mode TEXT;
+    ALTER TABLE prompt_runs ADD COLUMN auto_analyze INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE prompt_runs ADD COLUMN queued_at REAL;
+    ALTER TABLE prompt_runs ADD COLUMN forwarded_at REAL;
+    ALTER TABLE prompt_runs ADD COLUMN forward_run_id TEXT;
+    ALTER TABLE prompt_runs ADD COLUMN analyzed_at REAL;
+    CREATE INDEX idx_pr_report ON prompt_runs(report_state, queued_at)
     """,
     2: """
     CREATE TABLE promotions(id TEXT PRIMARY KEY, project_key TEXT NOT NULL, base_id TEXT, source_rel TEXT,
@@ -232,9 +253,10 @@ class Store:
             return {"moved": n}
 
     # ── execuções de prompt (P10.1.7) ──────────────────────────────────────
-    RUN_STATES = ("prepared", "opened", "sent", "failed", "cancelled")
+    RUN_STATES = ("prepared", "opened", "sent", "completed", "failed", "cancelled")
 
-    def create_prompt_run(self, project_key, code, *, text, cwd, source_msg=None, conv_id=None, force_new=False) -> dict:
+    def create_prompt_run(self, project_key, code, *, text, cwd, source_msg=None, conv_id=None, force_new=False,
+                          return_mode=None, auto_analyze=False, model=None) -> dict:
         """Uma tentativa por (projeto, prompt). Se já existe tentativa viva (preparada/aberta/enviada) devolve-a com `existing`
         — salvo `force_new` (confirmação explícita do usuário). Tudo numa transação IMMEDIATE: clique duplo não cria duas."""
         from .kb import sha256
@@ -243,14 +265,16 @@ class Store:
             if not pr:
                 raise StoreError("not_found", "Prompt inexistente.")
             rows = [dict(r) for r in c.execute("SELECT * FROM prompt_runs WHERE project_key=? AND code=? ORDER BY attempt", (project_key, code))]
-            live = [r for r in rows if r["state"] in ("prepared", "opened", "sent")]
+            live = [r for r in rows if r["state"] in ("prepared", "opened", "sent") and r["outcome"] in (None, "unknown")]
             if live and not force_new:
                 return {**live[-1], "existing": True}
             t = _now()
             rid, n = _id("run"), (rows[-1]["attempt"] + 1 if rows else 1)
-            c.execute("INSERT INTO prompt_runs VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+            c.execute("INSERT INTO prompt_runs(id,project_key,code,prompt_rev,prompt_sha,attempt,source_msg,conv_id,text,text_sha,cwd,"
+                      "tab_key,claude_session_id,run_msg_id,state,error,report_sent_at,created_at,updated_at,return_mode,auto_analyze,model)"
+                      " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
                       (rid, project_key, code, pr["rev"], pr["sha"], n, source_msg or pr["source_msg"], conv_id, text, sha256(text), cwd,
-                       None, None, None, "prepared", None, None, t, t))
+                       None, None, None, "prepared", None, None, t, t, return_mode, 1 if auto_analyze else 0, model))
             self._log(c, "prompt_run", rid, "create", None, f"{code}#{n}")
             return {**dict(c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone()), "existing": False}
 
@@ -268,7 +292,7 @@ class Store:
             return [dict(r) for r in q]
 
     def update_prompt_run(self, rid, **f) -> dict:
-        allowed = {"tab_key", "claude_session_id", "run_msg_id", "state", "error", "report_sent_at"}
+        allowed = {"tab_key", "claude_session_id", "run_msg_id", "state", "error", "report_sent_at", "model", "started_at", "tool_count"}
         if set(f) - allowed:
             raise StoreError("bad_field", "Campo não editável.")
         if "state" in f and f["state"] not in self.RUN_STATES:
@@ -281,6 +305,83 @@ class Store:
                 keys = ", ".join(f"{k}=?" for k in f)
                 c.execute(f"UPDATE prompt_runs SET {keys}, updated_at=? WHERE id=?", (*f.values(), _now(), rid))
             return dict(c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone())
+
+
+    # ── P10.1.12: conclusão da execução e retorno do relatório (tudo idempotente, por comparação-e-troca) ──
+    REPORT_STATES = ("none", "available", "pending_review", "queued", "forwarding", "forwarded", "analyzed", "dismissed")
+    OUTCOMES = ("done", "failed", "cancelled", "unknown")
+
+    def finalize_prompt_run(self, rid, *, outcome, report=None, source=None, complete=False, started_at=None, finished_at=None,
+                            model=None, tool_count=0):
+        """Registra o fim REAL da execução. Eventos duplicados/fora de ordem não mudam nada: o primeiro desfecho concreto vence;
+        'unknown' (marcado na recuperação) pode ser corrigido por um desfecho concreto tardio. Devolve (run, mudou)."""
+        from .kb import sha256
+        if outcome not in self.OUTCOMES:
+            raise StoreError("bad_outcome", "Desfecho inválido.")
+        with self.tx() as c:
+            r = c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone()
+            if not r:
+                return None, False
+            r = dict(r)
+            if r["outcome"] not in (None, "unknown") or (r["outcome"] == "unknown" and outcome == "unknown"):
+                return r, False
+            now = _now()
+            fin = finished_at or now
+            st = started_at or r["started_at"] or r["created_at"]
+            rep = report if isinstance(report, str) and report.strip() else None
+            f = {"outcome": outcome, "finished_at": fin, "started_at": st, "duration_s": max(0.0, fin - st), "tool_count": int(tool_count or 0),
+                 "state": {"done": "completed", "failed": "failed", "cancelled": "cancelled"}.get(outcome, r["state"]), "updated_at": now}
+            if model:
+                f["model"] = model
+            if outcome == "failed" and not r["error"]:
+                f["error"] = "a execução terminou com falha"
+            if rep is not None and r["report_state"] in ("none", "available", "pending_review"):
+                f.update(report_text=rep, report_sha=sha256(rep), report_source=source or "result", report_complete=1 if (complete and outcome == "done") else 0)
+                f["report_state"] = "pending_review" if (outcome == "done" and r["return_mode"] == "review" and complete) else "available"
+            c.execute("UPDATE prompt_runs SET " + ", ".join(f"{k}=?" for k in f) + " WHERE id=?", [*f.values(), rid])
+            self._log(c, "prompt_run", rid, "finalize", None, outcome)
+            return dict(c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone()), True
+
+    def report_cas(self, rid, from_states, to_state, **fields):
+        """Transição atômica do estado do relatório. None se o estado atual não está em `from_states` (outra janela/chamada já agiu)."""
+        if to_state not in self.REPORT_STATES:
+            raise StoreError("bad_state", "Estado de relatório inválido.")
+        ok = {"report_edited", "queued_at", "forwarded_at", "forward_run_id", "analyzed_at", "report_sent_at", "report_text", "report_sha",
+              "report_source", "report_complete", "error"}
+        if set(fields) - ok:
+            raise StoreError("bad_field", "Campo não editável.")
+        with self.tx() as c:
+            r = c.execute("SELECT report_state FROM prompt_runs WHERE id=?", (rid,)).fetchone()
+            if not r or r["report_state"] not in from_states:
+                return None
+            fields = {**fields, "report_state": to_state, "updated_at": _now()}
+            c.execute("UPDATE prompt_runs SET " + ", ".join(f"{k}=?" for k in fields) + " WHERE id=?", [*fields.values(), rid])
+            return dict(c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone())
+
+    def orphan_runs(self, before_ts):
+        """Execuções enviadas, sem desfecho, criadas antes de `before_ts` (o processo atual nasceu depois): ninguém mais as executa."""
+        with self.tx(write=False) as c:
+            return [dict(r) for r in c.execute("SELECT id FROM prompt_runs WHERE outcome IS NULL AND state IN ('opened','sent') AND created_at<?", (before_ts,))]
+
+    def next_queued_report(self, conv_id=None):
+        with self.tx(write=False) as c:
+            q = "SELECT * FROM prompt_runs WHERE report_state='queued'" + (" AND conv_id=?" if conv_id else "") + " ORDER BY queued_at, created_at LIMIT 1"
+            r = c.execute(q, (conv_id,) if conv_id else ()).fetchone()
+            return dict(r) if r else None
+
+    def run_by_client_id(self, conv_id, client_msg_id):
+        with self.tx(write=False) as c:
+            r = c.execute("SELECT * FROM runs WHERE conv_id=? AND client_msg_id=?", (conv_id, client_msg_id)).fetchone()
+            return dict(r) if r else None
+
+    def run_by_forward(self, forward_run_id):
+        with self.tx(write=False) as c:
+            r = c.execute("SELECT * FROM prompt_runs WHERE forward_run_id=?", (forward_run_id,)).fetchone()
+            return dict(r) if r else None
+
+    def stale_forwarding(self, older_than):
+        with self.tx(write=False) as c:
+            return [dict(r) for r in c.execute("SELECT * FROM prompt_runs WHERE report_state='forwarding' AND updated_at<?", (older_than,))]
 
     def get_conversation(self, cid):
         with self.tx(write=False) as c:

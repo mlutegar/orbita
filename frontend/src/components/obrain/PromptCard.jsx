@@ -6,6 +6,8 @@ import { copyText, oGet, oPost, PROMPT_STATUS_LABEL } from './obrainApi'
 import { usePromptExec } from './promptExec'
 import { useBrainCfg } from './obrainStore'
 import { useApp } from '../../context/AppContext'
+import ExecRunPanel from './ExecRunPanel'
+import { useExecRuns, runsFor, loadRuns } from './execStore'
 
 const COLLAPSED_LINES = 14
 
@@ -15,16 +17,21 @@ export function ExecuteDialog({ project, code, title, text: initial, sourceMsg, 
   const { state: app } = useApp()
   const [text, setText] = useState(initial)
   const [state, setState] = useState({ k: 'idle' })
+  const snap = useExecRuns()
+  const [mode, setMode] = useState(snap.pref.mode)
+  const [auto, setAuto] = useState(snap.pref.auto_analyze)
+  const [save, setSave] = useState(false)
   const proj = cfg?.projects?.find(p => p.path === project)
   const run = async (forceNew = false) => {
     setState({ k: 'busy' })
-    const r = await exec.execute({ project, code, text: text !== initial ? text : undefined, sourceMsg, forceNew })
+    const r = await exec.execute({ project, code, text: text !== initial ? text : undefined, sourceMsg, forceNew, returnMode: mode, autoAnalyze: mode === 'review' && auto, savePref: save })
     if (r.status === 'sent') { setState({ k: 'sent', r }); onDone?.(r) }
     else if (r.status === 'existing') setState({ k: 'existing', r })
     else setState({ k: 'err', msg: r.error || 'Falhou.', loc: r.status === 'needs_location' })
   }
   // o Órbita leva você à aba recém-aberta: o diálogo não pode ficar "preso" na tela do Brain
   useEffect(() => { if (state.k === 'sent' && app.screen !== 'obrain') onClose() }, [app.screen, state.k, onClose])
+  useEffect(() => { if (state.k === 'sent') { const t = setTimeout(onClose, 2500); return () => clearTimeout(t) } return undefined }, [state.k, onClose])
   useEffect(() => { const f = (e) => { if (e.key === 'Escape') onClose() }; window.addEventListener('keydown', f); return () => window.removeEventListener('keydown', f) }, [onClose])
   const dir = proj?.path || project
   return (
@@ -42,13 +49,23 @@ export function ExecuteDialog({ project, code, title, text: initial, sourceMsg, 
         <label className="ob-field"><span className="st-row-label">Texto que será enviado (revise; pode editar)</span>
           <textarea className="txt ob-exec-ta" rows={12} value={text} onChange={e => setText(e.target.value)} spellCheck={false} data-testid="ob-exec-text" /></label>
         <div className="st-row-desc">{text.length.toLocaleString('pt-BR')} caracteres — enviado por inteiro, sem truncar.{text !== initial ? ' (editado: o prompt salvo não muda)' : ''}</div>
+        <fieldset className="ob-retfs" data-testid="ob-exec-return">
+          <legend className="st-row-label">Retorno do relatório</legend>
+          <label className="ob-radio"><input type="radio" name="retmode" checked={mode === 'manual'} onChange={() => { setMode('manual'); setAuto(false) }} data-testid="ob-ret-manual" />
+            <span><b>Manual</b> — você decide quando enviar o resultado ao Brain.</span></label>
+          <label className="ob-radio"><input type="radio" name="retmode" checked={mode === 'review'} onChange={() => setMode('review')} data-testid="ob-ret-review" />
+            <span><b>Automático com revisão</b> — ao terminar, o resultado aparece na conversa; você revisa e confirma.</span></label>
+          {mode === 'review' && <label className="ob-radio ob-sub"><input type="checkbox" checked={auto} onChange={e => setAuto(e.target.checked)} data-testid="ob-ret-auto" />
+            <span>Analisar automaticamente, <b>sem esperar minha confirmação</b>. Consome uma interação adicional do Brain. Desligado por padrão.</span></label>}
+          <label className="ob-radio ob-sub"><input type="checkbox" checked={save} onChange={e => setSave(e.target.checked)} data-testid="ob-ret-save" /><span>Salvar como minha preferência</span></label>
+        </fieldset>
         {state.k === 'err' && <div className="st-msg err" role="alert" data-testid="ob-exec-err">{state.msg}</div>}
         {state.k === 'existing' && <div className="st-msg err" role="alert" data-testid="ob-exec-existing">Já existe uma execução de {code} ({state.r.run.state === 'sent' ? 'enviada' : state.r.run.state === 'opened' ? 'aberta' : 'preparada'}).
           <div className="ob-actions">
             <button className="confirm-btn" onClick={() => { exec.openTab(state.r.run.tab_key); onClose() }} data-testid="ob-exec-open-existing">Abrir a aba existente</button>
             <button className="confirm-btn" onClick={() => run(true)} data-testid="ob-exec-again">Iniciar nova tentativa</button></div></div>}
-        {state.k === 'sent' && <div className="st-msg ok" role="status" data-testid="ob-exec-ok">Enviado para a aba <b>{code}</b>. Acompanhe a execução por lá.
-          <div className="ob-actions"><button className="confirm-btn" onClick={() => { exec.openTab(state.r.tab_key); onClose() }} data-testid="ob-exec-goto">Abrir a aba {code}</button></div></div>}
+        {state.k === 'sent' && <div className="st-msg ok" role="status" data-testid="ob-exec-ok">Execução iniciada na aba <b>{code}</b>. Você continua no Brain: o acompanhamento aparece no bloco do prompt.
+          <div className="ob-actions"><button className="confirm-btn ob-xbtn" onClick={() => { exec.openTab(state.r.tab_key); onClose() }} data-testid="ob-exec-goto">Abrir aba técnica</button></div></div>}
         <div className="ob-actions">
           {state.k !== 'sent' && <button className="confirm-btn ob-primary" disabled={state.k === 'busy' || !text.trim() || exec.busy} onClick={() => run(false)} data-testid="ob-exec-go">
             <Icon name="play" /> {state.k === 'busy' ? 'Iniciando…' : 'Executar no Claude Code'}</button>}
@@ -149,7 +166,26 @@ export function PromptDraftBlock({ code }) {
           <div className="st-row-desc">A versão anterior fica preservada no histórico do prompt.</div></div>
         : <pre className={'ob-pcard-body' + (long && !open ? ' clamp' : '')} data-testid="ob-pdraft-body">{shown}</pre>}
       {err && <div className="st-msg err" role="alert">{err}</div>}
+      {ref && ctx && <PromptRuns project={ctx.project} code={ref.code} />}
       {dlg && ref && <ExecuteDialog project={ctx.project} code={ref.code} title={title} text={shown} onClose={() => setDlg(false)} />}
     </div>
   )
+}
+
+// P10.1.12: execuções (tentativas) deste prompt, acompanhadas dentro da própria conversa.
+// Resultados aguardando confirmação/na fila: aparecem no FIM da conversa (ordem de chegada), como resultado recebido do agente.
+export function PendingResults({ project }) {
+  const snap = useExecRuns()
+  useEffect(() => { loadRuns(project) }, [project])
+  const runs = runsFor(snap, project).filter(r => ['pending_review', 'queued'].includes(r.report_state)).sort((a, b) => (a.finished_at || 0) - (b.finished_at || 0))
+  if (!runs.length) return null
+  return <div className="ob-xpending" data-testid="ob-xpending">{runs.map(r => <ExecRunPanel key={r.id} run={r} project={project} reportOnly />)}</div>
+}
+
+export function PromptRuns({ project, code }) {
+  const snap = useExecRuns()
+  useEffect(() => { loadRuns(project) }, [project])
+  const runs = runsFor(snap, project, code)
+  if (!runs.length) return null
+  return <div className="ob-xruns" data-testid="ob-xruns">{runs.map((r, i) => <ExecRunPanel key={r.id} run={r} project={project} compact={i < runs.length - 1} noReport={['pending_review', 'queued'].includes(r.report_state)} />)}</div>
 }
