@@ -239,3 +239,6 @@ Implementado na branch `p10.1.10-brain-experience`; candidata **rc26** (rc24 pub
 
 ## Atualização P10.1.11.1 — Brain no menu principal e composer fixo (2026-12-19) [C]
 - rc28 (somente frontend): item **Brain** no menu principal, composer arredondado e fixo, histórico rolável isolado, ajustes de safe area/teclado/rolagem no celular. Validado em Chromium emulado (320/390/430/768/1280, claro/escuro, duas janelas) e suíte completa; **dispositivo iOS físico e Tailscale ainda sem homologação**. Ver `P10_1_11_1_BRAIN_COMPOSER_MOBILE.md`.
+
+## Atualização P10.1.12 — Execução integrada e retorno de relatórios (2026-12-19) [C]
+- rc29: painel de execução na conversa do Brain, desfecho real e relatório final persistidos (banco Brain v8), retorno Manual / Automático com revisão, fila durável, faixa Voltar ao Brain. Testes e soak: ver `P10_1_12_BRAIN_EXECUTION_LOOP.md` e `p10-1-12-evidencias/`. **Sem homologação com motor real, iPhone/macOS ou Tailscale.**

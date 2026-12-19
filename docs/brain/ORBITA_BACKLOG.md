@@ -238,7 +238,7 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 
 ### Demandas futuras registradas (NÃO implementadas no P10.1.10)
 * **P10.1.11 — [ENTREGUE na rc27; ver P10_1_11_BRAIN_FILE_ACCESS.md] Consulta seletiva de conhecimento entre projetos:** com autorização explícita por projeto/base, referências de origem em cada trecho usado, orçamento de contexto (limite de caracteres/trechos), busca sob demanda (o Brain pede, o Órbita consulta) e proteção de credenciais (varredura de segredos antes de enviar ao modelo). Hoje o isolamento entre projetos é total e deve continuar sendo o padrão.
-* **P10.1.12 — Retorno automático de relatórios ao Brain de origem:** o relatório da execução volta sozinho ao Brain que gerou o prompt (confirmação configurável: sempre perguntar / enviar automaticamente), e acesso ao Brain pelo menu de projetos e pelas abas de execução. Continua valendo: relatório é dado a analisar, não aprova nem gera o próximo prompt sozinho.
+* **P10.1.12 — [ENTREGUE na rc29; ver P10_1_12_BRAIN_EXECUTION_LOOP.md] Retorno automático de relatórios ao Brain de origem:** o relatório da execução volta sozinho ao Brain que gerou o prompt (confirmação configurável: sempre perguntar / enviar automaticamente), e acesso ao Brain pelo menu de projetos e pelas abas de execução. Continua valendo: relatório é dado a analisar, não aprova nem gera o próximo prompt sozinho.
 * **P10.1.13 — Gravação e transcrição de áudio:** investigar a implementação existente no IAZAN Assistente do ERP (somente leitura; **sem copiar credenciais e sem modificar o ERP**), definir captura no navegador/celular, transcrição, limites e privacidade.
 * **P10.1.14 — Brains avulsos:** conversas independentes de projetos, com histórico persistente e associação posterior opcional a um projeto (preservando o histórico e o isolamento).
 
@@ -251,3 +251,9 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 * Investigar a verificação intermitente "ZIP pendente preservado após recarregar" (E2E P10.1.9) e o teste antigo `p1011_e2e` "diretrizes: salvas" (editor global do P10.1.1 não corresponde mais ao seletor; falha também na rc27).
 * Capturas adicionais para apresentação: consultar o proprietário.
 * Demandas P10.1.12–P10.1.14 preservadas como estavam.
+
+### Pendências após o P10.1.12
+* Homologação com motor real (consome interações; precisa de autorização), iPhone/Safari, macOS e Tailscale.
+* Paginação própria da saída ao vivo no painel (hoje: 60 eventos recentes; histórico completo na aba técnica).
+* Reanálise quando a resposta do Brain a um relatório falha (hoje fica "encaminhado").
+* P10.1.13 (áudio), P10.1.14 (Brains avulsos), P10.3, P10.4, P11–P14 preservados.

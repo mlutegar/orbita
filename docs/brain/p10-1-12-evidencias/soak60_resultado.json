@@ -1,0 +1,200 @@
+{
+ "minutes": 60.0,
+ "baseline": false,
+ "agents": 6,
+ "stats": {
+  "runs": 945,
+  "done": 737,
+  "failed": 79,
+  "cancelled": 129,
+  "forwarded": 686,
+  "dismissed": 259,
+  "queued": 408,
+  "dup_clicks": 291,
+  "reconnects": 153,
+  "sse_events": 58899,
+  "sse_dups": 12614,
+  "nav": 945
+ },
+ "report_states": {
+  "dismissed": 259,
+  "analyzed": 686
+ },
+ "invariantes": {
+  "envios_por_execucao_duplicados": 0,
+  "execucoes_presas_sem_desfecho": 0,
+  "desfecho_diferente_do_esperado": 0,
+  "falhas_marcadas_como_sucesso": 0,
+  "relatorios_duplicados_no_brain": 0,
+  "relatorios_no_brain_errado": 0,
+  "erros_internos_do_agente": 0,
+  "erros_do_agente_detalhe": [],
+  "duplo_clique_criou_segunda_tentativa": 0,
+  "eventos_sse_duplicados": 12614
+ },
+ "latencia_s": {
+  "/api/obrain/config": {
+   "n": 3,
+   "p50": 2.0219,
+   "p95": 2.0396,
+   "max": 2.0396
+  },
+  "cancel": {
+   "n": 129,
+   "p50": 0.0097,
+   "p95": 0.1328,
+   "max": 0.4146
+  },
+  "close": {
+   "n": 945,
+   "p50": 0.0493,
+   "p95": 0.161,
+   "max": 5.2355
+  },
+  "config": {
+   "n": 946,
+   "p50": 0.085,
+   "p95": 5.045,
+   "max": 24.8261
+  },
+  "conv": {
+   "n": 2,
+   "p50": 0.0604,
+   "p95": 0.0604,
+   "max": 0.0604
+  },
+  "exec_opened": {
+   "n": 945,
+   "p50": 0.1103,
+   "p95": 11.1674,
+   "max": 30.2331
+  },
+  "exec_prepare": {
+   "n": 945,
+   "p50": 0.0832,
+   "p95": 8.2496,
+   "max": 24.244
+  },
+  "exec_prepare_dup": {
+   "n": 291,
+   "p50": 0.0673,
+   "p95": 8.3026,
+   "max": 13.9267
+  },
+  "exec_sent": {
+   "n": 945,
+   "p50": 0.0862,
+   "p95": 4.0433,
+   "max": 13.7764
+  },
+  "health/loop": {
+   "n": 240,
+   "p50": 0.0033,
+   "p95": 0.0263,
+   "max": 1.2217
+  },
+  "messages": {
+   "n": 2,
+   "p50": 0.0109,
+   "p95": 0.0109,
+   "max": 0.0109
+  },
+  "open": {
+   "n": 945,
+   "p50": 0.0172,
+   "p95": 0.0462,
+   "max": 1.3944
+  },
+  "prompt_create": {
+   "n": 945,
+   "p50": 0.164,
+   "p95": 6.8768,
+   "max": 19.4869
+  },
+  "report_dismiss": {
+   "n": 259,
+   "p50": 0.1561,
+   "p95": 15.5792,
+   "max": 34.6005
+  },
+  "report_forward": {
+   "n": 2058,
+   "p50": 0.3898,
+   "p95": 27.4331,
+   "max": 48.6813
+  },
+  "report_get": {
+   "n": 945,
+   "p50": 0.073,
+   "p95": 4.2281,
+   "max": 24.0862
+  },
+  "runs_list": {
+   "n": 955,
+   "p50": 5.5415,
+   "p95": 23.9624,
+   "max": 47.171
+  },
+  "send": {
+   "n": 945,
+   "p50": 0.0087,
+   "p95": 0.0418,
+   "max": 0.3442
+  },
+  "sim_finish": {
+   "n": 816,
+   "p50": 0.1173,
+   "p95": 0.4013,
+   "max": 2.1727
+  },
+  "sim_text": {
+   "n": 3776,
+   "p50": 0.0052,
+   "p95": 0.1094,
+   "max": 1.3817
+  },
+  "sim_tool": {
+   "n": 1885,
+   "p50": 0.0067,
+   "p95": 0.0603,
+   "max": 0.6105
+  },
+  "sim_toolend": {
+   "n": 1885,
+   "p50": 0.0063,
+   "p95": 0.0457,
+   "max": 0.5516
+  }
+ },
+ "erros_http": {
+  "/api/obrain/config": 2
+ },
+ "finalize_s": {
+  "p50": 5.729,
+  "p95": 23.962,
+  "max": 47.171
+ },
+ "rss_mb": {
+  "inicio": 136.7,
+  "p50": 158.2,
+  "max": 214.3,
+  "fim": 142.2
+ },
+ "threads": {
+  "max": 3,
+  "fim": 1
+ },
+ "processos_filhos_max": 8,
+ "loop_lag": [
+  {
+   "ok": true,
+   "ts": 1797714200.2852492,
+   "tabs": 8,
+   "busy": 0,
+   "sse_subscribers": 2,
+   "sse_connects": 154,
+   "threads": 24
+  }
+ ],
+ "loop_stalls": null
+}

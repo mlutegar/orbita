@@ -184,3 +184,6 @@ Novos módulos `cw/obrain/access.py` (motor puro: validação de caminhos, reda�
 
 ## Atualização P10.1.11.1 — Estrutura da tela de conversa do Brain [C]
 `ObrainScreen` (`ob-content-chat`, sem rolagem) → `ObrainChat` (`ob-chat`, coluna flex) → `ob-scrollwrap/ob-scroll` (único elemento rolável, com `stick`/`ob-tobottom`) + `ob-dock/ob-composer` (pílula: `AttachButtons` menu **+**, textarea autoajustável, envio/cancelar). `obrainStore` ganhou `chosen` (último Brain usado) e `ObrainScreen` mostra `BrainPicker` quando não há Brain escolhido. Altura útil vem de `--app-height` (`useViewportHeight`, `visualViewport`) e `env(safe-area-inset-bottom)`. Sem mudanças no backend.
+
+## Atualização P10.1.12 — Ciclo de execução do Brain [C]
+`/api/send` (msg_id = id do `prompt_run`) → `run_send` → `_claude_handle_msg` (ResultMessage.result) → `finally`: `_obrain_exec_done` → `BrainService.exec_finalize_async` → `Store.finalize_prompt_run` (idempotente) → evento SSE `obrain/exec_update` → `execStore.js` → `ExecRunPanel`. Retorno: `report_forward` (CAS `report_state`) → `start_run` do Brain (ou `queued`) → `after_brain_run` (`analyzed`, drena a fila). Banco Brain v8 (colunas novas em `prompt_runs`). Sem executor novo; o Brain segue sem ferramentas.

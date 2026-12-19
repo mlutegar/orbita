@@ -1,0 +1,3 @@
+=========================== short test summary info ===========================
+FAILED test_p1_2_1.py::test_force_kill_so_orfaos_nao_derruba_a_raiz - Asserti...
+1 failed, 1862 passed, 3 skipped in 553.11s (0:09:13)

@@ -283,3 +283,11 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Não alterado:** motor Claude, permissões, autenticação por assinatura, gateways, backend, anexos/ZIP, memória, leitura de arquivos, execução integrada. Sem API paga/fallback.
 - **Fora de escopo (preservado no backlog):** P10.1.12 retorno automático de relatórios, P10.1.13 áudio (sem microfone inoperante), P10.1.14 Brains avulsos, dashboard.
 - **Política permanente de publicação (P10.1.11):** vigente; rc28 publicada no canal Teste conforme a política, sem autorização separada.
+
+
+## P10.1.12 — Execução integrada, acompanhamento ao vivo e retorno de relatórios (rc29)
+- **Data:** 2026-12-19 · **Status:** implementado e testado (executor simulado pelo `run_send` real, CLI falso do Brain; **sem interação real com o Claude**; iPhone/macOS/Tailscale não homologados). Ver `P10_1_12_BRAIN_EXECUTION_LOOP.md`.
+- **Entrega:** painel de execução na conversa (permanece no Brain), desfecho/relatório final gravados a partir do executor (ResultMessage), retorno Manual e Automático com revisão (confirmação única), análise automática opcional desligada, fila durável, migração v8, faixa Voltar ao Brain na aba técnica.
+- **Causa do botão ausente:** botão só na aba Prompts, só com `state==='sent'`, sem registro de fim da execução (ver doc).
+- **Instruções ao Brain após receber o relatório (inalteradas):** comparar escopo, testes, commit, push, bloqueios e homologação; atualizar este controle; sugerir próximos passos; **nenhum novo prompt é executado sem confirmação do usuário**.
+- **Preservado, não implementado:** P10.1.13 (áudio), P10.1.14 (Brains avulsos), P10.3, P10.4, P11–P14.
