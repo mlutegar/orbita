@@ -79,5 +79,13 @@ Reinstalar a rc29. O banco v10 não abre na rc29 (`db_too_new`): restaurar `back
 * Estado `analysis_uncertain` exige confirmação; falhas simples reanalisam com um clique.
 * Corrigir E2E legados alterando o contrato testado (não a asserção para "verde"), documentado acima.
 
-## 8. Soak de 60 min — estado na publicação
-O soak (`scripts/p101121_soak.py`: 6 agentes, 3 leitores concorrentes, janelas SSE, "limite de uso" simulado 15 s/60 s, reanálises concorrentes) foi iniciado em paralelo e **ainda estava em andamento (≈5 min, invariantes limpos até então)** quando o proprietário autorizou a publicação da rc30. **O critério de 60 min NÃO estava cumprido na publicação**; o resultado final será registrado em adendo (`p10-1-12-1-evidencias/soak60_resultado.json`) e, se houver violação de invariante, a rc31 corrige.
+## 8. Soak de 60 min (adendo pós-publicação)
+`scripts/p101121_soak.py`: 6 agentes, 3 leitores concorrentes, 2 janelas SSE com reconexão, "limite de uso" simulado (CLI falso, 15 s a cada 60 s), reanálises com 3 cliques simultâneos. Rodou **60 min completos**, iniciado em paralelo ao dry-run; a rc30 foi publicada com o soak em ~35 min por decisão do proprietário. Resultado final em `p10-1-12-1-evidencias/soak60_resultado.json`.
+
+**Invariantes (todos 0):** envios duplicados, execuções presas, desfecho errado, falha marcada como sucesso, relatório duplicado ou no Brain errado, reanálise duplicada (184 reanálises, 552 cliques concorrentes), execução com mais mensagens que tentativas, "análise nº N" repetida, relatório preso em forwarding/fila, erros internos dos agentes. Volume: 1.043 execuções (832 done, 84 failed, 127 cancelled), 741 relatórios enviados (275 via fila), 557 análises concluídas, 149 reconexões SSE. Final: 403 analisados, 43 em falha de análise (recuperáveis), 172 dispensados. `integrity_check` ok.
+
+**Ressalvas honestas (não resolvidas):**
+* **Cauda de latência ainda ruim sob esta carga:** `runs_list` p50 57 ms / p95 12,3 s / máx 60 s; `prompt_create` p95 5,0 s; `report_forward` p95 21 s; `report_retry` p50 8 s. (rc29, mesmo tipo de soak: `runs_list` p50 5,5 s / p95 24 s.) Melhorou, mas a rc30 **não elimina** a lentidão em carga extrema; a causa restante (fila de escritores serializada + 6 agentes sem pausa + dados crescentes) não foi aprofundada.
+* **6 erros HTTP (status 0 = timeout de 60 s do cliente):** 2 em `/api/obrain/config`, 2 em `R prompts_list`, 2 em `runs_list`. Nenhum 5xx; nenhum efeito nos invariantes. Critério "zero erros inesperados de servidor" cumprido para 5xx; os timeouts ficam registrados como exceção.
+* **RSS:** 136 MB → pico 473 MB → 178 MB ao fim (sem vazamento; pico transitório não investigado). Threads finais 1 (processo do servidor). `msg_state` SSE repetido (13.901) é comportamento anterior (cliente idempotente).
+* Sem soak-baseline pareado na mesma configuração (apenas o benchmark em processo da seção 2).
