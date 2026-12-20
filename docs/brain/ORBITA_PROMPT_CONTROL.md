@@ -291,3 +291,10 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Causa do botão ausente:** botão só na aba Prompts, só com `state==='sent'`, sem registro de fim da execução (ver doc).
 - **Instruções ao Brain após receber o relatório (inalteradas):** comparar escopo, testes, commit, push, bloqueios e homologação; atualizar este controle; sugerir próximos passos; **nenhum novo prompt é executado sem confirmação do usuário**.
 - **Preservado, não implementado:** P10.1.13 (áudio), P10.1.14 (Brains avulsos), P10.3, P10.4, P11–P14.
+
+
+## P10.1.12.1 — Estabilidade, desempenho e recuperação da execução integrada (rc30)
+- **Data:** 2026-12-20 · **Status:** implementado, testado (suíte, E2E, soak) e **homologado com Claude real sintético** (3 interações reais; falhas de limite e transporte simuladas). Ver `P10_1_12_1_BRAIN_RECOVERY.md` e `p10-1-12-1-evidencias/`. iPhone/Safari físico, macOS e Tailscale **não** homologados.
+- **Entrega:** reanálise de relatórios sem reexecutar o prompt técnico, estados claros de análise, tentativas persistidas, reconciliação no reinício; desempenho do SQLite com baseline antes/depois; cancelamento explícito de upload; regressões E2E investigadas.
+- **Banco:** migrações v9 (`report_attempts`) e v10 (índices), com backup prévio.
+- **Preservado, não implementado:** P10.1.13 (áudio), P10.1.14 (Brains avulsos), P10.3, P10.4, P11–P14.

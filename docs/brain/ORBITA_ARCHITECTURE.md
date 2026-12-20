@@ -187,3 +187,6 @@ Novos módulos `cw/obrain/access.py` (motor puro: validação de caminhos, reda�
 
 ## Atualização P10.1.12 — Ciclo de execução do Brain [C]
 `/api/send` (msg_id = id do `prompt_run`) → `run_send` → `_claude_handle_msg` (ResultMessage.result) → `finally`: `_obrain_exec_done` → `BrainService.exec_finalize_async` → `Store.finalize_prompt_run` (idempotente) → evento SSE `obrain/exec_update` → `execStore.js` → `ExecRunPanel`. Retorno: `report_forward` (CAS `report_state`) → `start_run` do Brain (ou `queued`) → `after_brain_run` (`analyzed`, drena a fila). Banco Brain v8 (colunas novas em `prompt_runs`). Sem executor novo; o Brain segue sem ferramentas.
+
+## Atualização P10.1.12.1 — Análise de relatórios e escrita no SQLite
+`report_state` separa a análise (`analysis_failed|cancelled|uncertain`) da execução técnica; `report_attempts` guarda cada tentativa; `after_brain_run(code)` grava o desfecho real; `report_forward(retry=True)` reanalisa por CAS. `Store.tx(write)` serializa escritores em ordem de chegada (`_FifoLock`); listas usam colunas leves; `BrainService.read_heavy` limita leituras pesadas. Banco v10.

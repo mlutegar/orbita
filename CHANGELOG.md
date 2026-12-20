@@ -435,3 +435,10 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Retorno de relatórios**: corrigido o caso em que o botão de devolver o resultado não aparecia. O resultado final vem do executor (não do "último trecho"), fica gravado e acessível mesmo após reconexão ou reinício. Modos **Manual** (padrão) e **Automático com revisão** (o resultado aparece na conversa; **Confirmar e analisar** envia ao Brain uma única vez; editar/dispensar). Análise automática sem confirmação é opcional, desligada por padrão e consome uma interação extra do Brain.
 - Falha, cancelamento ou interrupção mostram o estado fiel e deixam o resultado parcial disponível; nada vira "sucesso" nem gera prompt novo sozinho. Brain ocupado: relatório em fila durável, em ordem.
 - Preferência em Configurações → Órbita Brain e escolha por execução no diálogo. Migração v8 do banco do Brain (com backup automático).
+
+## 0.2.0-rc30
+
+- **Reanálise de relatórios do Brain**: se a análise do relatório falhar (limite de uso, conexão, cancelamento ou reinício), o Órbita mostra o motivo real e oferece **"Tentar analisar novamente"**. O relatório original, a resposta parcial e o histórico de tentativas ficam preservados; o prompt técnico **não é executado de novo** e nada é duplicado, mesmo com duas janelas. Quando o resultado é incerto, nada é reenviado sem a sua confirmação.
+- **Mais rápido sob carga**: listas de prompts e execuções ficaram bem mais leves, e as escritas no banco do Brain entram numa fila justa (fim das esperas de vários segundos com muitos prompts).
+- Cancelar o envio de um ZIP em rede lenta agora remove o anexo de verdade (antes ele podia ficar pendente).
+- Migrações v9 e v10 do banco do Brain, com backup automático.

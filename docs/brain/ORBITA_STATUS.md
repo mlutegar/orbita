@@ -242,3 +242,6 @@ Implementado na branch `p10.1.10-brain-experience`; candidata **rc26** (rc24 pub
 
 ## Atualização P10.1.12 — Execução integrada e retorno de relatórios (2026-12-19) [C]
 - rc29: painel de execução na conversa do Brain, desfecho real e relatório final persistidos (banco Brain v8), retorno Manual / Automático com revisão, fila durável, faixa Voltar ao Brain. Testes e soak: ver `P10_1_12_BRAIN_EXECUTION_LOOP.md` e `p10-1-12-evidencias/`. **Sem homologação com motor real, iPhone/macOS ou Tailscale.**
+
+## Atualização P10.1.12.1 — Recuperação e desempenho (2026-12-20) [C]
+- rc30: estados de análise separados da execução técnica (falha / cancelada / incerta), tabela `report_attempts` (banco v9), reanálise idempotente sem reexecutar o prompt, reconciliação no reinício; desempenho do SQLite (fila FIFO de escritas, listas leves, anteparo de leituras, índices v10); cancelamento explícito de upload; homologação real controlada (3 interações reais, 16/16). Doc: `P10_1_12_1_BRAIN_RECOVERY.md`. iPhone/Safari, macOS e Tailscale não homologados.

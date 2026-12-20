@@ -257,3 +257,9 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 * Paginação própria da saída ao vivo no painel (hoje: 60 eventos recentes; histórico completo na aba técnica).
 * Reanálise quando a resposta do Brain a um relatório falha (hoje fica "encaminhado").
 * P10.1.13 (áudio), P10.1.14 (Brains avulsos), P10.3, P10.4, P11–P14 preservados.
+
+## Pendências após P10.1.12.1
+* `create_prompt` no perfil extremo (1.500 prompts) ainda p99 ≈ 2,8 s; paginação da lista de prompts na interface.
+* iPhone/Safari físico, macOS e Tailscale (sem dispositivo disponível).
+* Capturas para apresentação só com autorização específica.
+* P10.1.13 (áudio), P10.1.14 (Brains avulsos), P10.3, P10.4, P11–P14 preservados.
