@@ -1,0 +1,125 @@
+{
+ "think_s": 0.1,
+ "sync": "padrão",
+ "label": "depois",
+ "profile": "representativo",
+ "seconds": 30.1,
+ "seed": {
+  "projects": 5,
+  "prompts": 150,
+  "runs_per_prompt": 2
+ },
+ "db_mb": 21.3,
+ "writers": 6,
+ "readers": 6,
+ "ops": {
+  "exec_prepare:create_prompt_run": {
+   "n": 612,
+   "per_s": 20.3,
+   "p50": 8.83,
+   "p95": 25.11,
+   "p99": 34.99,
+   "max": 54.4
+  },
+  "finalize_prompt_run": {
+   "n": 612,
+   "per_s": 20.3,
+   "p50": 6.29,
+   "p95": 23.12,
+   "p99": 43.36,
+   "max": 57.3
+  },
+  "list_prompt_runs(code)": {
+   "n": 254,
+   "per_s": 8.4,
+   "p50": 8.41,
+   "p95": 20.84,
+   "p99": 33.33,
+   "max": 35.7
+  },
+  "list_prompt_runs(project)": {
+   "n": 465,
+   "per_s": 15.4,
+   "p50": 30.15,
+   "p95": 51.41,
+   "p99": 67.3,
+   "max": 75.3
+  },
+  "list_prompts": {
+   "n": 586,
+   "per_s": 19.5,
+   "p50": 13.91,
+   "p95": 34.02,
+   "p99": 47.43,
+   "max": 77.6
+  },
+  "prompt_conflicts": {
+   "n": 348,
+   "per_s": 11.6,
+   "p50": 0.61,
+   "p95": 1.08,
+   "p99": 1.32,
+   "max": 1.7
+  },
+  "prompt_create": {
+   "n": 589,
+   "per_s": 19.6,
+   "p50": 19.19,
+   "p95": 38.64,
+   "p99": 53.44,
+   "max": 72.9
+  },
+  "report_cas": {
+   "n": 394,
+   "per_s": 13.1,
+   "p50": 7.4,
+   "p95": 24.09,
+   "p99": 42.22,
+   "max": 49.0
+  },
+  "update_prompt_run": {
+   "n": 612,
+   "per_s": 20.3,
+   "p50": 6.15,
+   "p95": 23.04,
+   "p99": 35.06,
+   "max": 44.1
+  }
+ },
+ "total_ops": 4472,
+ "total_per_s": 148.5,
+ "tx_lock_wait_ms": {
+  "n": 2835,
+  "p50": 3.19,
+  "p95": 19.43,
+  "p99": 29.61,
+  "max": 51.0
+ },
+ "tx_hold_ms": {
+  "n": 2835,
+  "p50": 2.73,
+  "p95": 6.3,
+  "p99": 14.11,
+  "max": 34.0
+ },
+ "connect_ms": {
+  "n": 4749,
+  "p50": 0.35,
+  "p95": 0.9,
+  "max": 2.0
+ },
+ "loop_lag_ms": {
+  "p50": -1.68,
+  "p95": 15.13,
+  "p99": 21.34,
+  "max": 29.3,
+  "stalls_gt_250": 0
+ },
+ "errors": {},
+ "cpu_pct_of_one_core": 83.4,
+ "rss_mb": [
+  0.0,
+  0.0
+ ],
+ "integrity": true
+}

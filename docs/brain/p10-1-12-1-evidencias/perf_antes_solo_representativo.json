@@ -1,0 +1,78 @@
+{
+ "label": "antes_solo",
+ "profile": "representativo",
+ "seconds": 10.0,
+ "seed": {
+  "projects": 5,
+  "prompts": 150,
+  "runs_per_prompt": 2
+ },
+ "db_mb": 8.5,
+ "writers": 0,
+ "readers": 1,
+ "ops": {
+  "list_prompt_runs(code)": {
+   "n": 262,
+   "per_s": 26.2,
+   "p50": 2.61,
+   "p95": 3.29,
+   "p99": 4.02,
+   "max": 11.6
+  },
+  "list_prompt_runs(project)": {
+   "n": 527,
+   "per_s": 52.7,
+   "p50": 11.28,
+   "p95": 14.43,
+   "p99": 15.36,
+   "max": 18.9
+  },
+  "list_prompts": {
+   "n": 626,
+   "per_s": 62.6,
+   "p50": 4.31,
+   "p95": 5.96,
+   "p99": 7.02,
+   "max": 7.8
+  },
+  "prompt_conflicts": {
+   "n": 354,
+   "per_s": 35.4,
+   "p50": 0.36,
+   "p95": 0.48,
+   "p99": 0.71,
+   "max": 1.3
+  }
+ },
+ "total_ops": 1769,
+ "total_per_s": 176.8,
+ "tx_lock_wait_ms": {
+  "n": 5252,
+  "p50": 0.01,
+  "p95": 0.02,
+  "p99": 0.03,
+  "max": 0.2
+ },
+ "tx_hold_ms": {
+  "n": 5252,
+  "p50": 4.13,
+  "p95": 7.54,
+  "p99": 14.76,
+  "max": 44.0
+ },
+ "connect_ms": {
+  "n": 6668,
+  "p50": 1.55,
+  "p95": 2.03,
+  "max": 10.4
+ },
+ "loop_lag_ms": {
+  "p50": -3.21,
+  "p95": 5.82,
+  "p99": 10.2,
+  "max": 11.1,
+  "stalls_gt_250": 0
+ },
+ "errors": {},
+ "integrity": true
+}

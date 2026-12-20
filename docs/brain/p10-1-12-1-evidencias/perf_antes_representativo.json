@@ -1,0 +1,125 @@
+{
+ "think_s": 0.1,
+ "sync": "padrão",
+ "label": "antes",
+ "profile": "representativo",
+ "seconds": 30.1,
+ "seed": {
+  "projects": 5,
+  "prompts": 150,
+  "runs_per_prompt": 2
+ },
+ "db_mb": 20.3,
+ "writers": 6,
+ "readers": 6,
+ "ops": {
+  "exec_prepare:create_prompt_run": {
+   "n": 556,
+   "per_s": 18.4,
+   "p50": 11.33,
+   "p95": 53.18,
+   "p99": 102.56,
+   "max": 215.4
+  },
+  "finalize_prompt_run": {
+   "n": 556,
+   "per_s": 18.4,
+   "p50": 5.17,
+   "p95": 36.72,
+   "p99": 61.16,
+   "max": 79.7
+  },
+  "list_prompt_runs(code)": {
+   "n": 184,
+   "per_s": 6.1,
+   "p50": 4.6,
+   "p95": 18.03,
+   "p99": 25.27,
+   "max": 49.6
+  },
+  "list_prompt_runs(project)": {
+   "n": 405,
+   "per_s": 13.4,
+   "p50": 57.03,
+   "p95": 338.16,
+   "p99": 460.18,
+   "max": 504.4
+  },
+  "list_prompts": {
+   "n": 479,
+   "per_s": 15.9,
+   "p50": 17.59,
+   "p95": 96.89,
+   "p99": 156.99,
+   "max": 192.7
+  },
+  "prompt_conflicts": {
+   "n": 270,
+   "per_s": 9.0,
+   "p50": 0.63,
+   "p95": 1.15,
+   "p99": 1.47,
+   "max": 2.3
+  },
+  "prompt_create": {
+   "n": 473,
+   "per_s": 15.7,
+   "p50": 31.5,
+   "p95": 186.51,
+   "p99": 321.13,
+   "max": 454.5
+  },
+  "report_cas": {
+   "n": 367,
+   "per_s": 12.2,
+   "p50": 11.76,
+   "p95": 57.05,
+   "p99": 102.45,
+   "max": 120.1
+  },
+  "update_prompt_run": {
+   "n": 556,
+   "per_s": 18.4,
+   "p50": 4.28,
+   "p95": 33.03,
+   "p99": 53.01,
+   "max": 159.6
+  }
+ },
+ "total_ops": 3846,
+ "total_per_s": 127.6,
+ "tx_lock_wait_ms": {
+  "n": 2527,
+  "p50": 0.06,
+  "p95": 31.16,
+  "p99": 70.53,
+  "max": 204.2
+ },
+ "tx_hold_ms": {
+  "n": 2527,
+  "p50": 2.73,
+  "p95": 10.81,
+  "p99": 29.05,
+  "max": 50.3
+ },
+ "connect_ms": {
+  "n": 4091,
+  "p50": 1.91,
+  "p95": 15.92,
+  "max": 52.9
+ },
+ "loop_lag_ms": {
+  "p50": -1.12,
+  "p95": 15.77,
+  "p99": 21.02,
+  "max": 29.3,
+  "stalls_gt_250": 0
+ },
+ "errors": {},
+ "cpu_pct_of_one_core": 154.4,
+ "rss_mb": [
+  0.0,
+  0.0
+ ],
+ "integrity": true
+}

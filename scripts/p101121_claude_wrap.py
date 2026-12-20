@@ -27,5 +27,5 @@ if flags and os.path.exists(os.path.join(flags, "net")):
     sys.stderr.write("API Error: Unable to connect to API (ECONNRESET)\n")
     sys.exit(1)
 log("real")
-NOWIN = {"creationflags": 0x08000000} if os.name == "nt" else {}
-sys.exit(subprocess.call([real, *sys.argv[1:]], **NOWIN))
+# creationflags=0: o filho herda o console do invólucro (CREATE_NO_WINDOW aqui travou o CLI real sem console); o invólucro já nasce oculto pelo motor
+sys.exit(subprocess.call([real, *sys.argv[1:]], creationflags=0))

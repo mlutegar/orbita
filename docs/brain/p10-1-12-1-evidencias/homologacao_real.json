@@ -1,0 +1,64 @@
+{
+ "checks": {
+  "Brain gerou o prompt (bloco orbita-prompt)": true,
+  "usuário permanece no Brain após executar": true,
+  "execução terminou como 'processo concluído'": true,
+  "desfecho real e relatório completo vindo do executor": true,
+  "relatório contém a frase pedida": true,
+  "modelo registrado": true,
+  "falha simulada de limite de uso → 'Falha ao analisar'": true,
+  "código da falha = usage_limit": true,
+  "falha simulada de transporte → falha de análise (código network_error)": true,
+  "reanálise real concluída ('Analisado pelo Brain')": true,
+  "a reanálise consumiu exatamente 1 chamada real ao motor do Brain": true,
+  "execução técnica NÃO foi repetida (1 execução, mesmo desfecho)": true,
+  "histórico: 3 tentativas (limite, transporte, analisada)": true,
+  "após recarregar, tudo persiste (analisado)": true,
+  "no Brain: 3 mensagens de relatório (2 falhas simuladas + a analisada)? só a analisada produziu resposta": true,
+  "sem erros de página (JS)": true
+ },
+ "notes": [],
+ "brain_prompt_secs": 8.5,
+ "dialog_dir": "C:\\tmp\\p101121real_proj\\SinteticoP101121",
+ "exec_secs": 3.8,
+ "exec_states_seen": [
+  "completed",
+  "running"
+ ],
+ "run": {
+  "id": "run_d10c99fcf40f42dc",
+  "outcome": "done",
+  "state": "completed",
+  "model": "claude-sonnet-5-5",
+  "tool_count": 0,
+  "duration_s": 3.325617551803589,
+  "report_state": "pending_review",
+  "report_complete": true,
+  "report_source": "result_message",
+  "report_chars": 17
+ },
+ "report_preview": "ORBITA-P101121-OK",
+ "calls": {
+  "real": 2,
+  "simulated_limit": 1,
+  "simulated_transport": 1
+ },
+ "attempts": [
+  {
+   "attempt": 1,
+   "state": "failed",
+   "code": "usage_limit"
+  },
+  {
+   "attempt": 2,
+   "state": "failed",
+   "code": "network_error"
+  },
+  {
+   "attempt": 3,
+   "state": "analyzed",
+   "code": null
+  }
+ ],
+ "real_interactions_total": 3
+}
