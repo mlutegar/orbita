@@ -31,11 +31,11 @@ export const zipSummary = (a) => {
 const uid = () => Math.random().toString(36).slice(2, 10)
 
 /** Envio por XHR (progresso + cancelamento). Resolve { ok, attachment | error, code }. */
-function uploadXhr(conv, file, onProgress, holder) {
+function uploadXhr(conv, file, onProgress, holder, uploadId) {
   return new Promise((resolve) => {
     const xhr = new XMLHttpRequest()
     holder.xhr = xhr
-    xhr.open('POST', `/api/obrain/attachments/upload?conv=${encodeURIComponent(conv)}&name=${encodeURIComponent(file.name || 'colado')}&t=${encodeURIComponent(T)}`)
+    xhr.open('POST', `/api/obrain/attachments/upload?conv=${encodeURIComponent(conv)}&name=${encodeURIComponent(file.name || 'colado')}&uid=${encodeURIComponent(uploadId)}&t=${encodeURIComponent(T)}`)
     xhr.setRequestHeader('Content-Type', 'application/octet-stream')
     if (file.type) xhr.setRequestHeader('X-File-Type', file.type)
     xhr.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100)) }
@@ -86,11 +86,11 @@ export function useAttachmentDraft(convId) {
       if (count >= LIMITS.files) { setErr(`No máximo ${LIMITS.files} anexos por mensagem.`); break }
       count++
       const key = uid()
-      const holder = {}
+      const holder = { uid: uid() + uid() }      // id do envio: permite cancelar de verdade no servidor mesmo se a conexão não fechar na hora
       const preview = file.type?.startsWith('image/') && /^image\/(png|jpe?g|webp|gif)$/.test(file.type) ? URL.createObjectURL(file) : ''
       const name = file.name || `colado-${Date.now()}.png`
       setItems(c => [...c, { key, state: 'uploading', name, size: file.size, progress: 0, preview, holder }])
-      uploadXhr(convId, file.name ? file : new File([file], name, { type: file.type }), (p) => setItems(c => c.map(x => (x.key === key ? { ...x, progress: p } : x))), holder).then(res => {
+      uploadXhr(convId, file.name ? file : new File([file], name, { type: file.type }), (p) => setItems(c => c.map(x => (x.key === key ? { ...x, progress: p } : x))), holder, holder.uid).then(res => {
         if (res.cancelled) { setItems(c => c.filter(x => x.key !== key)); if (preview) URL.revokeObjectURL(preview); return }
         if (convRef.current !== convId) return
         setItems(c => {
@@ -103,7 +103,7 @@ export function useAttachmentDraft(convId) {
   }, [convId, items.length, reuse.length])
 
   const remove = useCallback(async (item) => {
-    if (item.state === 'uploading') { item.holder?.xhr?.abort(); return }
+    if (item.state === 'uploading') { item.holder?.xhr?.abort(); if (item.holder?.uid) oPost('attachments/cancel', { conv_id: convId, upload_id: item.holder.uid }); return }
     if (item.state === 'error') { setItems(c => c.filter(x => x.key !== item.key)); return }
     const r = await oPost('attachments/delete', { conv_id: convId, id: item.att.id })
     if (r.ok) { setItems(c => c.filter(x => x.key !== item.key)); if (item.preview) URL.revokeObjectURL(item.preview) } else setErr(r.error || 'Não foi possível remover.')

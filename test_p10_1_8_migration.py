@@ -148,7 +148,7 @@ def test_versao_antiga_recusa_banco_novo_e_rollback_seguro_restaura(tmp_path, mo
     old = S.Store(db)                                                      # agora a versão antiga abre normalmente (esquema 3)
     assert old.integrity() and version(db) == 3
     kept = os.path.join(res["preserved_copy"], "brain.sqlite3")            # os dados mais recentes foram preservados integralmente
-    assert version(kept) == 9 and dump(kept, ("prompts",)) == depois
+    assert version(kept) == 10 and dump(kept, ("prompts",)) == depois
     assert "P9" in repr(dump(kept, ("prompts",)))
     assert "P9" not in repr(dump(db, ("prompts",)))                        # …e deixam de aparecer no histórico ativo (documentado)
 

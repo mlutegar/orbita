@@ -444,6 +444,17 @@ class BrainService(AttachmentsMixin, OnboardingMixin, ExecLoopMixin, UnifiedMixi
                                  client_msg_id=client_msg_id, wait=True, attachment_ids=attachment_ids, reuse_ids=reuse_ids)
         return r
 
+    HEAVY_READS = 2        # listas grandes (prompts/execuções) em paralelo; as demais esperam SEM ocupar thread nem o GIL
+
+    async def read_heavy(self, fn, *a, **k):
+        """Anteparo (bulkhead) para leituras pesadas: uma tempestade de listas não pode privar de CPU/threads as escritas interativas
+        (enviar, confirmar relatório, criar prompt). Espera em asyncio (não ocupa thread do pool)."""
+        sem = self.__dict__.get("_heavy_sem")
+        if sem is None:
+            sem = self._heavy_sem = asyncio.Semaphore(self.HEAVY_READS)
+        async with sem:
+            return await asyncio.to_thread(fn, *a, **k)
+
     async def start_run(self, conv_id, text, *, engine_id=None, retry_message_id=None, client_msg_id=None, wait=False,
                         attachment_ids=None, reuse_ids=None) -> dict:
         cv = await asyncio.to_thread(self.store.get_conversation, conv_id)
@@ -851,7 +862,7 @@ class BrainService(AttachmentsMixin, OnboardingMixin, ExecLoopMixin, UnifiedMixi
         for _ in range(50):
             use = code
             if not use:
-                use = prompt_ids.next_code(taken | {p["code"] for p in self.store.list_prompts(project_key)}, parent)
+                use = prompt_ids.next_code(taken | set(self.store.prompt_codes(project_key)), parent)
             if use in taken and code:
                 raise ServiceError("code_taken", f"{use} já existe na base de conhecimento (outro colaborador?).", 409)
             try:
@@ -896,7 +907,7 @@ class BrainService(AttachmentsMixin, OnboardingMixin, ExecLoopMixin, UnifiedMixi
             return []
         b, pid = res["project"]
         reg = kb.load_registry(b["path"])
-        local = {p["code"]: p for p in self.store.list_prompts(project_key)}
+        local = {c: {"sha": sh} for c, sh in self.store.prompt_shas(project_key).items()}
         out = []
         for d in kb.list_docs(b["path"], kb.project_dir(reg, pid) + "/prompts"):
             code = os.path.splitext(os.path.basename(d["rel"]))[0]

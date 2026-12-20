@@ -132,7 +132,7 @@ export function PromptDraftBlock({ code }) {
   useEffect(() => {
     if (!ref || !ctx || !(ref.rev > 1)) return undefined
     let alive = true
-    oGet('prompts', { project: ctx.project }).then(r => { const p = (r.prompts || []).find(x => x.code === ref.code); if (alive && p) setLive({ body: p.body }) })
+    oGet('prompts', { project: ctx.project, code: ref.code }).then(r => { const p = (r.prompts || []).find(x => x.code === ref.code); if (alive && p) setLive({ body: p.body }) })
     return () => { alive = false }
   }, [ref?.code, ref?.rev, ctx?.project])   // eslint-disable-line react-hooks/exhaustive-deps
   const shown = live?.body ?? code
@@ -141,7 +141,7 @@ export function PromptDraftBlock({ code }) {
   const title = ref?.title || first
   const startEdit = async () => {
     setErr('')
-    const r = await oGet('prompts', { project: ctx.project })
+    const r = await oGet('prompts', { project: ctx.project, code: ref.code })
     const p = (r.prompts || []).find(x => x.code === ref.code)
     if (!p) { setErr('Prompt não encontrado.'); return }
     setEdit({ body: p.body, rev: p.rev })

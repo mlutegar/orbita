@@ -40,11 +40,16 @@ def public_run(r: dict, *, full=False) -> dict:
     if not r:
         return r
     out = {k: v for k, v in r.items() if k not in ("text", "report_text", "report_edited")}
-    rep = r.get("report_text") or ""
-    ed = r.get("report_edited")
-    out["has_report"] = bool(rep.strip())
-    out["report_chars"] = len(ed if ed else rep)
-    out["report_is_edited"] = bool(ed)
+    out = {k: v for k, v in out.items() if not k.startswith("_")}
+    if "_has_report" in r:          # linha "leve" (lista): tamanhos calculados no SQL, sem carregar o texto
+        out["has_report"], out["report_chars"], out["report_is_edited"] = bool(r["_has_report"]), int(r.get("_report_len") or 0), bool(r.get("_is_edited"))
+        rep, ed = "", None
+    else:
+        rep = r.get("report_text") or ""
+        ed = r.get("report_edited")
+        out["has_report"] = bool(rep.strip())
+        out["report_chars"] = len(ed if ed else rep)
+        out["report_is_edited"] = bool(ed)
     out["report_complete"] = bool(r.get("report_complete"))
     out["auto_analyze"] = bool(r.get("auto_analyze"))
     if full:
@@ -99,7 +104,15 @@ class ExecLoopMixin:
         return (public_run(run) if run else None), changed
 
     async def exec_finalize_async(self, run_id, **kw):
-        pub, changed = await asyncio.to_thread(lambda: self.exec_finalize(run_id, **kw))
+        # P10.1.12.1: eventos terminais da MESMA execução entram em fila (asyncio.Lock é FIFO): o primeiro a chegar é o primeiro a ser gravado
+        locks = self.__dict__.setdefault("_fin_locks", {})
+        lk = locks.setdefault(run_id, asyncio.Lock())
+        try:
+            async with lk:
+                pub, changed = await asyncio.to_thread(lambda: self.exec_finalize(run_id, **kw))
+        finally:
+            if not lk.locked() and not getattr(lk, "_waiters", None):
+                locks.pop(run_id, None)
         if pub and changed and pub.get("auto_analyze") and pub["outcome"] == "done" and pub["report_complete"] and pub["has_report"]:
             # análise automática: opção explícita do usuário (desligada por padrão); consome UMA interação do Brain
             try:

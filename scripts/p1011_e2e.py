@@ -182,7 +182,7 @@ with sync_playwright() as p:
     page.fill("[data-testid=ob-ins-global]", "Numere os prompts de forma independente por projeto.")
     page.click("[data-testid=ob-ins-global-save]")
     page.wait_for_timeout(600)
-    check("diretrizes: salvas", "Numere" in api("/api/obrain/instructions")["global"])
+    check("diretrizes: salvas", "Numere" in api("/api/obrain/instructions")["personal"])      # P10.1.10+: a diretriz "global" local é gravada como PESSOAL (vale para todos os Brains do usuário)
     shot(page, "06-aba-sessao-checkpoints")
 
     # ── sessão perdida: aviso e contexto restaurado ──

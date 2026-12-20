@@ -95,7 +95,36 @@ class AttachmentsMixin:
                 pass
 
     # ── upload (streaming) ──────────────────────────────────────────────────
-    async def upload_attachment(self, conv_id, name, declared_mime, stream, content_length=None, is_disconnected=None) -> dict:
+    _UP_ID = re.compile(r"^[A-Za-z0-9_-]{6,40}$")
+
+    @property
+    def _up_done(self):          # id de envio -> (conversa, anexo) dos envios já concluídos (limitado)
+        return self.__dict__.setdefault("_up_done_d", {})
+
+    @property
+    def _up_cancelled(self):     # ids cancelados cujo envio ainda não terminou (limitado)
+        return self.__dict__.setdefault("_up_cancelled_s", {})
+
+    async def cancel_upload(self, conv_id, upload_id) -> dict:
+        """Cancelamento EXPLÍCITO de um envio: o navegador pode não fechar a conexão na hora (rede lenta/emulada, proxy). Se o envio já terminou,
+        o pendente é removido; se ainda não, o fim do envio o descarta. Idempotente; só afeta o próprio envio (mesma conversa)."""
+        from .service import ServiceError
+        if not isinstance(upload_id, str) or not self._UP_ID.match(upload_id):
+            raise ServiceError("bad_upload_id", "Identificador de envio inválido.")
+        hit = self._up_done.get(upload_id)
+        if hit and hit[0] == conv_id:
+            self._up_done.pop(upload_id, None)
+            try:
+                await asyncio.to_thread(self.delete_pending_attachment, conv_id, hit[1])
+            except Exception:
+                pass
+            return {"cancelled": True, "removed": True}
+        self._up_cancelled[upload_id] = time.time()
+        while len(self._up_cancelled) > 500:
+            self._up_cancelled.pop(next(iter(self._up_cancelled)))
+        return {"cancelled": True, "removed": False}
+
+    async def upload_attachment(self, conv_id, name, declared_mime, stream, content_length=None, is_disconnected=None, upload_id=None) -> dict:
         from .service import ServiceError
         cv = await asyncio.to_thread(self.store.get_conversation, conv_id)
         if not cv:
@@ -147,11 +176,19 @@ class AttachmentsMixin:
                         gone = True
                         cancel.set()        # o cliente cancelou/caiu depois de enviar tudo: interrompe a extração
                 res = work.result()
+                if not gone and is_disconnected is not None and await is_disconnected():
+                    gone = True         # P10.1.12.1: a extração terminou ANTES do primeiro teste de desconexão (<0,25 s): o cancelamento também vale
             except att.AttachError as e:
                 raise ServiceError(e.code, e.message, e.status)
             except BaseException:
                 cancel.set()
                 raise
+            if not gone and upload_id and upload_id in self._up_cancelled:      # cancelamento explícito (P10.1.12.1) chegou antes do fim do envio
+                gone = True
+            if upload_id and not gone:
+                self._up_done[upload_id] = (conv_id, res["id"])                 # sem await entre o teste e o registro: cancelar depois acha o anexo
+                while len(self._up_done) > 500:
+                    self._up_done.pop(next(iter(self._up_done)))
             if gone:        # a extração terminou antes de notar o cancelamento: não deixa um pendente que o usuário cancelou
                 try:
                     await asyncio.to_thread(self.delete_pending_attachment, conv_id, res["id"])

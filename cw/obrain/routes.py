@@ -15,6 +15,9 @@ from .service import BrainService, ServiceError
 from .store import GLOBAL_KEY
 
 
+RUNS_LIMIT = 300      # P10.1.12.1: a lista traz as mais recentes + tudo que exige ação (vivas, pendentes, em análise, com falha de análise)
+
+
 def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, project_ok, norm, log=None, tab_info=lambda key: None, extra=None):
     """projects() -> [{path, name}] conhecidos; project_ok(path) -> bool (pertence ao Órbita/pastas permitidas)."""
 
@@ -291,8 +294,13 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         cv = await _conv_ok(q(request, "conv"))
         cl = request.headers.get("content-length")
         r = await svc.upload_attachment(cv["id"], q(request, "name"), request.headers.get("x-file-type", ""), request.stream(),
-                                        int(cl) if cl and cl.isdigit() else None, request.is_disconnected)
+                                        int(cl) if cl and cl.isdigit() else None, request.is_disconnected, q(request, "uid") or None)
         return JSONResponse({"ok": True, "attachment": r})
+
+    @guard(True)
+    async def att_cancel(request, b):
+        cv = await _conv_ok(b.get("conv_id"))
+        return JSONResponse({"ok": True, **await svc.cancel_upload(cv["id"], b.get("upload_id"))})
 
     @guard()
     async def att_pending(request, _):
@@ -458,7 +466,11 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
     @guard()
     async def prompts_list(request, _):
         key = pkey(q(request, "project"))
-        return JSONResponse({"prompts": await t(svc.store.list_prompts, key), "conflicts": await t(svc.prompt_conflicts, key),
+        one = q(request, "code")
+        if one:                                                      # P10.1.12.1: detalhe de UM prompt (antes: lista inteira só para achar um)
+            p = await t(svc.store.get_prompt, key, one)
+            return JSONResponse({"prompts": [p] if p else [], "conflicts": [], "next": None, "single": True})
+        return JSONResponse({"prompts": await svc.read_heavy(svc.store.list_prompts, key, q(request, "light") == "1"), "light": q(request, "light") == "1", "conflicts": await t(svc.prompt_conflicts, key),
                              "next": await t(svc.store.next_prompt_code, key)})
 
     @guard(True)
@@ -556,14 +568,17 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
     async def exec_list(request, _):
         from .exec_loop import public_run
         await t(svc.reconcile_exec_runs)                                  # 1x por processo: execução órfã vira 'desconhecido', nunca reexecuta
-        runs = await t(svc.store.list_prompt_runs, pkey(q(request, "project")), q(request, "code") or None)
-        runs = [await t(_fill_sid, r) if r["state"] in ("sent", "completed") else r for r in runs]
+        def load():                         # UMA ida à thread (antes: 1 por execução → fila no pool sob carga)
+            rs = svc.store.list_prompt_runs_light(pkey(q(request, "project")), q(request, "code") or None, limit=None if q(request, "code") else RUNS_LIMIT)
+            return [_fill_sid(r) if (r["state"] in ("sent", "completed") and r.get("tab_key") and not r.get("claude_session_id")) else r for r in rs]
+        runs = await svc.read_heavy(load)
+        total = await t(svc.store.count_prompt_runs, pkey(q(request, "project"))) if not q(request, "code") else len(runs)
         if any(r["report_state"] == "queued" for r in runs):          # fila durável: reinício/Brain livre → tenta de novo (idempotente)
             for r in runs:
                 if r["report_state"] == "queued" and r.get("conv_id"):
                     asyncio.create_task(svc.after_brain_run(r["conv_id"], "-", False))
                     break
-        return JSONResponse({"ok": True, "runs": [public_run(r) for r in runs], "pref": svc.report_pref_get()})
+        return JSONResponse({"ok": True, "runs": [public_run(r) for r in runs], "pref": svc.report_pref_get(), "limit": RUNS_LIMIT, "total": total, "truncated": total > len(runs)})
 
     async def _run_checked(rid):
         run = await t(svc.store.get_prompt_run, rid or "")
@@ -740,7 +755,7 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         Route(f"{P}/git/status", git_status), Route(f"{P}/git/diff", git_diff),
         Route(f"{P}/git/fetch", git_fetch, methods=["POST"]), Route(f"{P}/git/pull", git_pull, methods=["POST"]),
         Route(f"{P}/git/commit", git_commit, methods=["POST"]), Route(f"{P}/git/push", git_push, methods=["POST"]),
-        Route(f"{P}/attachments/upload", att_upload, methods=["POST"]), Route(f"{P}/attachments/pending", att_pending),
+        Route(f"{P}/attachments/upload", att_upload, methods=["POST"]), Route(f"{P}/attachments/cancel", att_cancel, methods=["POST"]), Route(f"{P}/attachments/pending", att_pending),
         Route(f"{P}/attachments", att_list), Route(f"{P}/attachments/delete", att_delete, methods=["POST"]),
         Route(f"{P}/attachments/info", att_info), Route(f"{P}/attachments/file", att_file), Route(f"{P}/attachments/text", att_text), Route(f"{P}/attachments/thumb", att_thumb),
         Route(f"{P}/attachments/action", att_action, methods=["POST"]), Route(f"{P}/attachments/verify", att_verify), Route(f"{P}/attachments/zip", att_zip),

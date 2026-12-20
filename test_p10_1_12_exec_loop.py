@@ -340,7 +340,11 @@ def _prep(c, http, project, key, code):
 
 
 def test_http_ciclo_completo_isolamento_e_seguranca(http):
-    c = http.client()
+    with http.client() as c:      # um único event loop (como no servidor real): as tarefas de pós-resposta do Brain não são canceladas entre requisições
+      return _http_ciclo(c, http)
+
+
+def _http_ciclo(c, http):
     rid = _prep(c, http, http.pa, http.keya, "P7")
     svc = cw._obrain_service()
     svc.exec_finalize(rid, outcome="done", report="Relatório HTTP", complete=True, source="result_message")

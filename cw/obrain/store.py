@@ -9,13 +9,14 @@ import json
 import os
 import shutil
 import sqlite3
+import threading
 import time
 import uuid
 from contextlib import contextmanager
 
 from . import prompt_ids
 
-SCHEMA_VERSION = 9
+SCHEMA_VERSION = 10
 GLOBAL_KEY = "__global__"
 MEMORY_KINDS = ("fact", "hypothesis", "decision", "plan", "result", "pending", "context", "preference", "goal", "activity")
 MEMORY_STATUS = ("proposed", "active", "done", "rejected", "superseded")
@@ -146,6 +147,11 @@ MIGRATIONS = {
     CREATE INDEX idx_ra_run ON report_attempts(prompt_run_id, attempt);
     CREATE INDEX idx_ra_brain ON report_attempts(brain_run_id)
     """,
+    10: """
+    CREATE INDEX idx_prompts_sha ON prompts(project_key, sha);
+    CREATE INDEX idx_pr_live ON prompt_runs(created_at) WHERE outcome IS NULL;
+    CREATE INDEX idx_pr_proj_created ON prompt_runs(project_key, created_at)
+    """,
     2: """
     CREATE TABLE promotions(id TEXT PRIMARY KEY, project_key TEXT NOT NULL, base_id TEXT, source_rel TEXT,
         title TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, created_at REAL NOT NULL,
@@ -154,9 +160,42 @@ MIGRATIONS = {
 }
 
 
+PENDING_LIMIT = 50      # relatórios 'aguardando confirmação' mais recentes que a lista da UI traz (os demais seguem acessíveis por prompt)
+
+
+class _FifoLock:
+    """Exclusão mútua em ORDEM DE CHEGADA (ticket). O `busy_timeout` do SQLite espera por polling com recuo e não é justo: com vários
+    escritores no mesmo processo um deles pode ficar segundos sem conseguir a vez (medido no P10.1.12.1). Aqui só um escritor por vez
+    ENTRA na transação, na ordem em que pediu; entre processos continua valendo o busy_timeout."""
+
+    def __init__(self):
+        self._m = threading.Lock()
+        self._q = []
+        self._held = False
+
+    def acquire(self):
+        with self._m:
+            if not self._held and not self._q:
+                self._held = True
+                return
+            ev = threading.Event()
+            self._q.append(ev)
+        ev.wait()                       # quem libera já deixa `_held=True` para o próximo da fila
+
+    def release(self):
+        with self._m:
+            if self._q:
+                self._q.pop(0).set()
+            else:
+                self._held = False
+
+
 class Store:
+    _wal_set = False
+
     def __init__(self, path: str):
         self.path = path
+        self._wlock = _FifoLock()
         os.makedirs(os.path.dirname(path), exist_ok=True)
         self._migrate()
 
@@ -164,26 +203,34 @@ class Store:
     def _connect(self):
         c = sqlite3.connect(self.path, timeout=15, isolation_level=None)
         c.row_factory = sqlite3.Row
-        c.execute("PRAGMA journal_mode=WAL")
+        if self._wal_set is False:             # o modo WAL é propriedade do ARQUIVO: basta definir uma vez por processo (cada conexão não repete)
+            c.execute("PRAGMA journal_mode=WAL")
+            self._wal_set = True
         c.execute("PRAGMA foreign_keys=ON")
         c.execute("PRAGMA busy_timeout=15000")
         return c
 
     @contextmanager
     def tx(self, write=True):
-        c = self._connect()
+        if write:
+            self._wlock.acquire()
         try:
-            c.execute("BEGIN IMMEDIATE" if write else "BEGIN")
-            yield c
-            c.execute("COMMIT")
-        except BaseException:
+            c = self._connect()
             try:
-                c.execute("ROLLBACK")
-            except sqlite3.Error:
-                pass
-            raise
+                c.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+                yield c
+                c.execute("COMMIT")
+            except BaseException:
+                try:
+                    c.execute("ROLLBACK")
+                except sqlite3.Error:
+                    pass
+                raise
+            finally:
+                c.close()
         finally:
-            c.close()
+            if write:
+                self._wlock.release()
 
     def _migrate(self):
         pre = sqlite3.connect(self.path, timeout=15)
@@ -274,10 +321,10 @@ class Store:
             pr = c.execute("SELECT * FROM prompts WHERE project_key=? AND code=?", (project_key, code)).fetchone()
             if not pr:
                 raise StoreError("not_found", "Prompt inexistente.")
-            rows = [dict(r) for r in c.execute("SELECT * FROM prompt_runs WHERE project_key=? AND code=? ORDER BY attempt", (project_key, code))]
+            rows = [dict(r) for r in c.execute("SELECT id,attempt,state,outcome FROM prompt_runs WHERE project_key=? AND code=? ORDER BY attempt", (project_key, code))]
             live = [r for r in rows if r["state"] in ("prepared", "opened", "sent") and r["outcome"] in (None, "unknown")]
             if live and not force_new:
-                return {**live[-1], "existing": True}
+                return {**dict(c.execute("SELECT * FROM prompt_runs WHERE id=?", (live[-1]["id"],)).fetchone()), "existing": True}
             t = _now()
             rid, n = _id("run"), (rows[-1]["attempt"] + 1 if rows else 1)
             c.execute("INSERT INTO prompt_runs(id,project_key,code,prompt_rev,prompt_sha,attempt,source_msg,conv_id,text,text_sha,cwd,"
@@ -300,6 +347,41 @@ class Store:
             else:
                 q = c.execute("SELECT * FROM prompt_runs WHERE project_key=? ORDER BY created_at", (project_key,))
             return [dict(r) for r in q]
+
+    # colunas LEVES: a lista da UI nunca precisa do texto do prompt nem do relatório (só do tamanho); o texto sai por consulta própria
+    _RUN_LIGHT = ("id,project_key,code,prompt_rev,prompt_sha,attempt,source_msg,conv_id,text_sha,cwd,tab_key,claude_session_id,run_msg_id,state,error,"
+                  "report_sent_at,created_at,updated_at,outcome,started_at,finished_at,duration_s,model,tool_count,report_sha,report_source,report_complete,"
+                  "report_state,return_mode,auto_analyze,queued_at,forwarded_at,forward_run_id,analyzed_at,analysis_attempts,analysis_code,analysis_error,"
+                  "(report_text IS NOT NULL AND TRIM(report_text)<>'') AS _has_report,"
+                  "LENGTH(COALESCE(NULLIF(report_edited,''),report_text,'')) AS _report_len,(report_edited IS NOT NULL AND report_edited<>'') AS _is_edited")
+
+    def list_prompt_runs_light(self, project_key, code=None, limit=None) -> list[dict]:
+        """Lista para a interface: sem `text`/`report_text`/`report_edited`. `limit` = só as mais recentes, MAS execuções vivas ou com
+        relatório pendente/em análise/falha de análise sempre entram (nada que exija ação some da tela)."""
+        with self.tx(write=False) as c:
+            if code:
+                q = c.execute(f"SELECT {self._RUN_LIGHT} FROM prompt_runs WHERE project_key=? AND code=? ORDER BY attempt", (project_key, code))
+                return [dict(r) for r in q]
+            if not limit:
+                return [dict(r) for r in c.execute(f"SELECT {self._RUN_LIGHT} FROM prompt_runs WHERE project_key=? ORDER BY created_at", (project_key,))]
+            q = c.execute(
+                f"SELECT {self._RUN_LIGHT} FROM prompt_runs WHERE project_key=? AND (id IN (SELECT id FROM prompt_runs WHERE project_key=? ORDER BY created_at DESC LIMIT ?)"
+                " OR outcome IS NULL OR report_state IN ('queued','forwarding','forwarded','analysis_failed','analysis_cancelled','analysis_uncertain')"
+                " OR id IN (SELECT id FROM prompt_runs WHERE project_key=? AND report_state='pending_review' ORDER BY created_at DESC LIMIT ?))"
+                " ORDER BY created_at", (project_key, project_key, int(limit), project_key, PENDING_LIMIT))
+            return [dict(r) for r in q]
+
+    def count_prompt_runs(self, project_key) -> int:
+        with self.tx(write=False) as c:
+            return c.execute("SELECT COUNT(*) FROM prompt_runs WHERE project_key=?", (project_key,)).fetchone()[0]
+
+    def prompt_codes(self, project_key) -> list[str]:
+        with self.tx(write=False) as c:
+            return [r[0] for r in c.execute("SELECT code FROM prompts WHERE project_key=?", (project_key,))]
+
+    def prompt_shas(self, project_key) -> dict:
+        with self.tx(write=False) as c:
+            return {r[0]: r[1] for r in c.execute("SELECT code, sha FROM prompts WHERE project_key=?", (project_key,))}
 
     def update_prompt_run(self, rid, **f) -> dict:
         allowed = {"tab_key", "claude_session_id", "run_msg_id", "state", "error", "report_sent_at", "model", "started_at", "tool_count"}
@@ -708,9 +790,7 @@ class Store:
 
     # ── prompts ─────────────────────────────────────────────────────────────
     def next_prompt_code(self, project_key, parent=None) -> str:
-        with self.tx(write=False) as c:
-            codes = [r[0] for r in c.execute("SELECT code FROM prompts WHERE project_key=?", (project_key,))]
-        return prompt_ids.next_code(codes, parent)
+        return prompt_ids.next_code(self.prompt_codes(project_key), parent)
 
     def create_prompt(self, project_key, objective, body, *, code=None, parent=None, status="draft",
                       dependencies="", source_msg=None, conv_id=None, title="", origin="manual", reuse_same_body=False) -> dict:
@@ -742,9 +822,12 @@ class Store:
             self._log(c, "prompt", pid, "create", None, code)
             return dict(c.execute("SELECT * FROM prompts WHERE id=?", (pid,)).fetchone())
 
-    def list_prompts(self, project_key) -> list[dict]:
+    _PROMPT_LIGHT = ("id,project_key,code,objective,status,dependencies,decisions,report,commits,pending,source_msg,sha,rev,created_at,updated_at,conv_id,title,origin")
+
+    def list_prompts(self, project_key, light=False) -> list[dict]:
+        """`light=True`: sem o corpo do prompt (a lista da UI não o exibe; o corpo vem por consulta de UM prompt)."""
         with self.tx(write=False) as c:
-            rows = [dict(r) for r in c.execute("SELECT * FROM prompts WHERE project_key=?", (project_key,))]
+            rows = [dict(r) for r in c.execute(f"SELECT {self._PROMPT_LIGHT if light else '*'} FROM prompts WHERE project_key=?", (project_key,))]
         rows.sort(key=lambda r: prompt_ids.sort_key(r["code"]))
         return rows
 

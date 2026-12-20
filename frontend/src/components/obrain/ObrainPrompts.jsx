@@ -4,7 +4,7 @@ import Icon from '../Icon'
 import { oGet, oPost, PROMPT_STATUS_LABEL, fmtDate } from './obrainApi'
 import PromptCard from './PromptCard'
 import ExecRunPanel from './ExecRunPanel'
-import { useExecRuns, runsFor, loadRuns } from './execStore'
+import { useExecRuns, runsFor, loadRuns, putRun } from './execStore'
 
 const STATUSES = Object.keys(PROMPT_STATUS_LABEL)
 
@@ -18,11 +18,22 @@ export default function ObrainPrompts({ project }) {
   const [info, setInfo] = useState('')
   const [editing_text, setEditingText] = useState('')
 
-  const load = useCallback(async () => { const r = await oGet('prompts', { project }); if (r.prompts) setData(r) }, [project])
+  const load = useCallback(async () => { const r = await oGet('prompts', { project, light: '1' }); if (r.prompts) setData(r) }, [project])
   useEffect(() => { setSel(null); setForm(null); setEditing(null); load() }, [load])
   const runs = runsFor(snap, project)
   useEffect(() => { loadRuns(project, { force: true }) }, [project, data.prompts.length])
-  const cur = data.prompts.find(p => p.code === sel)
+  // a lista vem sem o corpo (leve); o corpo e as execuções do prompt selecionado chegam por consulta própria
+  const [detail, setDetail] = useState(null)
+  const loadDetail = useCallback(async (code) => {
+    if (!code) { setDetail(null); return }
+    const [pr, rr] = await Promise.all([oGet('prompts', { project, code }), oGet('prompts/runs', { project, code })])
+    const p = (pr.prompts || [])[0]
+    if (p) setDetail(p)
+    if (rr.ok) (rr.runs || []).forEach(r => putRun(project, r))
+  }, [project])
+  useEffect(() => { loadDetail(sel) }, [sel, loadDetail, data])
+  const base = data.prompts.find(p => p.code === sel)
+  const cur = base && (detail && detail.code === sel ? { ...base, body: detail.body } : null)
 
   const create = async () => {
     const r = await oPost('prompts', { project, objective: form.objective, body: form.body, parent: form.parent || undefined })

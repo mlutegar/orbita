@@ -605,3 +605,40 @@ def test_cancelamento_que_chega_depois_de_gravar_remove_o_pendente(env, monkeypa
         run(env.svc.upload_attachment(env.ca, "c.zip", "", _chunks(z), len(z), gone))
     assert ei.value.code == "cancelled"
     assert env.svc.store.pending_attachments(env.ca) == [] and disk_names(env.svc) == []
+
+
+def test_cancelamento_que_chega_depois_da_extracao_rapida_nao_deixa_pendente(env):
+    """P10.1.12.1 — causa da falha intermitente do E2E 'ZIP pendente preservado': a extração terminava antes do 1º teste de desconexão (0,25 s),
+    o cliente já tinha cancelado e o anexo ficava pendente na conversa."""
+    data = mkzip(PACOTE)
+
+    async def gone():
+        return True            # o cliente já fechou a conexão quando o servidor termina
+
+    async def go():
+        with pytest.raises(Exception) as e:
+            await env.svc.upload_attachment(env.ca, "rapido.zip", "", _chunks(data), len(data), gone)
+        assert getattr(e.value, "code", "") == "cancelled"
+    run(go())
+    assert env.svc.store.pending_attachments(env.ca) == [] and os.listdir(env.svc._att_tmp()) == []
+
+
+def test_cancelamento_explicito_remove_envio_concluido_e_descarta_envio_em_andamento(env):
+    """P10.1.12.1 — o navegador pode não fechar a conexão ao cancelar (rede lenta/emulada): o cancelamento explícito por id vale nos dois casos."""
+    data = mkzip(PACOTE)
+    ok = run(env.svc.upload_attachment(env.ca, "a.zip", "", _chunks(data), len(data), None, "upload-aaaa1111"))
+    assert [p["id"] for p in env.svc.store.pending_attachments(env.ca)] == [ok["id"]]
+    assert run(env.svc.cancel_upload(env.ca, "upload-aaaa1111")) == {"cancelled": True, "removed": True}
+    assert env.svc.store.pending_attachments(env.ca) == []
+    assert run(env.svc.cancel_upload(env.ca, "upload-aaaa1111"))["removed"] is False                # idempotente
+
+    run(env.svc.cancel_upload(env.ca, "upload-bbbb2222"))                                             # cancelamento chega ANTES do fim do envio
+    with pytest.raises(Exception) as e:
+        run(env.svc.upload_attachment(env.ca, "b.zip", "", _chunks(data), len(data), None, "upload-bbbb2222"))
+    assert getattr(e.value, "code", "") == "cancelled" and env.svc.store.pending_attachments(env.ca) == []
+
+    keep = run(env.svc.upload_attachment(env.ca, "c.zip", "", _chunks(data), len(data), None, "upload-cccc3333"))
+    run(env.svc.cancel_upload(env.cb, "upload-cccc3333"))                                             # outra conversa não cancela este envio
+    assert [p["id"] for p in env.svc.store.pending_attachments(env.ca)] == [keep["id"]]
+    with pytest.raises(Exception):
+        run(env.svc.cancel_upload(env.ca, "../x"))

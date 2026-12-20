@@ -166,13 +166,22 @@ with sync_playwright() as p:
     page.wait_for_selector("[data-testid=ob-prompt-item]")
     page.locator("[data-testid=ob-prompt-item]").first.click()
     page.wait_for_selector("[data-testid=ob-run]")
-    check("execução rastreada no prompt", "enviada" in page.locator("[data-testid=ob-run]").first.inner_text())
-    page.click("[data-testid=ob-run-report]")
-    page.wait_for_selector("[data-testid=ob-report-text]")
-    page.wait_for_function("document.querySelector('[data-testid=ob-report-text]').value.includes('Relatório simulado')", timeout=15000)
-    shot(page, "09-relatorio")
-    page.click("[data-testid=ob-report-send]")
-    page.wait_for_selector("[data-testid=ob-report-msg]")
+    check("execução rastreada no prompt", page.locator("[data-testid=ob-run]").count() >= 1 and "P" in page.locator("[data-testid=ob-run]").first.inner_text())
+    # P10.1.12: o botão antigo (ob-run-report) deu lugar ao painel de execução; este E2E legado (executor simulado SEM run_send real) usa o
+    # retorno por API — o fluxo completo pela interface é coberto por p10112_e2e / p101121_e2e. O texto vem da última resposta da aba (execução legada).
+    import urllib.parse
+    import urllib.request
+
+    def call(path, body=None):
+        rq = urllib.request.Request(f"http://127.0.0.1:{A.port}{path}", data=json.dumps(body).encode() if body is not None else None,
+                                    headers={"Content-Type": "application/json", "Cookie": "sid=p1011token"}, method="POST" if body is not None else "GET")
+        return json.loads(urllib.request.urlopen(rq, timeout=30).read())
+
+    run_id = page.locator("[data-testid=ob-run]").first.locator("[data-run]").first.get_attribute("data-run") if page.locator("[data-testid=ob-run] [data-run]").count() else None
+    rep = call("/api/obrain/prompts/runs/report?run_id=" + run_id)["report"] if run_id else {}
+    check("relatório recuperado da aba (execução legada, marcado incompleto)", "Relatório simulado" in (rep.get("report_text") or "") and rep.get("report_complete") is False, str(rep)[:160])
+    fw = call("/api/obrain/prompts/runs/report/forward", {"run_id": run_id})
+    check("relatório enviado ao Brain pela confirmação", fw.get("forwarded") is True, str(fw)[:120])
     page.click("[data-testid=ob-tab-chat]")
     page.wait_for_function("[...document.querySelectorAll('[data-testid=ob-msg-user]')].some(e => e.innerText.includes('RELATÓRIO DE EXECUÇÃO'))", timeout=30000)
     wait_reply(page, 5)
