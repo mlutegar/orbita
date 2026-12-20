@@ -61,7 +61,7 @@ def out(o):
 
 out({"type": "system", "subtype": "init", "cwd": os.getcwd(), "session_id": sid, "tools": ["Bash"] if os.environ.get("FAKE_CLAUDE_LEAK_TOOLS") else [],
      "mcp_servers": [], "slash_commands": [], "model": "fake-claude-1", "permissionMode": "default"})
-if "[[LIMIT]]" in CMD:
+if "[[LIMIT]]" in CMD or os.path.exists(os.path.join(home, "force_limit")):   # P10.1.12.1: arquivo-chave liga/desliga o limite de uso entre tentativas
     sys.stderr.write("Claude AI usage limit reached|1799999999\n")
     sys.exit(1)
 if "[[HANG]]" in CMD:
@@ -110,7 +110,7 @@ if "[[MD]]" in CMD:      # resposta fixa em Markdown (renderizacao/XSS nos E2E)
     reply = MD_REPLY
     n = 3
 words = (reply + " " + " ".join(f"p{i}" for i in range(max(0, n - 3)))).split(" ") if ("[[MD]]" not in CMD and "[[PROMPT]]" not in CMD and "[[AUTO" not in CMD and "[[CONSULTA" not in CMD and "RESULTADO DAS CONSULTAS" not in prompt) else reply.split(" ")
-step = 0.15 if "[[SLOW" in CMD else 0.01
+step = 0.15 if ("[[SLOW" in CMD or os.path.exists(os.path.join(home, "force_slow"))) else 0.01
 sofar = ""
 for i, w in enumerate(words):
     chunk = (" " if i else "") + w

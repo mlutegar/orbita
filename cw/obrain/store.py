@@ -15,7 +15,7 @@ from contextlib import contextmanager
 
 from . import prompt_ids
 
-SCHEMA_VERSION = 8
+SCHEMA_VERSION = 9
 GLOBAL_KEY = "__global__"
 MEMORY_KINDS = ("fact", "hypothesis", "decision", "plan", "result", "pending", "context", "preference", "goal", "activity")
 MEMORY_STATUS = ("proposed", "active", "done", "rejected", "superseded")
@@ -135,6 +135,16 @@ MIGRATIONS = {
     ALTER TABLE prompt_runs ADD COLUMN forward_run_id TEXT;
     ALTER TABLE prompt_runs ADD COLUMN analyzed_at REAL;
     CREATE INDEX idx_pr_report ON prompt_runs(report_state, queued_at)
+    """,
+    9: """
+    ALTER TABLE prompt_runs ADD COLUMN analysis_attempts INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE prompt_runs ADD COLUMN analysis_code TEXT;
+    ALTER TABLE prompt_runs ADD COLUMN analysis_error TEXT;
+    CREATE TABLE report_attempts(id TEXT PRIMARY KEY, prompt_run_id TEXT NOT NULL, project_key TEXT NOT NULL, conv_id TEXT,
+        attempt INTEGER NOT NULL, client_msg_id TEXT, brain_run_id TEXT, state TEXT NOT NULL, code TEXT, error TEXT,
+        report_sha TEXT, started_at REAL NOT NULL, ended_at REAL, UNIQUE(prompt_run_id, attempt));
+    CREATE INDEX idx_ra_run ON report_attempts(prompt_run_id, attempt);
+    CREATE INDEX idx_ra_brain ON report_attempts(brain_run_id)
     """,
     2: """
     CREATE TABLE promotions(id TEXT PRIMARY KEY, project_key TEXT NOT NULL, base_id TEXT, source_rel TEXT,
@@ -308,7 +318,9 @@ class Store:
 
 
     # ── P10.1.12: conclusão da execução e retorno do relatório (tudo idempotente, por comparação-e-troca) ──
-    REPORT_STATES = ("none", "available", "pending_review", "queued", "forwarding", "forwarded", "analyzed", "dismissed")
+    REPORT_STATES = ("none", "available", "pending_review", "queued", "forwarding", "forwarded", "analyzed", "dismissed",
+                     "analysis_failed", "analysis_cancelled", "analysis_uncertain")      # P10.1.12.1: análise ≠ execução técnica
+    RETRY_STATES = ("analysis_failed", "analysis_cancelled", "analysis_uncertain")
     OUTCOMES = ("done", "failed", "cancelled", "unknown")
 
     def finalize_prompt_run(self, rid, *, outcome, report=None, source=None, complete=False, started_at=None, finished_at=None,
@@ -342,12 +354,12 @@ class Store:
             self._log(c, "prompt_run", rid, "finalize", None, outcome)
             return dict(c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone()), True
 
-    def report_cas(self, rid, from_states, to_state, **fields):
+    def report_cas(self, rid, from_states, to_state, bump_attempt=0, **fields):
         """Transição atômica do estado do relatório. None se o estado atual não está em `from_states` (outra janela/chamada já agiu)."""
         if to_state not in self.REPORT_STATES:
             raise StoreError("bad_state", "Estado de relatório inválido.")
         ok = {"report_edited", "queued_at", "forwarded_at", "forward_run_id", "analyzed_at", "report_sent_at", "report_text", "report_sha",
-              "report_source", "report_complete", "error"}
+              "report_source", "report_complete", "error", "analysis_code", "analysis_error"}
         if set(fields) - ok:
             raise StoreError("bad_field", "Campo não editável.")
         with self.tx() as c:
@@ -355,8 +367,38 @@ class Store:
             if not r or r["report_state"] not in from_states:
                 return None
             fields = {**fields, "report_state": to_state, "updated_at": _now()}
-            c.execute("UPDATE prompt_runs SET " + ", ".join(f"{k}=?" for k in fields) + " WHERE id=?", [*fields.values(), rid])
+            inc = f", analysis_attempts=MAX(0, analysis_attempts+{int(bump_attempt)})" if bump_attempt else ""
+            c.execute("UPDATE prompt_runs SET " + ", ".join(f"{k}=?" for k in fields) + inc + " WHERE id=?", [*fields.values(), rid])
             return dict(c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone())
+
+    # tentativas de análise (histórico por relatório; nunca apagado)
+    def attempt_start(self, run, attempt, conv_id, client_msg_id, report_sha):
+        with self.tx() as c:
+            c.execute("INSERT OR REPLACE INTO report_attempts(id,prompt_run_id,project_key,conv_id,attempt,client_msg_id,state,report_sha,started_at)"
+                      " VALUES(?,?,?,?,?,?,?,?,?)", (_id("ra"), run, "", conv_id, attempt, client_msg_id, "sending", report_sha, _now()))
+            c.execute("UPDATE report_attempts SET project_key=(SELECT project_key FROM prompt_runs WHERE id=?) WHERE prompt_run_id=? AND attempt=?", (run, run, attempt))
+
+    def attempt_set(self, run, attempt, **f):
+        ok = {"brain_run_id", "state", "code", "error", "ended_at"}
+        if set(f) - ok:
+            raise StoreError("bad_field", "Campo não editável.")
+        if not f:
+            return
+        with self.tx() as c:
+            c.execute("UPDATE report_attempts SET " + ", ".join(f"{k}=?" for k in f) + " WHERE prompt_run_id=? AND attempt=?", [*f.values(), run, attempt])
+
+    def attempts_list(self, run):
+        with self.tx(write=False) as c:
+            return [dict(r) for r in c.execute("SELECT * FROM report_attempts WHERE prompt_run_id=? ORDER BY attempt", (run,))]
+
+    def forwarded_runs(self):
+        with self.tx(write=False) as c:
+            return [dict(r) for r in c.execute("SELECT * FROM prompt_runs WHERE report_state='forwarded'")]
+
+    def get_run(self, rid):
+        with self.tx(write=False) as c:
+            r = c.execute("SELECT * FROM runs WHERE id=?", (rid,)).fetchone()
+            return dict(r) if r else None
 
     def orphan_runs(self, before_ts):
         """Execuções enviadas, sem desfecho, criadas antes de `before_ts` (o processo atual nasceu depois): ninguém mais as executa."""

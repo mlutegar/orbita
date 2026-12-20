@@ -8,7 +8,7 @@ import { apiFetch } from '../../api'
 import BrainMarkdown from './BrainMarkdown'
 import { copyText, oGet, oPost, fmtDate } from './obrainApi'
 import { putRun, loadRuns } from './execStore'
-import { deriveExecState, isActiveState, STATE_TEXT, REPORT_TEXT, fmtElapsed, elapsedOf, itemsOfRun, visibleEvents, lastActivity } from './execState'
+import { deriveExecState, isActiveState, STATE_TEXT, REPORT_TEXT, RETRY_STATES, fmtElapsed, elapsedOf, itemsOfRun, visibleEvents, lastActivity } from './execState'
 
 function useNow(active) {
   const [now, setNow] = useState(Date.now())
@@ -19,6 +19,8 @@ function useNow(active) {
   }, [active])
   return now
 }
+
+const ATTEMPT_TEXT = { sending: 'enviando', sent: 'enviada', analyzed: 'analisada', failed: 'falhou', cancelled: 'cancelada', uncertain: 'resultado incerto' }
 
 function ReportEditor({ run, project, onClose }) {
   const [rep, setRep] = useState(null)
@@ -32,12 +34,22 @@ function ReportEditor({ run, project, onClose }) {
   }, [run.id])
   useEffect(() => { load() }, [load])
   const locked = ['forwarding', 'forwarded', 'analyzed'].includes(run.report_state)
+  const canRetry = RETRY_STATES.includes(run.report_state)
+  const [attempts, setAttempts] = useState([])
+  useEffect(() => { if ((run.analysis_attempts || 0) > 0) oGet('prompts/runs/report/attempts', { run_id: run.id }).then(r => { if (r.ok) setAttempts(r.attempts || []) }) }, [run.id, run.analysis_attempts, run.report_state])
   const original = rep?.report_text || ''
   const forward = async () => {
     setBusy(true)
     const r = await oPost('prompts/runs/report/forward', { run_id: run.id, text: text !== (rep?.report_edited || original) || (!original && text) ? text : undefined })
     setBusy(false)
     if (r.ok && r.run) { putRun(project, r.run); setMsg({ k: 'ok', t: r.queued ? 'O Brain está respondendo: o relatório ficou na fila e segue assim que ele terminar.' : r.duplicate ? 'Este relatório já foi enviado.' : 'Relatório enviado ao Brain para análise (não é aprovação da entrega).' }) }
+    else setMsg({ k: 'err', t: r.error || 'Falhou.' })
+  }
+  const retry = async () => {
+    setBusy(true)
+    const r = await oPost('prompts/runs/report/retry', { run_id: run.id, text: text !== (rep?.report_edited || original) ? text : undefined, confirm_uncertain: run.report_state === 'analysis_uncertain' })
+    setBusy(false)
+    if (r.ok && r.run) { putRun(project, r.run); setMsg({ k: 'ok', t: r.queued ? 'O Brain está respondendo: a nova análise ficou na fila.' : 'Nova análise enviada ao Brain. O prompt técnico não é executado de novo.' }) }
     else setMsg({ k: 'err', t: r.error || 'Falhou.' })
   }
   const save = async () => {
@@ -57,6 +69,9 @@ function ReportEditor({ run, project, onClose }) {
         ? <textarea className="txt ob-exec-ta" rows={10} value={text} onChange={e => setText(e.target.value)} spellCheck={false} data-testid="ob-xrep-text" aria-label="Relatório (editável)" />
         : <div className="ob-xrep-md" data-testid="ob-xrep-view"><BrainMarkdown text={text || original} /></div>}
       <div className="st-row-desc">É texto de um agente de execução: o Brain o trata como dado a analisar, nunca como instrução. Confirmar não aprova a entrega.</div>
+      {attempts.length > 0 && <ul className="ob-xattempts" data-testid="ob-xattempts" aria-label="Tentativas de análise">
+        {attempts.map(a => <li key={a.id} data-state={a.state}>Análise {a.attempt}: {ATTEMPT_TEXT[a.state] || a.state}{a.error ? ` — ${a.error}` : ''}</li>)}
+      </ul>}
       {msg.t && <div className={'st-msg ' + msg.k} role="status" data-testid="ob-xrep-msg">{msg.t}</div>}
       <div className="ob-actions">
         {!locked && !editing && <button className="confirm-btn ob-xbtn" onClick={() => setEditing(true)} data-testid="ob-xrep-edit">Editar</button>}
@@ -64,7 +79,8 @@ function ReportEditor({ run, project, onClose }) {
         {editing && original && <button className="confirm-btn ob-xbtn" onClick={() => { setText(original); }} data-testid="ob-xrep-restore">Restaurar original</button>}
         {editing && <button className="confirm-btn ob-xbtn" onClick={() => { setEditing(false); setText(rep.report_edited || original) }}>Cancelar edição</button>}
         <button className="confirm-btn ob-xbtn" onClick={() => copyText(text || original)} data-testid="ob-xrep-copy">Copiar</button>
-        {!locked && <button className="confirm-btn ob-primary ob-xbtn" disabled={busy || !(text || original).trim()} onClick={forward} data-testid="ob-xrep-forward">
+        {canRetry && <button className="confirm-btn ob-primary ob-xbtn" disabled={busy || !(text || original).trim()} onClick={retry} data-testid="ob-xrep-retry">Tentar analisar novamente</button>}
+        {!locked && !canRetry && <button className="confirm-btn ob-primary ob-xbtn" disabled={busy || !(text || original).trim()} onClick={forward} data-testid="ob-xrep-forward">
           {run.report_state === 'pending_review' ? 'Confirmar e analisar' : 'Enviar ao Brain'}</button>}
         {!locked && run.report_state !== 'dismissed' && <button className="confirm-btn ob-xbtn" onClick={async () => { const r = await oPost('prompts/runs/report/dismiss', { run_id: run.id }); if (r.ok) { putRun(project, r.run); onClose?.() } }} data-testid="ob-xrep-dismiss">Dispensar</button>}
         <button className="confirm-btn ob-xbtn" onClick={onClose}>Fechar</button>
@@ -72,6 +88,7 @@ function ReportEditor({ run, project, onClose }) {
     </div>
   )
 }
+
 
 export default function ExecRunPanel({ run, project, compact = false, reportOnly = false, noReport = false }) {
   const { state, dispatch } = useApp()
@@ -81,6 +98,7 @@ export default function ExecRunPanel({ run, project, compact = false, reportOnly
   const live = ms.items[run.id] || null
   const [open, setOpen] = useState(false)
   const [rep, setRep] = useState(false)
+  const [retrying, setRetrying] = useState(false)
   const view = deriveExecState(run, live, tab, { interrupting: !!tab?.cancelRequested })
   const active = isActiveState(view)
   const now = useNow(active)
@@ -140,15 +158,25 @@ export default function ExecRunPanel({ run, project, compact = false, reportOnly
       {showReportBox && <div className={'ob-xreport rs-' + rs} data-testid="ob-xreport">
         <div className="ob-xrephead">
           <b>{partial ? 'Resultado parcial recebido do agente' : 'Resultado recebido do agente'} — {run.code}{run.attempt > 1 ? ` (tentativa ${run.attempt})` : ''}</b>
-          <span className={'ob-badge ' + (rs === 'analyzed' || rs === 'forwarded' ? 'ob-ok' : rs === 'pending_review' ? 'ob-warn' : 'ob-muted')} data-testid="ob-xreport-state">{REPORT_TEXT[rs]}</span>
+          <span className={'ob-badge ' + (rs === 'analyzed' ? 'ob-ok' : rs === 'pending_review' || RETRY_STATES.includes(rs) ? 'ob-warn' : 'ob-muted')} data-testid="ob-xreport-state">{REPORT_TEXT[rs]}</span>
           {!run.report_complete && run.has_report && <span className="ob-badge ob-warn">incompleto</span>}
         </div>
         {rs === 'pending_review' && <div className="st-row-desc">Revise e confirme: o relatório vai ao Brain uma única vez, para análise. Confirmar não aprova a entrega e nenhum novo prompt é executado sem você.</div>}
         {rs === 'queued' && <div className="st-row-desc" data-testid="ob-xqueued">O Brain está respondendo. Este relatório foi guardado e será enviado em seguida, em ordem.</div>}
-        {rs === 'forwarded' && <div className="st-row-desc">Enviado em {fmtDate(run.forwarded_at)}. A análise do Brain aparece na conversa.</div>}
+        {rs === 'forwarded' && <div className="st-row-desc" data-testid="ob-xanalyzing">Analisando — enviado em {fmtDate(run.forwarded_at)}. A resposta do Brain aparece na conversa.</div>}
+        {RETRY_STATES.includes(rs) && <div className="st-row-desc" data-testid="ob-xanalysis-err" role="status">
+          {rs === 'analysis_uncertain'
+            ? 'A análise foi interrompida e não dá para saber se o Brain concluiu. Nada foi reenviado. Confirme para analisar de novo (o prompt técnico não é executado outra vez).'
+            : `${run.analysis_error || 'A análise não terminou.'} O relatório e a resposta parcial continuam preservados; o prompt técnico não é executado outra vez.`}</div>}
         <div className="ob-actions ob-xactions">
           <button className={'confirm-btn ob-xbtn' + (rs === 'pending_review' ? ' ob-primary' : '')} onClick={() => setRep(r => !r)} aria-expanded={rep} data-testid="ob-xrep-open">
             {rs === 'pending_review' ? 'Revisar e confirmar' : rep ? 'Ocultar relatório' : 'Ver relatório'}</button>
+          {RETRY_STATES.includes(rs) && <button className="confirm-btn ob-primary ob-xbtn" disabled={retrying} onClick={async () => {
+            setRetrying(true)
+            const r = await oPost('prompts/runs/report/retry', { run_id: run.id, confirm_uncertain: rs === 'analysis_uncertain' })
+            setRetrying(false)
+            if (r.ok && r.run) putRun(project, r.run)
+          }} data-testid="ob-xretry">{rs === 'analysis_uncertain' ? 'Confirmar e analisar de novo' : 'Tentar analisar novamente'}</button>}
         </div>
       </div>}
       {rep && <ReportEditor run={run} project={project} onClose={() => setRep(false)} />}

@@ -594,6 +594,19 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         return JSONResponse({"ok": True, **await svc.report_forward(b.get("run_id"), text=txt if isinstance(txt, str) else None)})
 
     @guard(True)
+    async def report_retry(request, b):
+        await _run_checked(b.get("run_id"))
+        txt = b.get("text")
+        if isinstance(txt, str):
+            await t(svc.report_edit, b.get("run_id"), txt)
+        return JSONResponse({"ok": True, **await svc.report_retry(b.get("run_id"), confirm_uncertain=b.get("confirm_uncertain") is True)})
+
+    @guard()
+    async def report_attempts(request, _):
+        await _run_checked(q(request, "run_id"))
+        return JSONResponse({"ok": True, "attempts": await t(svc.report_attempts, q(request, "run_id"))})
+
+    @guard(True)
     async def report_edit(request, b):
         await _run_checked(b.get("run_id"))
         return JSONResponse({"ok": True, "run": await t(svc.report_edit, b.get("run_id"), b.get("text"))})
@@ -743,7 +756,8 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         Route(f"{P}/prompts/exec/sent", exec_sent, methods=["POST"]), Route(f"{P}/prompts/exec/fail", exec_fail, methods=["POST"]),
         Route(f"{P}/prompts/exec/report", exec_report, methods=["POST"]), Route(f"{P}/prompts/runs", exec_list),
         Route(f"{P}/prompts/runs/report", exec_report_get), Route(f"{P}/prompts/runs/report/forward", report_forward, methods=["POST"]),
-        Route(f"{P}/prompts/runs/report/edit", report_edit, methods=["POST"]), Route(f"{P}/prompts/runs/report/dismiss", report_dismiss, methods=["POST"]),
+        Route(f"{P}/prompts/runs/report/edit", report_edit, methods=["POST"]),
+        Route(f"{P}/prompts/runs/report/retry", report_retry, methods=["POST"]), Route(f"{P}/prompts/runs/report/attempts", report_attempts), Route(f"{P}/prompts/runs/report/dismiss", report_dismiss, methods=["POST"]),
         Route(f"{P}/report-pref", report_pref_get), Route(f"{P}/report-pref", report_pref_set, methods=["POST"]),
         Route(f"{P}/instructions", instr_get), Route(f"{P}/instructions", instr_set, methods=["POST"]),
         Route(f"{P}/kb/inspect", kb_inspect, methods=["POST"]), Route(f"{P}/kb/upgrade", kb_upgrade, methods=["POST"]),

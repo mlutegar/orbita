@@ -7,6 +7,7 @@ import { usePromptExec } from './promptExec'
 import { useBrainCfg } from './obrainStore'
 import { useApp } from '../../context/AppContext'
 import ExecRunPanel from './ExecRunPanel'
+import { RETRY_STATES } from './execState'
 import { useExecRuns, runsFor, loadRuns } from './execStore'
 
 const COLLAPSED_LINES = 14
@@ -174,10 +175,12 @@ export function PromptDraftBlock({ code }) {
 
 // P10.1.12: execuções (tentativas) deste prompt, acompanhadas dentro da própria conversa.
 // Resultados aguardando confirmação/na fila: aparecem no FIM da conversa (ordem de chegada), como resultado recebido do agente.
+const PENDING_STATES = ['pending_review', 'queued', ...RETRY_STATES]   // P10.1.12.1: análise que falhou também fica visível e recuperável no fim da conversa
+
 export function PendingResults({ project }) {
   const snap = useExecRuns()
   useEffect(() => { loadRuns(project) }, [project])
-  const runs = runsFor(snap, project).filter(r => ['pending_review', 'queued'].includes(r.report_state)).sort((a, b) => (a.finished_at || 0) - (b.finished_at || 0))
+  const runs = runsFor(snap, project).filter(r => PENDING_STATES.includes(r.report_state)).sort((a, b) => (a.finished_at || 0) - (b.finished_at || 0))
   if (!runs.length) return null
   return <div className="ob-xpending" data-testid="ob-xpending">{runs.map(r => <ExecRunPanel key={r.id} run={r} project={project} reportOnly />)}</div>
 }
@@ -187,5 +190,5 @@ export function PromptRuns({ project, code }) {
   useEffect(() => { loadRuns(project) }, [project])
   const runs = runsFor(snap, project, code)
   if (!runs.length) return null
-  return <div className="ob-xruns" data-testid="ob-xruns">{runs.map((r, i) => <ExecRunPanel key={r.id} run={r} project={project} compact={i < runs.length - 1} noReport={['pending_review', 'queued'].includes(r.report_state)} />)}</div>
+  return <div className="ob-xruns" data-testid="ob-xruns">{runs.map((r, i) => <ExecRunPanel key={r.id} run={r} project={project} compact={i < runs.length - 1} noReport={PENDING_STATES.includes(r.report_state)} />)}</div>
 }

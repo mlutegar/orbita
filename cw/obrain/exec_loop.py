@@ -52,6 +52,11 @@ def public_run(r: dict, *, full=False) -> dict:
     return out
 
 
+_ANALYSIS_ERR = {"usage_limit": "Limite de uso do plano atingido; tente novamente mais tarde.", "timeout": "A análise demorou demais e foi interrompida.",
+                 "auth": "O motor do Brain não está autenticado.", "unavailable": "O motor do Brain está indisponível.",
+                 "internal_error": "Erro interno ao analisar.", "error": "A análise falhou."}
+
+
 class ExecLoopMixin:
     """Mixin de BrainService."""
     _tab_reader = staticmethod(lambda key: "")
@@ -121,12 +126,19 @@ class ExecLoopMixin:
             n += 1 if ch else 0
         for r in self.store.stale_forwarding(time.time() - 120):
             cv = r.get("conv_id")
-            cmid = self._report_cmid(r, self._report_text_of(r))
+            cmid = self._report_cmid(r, self._report_text_of(r), r.get("analysis_attempts") or 1)
             hit = cv and self.store.run_by_client_id(cv, cmid)
-            if hit:
+            if hit:       # o Brain chegou a registrar a mensagem: segue como enviado e o próximo passo resolve o desfecho
                 self.store.report_cas(r["id"], ("forwarding",), "forwarded", forwarded_at=time.time(), forward_run_id=hit["id"])
-            else:
-                self.store.report_cas(r["id"], ("forwarding",), "pending_review" if r.get("return_mode") == "review" and r.get("report_complete") else "available")
+                self.store.attempt_set(r["id"], r.get("analysis_attempts") or 1, brain_run_id=hit["id"], state="sent")
+            else:         # nada chegou ao Brain: volta ao estado anterior SEM reenvio automático
+                att = r.get("analysis_attempts") or 0
+                self.store.report_cas(r["id"], ("forwarding",), "pending_review" if r.get("return_mode") == "review" and r.get("report_complete") else "available",
+                                      bump_attempt=-1 if att else 0)
+                self.store.attempt_set(r["id"], att, state="failed", code="not_sent", ended_at=time.time()) if att else None
+        # análise enviada cujo fim não foi registrado (queda/reinício entre o fim da resposta e a marcação)
+        for r in self.store.forwarded_runs():
+            self._settle_forwarded(r)
         return n
 
     # ── relatório ──────────────────────────────────────────────────────────
@@ -135,8 +147,34 @@ class ExecLoopMixin:
         return (r.get("report_edited") or r.get("report_text") or "")
 
     @staticmethod
-    def _report_cmid(r, text):
-        return ("rep" + r["id"][-12:] + hashlib.sha256((text or "").encode("utf-8")).hexdigest()[:10])[:80]
+    def _report_cmid(r, text, attempt=1):
+        base = "rep" + r["id"][-12:] + hashlib.sha256((text or "").encode("utf-8")).hexdigest()[:10]
+        return (base if int(attempt or 1) <= 1 else f"{base}r{int(attempt)}")[:80]
+
+    def _settle_forwarded(self, r):
+        """Resolve 'forwarded' pelo estado REAL da resposta do Brain (nunca reenvia). Resposta ainda viva neste processo → não mexe."""
+        bid = r.get("forward_run_id")
+        brun = self.store.get_run(bid) if bid else None
+        if brun and brun["status"] == "running" and brun["conv_id"] in getattr(self, "_tasks", {}):
+            return None
+        if brun and brun["status"] == "done":
+            return self._mark_analysis(r, "analyzed")
+        if brun and brun["status"] == "cancelled":
+            return self._mark_analysis(r, "analysis_cancelled", "cancelled", "Análise cancelada.")
+        if brun and brun["status"] == "error":
+            return self._mark_analysis(r, "analysis_failed", brun.get("error_code") or "error", _ANALYSIS_ERR.get(brun.get("error_code") or "", "A análise falhou."))
+        return self._mark_analysis(r, "analysis_uncertain", "interrupted", "A análise foi interrompida; não dá para saber se o Brain chegou a concluir.")
+
+    def _mark_analysis(self, r, state, code=None, error=None):
+        now = time.time()
+        extra = {"analyzed_at": now} if state == "analyzed" else {"analysis_code": code, "analysis_error": error}
+        new = self.store.report_cas(r["id"], ("forwarded",), state, **extra)
+        if new:
+            self.store.attempt_set(r["id"], new.get("analysis_attempts") or 1,
+                                   state={"analyzed": "analyzed", "analysis_failed": "failed", "analysis_cancelled": "cancelled"}.get(state, "uncertain"),
+                                   code=code, error=error, ended_at=now)
+            self._exec_emit(new)
+        return new
 
     def exec_get(self, run_id, *, full=True):
         from .service import ServiceError
@@ -176,7 +214,7 @@ class ExecLoopMixin:
             ed = None
         else:
             ed = None if txt == orig else txt
-        new = self.store.report_cas(run_id, ("none", "available", "pending_review", "queued", "dismissed"),
+        new = self.store.report_cas(run_id, ("none", "available", "pending_review", "queued", "dismissed", *self.store.RETRY_STATES),
                                     "available" if r["report_state"] in ("none", "dismissed") else r["report_state"], report_edited=ed)
         if new is None:
             raise ServiceError("conflict", "O relatório mudou de estado; recarregue.", 409)
@@ -185,7 +223,7 @@ class ExecLoopMixin:
 
     def report_dismiss(self, run_id) -> dict:
         from .service import ServiceError
-        new = self.store.report_cas(run_id, ("available", "pending_review", "queued"), "dismissed")
+        new = self.store.report_cas(run_id, ("available", "pending_review", "queued", *self.store.RETRY_STATES), "dismissed")
         if new is None:
             r = self.exec_get(run_id)
             if r["report_state"] == "dismissed":
@@ -194,13 +232,25 @@ class ExecLoopMixin:
         self._exec_emit(new)
         return public_run(new)
 
-    async def report_forward(self, run_id, *, text=None, source="manual") -> dict:
-        """Envia o relatório ao Brain UMA vez (confirmação). Repetição/clique duplo/outra janela → `duplicate`. Brain ocupado → fila durável."""
+    async def report_forward(self, run_id, *, text=None, source="manual", retry=False, confirm_uncertain=False) -> dict:
+        """Envia o relatório ao Brain UMA vez por tentativa (confirmação). Repetição/clique duplo/outra janela → `duplicate`.
+        Brain ocupado → fila durável. `retry=True`: nova tentativa de ANÁLISE após falha/cancelamento/incerteza — nunca reexecuta o prompt técnico."""
         from .service import ServiceError
         t = asyncio.to_thread
         r = await t(self.exec_get, run_id)
         if r["report_state"] in ("forwarding", "forwarded", "analyzed"):
             return {"duplicate": True, "run": public_run(r)}
+        if r["report_state"] in self.store.RETRY_STATES:
+            if not retry:
+                raise ServiceError("retry_required", "A análise anterior não terminou; use \"Tentar analisar novamente\".", 409)
+            if r["report_state"] == "analysis_uncertain" and not confirm_uncertain:
+                raise ServiceError("needs_confirmation", "O resultado da análise anterior é incerto. Confirme para analisar de novo (o prompt técnico NÃO é reexecutado).", 409)
+            if r.get("forward_run_id"):                      # a resposta anterior ainda está viva? então não há o que refazer
+                prev = await t(self.store.get_run, r["forward_run_id"])
+                if prev and prev["status"] == "running":
+                    raise ServiceError("busy", "A análise anterior ainda está em andamento.", 409)
+        elif retry:
+            raise ServiceError("nothing_to_retry", "Este relatório não tem análise falha para refazer.", 409)
         if text is not None:
             await t(self.report_edit, run_id, text)
             r = await t(self.exec_get, run_id)
@@ -211,50 +261,70 @@ class ExecLoopMixin:
         if not body.strip():
             raise ServiceError("no_report", "Não há relatório para enviar. Cole ou escreva o texto e envie.", 400)
         prev = r["report_state"]
-        claimed = await t(self.store.report_cas, run_id, ("none", "available", "pending_review", "queued", "dismissed"), "forwarding")
+        claimed = await t(self.store.report_cas, run_id, ("none", "available", "pending_review", "queued", "dismissed", *self.store.RETRY_STATES), "forwarding", 1)
         if claimed is None:                   # outra janela/chamada reivindicou primeiro
             return {"duplicate": True, "run": public_run(await t(self.exec_get, run_id))}
+        n = claimed["analysis_attempts"]
         cv = await t(self.store.get_or_create_conversation, r["project_key"], "Brain", self.load_cfg()["default_engine"])
-        cmid = self._report_cmid(r, body)
+        cmid = self._report_cmid(r, body, n)
+        await t(self.store.attempt_start, run_id, n, cv["id"], cmid, hashlib.sha256(body.encode("utf-8")).hexdigest())
+        back = prev if prev not in ("forwarding", "queued") else "available"
         try:
-            res = await self.start_run(cv["id"], self.exec_report_text(r, body), client_msg_id=cmid)
+            res = await self.start_run(cv["id"], self.exec_report_text(r, body, n), client_msg_id=cmid)
         except ServiceError as e:
             if e.code == "busy":
-                q = await t(self.store.report_cas, run_id, ("forwarding",), "queued", queued_at=time.time())
+                q = await t(self.store.report_cas, run_id, ("forwarding",), "queued", -1, queued_at=time.time())
+                await t(self.store.attempt_set, run_id, n, state="failed", code="busy", ended_at=time.time())
                 self._exec_emit(q)
                 return {"queued": True, "run": public_run(q)}
-            await t(self.store.report_cas, run_id, ("forwarding",), prev if prev != "forwarding" else "available")
+            await t(self.store.report_cas, run_id, ("forwarding",), back, -1)
+            await t(self.store.attempt_set, run_id, n, state="failed", code=e.code, ended_at=time.time())
             raise
         except Exception:
-            await t(self.store.report_cas, run_id, ("forwarding",), prev if prev != "forwarding" else "available")
+            await t(self.store.report_cas, run_id, ("forwarding",), back, -1)
+            await t(self.store.attempt_set, run_id, n, state="failed", code="start_error", ended_at=time.time())
             raise
         brain_run = (res or {}).get("run") or {}
-        done = await t(self.store.report_cas, run_id, ("forwarding",), "forwarded", forwarded_at=time.time(), report_sent_at=time.time(),
-                       forward_run_id=brain_run.get("id"))
+        done = await t(self.store.report_cas, run_id, ("forwarding",), "forwarded", 0, forwarded_at=time.time(), report_sent_at=time.time(),
+                       forward_run_id=brain_run.get("id"), analysis_code=None, analysis_error=None)
+        await t(self.store.attempt_set, run_id, n, brain_run_id=brain_run.get("id"), state="sent")
         self._exec_emit(done)
-        return {"forwarded": True, "run": public_run(done), "conv_id": cv["id"], "source": source,
+        return {"forwarded": True, "run": public_run(done), "conv_id": cv["id"], "source": source, "attempt": n,
                 **{k: v for k, v in (res or {}).items() if isinstance(v, (str, int, bool))}}
 
-    async def after_brain_run(self, conv_id, brain_run_id, ok):
-        """Gancho de fim de resposta do Brain: marca 'analisado' e libera o próximo relatório da fila (ordem de chegada)."""
+    async def report_retry(self, run_id, *, confirm_uncertain=False) -> dict:
+        return await self.report_forward(run_id, source="retry", retry=True, confirm_uncertain=confirm_uncertain)
+
+    def report_attempts(self, run_id) -> list[dict]:
+        self.exec_get(run_id)
+        return self.store.attempts_list(run_id)
+
+    async def after_brain_run(self, conv_id, brain_run_id, ok, code=""):
+        """Fim da resposta do Brain: grava o desfecho REAL da análise (analisada/falha/cancelada/incerta) e libera o próximo relatório da fila."""
         t = asyncio.to_thread
         try:
-            if ok:
-                r = await t(self.store.run_by_forward, brain_run_id)
-                if r:
-                    new = await t(self.store.report_cas, r["id"], ("forwarded",), "analyzed", analyzed_at=time.time())
-                    if new:
-                        self._exec_emit(new)
+            r = await t(self.store.run_by_forward, brain_run_id)
+            if r:
+                if ok:
+                    await t(self._mark_analysis, r, "analyzed")
+                elif code == "cancelled":
+                    await t(self._mark_analysis, r, "analysis_cancelled", "cancelled", "Análise cancelada; a resposta parcial foi preservada.")
+                elif code in ("interrupted", "restart"):
+                    await t(self._mark_analysis, r, "analysis_uncertain", code, "A análise foi interrompida; a resposta parcial foi preservada.")
+                else:
+                    await t(self._mark_analysis, r, "analysis_failed", code or "error", _ANALYSIS_ERR.get(code or "", "A análise falhou."))
             q = await t(self.store.next_queued_report, conv_id)
             if q:
                 await self.report_forward(q["id"], source="queue")
         except Exception:
             pass
 
-    def exec_report_text(self, run, report: str) -> str:  # noqa: D401 — sobrescreve a versão do P10.1.7 (mesmo contrato + metadados)
+    def exec_report_text(self, run, report: str, attempt=1) -> str:  # noqa: D401 — sobrescreve a versão do P10.1.7 (mesmo contrato + metadados)
         import re
         fence = "`" * (max([len(m) for m in re.findall(r"`{3,}", report)] or [2]) + 1)
         att = f" (tentativa {run['attempt']})" if run["attempt"] > 1 else ""
+        if attempt and attempt > 1:
+            att += f" — nova análise do mesmo relatório (análise nº {attempt}; o prompt técnico não foi reexecutado)"
         done = {"done": "concluída pelo executor", "failed": "FALHOU", "cancelled": "CANCELADA", "unknown": "desfecho DESCONHECIDO"}.get(run.get("outcome") or "", "desfecho não registrado")
         comp = "completo (resposta final do agente)" if run.get("report_complete") else "INCOMPLETO/parcial"
         edited = " Editado pelo usuário antes do envio; o original foi preservado no Órbita." if run.get("report_edited") else ""

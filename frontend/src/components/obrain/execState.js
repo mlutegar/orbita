@@ -39,7 +39,9 @@ export const isActiveState = (s) => ACTIVE_STATES.includes(s)
 export const REPORT_TEXT = {
   none: 'Sem relatório', available: 'Relatório disponível', pending_review: 'Aguardando sua confirmação', queued: 'Na fila (Brain respondendo)',
   forwarding: 'Enviando ao Brain…', forwarded: 'Encaminhado ao Brain', analyzed: 'Analisado pelo Brain', dismissed: 'Relatório dispensado (ainda disponível)',
+  analysis_failed: 'Falha ao analisar', analysis_cancelled: 'Análise cancelada', analysis_uncertain: 'Resultado da análise incerto',
 }
+export const RETRY_STATES = ['analysis_failed', 'analysis_cancelled', 'analysis_uncertain']
 
 export function fmtElapsed(sec) {
   if (!Number.isFinite(sec) || sec < 0) return '—'

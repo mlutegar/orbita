@@ -369,3 +369,8 @@ body.kb-open .ob-tabs-select { display: none; }
 .ob-xbanner { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: space-between; padding: 6px max(12px, env(safe-area-inset-left)); border-bottom: 1px solid var(--border); background: var(--card2, var(--card)); font-size: 13px; }
 .ob-xb-t { min-width: 0; overflow-wrap: break-word; }
 @media (max-width: 700px) { .ob-xactions .confirm-btn { flex: 1 1 calc(50% - 8px); } .ob-xrep .ob-actions .confirm-btn { flex: 1 1 calc(50% - 8px); } .ob-xstream { max-height: 260px; } }
+
+/* P10.1.12.1 — tentativas de análise e erro de análise */
+.ob-xattempts { margin: 6px 0; padding-left: 18px; font-size: 12px; opacity: .85 }
+.ob-xattempts li[data-state="failed"], .ob-xattempts li[data-state="uncertain"] { color: var(--warn, #b45309) }
+.ob-xreport.rs-analysis_failed, .ob-xreport.rs-analysis_cancelled, .ob-xreport.rs-analysis_uncertain { border-color: var(--warn, #b45309) }

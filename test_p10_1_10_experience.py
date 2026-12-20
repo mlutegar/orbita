@@ -58,7 +58,7 @@ def test_migracao_v6_para_v7_preserva_dados_e_faz_backup(tmp_path):
     c.close()
     st = S.Store(db)
     assert st.integrity()
-    assert sqlite3.connect(db).execute("PRAGMA user_version").fetchone()[0] == 8
+    assert sqlite3.connect(db).execute("PRAGMA user_version").fetchone()[0] == S.SCHEMA_VERSION
     assert os.listdir(d / "backups" / "pre-migracao")                      # backup consistente ANTES da migração
     m = st.list_memory("k")[0]
     assert m["text"] == "Decidimos X" and m["origin"] == "manual" and m["status"] == "active"
