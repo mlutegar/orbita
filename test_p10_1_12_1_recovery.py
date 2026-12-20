@@ -289,3 +289,25 @@ def test_http_retry_isolamento_e_seguranca(http):
       assert len(at) == 2
       assert c.post("/api/obrain/prompts/runs/report/retry", json={"run_id": "run_nao_existe"}).status_code == 404
       time.sleep(1.0)
+
+
+def test_migracao_v9_para_v10_indices_preserva_dados_backup_e_rollback(tmp_path, monkeypatch):
+    db = str(tmp_path / "b" / "brain.sqlite3")
+    monkeypatch.setattr(storemod, "SCHEMA_VERSION", 9)
+    st = storemod.Store(db)
+    st.create_prompt("k", "obj", "corpo", code="P0")
+    r = st.create_prompt_run("k", "P0", text="t", cwd="k", return_mode="review")
+    st.finalize_prompt_run(r["id"], outcome="done", report="rel", complete=True, source="result_message")
+    monkeypatch.setattr(storemod, "SCHEMA_VERSION", 10)
+    st10 = storemod.Store(db)
+    assert st10.get_prompt_run(r["id"])["report_text"] == "rel" and st10.get_prompt("k", "P0")["body"] == "corpo"
+    c = sqlite3.connect(db)
+    idx = {x[1] for x in c.execute("PRAGMA index_list(prompts)")} | {x[1] for x in c.execute("PRAGMA index_list(prompt_runs)")}
+    assert {"idx_prompts_sha", "idx_pr_live", "idx_pr_proj_created"} <= idx
+    assert c.execute("PRAGMA user_version").fetchone()[0] == 10 and c.execute("PRAGMA integrity_check").fetchone()[0] == "ok"
+    c.close()
+    bk = os.path.join(os.path.dirname(db), "backups", "pre-migracao")
+    old = [f for f in os.listdir(bk) if f.startswith("brain-v9-")]
+    assert old and sqlite3.connect(os.path.join(bk, old[0])).execute("PRAGMA user_version").fetchone()[0] == 9
+    light = st10.list_prompt_runs_light("k")
+    assert light and "text" not in light[0] and light[0]["_has_report"] == 1

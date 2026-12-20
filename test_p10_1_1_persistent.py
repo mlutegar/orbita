@@ -402,7 +402,6 @@ def test_eventos_sse_chegam_a_todas_as_janelas_e_delta_nao_entra_no_replay(http,
     c = http.client()
     q1, q2 = _a.Queue(maxsize=500), _a.Queue(maxsize=500)
     monkeypatch.setattr(cw.S, "subscribers", {q1, q2}, raising=False)
-    ring0 = len(cw.S.sse_ring)
     cv = c.get("/api/obrain/conversation", params={"project": http.pa}).json()["conversation"]["id"]
     c.post("/api/obrain/send", json={"conv_id": cv, "text": "oi [[SLOW 25]]", "client_msg_id": "cm-http-0005"})
     _wait_idle(c, cv)
@@ -413,7 +412,7 @@ def test_eventos_sse_chegam_a_todas_as_janelas_e_delta_nao_entra_no_replay(http,
             evs.append(q.get_nowait())
         kinds = [e["event"] for e in evs if e.get("type") == "obrain" and e.get("conv_id") == cv]   # ignora execuções de outros testes
         assert kinds[0] == "run_start" and kinds[-1] == "run_end" and "delta" in kinds
-    ring = [e for e in list(cw.S.sse_ring)[ring0:] if e.get("type") == "obrain" and e.get("conv_id") == cv]
+    ring = [e for e in list(cw.S.sse_ring) if e.get("type") == "obrain" and e.get("conv_id") == cv]      # P10.1.12.1: o ring é um deque(300) que já pode estar cheio (índice de início não vale); filtra pela conversa deste teste
     assert ring and all(e["event"] != "delta" for e in ring)      # replay só com estado, nunca texto parcial duplicável
 
 
