@@ -304,14 +304,8 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         return JSONResponse({"ok": True, **await svc.cancel_upload(cv["id"], b.get("upload_id"))})
 
     # ── P10.1.13: ditado (áudio -> rascunho). Nunca envia; não guarda áudio; sem log de conteúdo ──
-    _vs = {}
-
     def vsvc():
-        d = svc.dir
-        if d not in _vs:
-            _vs.clear()
-            _vs[d] = ovoice.VoiceService(d)
-        return _vs[d]
+        return ovoice.get_service(svc.dir)
 
     def _verr(e):
         return JSONResponse({"ok": False, "error": e.message, "code": e.code}, status_code=e.status)

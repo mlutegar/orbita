@@ -152,6 +152,8 @@ class FakeEngine(Engine):
 class LocalWhisperEngine(Engine):
     id, label = "local_whisper", "Whisper local (neste PC)"
     MODEL = os.environ.get("ORBITA_WHISPER_MODEL", "base")
+    # vocabulário do domínio: só orienta a grafia de termos (não é instrução); pode ser trocado/zerado por ORBITA_WHISPER_PROMPT
+    PROMPT = os.environ.get("ORBITA_WHISPER_PROMPT", "Órbita, Brain, Claude Code, ERP, Tailscale, SQLite, Telegram, Whisper, prompt P10.1.13, GitHub, Python.")
 
     def __init__(self):
         self._model = None
@@ -178,7 +180,8 @@ class LocalWhisperEngine(Engine):
             raise VoiceError("engine_unavailable", "numpy ausente: o motor local não pode rodar.", 503)
         if self._model is None:
             self._model = whisper.load_model(self.MODEL, download_root=os.path.dirname(self._model_file(self.MODEL)))
-        r = self._model.transcribe(samples, language=language or "pt", fp16=False, condition_on_previous_text=False)
+        r = self._model.transcribe(samples, language=language or "pt", fp16=False, condition_on_previous_text=False,
+                                  initial_prompt=self.PROMPT or None)
         return (r.get("text") or "").strip()
 
 
@@ -411,3 +414,16 @@ class VoiceService:
                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except Exception:
             raise VoiceError("bad_audio", "Não consegui converter o áudio.", 415)
+
+
+_SERVICES = {}
+
+
+def get_service(base_dir: str) -> "VoiceService":
+    """Uma instância por pasta de dados, compartilhada por Brain e abas normais (mesmo limite de concorrência e mesma limpeza)."""
+    base_dir = os.path.abspath(base_dir)
+    if base_dir not in _SERVICES:
+        _SERVICES.clear()
+        os.makedirs(base_dir, exist_ok=True)
+        _SERVICES[base_dir] = VoiceService(base_dir)
+    return _SERVICES[base_dir]

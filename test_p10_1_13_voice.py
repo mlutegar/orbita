@@ -322,3 +322,30 @@ def test_http_cancelar_outra_conversa_nao_afeta(http):
     ca, cb = conv_of(c, http.pa), conv_of(c, http.pb)
     r = c.post("/api/obrain/voice/cancel", json={"conv_id": cb, "uid": "u"}).json()
     assert r["ok"] and r["cancelled"] is False
+
+
+# ── P10.1.13.1: abas normais (mesmo serviço) ───────────────────────────────────────────────
+def test_http_aba_normal_transcreve_com_o_mesmo_servico(http):
+    c = http.client()
+    key = next(iter(cw.S.paths))
+    r = c.post("/api/voice/transcribe", params={"tab": key, "uid": "t1"}, content=wav_bytes())
+    assert r.status_code == 200, r.text
+    assert r.json()["text"] == "Texto ditado de teste" and r.headers["cache-control"] == "no-store"
+    assert http.fake.calls == 1
+    assert c.post("/api/voice/transcribe", params={"tab": "nao::existe"}, content=wav_bytes()).status_code == 404
+    assert c.post("/api/voice/transcribe", params={"tab": key}, content=b"lixo" * 50).status_code == 415
+    assert http.client(cookie=False).post("/api/voice/transcribe", params={"tab": key}, content=wav_bytes()).status_code in (401, 403)
+    assert http.client(origin="http://evil.example").post("/api/voice/transcribe", params={"tab": key}, content=wav_bytes()).status_code == 403
+    assert c.get("/api/voice/status").json()["ok"]
+    # mesmo uid em outra aba não reaproveita o resultado (isolamento por escopo)
+    key2 = [k for k in cw.S.paths if k != key][0]
+    r2 = c.post("/api/voice/transcribe", params={"tab": key2, "uid": "t1"}, content=wav_bytes())
+    assert r2.status_code == 200 and not r2.json().get("repeated") and http.fake.calls == 2
+    assert c.post("/api/voice/cancel", json={"tab": key, "uid": "x"}).json()["cancelled"] is False
+
+
+def test_aba_e_brain_compartilham_instancia_e_limite(http):
+    c = http.client()
+    from cw.obrain import voice as VV
+    conv_of(c, http.pa)                       # cria o serviço do Brain
+    assert VV.get_service(os.path.join(cw.DATA_DIR, "orbita_brain")) is VV.get_service(os.path.join(cw.DATA_DIR, "orbita_brain"))

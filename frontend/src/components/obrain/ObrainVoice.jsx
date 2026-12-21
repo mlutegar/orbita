@@ -2,8 +2,9 @@
 // Permissão do microfone só no clique; tracks/timers/requisições liberados em toda saída (parar, cancelar, erro, troca de conversa, saída da página).
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from '../Icon'
-import { T } from '../../api'
+import { T, api } from '../../api'
 import { oPost } from './obrainApi'
+import './voice.css'
 import { MAX_RECORD_S, AUDIO_EXT, pickMime, voiceSupport, fmtDur, blobToWav16k, insertAtCaret, swapSegment, voiceErrorText } from '../../utils/voiceUtil'
 
 const MAX_UPLOAD_BYTES = 16 * 1024 * 1024
@@ -12,7 +13,8 @@ const ADJ_KEY = 'obrain_voice_adjust'
 const readAdjust = () => { try { return localStorage.getItem(ADJ_KEY) !== '0' } catch { return true } }
 const newUid = () => (globalThis.crypto?.randomUUID?.() || `v${Date.now()}${Math.random().toString(16).slice(2)}`)
 
-export function useVoiceInput({ convId, textRef, setText, taRef }) {
+// scope 'brain' (convId = conversa do Brain) | 'tab' (convId = chave da aba normal). Mesmo serviço/limites no servidor.
+export function useVoiceInput({ convId, textRef, setText, taRef, scope = 'brain', onInserted }) {
   const [phase, setPhase] = useState('idle')          // idle | recording | transcribing | error | unsupported
   const [elapsed, setElapsed] = useState(0)
   const [error, setError] = useState('')
@@ -41,7 +43,10 @@ export function useVoiceInput({ convId, textRef, setText, taRef }) {
     r.gen++; r.discard = true
     release()
     if (r.ac) { try { r.ac.abort() } catch { /* ok */ } r.ac = null }
-    if (tell && r.uid && convRef.current && phaseRef.current === 'transcribing') oPost('voice/cancel', { conv_id: convRef.current, uid: r.uid }).catch(() => {})
+    if (tell && r.uid && convRef.current && phaseRef.current === 'transcribing') {
+      if (scope === 'tab') api('/api/voice/cancel', { tab: convRef.current, uid: r.uid }, { noRetry: true }).catch(() => {})
+      else oPost('voice/cancel', { conv_id: convRef.current, uid: r.uid }).catch(() => {})
+    }
     r.chunks = []; r.blob = null; r.uid = ''
     setElapsed(0); setError('')
   }, [release])
@@ -63,8 +68,8 @@ export function useVoiceInput({ convId, textRef, setText, taRef }) {
     const out = insertAtCaret(textRef.current, res.text, caret)
     setText(out.text)
     setNotice({ adjusted: res.text, original: res.original, engine: res.engine, external: res.external })
-    requestAnimationFrame(() => { const ta = taRef.current; if (ta) { try { ta.focus(); ta.setSelectionRange(out.end, out.end) } catch { /* ok */ } } })
-  }, [setText, textRef, taRef])
+    requestAnimationFrame(() => { onInserted?.(); const ta = taRef.current; if (ta) { try { ta.focus(); ta.setSelectionRange(out.end, out.end) } catch { /* ok */ } } })
+  }, [setText, textRef, taRef, onInserted])
 
   const transcribe = useCallback(async (blob) => {
     const r = R.current
@@ -83,7 +88,8 @@ export function useVoiceInput({ convId, textRef, setText, taRef }) {
       if (gen !== r.gen) return
       if (body.size > MAX_UPLOAD_BYTES) return fail('Áudio longo demais (máximo de 5 minutos).')
       const conv = convRef.current
-      const res = await fetch(`/api/obrain/voice/transcribe?conv=${encodeURIComponent(conv)}&uid=${encodeURIComponent(r.uid)}&lang=pt&normalize=${adjustRef.current ? 1 : 0}&t=${encodeURIComponent(T)}`,
+      const base = scope === 'tab' ? `/api/voice/transcribe?tab=${encodeURIComponent(conv)}` : `/api/obrain/voice/transcribe?conv=${encodeURIComponent(conv)}`
+      const res = await fetch(`${base}&uid=${encodeURIComponent(r.uid)}&lang=pt&normalize=${adjustRef.current ? 1 : 0}&t=${encodeURIComponent(T)}`,
         { method: 'POST', body, signal: ac.signal, headers: { 'Content-Type': 'application/octet-stream' } })
       const j = await res.json().catch(() => ({}))
       if (gen !== r.gen) return
@@ -94,7 +100,7 @@ export function useVoiceInput({ convId, textRef, setText, taRef }) {
       if (gen !== r.gen) return
       fail(e?.name === 'AbortError' ? 'A transcrição demorou demais.' : 'Sem conexão com o Órbita. Tente de novo.')
     } finally { clearTimeout(tid) }
-  }, [insert])
+  }, [insert, scope])
 
   const finishRecording = useCallback(() => {
     const r = R.current
@@ -169,13 +175,13 @@ export function useVoiceInput({ convId, textRef, setText, taRef }) {
   return { phase, elapsed, error, notice, adjust, setAdjust, start, stop, cancel, retry, dismiss, pickFile, useOriginal, clearNotice: () => setNotice(null) }
 }
 
-export function VoiceButton({ v, disabled }) {
+export function VoiceButton({ v, disabled, className = 'ob-plus ob-mic', style, size = 18 }) {
   const rec = v.phase === 'recording', busy = v.phase === 'transcribing'
   return (
-    <button type="button" className={`ob-plus ob-mic${rec ? ' ob-rec' : ''}`} disabled={disabled || busy} data-testid="ob-mic"
+    <button type="button" className={`${className}${rec ? ' ob-rec' : ''}`} style={style} disabled={disabled || busy} data-testid="ob-mic"
       aria-pressed={rec} aria-label={rec ? 'Parar gravação' : 'Ditar mensagem'} title={rec ? 'Parar e transcrever' : 'Ditar por voz (o texto vai para o rascunho; nada é enviado)'}
       onClick={() => (rec ? v.stop() : v.start())}>
-      <Icon name={rec ? 'stop-sq' : 'mic'} size={18} />
+      <Icon name={rec ? 'stop-sq' : busy ? 'working' : 'mic'} size={size} />
     </button>
   )
 }

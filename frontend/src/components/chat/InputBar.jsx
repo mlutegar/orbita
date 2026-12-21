@@ -5,6 +5,7 @@ import { haptic } from '../../utils/haptics'
 import { newMsgId, setMsgState } from '../../utils/msgStates'
 import { withShortcut } from '../../hooks/shortcuts'
 import { uploadWithProgress, registerUpload, finishUpload } from '../../utils/uploads'
+import { useVoiceInput, VoiceButton, VoiceStrip } from '../obrain/ObrainVoice'
 import { Paperclip, ArrowUp, Terminal as TerminalIcon, Sparkles, ListPlus, Maximize2, Minimize2 } from 'lucide-react'
 import useTabActions from '../../hooks/useTabActions'
 import Icon from '../Icon'
@@ -35,9 +36,6 @@ function clearLocalQueue(key) {
   if (!key) return
   try { localStorage.removeItem(`queue_${key}`) } catch {}
 }
-
-// ── Detecta suporte a MediaRecorder (gravação de áudio) ───────────────────
-const MEDIA_RECORDER_SUPPORTED = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia && window.MediaRecorder)
 
 export default function InputBar() {
   const { state, dispatch } = useApp()
@@ -76,13 +74,8 @@ export default function InputBar() {
   const queue = activeTab?.queue || []
   const queueHeld = activeTab?.queueHeld || null     // P1.2: fila retida após recuperação (nada roda sozinho)
   // ── Voz (MediaRecorder → Whisper) ────────────────────────────────────────
-  const [voiceActive, setVoiceActive]       = useState(false)
-  const [voiceTranscribing, setVoiceTranscribing] = useState(false)
   // ── Slash dropdown: índice selecionado pelo teclado ───────────────────────
   const [slashIndex, setSlashIndex] = useState(-1)
-  const mediaRecorderRef = useRef(null)
-  const audioChunksRef   = useRef([])
-  const textBeforeVoice  = useRef(null)
   // ── Melhorar prompt ───────────────────────────────────────────────────────
   const [improving, setImproving] = useState(false)
   // ── Erro unificado (voz + improve prompt) ─────────────────────────────────
@@ -116,6 +109,11 @@ export default function InputBar() {
     el.style.height = 'auto'
     el.style.height = Math.min(el.scrollHeight, 160) + 'px'
   }, [])
+
+  // Ditado (P10.1.13.1): serviço de transcrição compartilhado com o Brain; entra no rascunho da aba, nunca envia
+  const textRef = useRef('')
+  textRef.current = text
+  const voice = useVoiceInput({ convId: activeKey || null, scope: 'tab', textRef, setText, taRef: textareaRef, onInserted: autoResize })
 
   useEffect(() => {
     const prevKey = prevKeyRef.current
@@ -244,124 +242,10 @@ export default function InputBar() {
     }
   }, [prefillInput, dispatch, autoResize])
 
-  // ── Para gravação ao trocar de aba ──────────────────────────────────────
-  useEffect(() => {
-    return () => { stopVoice() }
-  }, [activeKey]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  function stopVoice() {
-    if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-      try { mediaRecorderRef.current.stop() } catch {}
-    }
-    mediaRecorderRef.current = null
-    audioChunksRef.current = []
-    setVoiceActive(false)
-  }
-
-  async function sendAudioForTranscription(chunks, mimeType) {
-    setVoiceTranscribing(true)
-    try {
-      const blob = new Blob(chunks, { type: mimeType })
-      const ext = mimeType.includes('ogg') ? '.ogg' : mimeType.includes('mp4') ? '.m4a' : mimeType.includes('wav') ? '.wav' : '.webm'
-      const fd = new FormData()
-      fd.append('audio', blob, 'audio' + ext)
-      const res = await fetch('/api/transcribe?t=' + encodeURIComponent(T), { method: 'POST', body: fd })
-      const j = await res.json()
-      if (j.ok && j.text) {
-        const sep = text && !text.endsWith(' ') ? ' ' : ''
-        const newText = (text + sep + j.text).trimStart()
-        setText(newText)
-        setTimeout(() => autoResize(), 0)
-      } else {
-        showError(j.error || 'Erro na transcrição')
-      }
-    } catch (err) {
-      showError('Falha na transcrição: ' + err.message)
-    } finally {
-      setVoiceTranscribing(false)
-    }
-  }
-
-  async function toggleVoice() {
-    // Se está gravando → para e transcreve
-    if (voiceActive) {
-      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-        mediaRecorderRef.current.stop()  // dispara onstop → transcreve
-      }
-      setVoiceActive(false)
-      return
-    }
-
-    if (!MEDIA_RECORDER_SUPPORTED && window.__orbitaApp) {
-      if (window.confirm('Esta janela do Órbita não suporta gravação de áudio.\n\nAbrir o Órbita no navegador?')) {
-        window.__orbitaOpenInBrowser?.()
-      }
-      return
-    }
-    if (!MEDIA_RECORDER_SUPPORTED) {
-      setVoiceError('Seu navegador não suporta gravação de áudio.')
-      setTimeout(() => setVoiceError(null), 4000)
-      return
-    }
-
-    setVoiceError(null)
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true })
-      audioChunksRef.current = []
-
-      // Escolhe o melhor formato suportado
-      const preferredTypes = ['audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus', 'audio/ogg', 'audio/mp4']
-      const mimeType = preferredTypes.find(t => MediaRecorder.isTypeSupported(t)) || ''
-
-      const recorder = new MediaRecorder(stream, mimeType ? { mimeType } : {})
-      mediaRecorderRef.current = recorder
-
-      recorder.ondataavailable = (e) => {
-        if (e.data && e.data.size > 0) audioChunksRef.current.push(e.data)
-      }
-
-      recorder.onstop = () => {
-        // Para as tracks do microfone
-        stream.getTracks().forEach(t => t.stop())
-        const chunks = audioChunksRef.current
-        audioChunksRef.current = []
-        mediaRecorderRef.current = null
-        if (chunks.length > 0) {
-          sendAudioForTranscription(chunks, mimeType || 'audio/webm')
-        }
-      }
-
-      recorder.start(250) // coleta chunks a cada 250ms
-      setVoiceActive(true)
-
-      // Timeout de segurança: para a gravação automaticamente após 2 minutos
-      setTimeout(() => {
-        if (mediaRecorderRef.current && mediaRecorderRef.current.state !== 'inactive') {
-          mediaRecorderRef.current.stop()
-          setVoiceActive(false)
-        }
-      }, 120_000)
-    } catch (err) {
-      if (window.__orbitaApp) {
-        // Janela do app instalado (WebView): sem permissão/microfone, oferece o navegador.
-        setVoiceError(null)
-        if (window.confirm('Microfone indisponível nesta janela do Órbita (' + (err.name || 'erro') + ').\n\nAbrir o Órbita no navegador para gravar áudio?')) {
-          window.__orbitaOpenInBrowser?.()
-        }
-      } else if (err.name === 'NotAllowedError' || err.name === 'PermissionDeniedError') {
-        setVoiceError('Permissão de microfone negada. Verifique as configurações do navegador.')
-      } else {
-        setVoiceError('Erro ao acessar microfone: ' + err.message)
-      }
-      setVoiceActive(false)
-    }
-  }
-
   async function improvePrompt() {
     const t = text.trim()
     if (!t || improving) return
-    // Para a gravação se estiver ativa antes de melhorar
-    if (voiceActive) { stopVoice() }
+    if (voice.phase === 'recording') voice.stop()
     setImproving(true)
     try {
       const r = await fetch('/api/improve_prompt?t=' + encodeURIComponent(T), {
@@ -372,7 +256,6 @@ export default function InputBar() {
       const j = await r.json()
       if (j.ok && j.improved) {
         setText(j.improved)
-        textBeforeVoice.current = j.improved
         setTimeout(() => { autoResize(); textareaRef.current?.focus() }, 0)
       } else {
         showError(j.error || 'Erro ao melhorar prompt')
@@ -862,6 +745,8 @@ export default function InputBar() {
             </div>
           )}
 
+          <VoiceStrip v={voice} />
+
           {/* Textarea */}
           <div style={{ position: 'relative' }}>
             <textarea
@@ -873,7 +758,6 @@ export default function InputBar() {
               onFocus={onInputFocus}
               onChange={e => {
                 const val = e.target.value
-                if (voiceActive) textBeforeVoice.current = val
                 setText(val)
                 autoResize()
                 // Slash command: abre dropdown quando texto começa com /
@@ -922,7 +806,7 @@ export default function InputBar() {
                 }
                 if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') {
                   e.preventDefault()
-                  if (voiceActive) stopVoice()
+                  if (voice.phase === 'recording') voice.stop()
                   sendMsg()
                 }
               }}
@@ -942,8 +826,8 @@ export default function InputBar() {
               }}
               placeholder={
                 isPipelineKickoff ? 'Descreva o que você quer implementar...'
-                  : voiceActive ? 'gravando...'
-                  : voiceTranscribing ? 'transcrevendo...'
+                  : voice.phase === 'recording' ? 'gravando...'
+                  : voice.phase === 'transcribing' ? 'transcrevendo...'
                   : busy ? 'escreva para enfileirar...'
                   : 'Pergunte alguma coisa'
               }
@@ -1011,22 +895,9 @@ export default function InputBar() {
               </button>
             )}
 
-            {/* Voz */}
-            {MEDIA_RECORDER_SUPPORTED && (
-              <button
-                onClick={toggleVoice}
-                disabled={voiceTranscribing}
-                title={voiceActive ? 'Parar e transcrever' : voiceTranscribing ? 'Transcrevendo...' : 'Gravar voz'}
-                type="button"
-                className="hover:text-zinc-300 transition-colors focus:outline-none"
-                style={{
-                  background: 'transparent', border: 'none', cursor: 'pointer', padding: '3px', fontSize: 14,
-                  color: voiceActive ? 'rgb(52 211 153)' : 'var(--z500)',
-                }}
-              >
-                {voiceTranscribing ? <Icon name="working" /> : voiceActive ? <Icon name="stop-sq" /> : <Icon name="mic" />}
-              </button>
-            )}
+            {/* Voz: mesmo serviço de transcrição do Brain; o texto vai para o rascunho, nunca envia */}
+            <VoiceButton v={voice} disabled={!activeKey} className="ob-mic hover:text-zinc-300 transition-colors focus:outline-none" size={16}
+              style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '3px', fontSize: 14, color: voice.phase === 'recording' ? '#e5484d' : 'var(--z500)', display: 'flex', alignItems: 'center' }} />
 
             {/* Melhorar prompt */}
             {text.trim().length > 0 && (
@@ -1064,7 +935,7 @@ export default function InputBar() {
 
             {/* Botão enviar */}
             <button
-              onClick={() => { if (voiceActive) stopVoice(); sendMsg() }}
+              onClick={() => { if (voice.phase === 'recording') voice.stop(); sendMsg() }}
               disabled={!canSend && !busy}
               title={!activeTab?.path
                 ? 'Aguardando aba carregar...'

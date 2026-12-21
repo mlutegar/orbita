@@ -4,7 +4,7 @@ Base: `v0.2.0-rc30` (a4aa6b3). Branch `p10.1.13-brain-audio`. Sem VERSION/CHANGE
 
 ## Resultado em uma frase
 
-O composer do Brain ganhou o botão de microfone (gravar → transcrever → **rascunho editável**, nunca envia), mais envio de arquivo de áudio, com backend autenticado e limitado. **O motor de transcrição real NÃO está homologado**: nesta máquina não há modelo local baixado nem ffmpeg, e o único serviço pronto (OpenAI) é externo e pago, então ficou desligado até Michel autorizar. Toda a plumbing foi testada com áudio sintético e motor falso.
+O composer do Brain ganhou o botão de microfone (gravar → transcrever → **rascunho editável**, nunca envia), mais envio de arquivo de áudio, com backend autenticado e limitado. **Atualização P10.1.13.1:** Michel autorizou o download do modelo; o **Whisper local (modelo `base`) foi homologado de ponta a ponta no Brain e nas abas normais** (seção 9). Nenhuma API paga e nenhum áudio enviado a serviço externo.
 
 ## 1. Pipeline de áudio do IAZAN Assistente (eng-iazan) — somente leitura
 
@@ -99,7 +99,30 @@ Arquivos novos: `cw/obrain/voice.py`, `frontend/src/utils/voiceUtil.js(+.test.mj
 
 ## 8. Resultado da suíte completa
 
-- Suíte Python completa (Python 3.12): **1895 passed, 4 skipped**, 1 deselecionado (`test_falha_local_descongela`, ver seção 7). Inclui os 20 testes novos, anexos (P10.1.6), execução integrada (P10.1.12) e recuperação.
+- Suíte Python completa (Python 3.12; após P10.1.13.1: **1897 passed**, antes 1895): **1895 passed, 4 skipped**, 1 deselecionado (`test_falha_local_descongela`, ver seção 7). Inclui os 20 testes novos, anexos (P10.1.6), execução integrada (P10.1.12) e recuperação.
 - E2E de regressão do composer/anexos (`scripts/p101111_e2e.py`, P10.1.11.1): **82 verificações, 0 falhas** com o microfone presente.
 - Testes pesados rodados em sequência na minha máquina; **não** combinei janela exclusiva com a Trilha A (a coordenar pelo integrador antes da homologação conjunta).
 - Não executado: E2E de anexos P10.1.6 (`scripts/p1016_e2e.py`) — cobertos apenas pela suíte Python.
+
+## 9. P10.1.13.1 — Ditado universal (Whisper local real + abas normais)
+
+Autorizado por Michel: baixar `base` (avaliar `tiny` se ruim); **sem API paga, sem serviço externo**; microfone também nas abas normais; prints reais sintéticos em `Desktop/ORBITA/P10.1.13.1-DITADO-UNIVERSAL` (a Área de Trabalho do usuário é `C:\Users\mlute\OneDrive\Área de Trabalho`; a pasta foi criada lá).
+
+**Modelo**: `base.pt` (138,5 MB) e `tiny.pt` (72 MB) baixados para `~/.cache/whisper` (download do próprio pacote openai-whisper, uma vez; nenhum áudio saiu do PC). Escolhido **`base`**.
+
+**Benchmark real** (fala sintética pt-BR do SAPI "Maria", 3 frases com termos técnicos; CPU, sem GPU; `scripts/p101131_stt_bench.py`, saída em `benchmark-whisper-local.txt` na pasta de evidências):
+
+| Modelo | Velocidade (x tempo real, sem carga) | Termos técnicos |
+|---|---|---|
+| base + vocabulário do domínio | ≈ 0,5–0,9x (≈ 4–8 s para 9 s de fala; 1ª chamada inclui carga do modelo, 5–15 s) | "Brain", "SQLite", "ERP", "P10.1.13", "0.2" corretos; falha em "Tailscale" e em caminhos falados ("barra dev barra app") |
+| tiny + vocabulário | ≈ 0,3–0,6x | pior: "Squelite", "P10.1.3", "RRP", troca palavras |
+
+Sem o vocabulário do domínio o `base` errava "Brain" (→ "brêmio"), "SQLite" (→ "Sql") e "ERP" (→ "ERRP"). Por isso o `LocalWhisperEngine` passa um `initial_prompt` com os termos do Órbita (`ORBITA_WHISPER_PROMPT` troca/zera). Limite da medição: uma única voz sintética; fala humana real e outros sotaques **não** foram medidos (números de produção podem diferir). Tempos do benchmark final foram coletados com a suíte Python rodando em paralelo (valores inflados); os da tabela são os medidos antes, sem concorrência.
+
+**Abas normais**: o `InputBar` do Claude Code perdeu o código legado (MediaRecorder + `/api/transcribe`, que exigia ffmpeg e baixava modelo) e usa o **mesmo hook `useVoiceInput` e o mesmo `VoiceService`** do Brain (rotas `GET /api/voice/status`, `POST /api/voice/transcribe`, `POST /api/voice/cancel` em `claude_web.py`; escopo `tab:<chave>`, autenticado + mesma origem, mesma instância/limites/limpeza via `voice.get_service`). Texto entra no rascunho da aba, preservando o anterior; **não envia**. `POST /api/transcribe` (legado) foi mantido só para o bot Telegram. O botão agora aparece também sem MediaRecorder/HTTPS, com a explicação e o upload de arquivo. O botão "Melhorar prompt" existente (usa o Claude CLI) não foi alterado nem é chamado pelo ditado.
+
+**Evidência real** (`scripts/p101131_server.py` + `p101131_evidence.py`; Chromium com microfone simulado alimentado pelo WAV sintético → conversão no navegador → Whisper `base` real): em Brain e aba normal, desktop 1280 e mobile 390, fluxo gravar → transcrever → rascunho com **"Rascunho que deve ser preservado. Preciso que o Brain resuma a decisão sobre o banco SQLite e a migração para a versão 0.2."**, 0 mensagens enviadas, sem erros de página; 16 prints + `resultado-e2e-real.json`. Transcrição levou ≈ 1,5–2,8 s no E2E.
+
+**Testes após a mudança**: `test_p10_1_13_voice.py` 22 testes (2 novos: aba normal e instância compartilhada); E2E do Brain com motor falso 118/118 (seletores ajustados: há dois compositores montados, um oculto); lint ok.
+Limitação mantida: iPhone/Safari, macOS/WKWebView, Tailscale real e app empacotado **não** homologados (microfone simulado do Chromium; fala humana não testada). O instalador atual não inclui whisper/torch/modelo — o ditado local só funciona onde esses estiverem instalados (cabe ao integrador decidir empacotamento/instalação guiada).
+Rollback: reverter os commits P10.1.13/P10.1.13.1; `engine: off` em `voice/config` desliga sem reverter; modelos podem ser apagados de `~/.cache/whisper`.
