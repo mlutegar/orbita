@@ -442,3 +442,10 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Mais rápido sob carga**: listas de prompts e execuções ficaram bem mais leves, e as escritas no banco do Brain entram numa fila justa (fim das esperas de vários segundos com muitos prompts).
 - Cancelar o envio de um ZIP em rede lenta agora remove o anexo de verdade (antes ele podia ficar pendente).
 - Migrações v9 e v10 do banco do Brain, com backup automático.
+
+## 0.2.0-rc31
+
+- **Ditado por voz**: microfone no Brain e nas abas normais do Claude Code. Você fala, o Órbita transcreve **localmente** (Whisper, sem API paga e sem enviar áudio para fora) e o texto entra como **rascunho editável**; nada é enviado sozinho. Também aceita enviar um arquivo de áudio.
+- O instalador **não inclui** o Whisper nem o modelo. No app instalado, o ditado só transcreve se você apontar o Python que já tem o `openai-whisper` e o modelo `base` (configuração do ditado); sem isso aparece uma mensagem dizendo o que falta.
+- **Mais fluido com muitos prompts**: avisos externos lentos não travam mais o Órbita, a numeração de prompts não colide entre janelas, a lista de prompts é paginada (50 por vez, com busca e filtro em todo o projeto) e a consulta de modelos não bloqueia o servidor.
+- Sem migração de banco (continua v10).
