@@ -155,8 +155,25 @@ class LocalWhisperEngine(Engine):
     # vocabulário do domínio: só orienta a grafia de termos (não é instrução); pode ser trocado/zerado por ORBITA_WHISPER_PROMPT
     PROMPT = os.environ.get("ORBITA_WHISPER_PROMPT", "Órbita, Brain, Claude Code, ERP, Tailscale, SQLite, Telegram, Whisper, prompt P10.1.13, GitHub, Python.")
 
-    def __init__(self):
+    def __init__(self, get_python=lambda: ""):
         self._model = None
+        self.bind(get_python)
+
+    def bind(self, get_python):
+        self.get_python = get_python
+        self._ext = ExternalWhisperEngine(get_python)
+
+    def _use_external(self):
+        import sys
+        if self.get_python():
+            return True
+        try:
+            import importlib.util
+            if importlib.util.find_spec("whisper") is not None:
+                return False
+        except Exception:
+            pass
+        return bool(getattr(sys, "frozen", False))
 
     @staticmethod
     def _model_file(name):
@@ -164,6 +181,8 @@ class LocalWhisperEngine(Engine):
         return os.path.join(root, "whisper", f"{name}.pt")
 
     def available(self):
+        if self._use_external():
+            return self._ext.available()
         try:
             import importlib.util
             if importlib.util.find_spec("whisper") is None:
@@ -175,6 +194,8 @@ class LocalWhisperEngine(Engine):
         return True, ""
 
     def run(self, samples, wav_path, language):
+        if self._use_external():
+            return self._ext.run(samples, wav_path, language)
         import whisper
         if samples is None:
             raise VoiceError("engine_unavailable", "numpy ausente: o motor local não pode rodar.", 503)
@@ -183,6 +204,113 @@ class LocalWhisperEngine(Engine):
         r = self._model.transcribe(samples, language=language or "pt", fp16=False, condition_on_previous_text=False,
                                   initial_prompt=self.PROMPT or None)
         return (r.get("text") or "").strip()
+
+
+# Código FIXO do worker (nunca montado a partir de entrada do usuário). Roda no Python configurado, lê o WAV
+# 16 kHz mono que o servidor já validou e imprime uma linha JSON. Sem rede, sem download de modelo.
+_WORKER_CODE = r"""
+import sys, os, json, wave
+try:
+    import numpy as np, whisper
+    model, lang, wav, root = sys.argv[1:5]
+    if not os.path.exists(os.path.join(root, model + ".pt")):
+        print(json.dumps({"err": "model_missing"})); sys.exit(0)
+    with wave.open(wav, "rb") as w:
+        raw = w.readframes(w.getnframes())
+    a = np.frombuffer(raw, dtype="<i2").astype("float32") / 32768.0
+    m = whisper.load_model(model, download_root=root)
+    r = m.transcribe(a, language=lang or "pt", fp16=False, condition_on_previous_text=False,
+                     initial_prompt=os.environ.get("ORBITA_WHISPER_PROMPT_IN") or None)
+    print(json.dumps({"text": (r.get("text") or "").strip()}))
+except ImportError:
+    print(json.dumps({"err": "import"}))
+"""
+
+
+def validate_python_path(p):
+    """Caminho explícito do Python que tem openai-whisper. Só aceita arquivo absoluto existente chamado python*/pythonw*."""
+    if not isinstance(p, str) or not p.strip() or len(p) > 400 or "\x00" in p:
+        return False, "caminho vazio ou inválido"
+    p = p.strip().strip('"')
+    if not os.path.isabs(p):
+        return False, "use o caminho completo do python.exe"
+    if not os.path.isfile(p):
+        return False, "arquivo não encontrado"
+    if not re.fullmatch(r"(?i)python(w)?(\d+(\.\d+)*)?(\.exe)?", os.path.basename(p)):
+        return False, "o arquivo precisa se chamar python (python.exe, python3.12...)"
+    return True, os.path.abspath(p)
+
+
+def _site_dirs(py):
+    base = os.path.dirname(py)
+    out = []
+    for root in (base, os.path.dirname(base)):
+        out.append(os.path.join(root, "Lib", "site-packages"))
+        try:
+            import glob
+            out += glob.glob(os.path.join(root, "lib", "python3*", "site-packages"))
+        except Exception:
+            pass
+    return out
+
+
+def python_has_whisper(py):
+    """Checagem barata, SEM executar nada: procura os pacotes no site-packages do interpretador."""
+    for d in _site_dirs(py):
+        if os.path.isdir(os.path.join(d, "whisper")) and os.path.isdir(os.path.join(d, "torch")):
+            return True
+    return False
+
+
+class ExternalWhisperEngine(Engine):
+    """Whisper local rodando num Python JÁ instalado e configurado pelo usuário (app empacotado não leva whisper/torch).
+    Subprocesso por argv fixo, sem shell, ambiente mínimo (sem chaves), timeout, apaga nada além do próprio WAV do servidor."""
+    id, label = "local_whisper", "Whisper local (Python configurado)"
+
+    def __init__(self, get_python):
+        self.get_python = get_python
+
+    def available(self):
+        py = self.get_python()
+        if not py:
+            return False, ("o app instalado não traz o Whisper: informe o Python que já tem openai-whisper "
+                           "(POST /api/obrain/voice/config {\"whisper_python\": \"C:\\...\\python.exe\"}) ou use um Órbita rodando do código-fonte")
+        ok, v = validate_python_path(py)
+        if not ok:
+            return False, f"Python configurado inválido ({v})"
+        if not python_has_whisper(v):
+            return False, "o Python configurado não tem openai-whisper/torch instalados"
+        if not os.path.exists(LocalWhisperEngine._model_file(LocalWhisperEngine.MODEL)):
+            return False, f"modelo '{LocalWhisperEngine.MODEL}' não baixado (o Órbita não baixa modelos sozinho)"
+        return True, ""
+
+    def run(self, samples, wav_path, language):
+        ok, v = validate_python_path(self.get_python())
+        if not ok:
+            raise VoiceError("engine_unavailable", "Python do Whisper não configurado.", 503)
+        lang = language if re.fullmatch(r"[a-z]{2,3}", language or "") else "pt"
+        root = os.path.dirname(LocalWhisperEngine._model_file(LocalWhisperEngine.MODEL))
+        keep = ("SystemRoot", "SYSTEMROOT", "PATH", "TEMP", "TMP", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "XDG_CACHE_HOME", "LANG")
+        env = {k: os.environ[k] for k in keep if k in os.environ}
+        env["ORBITA_WHISPER_PROMPT_IN"] = LocalWhisperEngine.PROMPT
+        env["PYTHONIOENCODING"] = "utf-8"
+        try:
+            r = subprocess.run([v, "-E", "-c", _WORKER_CODE, LocalWhisperEngine.MODEL, lang, wav_path, root],
+                               capture_output=True, timeout=TIMEOUT_S - 5, env=env, stdin=subprocess.DEVNULL,
+                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except subprocess.TimeoutExpired:
+            raise VoiceError("timeout", "A transcrição demorou demais e foi interrompida.", 504)
+        except OSError:
+            raise VoiceError("engine_unavailable", "Não consegui executar o Python do Whisper.", 503)
+        try:
+            j = json.loads(r.stdout.decode("utf-8", "replace").strip().splitlines()[-1])
+        except Exception:
+            raise VoiceError("engine_failed", "Falha ao transcrever o áudio.", 502)
+        if j.get("err") == "import":
+            raise VoiceError("engine_unavailable", "O Python configurado não conseguiu importar openai-whisper.", 503)
+        if j.get("err") == "model_missing":
+            raise VoiceError("engine_unavailable", "Modelo do Whisper não baixado.", 503)
+        return (j.get("text") or "").strip()
 
 
 class OpenAIEngine(Engine):
@@ -239,6 +367,9 @@ class VoiceService:
         self._done = {}                     # (conv, uid) -> (ts, resultado)
         self.engines = engines if engines is not None else {
             "local_whisper": LocalWhisperEngine(), "openai": OpenAIEngine(consent=lambda: bool(self.config().get("openai_consent")))}
+        bind = getattr(self.engines.get("local_whisper"), "bind", None)
+        if bind:
+            bind(lambda: self.config().get("whisper_python", ""))
         self.purge()
 
     # limpeza em reinício: nada de áudio sobra
@@ -257,9 +388,10 @@ class VoiceService:
             c = c if isinstance(c, dict) else {}
         except (OSError, ValueError):
             c = {}
-        return {"engine": c.get("engine") if c.get("engine") in ENGINES else "auto", "openai_consent": bool(c.get("openai_consent"))}
+        return {"engine": c.get("engine") if c.get("engine") in ENGINES else "auto", "openai_consent": bool(c.get("openai_consent")),
+                "whisper_python": c["whisper_python"] if isinstance(c.get("whisper_python"), str) else ""}
 
-    def set_config(self, engine=None, openai_consent=None):
+    def set_config(self, engine=None, openai_consent=None, whisper_python=None):
         c = self.config()
         if engine is not None:
             if engine not in ENGINES:
@@ -267,6 +399,14 @@ class VoiceService:
             c["engine"] = engine
         if openai_consent is not None:
             c["openai_consent"] = bool(openai_consent)
+        if whisper_python is not None:
+            if whisper_python == "":
+                c["whisper_python"] = ""
+            else:
+                ok, v = validate_python_path(whisper_python)
+                if not ok:
+                    raise VoiceError("bad_python", f"Python do Whisper inválido: {v}.", 400)
+                c["whisper_python"] = v
         fd, p = tempfile.mkstemp(prefix=".voice-", dir=os.path.dirname(self.cfg_path))
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             json.dump(c, f)

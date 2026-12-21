@@ -349,3 +349,49 @@ def test_aba_e_brain_compartilham_instancia_e_limite(http):
     from cw.obrain import voice as VV
     conv_of(c, http.pa)                       # cria o serviço do Brain
     assert VV.get_service(os.path.join(cw.DATA_DIR, "orbita_brain")) is VV.get_service(os.path.join(cw.DATA_DIR, "orbita_brain"))
+
+
+# ── P10.1.13.1b: Whisper externo (app empacotado) ─────────────────────────────────────────────────
+def test_validate_python_path(tmp_path):
+    assert not V.validate_python_path("")[0]
+    assert not V.validate_python_path("python.exe")[0]                  # relativo
+    assert not V.validate_python_path(str(tmp_path / "python.exe"))[0]  # inexistente
+    ev = tmp_path / "evil.exe"; ev.write_bytes(b"x")
+    assert not V.validate_python_path(str(ev))[0]                       # nome inesperado
+    assert not V.validate_python_path("python.exe; calc")[0]
+    assert V.validate_python_path(sys.executable)[0]
+
+
+def test_externo_indisponivel_mensagens(tmp_path, monkeypatch):
+    svc = V.VoiceService(str(tmp_path))
+    monkeypatch.setattr(sys, "frozen", True, raising=False)
+    monkeypatch.setattr(V.LocalWhisperEngine, "_use_external", lambda self: True)
+    ok, why = svc.engines["local_whisper"].available()
+    assert not ok and "whisper_python" in why
+    with pytest.raises(V.VoiceError) as e:
+        svc.set_config(whisper_python="relativo/python.exe")
+    assert e.value.code == "bad_python"
+    c = svc.set_config(whisper_python=sys.executable)
+    assert c["whisper_python"] == os.path.abspath(sys.executable)
+    ok, why = svc.engines["local_whisper"].available()
+    assert not ok or why == ""          # depende do Python de teste ter whisper+modelo; nunca levanta exceção
+    assert svc.config()["whisper_python"]
+    svc.set_config(whisper_python="")
+    assert svc.config()["whisper_python"] == ""
+
+
+def test_externo_run_subprocesso_sem_segredos(tmp_path, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", "segredo-nao-pode-vazar")
+    monkeypatch.setattr(V, "_WORKER_CODE", 'import os,json,sys\nprint(json.dumps({"text": "ok:" + os.environ.get("OPENAI_API_KEY","sem-chave") + ":" + sys.argv[2]}))')
+    eng = V.ExternalWhisperEngine(lambda: sys.executable)
+    p = tmp_path / "a.wav"; p.write_bytes(wav_bytes(0.5))
+    assert eng.run(None, str(p), "pt") == "ok:sem-chave:pt"
+    assert eng.run(None, str(p), "pt; rm -rf /") == "ok:sem-chave:pt"      # idioma inválido vira pt
+    monkeypatch.setattr(V, "_WORKER_CODE", 'import json\nprint(json.dumps({"err":"import"}))')
+    with pytest.raises(V.VoiceError) as e:
+        eng.run(None, str(p), "pt")
+    assert e.value.status == 503
+    monkeypatch.setattr(V, "_WORKER_CODE", 'raise SystemExit(3)')
+    with pytest.raises(V.VoiceError) as e:
+        eng.run(None, str(p), "pt")
+    assert e.value.code == "engine_failed"
