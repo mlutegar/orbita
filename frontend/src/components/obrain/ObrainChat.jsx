@@ -6,6 +6,7 @@ import BrainMarkdown, { AttachRefCtx } from './BrainMarkdown'
 import { BrainPromptCtx, PendingResults } from './PromptCard'
 import { KIND_LABEL } from './obrainApi'
 import ObrainSetup from './ObrainSetup'
+import { useVoiceInput, VoiceButton, VoiceStrip } from './ObrainVoice'
 import { useAttachmentDraft, DraftChips, AttachButtons, PreviousPicker, MessageAttachments, AttachmentViewer } from './ObrainAttachments'
 
 const FILE_STATUS = { lido: 'lido', listado: 'listado', encontrado: 'encontrado', nao_encontrado: 'não encontrado', bloqueado: 'bloqueado', limitado: 'limitado', ambiguo: 'ambíguo', erro: 'erro' }
@@ -76,6 +77,7 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
   const [viewer, setViewer] = useState(null)
   const [picker, setPicker] = useState(false)
   const [dragOver, setDragOver] = useState(false)
+  const voice = useVoiceInput({ convId: conv?.id || null, textRef, setText, taRef })
   const hasAtt = draft.ids.length > 0 || draft.reuseIds.length > 0
 
   const load = useCallback(async () => {
@@ -258,6 +260,7 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
         onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(false) }}
         onDrop={e => { if (e.dataTransfer?.files?.length) { e.preventDefault(); draft.add(e.dataTransfer.files) } setDragOver(false) }}>
         <DraftChips draft={draft} onOpen={setViewer} />
+        <VoiceStrip v={voice} />
         <div className="ob-bar">
           <AttachButtons draft={draft} disabled={!conv} onPickPrevious={() => setPicker(true)}>
             {allowed.length > 1 && <label className="ob-menu-engine">Motor<select className="txt ob-engine" value={engine} onChange={e => setEngine(e.target.value)} aria-label="Motor" data-testid="ob-engine">
@@ -267,6 +270,7 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
             enterKeyHint="enter"
             onChange={e => setText(e.target.value)} onKeyDown={e => { if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); send() } }}
             onPaste={e => { const fs = Array.from(e.clipboardData?.files || []); if (fs.length) { e.preventDefault(); draft.add(fs) } }} data-testid="ob-input" />
+          <VoiceButton v={voice} disabled={!conv} />
           {busy && <button type="button" className="ob-stop" onClick={cancel} aria-label="Cancelar resposta" title="Cancelar resposta" data-testid="ob-cancel"><Icon name="x" size={18} /></button>}
           <button type="button" className="ob-sendbtn" hidden={busy} disabled={busy || draft.uploading || (!text.trim() && !hasAtt) || !conv} onClick={() => send()}
             aria-label={draft.uploading ? 'Enviando anexos…' : 'Enviar mensagem'} title={draft.uploading ? 'Enviando anexos…' : 'Enviar (Ctrl+Enter)'} data-testid="ob-send"><Icon name="send" size={18} /></button>

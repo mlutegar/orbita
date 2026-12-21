@@ -11,6 +11,7 @@ from starlette.responses import FileResponse, JSONResponse, PlainTextResponse
 from starlette.routing import Route
 
 from . import git as ogit
+from . import voice as ovoice
 from .service import BrainService, ServiceError
 from .store import GLOBAL_KEY
 
@@ -301,6 +302,52 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
     async def att_cancel(request, b):
         cv = await _conv_ok(b.get("conv_id"))
         return JSONResponse({"ok": True, **await svc.cancel_upload(cv["id"], b.get("upload_id"))})
+
+    # ── P10.1.13: ditado (áudio -> rascunho). Nunca envia; não guarda áudio; sem log de conteúdo ──
+    _vs = {}
+
+    def vsvc():
+        d = svc.dir
+        if d not in _vs:
+            _vs.clear()
+            _vs[d] = ovoice.VoiceService(d)
+        return _vs[d]
+
+    def _verr(e):
+        return JSONResponse({"ok": False, "error": e.message, "code": e.code}, status_code=e.status)
+
+    @guard()
+    async def voice_status(request, _):
+        return JSONResponse({"ok": True, **vsvc().status()})
+
+    @guard(True)
+    async def voice_config(request, b):
+        try:
+            return JSONResponse({"ok": True, "config": vsvc().set_config(b.get("engine"), b.get("openai_consent"))})
+        except ovoice.VoiceError as e:
+            return _verr(e)
+
+    @guard(True, raw=True)
+    async def voice_transcribe(request, _):
+        """Corpo = bytes do áudio. ?conv=&uid=&lang=pt&normalize=1. Só devolve texto; o envio é sempre manual."""
+        cv = await _conv_ok(q(request, "conv"))
+        cl = request.headers.get("content-length")
+        lang = q(request, "lang") or "pt"
+        if not (2 <= len(lang) <= 8 and lang.replace("-", "").isalpha()):
+            lang = "pt"
+        try:
+            r = await vsvc().transcribe(cv["id"], q(request, "uid") or None, request.stream(), int(cl) if cl and cl.isdigit() else None,
+                                        request.is_disconnected, lang, q(request, "normalize") != "0")
+        except ovoice.VoiceError as e:
+            return _verr(e)
+        except asyncio.CancelledError:
+            return JSONResponse({"ok": False, "error": "cancelado", "code": "cancelled"}, status_code=499)
+        return JSONResponse(r, headers={"Cache-Control": "no-store"})
+
+    @guard(True)
+    async def voice_cancel(request, b):
+        cv = await _conv_ok(b.get("conv_id"))
+        return JSONResponse({"ok": True, **vsvc().cancel(cv["id"], b.get("uid"))})
 
     @guard()
     async def att_pending(request, _):
@@ -755,6 +802,8 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         Route(f"{P}/git/status", git_status), Route(f"{P}/git/diff", git_diff),
         Route(f"{P}/git/fetch", git_fetch, methods=["POST"]), Route(f"{P}/git/pull", git_pull, methods=["POST"]),
         Route(f"{P}/git/commit", git_commit, methods=["POST"]), Route(f"{P}/git/push", git_push, methods=["POST"]),
+        Route(f"{P}/voice/status", voice_status), Route(f"{P}/voice/config", voice_config, methods=["POST"]),
+        Route(f"{P}/voice/transcribe", voice_transcribe, methods=["POST"]), Route(f"{P}/voice/cancel", voice_cancel, methods=["POST"]),
         Route(f"{P}/attachments/upload", att_upload, methods=["POST"]), Route(f"{P}/attachments/cancel", att_cancel, methods=["POST"]), Route(f"{P}/attachments/pending", att_pending),
         Route(f"{P}/attachments", att_list), Route(f"{P}/attachments/delete", att_delete, methods=["POST"]),
         Route(f"{P}/attachments/info", att_info), Route(f"{P}/attachments/file", att_file), Route(f"{P}/attachments/text", att_text), Route(f"{P}/attachments/thumb", att_thumb),
