@@ -343,25 +343,50 @@ def write_doc(root, rel, text, *, overwrite=True) -> dict:
 
 
 def list_docs(root, sub: str) -> list[dict]:
-    """Documentos (relativos à raiz) abaixo de `sub`, sem seguir links nem entrar em .git."""
+    """Documentos (relativos à raiz) abaixo de `sub`, sem seguir links nem entrar em .git.
+    P10.1.12.2: varredura com `os.scandir` (tamanho/mtime vêm do próprio DirEntry, sem `lstat`/`stat` extra por arquivo): mesmo resultado e mesma
+    ordem de antes (arquivos de cada pasta ordenados, depois as subpastas na ordem de listagem), bem menos chamadas ao sistema."""
     base = safe_join(root, sub)
     out = []
     if not os.path.isdir(base):
         return out
     root_real = os.path.realpath(root)
-    for dp, dns, fns in os.walk(base, followlinks=False):
-        dns[:] = [d for d in dns if d.lower() not in _RESERVED and not d.startswith('.') and not os.path.islink(os.path.join(dp, d))]
-        for fn in sorted(fns):
-            fp = os.path.join(dp, fn)
-            if os.path.islink(fp) or not fn.lower().endswith(DOC_EXTS):
-                continue
+
+    def walk(dp):
+        try:
+            with os.scandir(dp) as it:
+                entries = list(it)
+        except OSError:
+            return
+        dirs, files = [], []
+        for e in entries:
             try:
-                st = os.stat(fp)
+                if e.is_symlink():
+                    continue
+                (dirs if e.is_dir() else files).append(e)
             except OSError:
                 continue
-            out.append({"rel": os.path.relpath(fp, root_real).replace("\\", "/"), "bytes": st.st_size,
-                        "mtime": int(st.st_mtime)})
+        for e in sorted(files, key=lambda x: x.name):
+            if not e.name.lower().endswith(DOC_EXTS):
+                continue
+            try:
+                st = e.stat()
+            except OSError:
+                continue
+            out.append({"rel": os.path.relpath(e.path, root_real).replace("\\", "/"), "bytes": st.st_size,
+                        "mtime": int(st.st_mtime), "mtime_ns": st.st_mtime_ns})
+        for e in dirs:
+            if e.name.lower() not in _RESERVED and not e.name.startswith('.'):
+                walk(e.path)
+    walk(base)
     return out
+
+
+def read_head(root, rel, n=512) -> str:
+    """Primeiros `n` bytes (texto) de um documento JÁ enumerado por `list_docs` (sob a raiz validada, sem links): usado para ler só o
+    cabeçalho `<!-- orbita-prompt … sha256=… -->` sem carregar o arquivo inteiro nem refazer a validação de caminho a cada arquivo."""
+    with open(os.path.join(os.path.realpath(root), rel), "rb") as f:
+        return f.read(n).decode("utf-8", errors="replace")
 
 
 def import_markdown(root, reg, pid, filename, text) -> dict:

@@ -1,0 +1,25 @@
+{
+ "label": "depois",
+ "prompts": 1500,
+ "published": 1500,
+ "prompt_conflicts": {
+  "p50": 72.6,
+  "p95": 932.7,
+  "max": 932.7
+ },
+ "create_prompt": {
+  "p50": 70.1,
+  "p95": 81.9,
+  "max": 81.9
+ },
+ "list_prompts_full(light)": {
+  "p50": 33.4,
+  "p95": 36.1,
+  "max": 36.1
+ },
+ "list_prompts_page(50)": {
+  "p50": 23.8,
+  "p95": 30.0,
+  "max": 30.0
+ }
+}

@@ -29,6 +29,9 @@ ap.add_argument("--agents", type=int, default=6)
 ap.add_argument("--baseline", action="store_true")
 ap.add_argument("--legacy", action="store_true", help="código rc29: sem rota de reanálise; mesmas cargas para comparar latências")
 ap.add_argument("--readers", type=int, default=3)
+ap.add_argument("--paged", action="store_true", help="P10.1.12.2: leitores pedem a lista PAGINADA (50 por página + próxima página), como a interface nova")
+ap.add_argument("--preseed", type=int, default=0, help="P10.1.12.2: prompts sintéticos por projeto criados antes da carga (dataset representativo)")
+ap.add_argument("--think", type=float, default=0.0, help="pausa extra (s) entre execuções de cada agente: perfil cotidiano")
 ap.add_argument("--root", default=os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 ap.add_argument("--python", default=sys.executable)
 A = ap.parse_args()
@@ -168,7 +171,12 @@ def reader(i):
     random.seed(5000 + i)
     while time.time() < stop:
         pj = random.choice(PROJ)
-        C.req("GET", "/api/obrain/prompts?light=1&project=" + urllib.parse.quote(pj), op="R prompts_list")
+        if A.paged:
+            st_, pg = C.req("GET", "/api/obrain/prompts?limit=50&project=" + urllib.parse.quote(pj), op="R prompts_list")
+            if st_ == 200 and pg.get("next_cursor") and random.random() < 0.4:
+                C.req("GET", "/api/obrain/prompts?limit=50&cursor=" + urllib.parse.quote(pg["next_cursor"]) + "&project=" + urllib.parse.quote(pj), op="R prompts_page2")
+        else:
+            C.req("GET", "/api/obrain/prompts?light=1&project=" + urllib.parse.quote(pj), op="R prompts_list")
         C.req("GET", "/api/obrain/prompts/runs?project=" + urllib.parse.quote(pj), op="R runs_list_project")
         STATS["reads"] += 2
         time.sleep(random.uniform(0.3, 1.5))
@@ -307,7 +315,7 @@ def agent(i):
                 PROMPTS.setdefault("_errors", []).append(f"agente {i}: {type(e).__name__}")
         STATS["nav"] += 1
         C.req("GET", "/api/obrain/config", op="config")
-        time.sleep(random.uniform(0.2, 2.0))
+        time.sleep(random.uniform(0.2, 2.0) + (random.uniform(0.5, 1.5) * A.think if A.think else 0))
 
 
 ths = [threading.Thread(target=sampler, daemon=True)]
@@ -316,6 +324,19 @@ if not A.baseline:
     ths += [threading.Thread(target=reader, args=(i,), daemon=True) for i in range(A.readers)]
 ths += [threading.Thread(target=agent, args=(i,), daemon=True) for i in range(A.agents)]
 ths += [threading.Thread(target=sse_window, args=(i,), daemon=True) for i in range(2)]
+if A.preseed:
+    t_seed = time.time()
+    body_seed = "Corpo sintético de prompt antigo. " * 40
+    def _seed(pj, rng_):
+        for i in rng_:
+            C.req("POST", "/api/obrain/prompts", {"project": pj, "objective": f"prompt antigo {i}", "body": body_seed + str(i), "code": f"P{5000 + i}"}, op="seed_prompt")
+    sts = [threading.Thread(target=_seed, args=(pj, range(k, A.preseed, 4))) for pj in PROJ for k in range(4)]
+    [t.start() for t in sts]
+    [t.join() for t in sts]
+    print(f"[seed] {A.preseed} prompts x {len(PROJ)} projetos em {time.time() - t_seed:.0f}s", flush=True)
+    C.lat.pop("seed_prompt", None)
+    C.errs.pop("seed_prompt", None)
+stop = time.time() + A.minutes * 60
 t_start = time.time()
 [t.start() for t in ths]
 while time.time() < stop:

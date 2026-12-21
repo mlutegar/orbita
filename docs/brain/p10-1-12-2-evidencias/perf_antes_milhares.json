@@ -1,0 +1,125 @@
+{
+ "think_s": 0.0,
+ "sync": "padrão",
+ "label": "antes",
+ "profile": "milhares",
+ "seconds": 41.1,
+ "seed": {
+  "projects": 1,
+  "prompts": 5000,
+  "runs_per_prompt": 1
+ },
+ "db_mb": 61.4,
+ "writers": 6,
+ "readers": 6,
+ "ops": {
+  "exec_prepare:create_prompt_run": {
+   "n": 83,
+   "per_s": 2.0,
+   "p50": 254.74,
+   "p95": 545.87,
+   "p99": 683.61,
+   "max": 683.6
+  },
+  "finalize_prompt_run": {
+   "n": 83,
+   "per_s": 2.0,
+   "p50": 188.87,
+   "p95": 445.24,
+   "p99": 528.0,
+   "max": 528.0
+  },
+  "list_prompt_runs(code)": {
+   "n": 35,
+   "per_s": 0.9,
+   "p50": 4.8,
+   "p95": 18.44,
+   "p99": 29.27,
+   "max": 29.3
+  },
+  "list_prompt_runs(project)": {
+   "n": 54,
+   "per_s": 1.3,
+   "p50": 1334.87,
+   "p95": 1744.02,
+   "p99": 2049.79,
+   "max": 2049.8
+  },
+  "list_prompts": {
+   "n": 93,
+   "per_s": 2.3,
+   "p50": 1824.9,
+   "p95": 2478.83,
+   "p99": 2683.42,
+   "max": 2683.4
+  },
+  "prompt_conflicts": {
+   "n": 51,
+   "per_s": 1.2,
+   "p50": 0.87,
+   "p95": 8.24,
+   "p99": 9.37,
+   "max": 9.4
+  },
+  "prompt_create": {
+   "n": 79,
+   "per_s": 1.9,
+   "p50": 819.44,
+   "p95": 9929.36,
+   "p99": 14564.49,
+   "max": 14564.5
+  },
+  "report_cas": {
+   "n": 43,
+   "per_s": 1.0,
+   "p50": 214.76,
+   "p95": 566.2,
+   "p99": 637.02,
+   "max": 637.0
+  },
+  "update_prompt_run": {
+   "n": 83,
+   "per_s": 2.0,
+   "p50": 187.2,
+   "p95": 425.66,
+   "p99": 641.17,
+   "max": 641.2
+  }
+ },
+ "total_ops": 604,
+ "total_per_s": 14.7,
+ "tx_lock_wait_ms": {
+  "n": 20618,
+  "p50": 1.07,
+  "p95": 1.88,
+  "p99": 301.69,
+  "max": 678.3
+ },
+ "tx_hold_ms": {
+  "n": 20618,
+  "p50": 5.99,
+  "p95": 11.54,
+  "p99": 100.2,
+  "max": 582.0
+ },
+ "connect_ms": {
+  "n": 21125,
+  "p50": 0.39,
+  "p95": 0.74,
+  "max": 36.0
+ },
+ "loop_lag_ms": {
+  "p50": 8.01,
+  "p95": 20.8,
+  "p99": 28.58,
+  "max": 44.4,
+  "stalls_gt_250": 0
+ },
+ "errors": {},
+ "cpu_pct_of_one_core": 196.6,
+ "rss_mb": [
+  35.6,
+  50.1
+ ],
+ "integrity": true
+}

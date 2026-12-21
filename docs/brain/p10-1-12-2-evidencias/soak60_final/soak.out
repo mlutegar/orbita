@@ -1,0 +1,349 @@
+[0 min] runs=27 done=21 fail=3 canc=1 fwd=17 rss=148MB thr=3
+[1 min] runs=65 done=50 fail=8 canc=6 fwd=44 rss=198MB thr=1
+[1 min] runs=86 done=69 fail=10 canc=6 fwd=61 rss=181MB thr=1
+[2 min] runs=126 done=105 fail=12 canc=8 fwd=87 rss=164MB thr=1
+[2 min] runs=156 done=126 fail=13 canc=16 fwd=108 rss=188MB thr=1
+[3 min] runs=195 done=159 fail=14 canc=19 fwd=139 rss=163MB thr=1
+[3 min] runs=217 done=181 fail=15 canc=20 fwd=152 rss=184MB thr=1
+[4 min] runs=248 done=207 fail=15 canc=23 fwd=171 rss=191MB thr=1
+[4 min] runs=272 done=228 fail=17 canc=26 fwd=190 rss=167MB thr=1
+[5 min] runs=311 done=255 fail=20 canc=36 fwd=215 rss=172MB thr=1
+[5 min] runs=335 done=273 fail=22 canc=38 fwd=233 rss=170MB thr=3
+[6 min] runs=368 done=299 fail=25 canc=43 fwd=259 rss=172MB thr=3
+[6 min] runs=394 done=316 fail=30 canc=45 fwd=276 rss=177MB thr=3
+[7 min] runs=432 done=348 fail=33 canc=48 fwd=301 rss=201MB thr=1
+[7 min] runs=456 done=367 fail=37 canc=52 fwd=320 rss=179MB thr=1
+[8 min] runs=493 done=391 fail=45 canc=56 fwd=347 rss=201MB thr=1
+[8 min] runs=514 done=409 fail=46 canc=58 fwd=362 rss=184MB thr=1
+[9 min] runs=549 done=433 fail=49 canc=65 fwd=390 rss=225MB thr=1
+[9 min] runs=575 done=452 fail=53 canc=68 fwd=404 rss=185MB thr=1
+[10 min] runs=609 done=481 fail=56 canc=71 fwd=423 rss=213MB thr=1
+[10 min] runs=632 done=500 fail=57 canc=72 fwd=438 rss=212MB thr=2
+[11 min] runs=666 done=530 fail=60 canc=74 fwd=463 rss=192MB thr=2
+[11 min] runs=685 done=545 fail=61 canc=76 fwd=477 rss=192MB thr=1
+[12 min] runs=717 done=570 fail=64 canc=81 fwd=503 rss=190MB thr=1
+[12 min] runs=742 done=590 fail=68 canc=82 fwd=517 rss=191MB thr=1
+[13 min] runs=773 done=616 fail=69 canc=85 fwd=541 rss=196MB thr=1
+[13 min] runs=793 done=636 fail=70 canc=86 fwd=557 rss=198MB thr=1
+[14 min] runs=826 done=663 fail=71 canc=91 fwd=580 rss=198MB thr=1
+[14 min] runs=849 done=683 fail=74 canc=91 fwd=593 rss=198MB thr=1
+[15 min] runs=885 done=712 fail=75 canc=94 fwd=617 rss=200MB thr=1
+[15 min] runs=903 done=729 fail=76 canc=97 fwd=632 rss=200MB thr=1
+[16 min] runs=938 done=754 fail=78 canc=101 fwd=653 rss=230MB thr=1
+[16 min] runs=960 done=776 fail=79 canc=105 fwd=671 rss=231MB thr=1
+[17 min] runs=993 done=798 fail=84 canc=108 fwd=696 rss=216MB thr=1
+[17 min] runs=1017 done=816 fail=86 canc=113 fwd=713 rss=208MB thr=1
+[18 min] runs=1052 done=839 fail=92 canc=119 fwd=737 rss=210MB thr=1
+[18 min] runs=1074 done=858 fail=94 canc=122 fwd=754 rss=222MB thr=1
+[19 min] runs=1112 done=889 fail=97 canc=124 fwd=776 rss=230MB thr=1
+[19 min] runs=1135 done=910 fail=99 canc=126 fwd=794 rss=216MB thr=1
+[20 min] runs=1175 done=936 fail=106 canc=130 fwd=824 rss=228MB thr=1
+[20 min] runs=1204 done=962 fail=107 canc=133 fwd=843 rss=210MB thr=1
+[21 min] runs=1244 done=996 fail=109 canc=137 fwd=872 rss=215MB thr=1
+[21 min] runs=1274 done=1018 fail=112 canc=142 fwd=893 rss=217MB thr=1
+[22 min] runs=1316 done=1052 fail=116 canc=146 fwd=924 rss=221MB thr=1
+[22 min] runs=1340 done=1070 fail=120 canc=148 fwd=942 rss=219MB thr=1
+[23 min] runs=1379 done=1101 fail=123 canc=155 fwd=975 rss=226MB thr=1
+[23 min] runs=1403 done=1122 fail=123 canc=157 fwd=995 rss=226MB thr=1
+[24 min] runs=1443 done=1155 fail=127 canc=159 fwd=1016 rss=228MB thr=1
+[24 min] runs=1468 done=1175 fail=130 canc=162 fwd=1034 rss=255MB thr=1
+[25 min] runs=1507 done=1207 fail=132 canc=166 fwd=1064 rss=230MB thr=1
+[25 min] runs=1535 done=1230 fail=132 canc=170 fwd=1080 rss=233MB thr=1
+[26 min] runs=1568 done=1254 fail=136 canc=176 fwd=1102 rss=233MB thr=1
+[26 min] runs=1589 done=1274 fail=137 canc=177 fwd=1116 rss=234MB thr=3
+[27 min] runs=1614 done=1297 fail=137 canc=178 fwd=1137 rss=234MB thr=3
+[27 min] runs=1636 done=1314 fail=137 canc=184 fwd=1151 rss=241MB thr=3
+[28 min] runs=1664 done=1338 fail=140 canc=184 fwd=1174 rss=239MB thr=1
+[28 min] runs=1685 done=1352 fail=142 canc=186 fwd=1187 rss=237MB thr=1
+[29 min] runs=1717 done=1378 fail=146 canc=190 fwd=1220 rss=242MB thr=1
+[29 min] runs=1740 done=1396 fail=149 canc=193 fwd=1233 rss=242MB thr=1
+[30 min] runs=1775 done=1425 fail=154 canc=194 fwd=1261 rss=244MB thr=1
+[30 min] runs=1791 done=1439 fail=154 canc=197 fwd=1271 rss=243MB thr=1
+[31 min] runs=1822 done=1466 fail=154 canc=199 fwd=1289 rss=242MB thr=1
+[31 min] runs=1846 done=1487 fail=156 canc=201 fwd=1306 rss=247MB thr=1
+[32 min] runs=1875 done=1509 fail=157 canc=207 fwd=1327 rss=263MB thr=1
+[32 min] runs=1896 done=1526 fail=158 canc=212 fwd=1346 rss=241MB thr=1
+[33 min] runs=1930 done=1554 fail=159 canc=215 fwd=1364 rss=237MB thr=1
+[33 min] runs=1956 done=1578 fail=159 canc=216 fwd=1378 rss=261MB thr=1
+[34 min] runs=1987 done=1606 fail=159 canc=220 fwd=1407 rss=242MB thr=1
+[34 min] runs=2013 done=1625 fail=162 canc=223 fwd=1422 rss=272MB thr=1
+[35 min] runs=2046 done=1655 fail=163 canc=223 fwd=1442 rss=244MB thr=1
+[35 min] runs=2063 done=1667 fail=165 canc=229 fwd=1455 rss=248MB thr=1
+[36 min] runs=2093 done=1694 fail=166 canc=231 fwd=1476 rss=246MB thr=1
+[36 min] runs=2116 done=1712 fail=168 canc=233 fwd=1492 rss=250MB thr=1
+[37 min] runs=2145 done=1737 fail=170 canc=237 fwd=1509 rss=270MB thr=1
+[37 min] runs=2161 done=1752 fail=170 canc=237 fwd=1520 rss=251MB thr=1
+[38 min] runs=2188 done=1773 fail=174 canc=239 fwd=1540 rss=274MB thr=1
+[38 min] runs=2197 done=1781 fail=175 canc=240 fwd=1550 rss=261MB thr=1
+[39 min] runs=2223 done=1801 fail=178 canc=242 fwd=1568 rss=280MB thr=1
+[39 min] runs=2243 done=1818 fail=180 canc=243 fwd=1581 rss=252MB thr=1
+[40 min] runs=2265 done=1836 fail=182 canc=245 fwd=1598 rss=250MB thr=1
+[40 min] runs=2287 done=1855 fail=184 canc=245 fwd=1610 rss=257MB thr=1
+[41 min] runs=2314 done=1873 fail=188 canc=248 fwd=1625 rss=258MB thr=1
+[41 min] runs=2334 done=1893 fail=190 canc=250 fwd=1641 rss=281MB thr=1
+[42 min] runs=2366 done=1918 fail=192 canc=253 fwd=1657 rss=258MB thr=1
+[42 min] runs=2392 done=1938 fail=195 canc=257 fwd=1669 rss=258MB thr=1
+[43 min] runs=2425 done=1966 fail=197 canc=261 fwd=1688 rss=260MB thr=1
+[43 min] runs=2449 done=1982 fail=198 canc=266 fwd=1699 rss=261MB thr=1
+[44 min] runs=2477 done=2008 fail=199 canc=269 fwd=1721 rss=261MB thr=1
+[44 min] runs=2492 done=2020 fail=199 canc=270 fwd=1731 rss=267MB thr=1
+[45 min] runs=2520 done=2042 fail=200 canc=276 fwd=1748 rss=252MB thr=1
+[45 min] runs=2539 done=2056 fail=200 canc=280 fwd=1761 rss=289MB thr=1
+[46 min] runs=2566 done=2081 fail=200 canc=284 fwd=1779 rss=256MB thr=1
+[46 min] runs=2588 done=2096 fail=201 canc=288 fwd=1791 rss=257MB thr=1
+[47 min] runs=2619 done=2126 fail=202 canc=288 fwd=1816 rss=251MB thr=1
+[47 min] runs=2640 done=2145 fail=204 canc=289 fwd=1832 rss=251MB thr=1
+[48 min] runs=2673 done=2167 fail=207 canc=295 fwd=1854 rss=254MB thr=1
+[48 min] runs=2695 done=2181 fail=209 canc=301 fwd=1870 rss=254MB thr=1
+[49 min] runs=2725 done=2209 fail=210 canc=304 fwd=1888 rss=282MB thr=1
+[49 min] runs=2756 done=2224 fail=217 canc=309 fwd=1906 rss=257MB thr=1
+[50 min] runs=2788 done=2255 fail=220 canc=313 fwd=1932 rss=258MB thr=1
+[50 min] runs=2805 done=2266 fail=220 canc=316 fwd=1944 rss=276MB thr=1
+[51 min] runs=2831 done=2288 fail=223 canc=319 fwd=1963 rss=260MB thr=1
+[51 min] runs=2849 done=2301 fail=225 canc=322 fwd=1977 rss=256MB thr=1
+[52 min] runs=2871 done=2316 fail=226 canc=325 fwd=1990 rss=260MB thr=1
+[52 min] runs=2885 done=2330 fail=227 canc=328 fwd=1999 rss=285MB thr=1
+[53 min] runs=2906 done=2344 fail=227 canc=331 fwd=2014 rss=261MB thr=1
+[53 min] runs=2919 done=2357 fail=227 canc=334 fwd=2028 rss=272MB thr=1
+[54 min] runs=2937 done=2370 fail=228 canc=336 fwd=2038 rss=261MB thr=1
+[54 min] runs=2950 done=2382 fail=228 canc=337 fwd=2046 rss=264MB thr=1
+[55 min] runs=2964 done=2397 fail=228 canc=338 fwd=2058 rss=265MB thr=1
+[55 min] runs=2980 done=2410 fail=228 canc=339 fwd=2069 rss=265MB thr=1
+[56 min] runs=2998 done=2427 fail=229 canc=340 fwd=2080 rss=263MB thr=1
+[56 min] runs=3012 done=2439 fail=230 canc=341 fwd=2089 rss=293MB thr=1
+[57 min] runs=3029 done=2452 fail=230 canc=344 fwd=2100 rss=267MB thr=1
+[57 min] runs=3038 done=2462 fail=231 canc=344 fwd=2108 rss=270MB thr=1
+[58 min] runs=3054 done=2473 fail=232 canc=347 fwd=2116 rss=268MB thr=1
+[58 min] runs=3065 done=2483 fail=233 canc=349 fwd=2126 rss=270MB thr=1
+[59 min] runs=3083 done=2493 fail=234 canc=352 fwd=2138 rss=296MB thr=1
+[59 min] runs=3094 done=2504 fail=234 canc=353 fwd=2148 rss=271MB thr=1
+[60 min] runs=3109 done=2518 fail=235 canc=356 fwd=2161 rss=294MB thr=1
+{
+ "minutes": 60.0,
+ "baseline": false,
+ "agents": 6,
+ "stats": {
+  "retries": 445,
+  "retry_dups": 0,
+  "analysis_failed_seen": 445,
+  "analyzed": 1716,
+  "reads": 13696,
+  "runs": 3109,
+  "done": 2518,
+  "failed": 235,
+  "cancelled": 356,
+  "forwarded": 2161,
+  "dismissed": 948,
+  "queued": 551,
+  "dup_clicks": 882,
+  "reconnects": 154,
+  "sse_events": 195163,
+  "sse_dups": 41346,
+  "nav": 3109
+ },
+ "report_states": {
+  "analysis_failed": 177,
+  "analyzed": 388,
+  "dismissed": 182
+ },
+ "invariantes": {
+  "envios_por_execucao_duplicados": 0,
+  "execucoes_presas_sem_desfecho": 0,
+  "desfecho_diferente_do_esperado": 0,
+  "falhas_marcadas_como_sucesso": 0,
+  "relatorios_duplicados_no_brain": 0,
+  "relatorios_no_brain_errado": 0,
+  "erros_internos_do_agente": 0,
+  "erros_do_agente_detalhe": [],
+  "duplo_clique_criou_segunda_tentativa": 0,
+  "eventos_sse_duplicados": 41346,
+  "reanalises_duplicadas": 0,
+  "execucoes_com_mais_mensagens_que_tentativas": 0,
+  "analise_n_repetida": 0,
+  "relatorios_presos_em_forwarding_ou_fila": 0
+ },
+ "latencia_s": {
+  "/api/obrain/config": {
+   "n": 2,
+   "p50": 2.037,
+   "p95": 2.037,
+   "max": 2.037
+  },
+  "R prompts_list": {
+   "n": 6848,
+   "p50": 0.1942,
+   "p95": 1.4215,
+   "max": 5.2435
+  },
+  "R runs_list_project": {
+   "n": 6848,
+   "p50": 0.1471,
+   "p95": 0.8716,
+   "max": 4.1757
+  },
+  "cancel": {
+   "n": 356,
+   "p50": 0.0431,
+   "p95": 0.2791,
+   "max": 1.3829
+  },
+  "close": {
+   "n": 3109,
+   "p50": 0.134,
+   "p95": 0.4805,
+   "max": 2.6259
+  },
+  "config": {
+   "n": 3110,
+   "p50": 0.0814,
+   "p95": 0.3734,
+   "max": 2.2143
+  },
+  "conv": {
+   "n": 4,
+   "p50": 0.0767,
+   "p95": 0.1085,
+   "max": 0.1085
+  },
+  "exec_opened": {
+   "n": 3109,
+   "p50": 0.0902,
+   "p95": 0.364,
+   "max": 2.8787
+  },
+  "exec_prepare": {
+   "n": 3109,
+   "p50": 0.0819,
+   "p95": 0.3698,
+   "max": 2.5694
+  },
+  "exec_prepare_dup": {
+   "n": 882,
+   "p50": 0.0712,
+   "p95": 0.3268,
+   "max": 1.4311
+  },
+  "exec_sent": {
+   "n": 3109,
+   "p50": 0.1284,
+   "p95": 0.4378,
+   "max": 2.5472
+  },
+  "health/loop": {
+   "n": 238,
+   "p50": 0.04,
+   "p95": 0.4158,
+   "max": 1.2008
+  },
+  "messages": {
+   "n": 4,
+   "p50": 0.0103,
+   "p95": 0.0129,
+   "max": 0.0129
+  },
+  "open": {
+   "n": 3109,
+   "p50": 0.0377,
+   "p95": 0.1905,
+   "max": 1.9976
+  },
+  "prompt_create": {
+   "n": 3109,
+   "p50": 0.1012,
+   "p95": 0.5788,
+   "max": 2.839
+  },
+  "report_dismiss": {
+   "n": 948,
+   "p50": 0.0992,
+   "p95": 0.3953,
+   "max": 2.3776
+  },
+  "report_forward": {
+   "n": 6483,
+   "p50": 0.2311,
+   "p95": 0.8923,
+   "max": 4.9907
+  },
+  "report_get": {
+   "n": 3109,
+   "p50": 0.0528,
+   "p95": 0.2608,
+   "max": 1.9151
+  },
+  "report_retry": {
+   "n": 1335,
+   "p50": 0.1271,
+   "p95": 0.8845,
+   "max": 3.8582
+  },
+  "runs_list": {
+   "n": 9297,
+   "p50": 0.1021,
+   "p95": 0.6214,
+   "max": 3.6418
+  },
+  "send": {
+   "n": 3109,
+   "p50": 0.0238,
+   "p95": 0.1648,
+   "max": 1.2487
+  },
+  "sim_finish": {
+   "n": 2753,
+   "p50": 0.1281,
+   "p95": 0.6212,
+   "max": 3.9258
+  },
+  "sim_text": {
+   "n": 12346,
+   "p50": 0.0282,
+   "p95": 0.2587,
+   "max": 3.7718
+  },
+  "sim_tool": {
+   "n": 6135,
+   "p50": 0.0332,
+   "p95": 0.1667,
+   "max": 1.9412
+  },
+  "sim_toolend": {
+   "n": 6135,
+   "p50": 0.0323,
+   "p95": 0.1602,
+   "max": 2.2344
+  }
+ },
+ "erros_http": {
+  "/api/obrain/config": 1,
+  "sim_text": 1
+ },
+ "finalize_s": {
+  "p50": 0.152,
+  "p95": 0.678,
+  "max": 3.316
+ },
+ "rss_mb": {
+  "inicio": 136.1,
+  "p50": 241.8,
+  "max": 296.3,
+  "fim": 293.9
+ },
+ "threads": {
+  "max": 3,
+  "fim": 1
+ },
+ "processos_filhos_max": 8,
+ "loop_lag": [
+  {
+   "ok": true,
+   "ts": 1797876199.541644,
+   "tabs": 6,
+   "busy": 1,
+   "sse_subscribers": 2,
+   "sse_connects": 159,
+   "threads": 26
+  }
+ ],
+ "loop_stalls": null
+}

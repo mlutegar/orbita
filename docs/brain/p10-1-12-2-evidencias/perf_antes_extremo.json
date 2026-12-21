@@ -1,0 +1,125 @@
+{
+ "think_s": 0.0,
+ "sync": "padrão",
+ "label": "antes",
+ "profile": "extremo",
+ "seconds": 40.6,
+ "seed": {
+  "projects": 1,
+  "prompts": 1500,
+  "runs_per_prompt": 2
+ },
+ "db_mb": 36.1,
+ "writers": 6,
+ "readers": 6,
+ "ops": {
+  "exec_prepare:create_prompt_run": {
+   "n": 253,
+   "per_s": 6.2,
+   "p50": 73.28,
+   "p95": 185.6,
+   "p99": 223.08,
+   "max": 264.8
+  },
+  "finalize_prompt_run": {
+   "n": 253,
+   "per_s": 6.2,
+   "p50": 74.22,
+   "p95": 157.28,
+   "p99": 198.78,
+   "max": 222.0
+  },
+  "list_prompt_runs(code)": {
+   "n": 94,
+   "per_s": 2.3,
+   "p50": 4.92,
+   "p95": 13.48,
+   "p99": 24.23,
+   "max": 24.2
+  },
+  "list_prompt_runs(project)": {
+   "n": 222,
+   "per_s": 5.5,
+   "p50": 444.6,
+   "p95": 597.81,
+   "p99": 644.95,
+   "max": 692.2
+  },
+  "list_prompts": {
+   "n": 275,
+   "per_s": 6.8,
+   "p50": 500.09,
+   "p95": 734.56,
+   "p99": 831.9,
+   "max": 887.5
+  },
+  "prompt_conflicts": {
+   "n": 132,
+   "per_s": 3.2,
+   "p50": 0.77,
+   "p95": 3.98,
+   "p99": 5.59,
+   "max": 6.7
+  },
+  "prompt_create": {
+   "n": 276,
+   "per_s": 6.8,
+   "p50": 314.72,
+   "p95": 1955.33,
+   "p99": 2452.87,
+   "max": 4135.9
+  },
+  "report_cas": {
+   "n": 184,
+   "per_s": 4.5,
+   "p50": 79.66,
+   "p95": 174.39,
+   "p99": 222.0,
+   "max": 234.1
+  },
+  "update_prompt_run": {
+   "n": 253,
+   "per_s": 6.2,
+   "p50": 76.34,
+   "p95": 166.51,
+   "p99": 202.41,
+   "max": 241.3
+  }
+ },
+ "total_ops": 1942,
+ "total_per_s": 47.8,
+ "tx_lock_wait_ms": {
+  "n": 2043,
+  "p50": 68.83,
+  "p95": 161.8,
+  "p99": 204.67,
+  "max": 261.7
+ },
+ "tx_hold_ms": {
+  "n": 2043,
+  "p50": 8.4,
+  "p95": 59.62,
+  "p99": 94.06,
+  "max": 127.1
+ },
+ "connect_ms": {
+  "n": 3734,
+  "p50": -30.1,
+  "p95": 1.45,
+  "max": 17.1
+ },
+ "loop_lag_ms": {
+  "p50": 2.13,
+  "p95": 16.58,
+  "p99": 21.99,
+  "max": 28.8,
+  "stalls_gt_250": 0
+ },
+ "errors": {},
+ "cpu_pct_of_one_core": 213.3,
+ "rss_mb": [
+  36.0,
+  40.6
+ ],
+ "integrity": true
+}

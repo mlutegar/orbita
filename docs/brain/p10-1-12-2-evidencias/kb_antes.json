@@ -1,0 +1,25 @@
+{
+ "label": "antes (código da rc30 para conflitos e varredura)",
+ "prompts": 1500,
+ "published": 1500,
+ "prompt_conflicts": {
+  "p50": 3271.1,
+  "p95": 3570.9,
+  "max": 3570.9
+ },
+ "create_prompt": {
+  "p50": 223.2,
+  "p95": 282.8,
+  "max": 282.8
+ },
+ "list_prompts_full(light)": {
+  "p50": 30.7,
+  "p95": 37.6,
+  "max": 37.6
+ },
+ "list_prompts_page(50)": {
+  "p50": 20.9,
+  "p95": 24.0,
+  "max": 24.0
+ }
+}

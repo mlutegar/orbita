@@ -371,6 +371,37 @@ class Store:
                 " ORDER BY created_at", (project_key, project_key, int(limit), project_key, PENDING_LIMIT))
             return [dict(r) for r in q]
 
+    def list_prompt_runs_page(self, project_key, *, limit=None, cursor=None, report_state=None) -> dict:
+        """P10.1.12.2: histórico de execuções paginado, MAIS RECENTES primeiro (created_at, id). Cursor opaco = chave do último item entregue;
+        execuções novas (mais recentes que o início da navegação) não deslocam as páginas seguintes. Colunas leves."""
+        try:
+            limit = int(limit) if limit not in (None, "") else self.PAGE_DEFAULT
+        except (TypeError, ValueError):
+            raise StoreError("bad_limit", "Limite inválido.")
+        limit = max(1, min(limit, self.PAGE_MAX))
+        if report_state and report_state not in self.REPORT_STATES:
+            raise StoreError("bad_state", "Estado de relatório inválido.")
+        where, args = "project_key=?", [project_key]
+        if report_state:
+            where += " AND report_state=?"
+            args.append(report_state)
+        with self.tx(write=False) as c:
+            total = c.execute(f"SELECT COUNT(*) FROM prompt_runs WHERE {where}", args).fetchone()[0]
+            if cursor:
+                try:
+                    import base64
+                    ca, cid = json.loads(base64.urlsafe_b64decode(str(cursor) + "=" * (-len(str(cursor)) % 4)).decode())
+                    ca, cid = float(ca), str(cid)
+                except Exception:
+                    raise StoreError("bad_cursor", "Cursor inválido; recarregue a lista.")
+                where += " AND (created_at<? OR (created_at=? AND id<?))"
+                args += [ca, ca, cid]
+            rows = [dict(r) for r in c.execute(f"SELECT {self._RUN_LIGHT} FROM prompt_runs WHERE {where} ORDER BY created_at DESC, id DESC LIMIT ?", (*args, limit + 1))]
+        more = len(rows) > limit
+        rows = rows[:limit]
+        return {"items": rows, "next_cursor": self.encode_cursor([rows[-1]["created_at"], rows[-1]["id"]]) if (more and rows) else None,
+                "has_more": more, "total": total, "limit": limit}
+
     def count_prompt_runs(self, project_key) -> int:
         with self.tx(write=False) as c:
             return c.execute("SELECT COUNT(*) FROM prompt_runs WHERE project_key=?", (project_key,)).fetchone()[0]
@@ -793,8 +824,10 @@ class Store:
         return prompt_ids.next_code(self.prompt_codes(project_key), parent)
 
     def create_prompt(self, project_key, objective, body, *, code=None, parent=None, status="draft",
-                      dependencies="", source_msg=None, conv_id=None, title="", origin="manual", reuse_same_body=False) -> dict:
-        """Numeração atômica por projeto (transação IMMEDIATE): duas janelas nunca recebem o mesmo código."""
+                      dependencies="", source_msg=None, conv_id=None, title="", origin="manual", reuse_same_body=False, avoid_codes=()) -> dict:
+        """Numeração atômica por projeto (transação IMMEDIATE): duas janelas nunca recebem o mesmo código.
+        `avoid_codes` (P10.1.12.2): códigos que existem FORA do banco (arquivos da base de conhecimento) e que o próximo código gerado deve pular:
+        o código é escolhido DENTRO da transação (antes: lia fora, escolhia e repetia a cada colisão — 4 tentativas por criação com 6 janelas)."""
         if status not in PROMPT_STATUS:
             raise StoreError("bad_status", "Status inválido.")
         objective, body = (objective or "").strip(), (body or "").strip()
@@ -813,7 +846,7 @@ class Store:
                 if code in codes:
                     raise StoreError("code_taken", f"{code} já existe neste projeto.")
             else:
-                code = prompt_ids.next_code(codes, parent)
+                code = prompt_ids.next_code([*codes, *avoid_codes] if avoid_codes else codes, parent)
             pid, t = _id("pr"), _now()
             c.execute("INSERT INTO prompts(id,project_key,code,objective,body,status,dependencies,decisions,report,commits,pending,source_msg,sha,rev,"
                       "created_at,updated_at,conv_id,title,origin) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
@@ -830,6 +863,69 @@ class Store:
             rows = [dict(r) for r in c.execute(f"SELECT {self._PROMPT_LIGHT if light else '*'} FROM prompts WHERE project_key=?", (project_key,))]
         rows.sort(key=lambda r: prompt_ids.sort_key(r["code"]))
         return rows
+
+    # ── P10.1.12.2: paginação por cursor (keyset) ────────────────────────────────────────────────────────────────────
+    PAGE_DEFAULT = 50
+    PAGE_MAX = 200
+
+    @staticmethod
+    def encode_cursor(key) -> str:
+        """Cursor OPACO (base64url de JSON). A ordem é a natural dos códigos (P1 < P1.1 < P2 < P10) e o cursor guarda a CHAVE do último item
+        entregue, não uma posição: inserir/editar prompts durante a navegação nunca duplica nem pula item que já estava na lista."""
+        import base64
+        return base64.urlsafe_b64encode(json.dumps(key, separators=(",", ":")).encode()).decode().rstrip("=")
+
+    @staticmethod
+    def decode_cursor(cur):
+        import base64
+        try:
+            raw = json.loads(base64.urlsafe_b64decode(str(cur) + "=" * (-len(str(cur)) % 4)).decode())
+            sk, code = raw
+            if not isinstance(code, str) or not isinstance(sk, list) or not all(isinstance(x, int) for x in sk):
+                raise ValueError
+            return (tuple(sk), code)
+        except Exception:
+            raise StoreError("bad_cursor", "Cursor inválido; recarregue a lista.")
+
+    def list_prompts_page(self, project_key, *, limit=None, cursor=None, q=None, status=None) -> dict:
+        """Página de prompts (colunas leves) em ordem natural de código. Busca `q` e filtro `status` valem para o projeto INTEIRO (não só o
+        que já foi carregado). Uma única transação de leitura: `total` e a página são do mesmo instante. Só código/id de todos os prompts
+        do filtro são lidos; as colunas completas vêm só para a página pedida."""
+        try:
+            limit = int(limit) if limit not in (None, "") else self.PAGE_DEFAULT
+        except (TypeError, ValueError):
+            raise StoreError("bad_limit", "Limite inválido.")
+        limit = max(1, min(limit, self.PAGE_MAX))
+        after = self.decode_cursor(cursor) if cursor else None
+        if status is not None and status != "" and status not in PROMPT_STATUS:
+            raise StoreError("bad_status", "Status inválido.")
+        needle = (q or "").strip().casefold()[:200]
+        with self.tx(write=False) as c:
+            where, args = "project_key=?", [project_key]
+            if status:
+                where += " AND status=?"
+                args.append(status)
+            if needle:
+                c.create_function("cf", 1, lambda v: v.casefold() if isinstance(v, str) else "", deterministic=True)
+                where += " AND (instr(cf(code),?)>0 OR instr(cf(objective),?)>0 OR instr(cf(COALESCE(title,'')),?)>0 OR instr(cf(body),?)>0)"
+                args += [needle] * 4
+            keys = sorted(((prompt_ids.sort_key(code), code, pid) for pid, code in c.execute(f"SELECT id, code FROM prompts WHERE {where}", args)))
+            total = len(keys)
+            total_all = total if not (status or needle) else c.execute("SELECT COUNT(*) FROM prompts WHERE project_key=?", (project_key,)).fetchone()[0]
+            if after is not None:
+                import bisect
+                keys = keys[bisect.bisect_right(keys, (after[0], after[1], "\U0010ffff")):]
+            page = keys[:limit + 1]
+            more = len(page) > limit
+            page = page[:limit]
+            rows = {}
+            if page:
+                ids = [k[2] for k in page]
+                for r in c.execute(f"SELECT {self._PROMPT_LIGHT} FROM prompts WHERE id IN ({','.join('?' * len(ids))})", ids):
+                    rows[r["id"]] = dict(r)
+            items = [rows[k[2]] for k in page if k[2] in rows]
+        return {"items": items, "next_cursor": self.encode_cursor([list(page[-1][0]), page[-1][1]]) if (more and page) else None,
+                "has_more": more, "total": total, "total_all": total_all, "limit": limit}
 
     def get_prompt(self, project_key, code):
         with self.tx(write=False) as c:

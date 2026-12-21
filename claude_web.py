@@ -1231,22 +1231,60 @@ def _ntfy_sync(title, message, tags, priority, click):
     urllib.request.urlopen(req, timeout=8).read()
 
 
+# P10.1.12.2: o push (ntfy) faz rede síncrona com timeout de 8 s por tentativa. No pool PADRÃO de threads (compartilhado por TODAS as rotas
+# do Órbita e do Brain) isso saturava o servidor quando o ntfy não respondia: 14-16 threads presas por 8-18 s e listas/relatórios/reanálise
+# esperando na fila (p95 de 12-21 s medido no soak da rc30; ver docs/brain/P10_1_12_2_PERFORMANCE.md). Agora: executor PRÓPRIO e pequeno
+# (nunca consome o pool compartilhado), limite de notificações pendentes e disjuntor (rede indisponível → pausa curta, sem prender threads).
+_NTFY_POOL = None
+_NTFY_LOCK = threading.Lock()
+_NTFY_PENDING = 0
+_NTFY_DOWN_UNTIL = 0.0
+NTFY_WORKERS = 2
+NTFY_MAX_PENDING = 20
+NTFY_BREAKER_S = 60.0
+
+
+def _ntfy_pool():
+    global _NTFY_POOL
+    with _NTFY_LOCK:
+        if _NTFY_POOL is None:
+            from concurrent.futures import ThreadPoolExecutor
+            _NTFY_POOL = ThreadPoolExecutor(max_workers=NTFY_WORKERS, thread_name_prefix="ntfy")
+        return _NTFY_POOL
+
+
 async def notify(title, message, tags="bell", priority="default", click=PHONE_URL):
-    """Dispara push no celular sem bloquear o resto. Tenta ate 3x com backoff."""
+    """Dispara push no celular sem bloquear o resto. Tenta ate 3x com backoff, em executor dedicado (ver nota acima)."""
+    global _NTFY_PENDING, _NTFY_DOWN_UNTIL
     if not NTFY_TOPIC:
         return
-    delays = [0, 5, 15]  # tentativas: imediata, 5s, 15s
-    for attempt, delay in enumerate(delays):
-        if delay:
-            await asyncio.sleep(delay)
-        try:
-            await asyncio.to_thread(_ntfy_sync, title, message, tags, priority, click)
-            return  # sucesso — para
-        except Exception:
-            if attempt == len(delays) - 1:
-                log.exception("erro ao enviar ntfy (todas as tentativas falharam)")
-            else:
-                log.warning("erro ntfy tentativa %d — vai tentar novamente", attempt + 1)
+    if time.monotonic() < _NTFY_DOWN_UNTIL:
+        log.debug("ntfy indisponivel (disjuntor aberto): notificacao descartada")
+        return
+    with _NTFY_LOCK:
+        if _NTFY_PENDING >= NTFY_MAX_PENDING:
+            log.warning("ntfy: %d notificacoes pendentes; esta foi descartada", _NTFY_PENDING)
+            return
+        _NTFY_PENDING += 1
+    try:
+        loop = asyncio.get_running_loop()
+        delays = [0, 5, 15]  # tentativas: imediata, 5s, 15s
+        for attempt, delay in enumerate(delays):
+            if delay:
+                await asyncio.sleep(delay)
+            try:
+                await loop.run_in_executor(_ntfy_pool(), _ntfy_sync, title, message, tags, priority, click)
+                _NTFY_DOWN_UNTIL = 0.0
+                return  # sucesso — para
+            except Exception:
+                if attempt == len(delays) - 1:
+                    _NTFY_DOWN_UNTIL = time.monotonic() + NTFY_BREAKER_S
+                    log.exception("erro ao enviar ntfy (todas as tentativas falharam); pausa de %.0f s", NTFY_BREAKER_S)
+                else:
+                    log.warning("erro ntfy tentativa %d — vai tentar novamente", attempt + 1)
+    finally:
+        with _NTFY_LOCK:
+            _NTFY_PENDING -= 1
 
 
 def load_recents():
@@ -2886,12 +2924,12 @@ def flush_transcripts(force=False):
             save_session_meta(S.session_meta)
 
 
-async def flush_transcripts_async():
+async def flush_transcripts_async(force=False):
     """P1.3: o flush periódico rodava NO event loop (JSON de todas as abas + fsync + cópia .bak a cada 2 s durante qualquer
     streaming: 120 ms com 5 abas, ~500 ms com 20, medido) e travava rotas, SSE e /api/ping. Agora o loop só tira um retrato
     barato (listas copiadas) e a gravação roda em thread. Falha na gravação marca como sujo de novo (nada se perde)."""
     global _transcripts_dirty, _session_meta_dirty
-    do_t, do_m = _transcripts_dirty, _session_meta_dirty
+    do_t, do_m = (_transcripts_dirty or force), (_session_meta_dirty or force)      # force (P10.1.12.2): fim de turno grava tudo, como o flush síncrono
     if not (do_t or do_m):
         return
     _transcripts_dirty = _session_meta_dirty = False
@@ -4235,15 +4273,22 @@ async def _run_send_locked(text, key, display_text=None, file_names=None, attach
             completed = False
         S.busy[key] = False
         S.current_tool.pop(key, None)
-        # Fim do turno — garante durabilidade do historico agora (nao espera o debounce)
-        flush_transcripts(force=True)
         _LAST_USED[key] = time.time()
         broadcast({"type": "busy", "busy": False, "cost": st.cost,
                    "cost_estimated": st.cost_estimated, "key": key})
-        # Acumula custo no historico
-        _record_cost(key, st.cost, completed=completed, last_text=st.last_text,
-                     notify_label="Claude", estimated=st.cost_estimated)
-        _ensure_idle_listener(key)
+        try:
+            # Acumula custo no historico
+            _record_cost(key, st.cost, completed=completed, last_text=st.last_text,
+                         notify_label="Claude", estimated=st.cost_estimated)
+            _ensure_idle_listener(key)
+        finally:
+            # Fim do turno — garante durabilidade do historico agora (nao espera o debounce). P10.1.12.2: ANTES era um flush síncrono DENTRO do
+            # event loop (JSON de todas as abas + fsync + .bak: 0,2–1,2 s de loop parado a cada fim de turno, medido no soak; ~80% dos travamentos).
+            # Agora retrato barato no loop + gravação em thread; o turno só termina (e a trava da aba só solta) depois de gravado.
+            try:
+                await flush_transcripts_async(force=True)
+            except Exception:
+                log.exception("erro ao gravar o historico no fim do turno")
 
 
 # ---------------------------------------------------------------------------
@@ -13175,6 +13220,27 @@ def _with_availability(payload):
     return out
 
 
+# P10.1.12.2: a consulta de modelos (Anthropic/OpenAI) é rede síncrona de até 6 s por provedor. Rodava DENTRO do event loop (api_models é
+# async): com a rede lenta/indisponível travava o servidor inteiro (medido: travamento de 262 ms em rede boa; segundos em rede ruim).
+# Agora vai para um executor próprio e pequeno, sem tocar o loop nem o pool compartilhado.
+_NET_POOL = None
+
+
+def _net_pool():
+    global _NET_POOL
+    with _NTFY_LOCK:
+        if _NET_POOL is None:
+            from concurrent.futures import ThreadPoolExecutor
+            _NET_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="extnet")
+        return _NET_POOL
+
+
+def _fetch_models_json(url, headers):
+    req = urllib.request.Request(url, headers=headers)
+    with urllib.request.urlopen(req, timeout=6) as resp:
+        return json.loads(resp.read())
+
+
 async def api_models(request):
     """Retorna modelos disponíveis para Claude e OpenAI/Codex.
     Tenta buscar via API com as chaves salvas; fallback é lista hardcoded.
@@ -13188,9 +13254,6 @@ async def api_models(request):
             and (now - _MODELS_CACHE["ts"]) < _MODELS_CACHE_TTL):
         return JSONResponse(_with_availability(_MODELS_CACHE["data"]))
 
-    import urllib.request as _urlreq
-    import json as _json
-
     claude_models = None
     openai_models = None
 
@@ -13198,12 +13261,9 @@ async def api_models(request):
     anthropic_key = ANTH.api_key()[0] if ANTH.effective[0] == "api_key" else ""   # Brain-P1: so no metodo API key
     if anthropic_key:
         try:
-            req = _urlreq.Request(
-                "https://api.anthropic.com/v1/models?limit=100",
-                headers={"x-api-key": anthropic_key, "anthropic-version": "2023-06-01"},
-            )
-            with _urlreq.urlopen(req, timeout=6) as resp:
-                data = _json.loads(resp.read())
+            data = await asyncio.get_running_loop().run_in_executor(
+                _net_pool(), _fetch_models_json, "https://api.anthropic.com/v1/models?limit=100",
+                {"x-api-key": anthropic_key, "anthropic-version": "2023-06-01"})
             _price_by_id = {m["id"]: m for m in _CLAUDE_MODELS_FALLBACK}
             claude_models = []
             for m in data.get("data", []):
@@ -13223,12 +13283,8 @@ async def api_models(request):
     openai_key = os.environ.get("OPENAI_API_KEY", "").strip()
     if openai_key:
         try:
-            req = _urlreq.Request(
-                "https://api.openai.com/v1/models",
-                headers={"Authorization": f"Bearer {openai_key}"},
-            )
-            with _urlreq.urlopen(req, timeout=6) as resp:
-                data = _json.loads(resp.read())
+            data = await asyncio.get_running_loop().run_in_executor(
+                _net_pool(), _fetch_models_json, "https://api.openai.com/v1/models", {"Authorization": f"Bearer {openai_key}"})
             _prefixes = ("gpt", "o1", "o2", "o3", "o4", "o5", "codex")
             openai_models = [
                 {"id": m["id"], "name": m["id"], "description": ""}

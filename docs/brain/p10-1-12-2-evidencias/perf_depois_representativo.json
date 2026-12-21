@@ -1,0 +1,141 @@
+{
+ "think_s": 0.1,
+ "sync": "padrão",
+ "label": "depois",
+ "profile": "representativo",
+ "seconds": 40.2,
+ "seed": {
+  "projects": 5,
+  "prompts": 150,
+  "runs_per_prompt": 2
+ },
+ "db_mb": 26.6,
+ "writers": 6,
+ "readers": 6,
+ "ops": {
+  "exec_prepare:create_prompt_run": {
+   "n": 826,
+   "per_s": 20.6,
+   "p50": 12.25,
+   "p95": 34.44,
+   "p99": 43.26,
+   "max": 54.3
+  },
+  "finalize_prompt_run": {
+   "n": 826,
+   "per_s": 20.6,
+   "p50": 9.31,
+   "p95": 30.91,
+   "p99": 39.09,
+   "max": 45.2
+  },
+  "list_prompt_runs(code)": {
+   "n": 313,
+   "per_s": 7.8,
+   "p50": 7.65,
+   "p95": 22.56,
+   "p99": 36.58,
+   "max": 48.0
+  },
+  "page_prompts(1a pagina)": {
+   "n": 971,
+   "per_s": 24.2,
+   "p50": 18.49,
+   "p95": 39.01,
+   "p99": 56.95,
+   "max": 74.2
+  },
+  "page_prompts(busca)": {
+   "n": 201,
+   "per_s": 5.0,
+   "p50": 24.65,
+   "p95": 46.39,
+   "p99": 55.24,
+   "max": 67.9
+  },
+  "page_prompts(proxima)": {
+   "n": 326,
+   "per_s": 8.1,
+   "p50": 12.9,
+   "p95": 36.17,
+   "p99": 61.93,
+   "max": 82.2
+  },
+  "page_runs(1a pagina)": {
+   "n": 450,
+   "per_s": 11.2,
+   "p50": 16.52,
+   "p95": 37.16,
+   "p99": 56.24,
+   "max": 84.1
+  },
+  "prompt_conflicts": {
+   "n": 225,
+   "per_s": 5.6,
+   "p50": 0.7,
+   "p95": 1.42,
+   "p99": 1.8,
+   "max": 2.7
+  },
+  "prompt_create": {
+   "n": 703,
+   "per_s": 17.5,
+   "p50": 24.17,
+   "p95": 49.96,
+   "p99": 62.84,
+   "max": 87.5
+  },
+  "report_cas": {
+   "n": 467,
+   "per_s": 11.6,
+   "p50": 10.57,
+   "p95": 31.32,
+   "p99": 42.78,
+   "max": 51.7
+  },
+  "update_prompt_run": {
+   "n": 826,
+   "per_s": 20.6,
+   "p50": 9.33,
+   "p95": 33.73,
+   "p99": 42.26,
+   "max": 59.6
+  }
+ },
+ "total_ops": 6134,
+ "total_per_s": 152.7,
+ "tx_lock_wait_ms": {
+  "n": 3660,
+  "p50": 5.45,
+  "p95": 26.12,
+  "p99": 35.8,
+  "max": 52.8
+ },
+ "tx_hold_ms": {
+  "n": 3660,
+  "p50": 3.67,
+  "p95": 7.92,
+  "p99": 14.88,
+  "max": 32.6
+ },
+ "connect_ms": {
+  "n": 6640,
+  "p50": 0.42,
+  "p95": 1.17,
+  "max": 9.1
+ },
+ "loop_lag_ms": {
+  "p50": -2.64,
+  "p95": 13.67,
+  "p99": 22.33,
+  "max": 27.0,
+  "stalls_gt_250": 0
+ },
+ "errors": {},
+ "cpu_pct_of_one_core": 86.2,
+ "rss_mb": [
+  32.9,
+  37.1
+ ],
+ "integrity": true
+}

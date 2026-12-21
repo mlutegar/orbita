@@ -857,22 +857,17 @@ class BrainService(AttachmentsMixin, OnboardingMixin, ExecLoopMixin, UnifiedMixi
         return [os.path.splitext(os.path.basename(d["rel"]))[0] for d in docs if prompt_ids.parse(os.path.splitext(os.path.basename(d["rel"]))[0])]
 
     def create_prompt(self, project_key, objective, body, *, code=None, parent=None, **kw):
-        """Numeração por projeto considera também os arquivos da base (colaboradores em outras máquinas)."""
+        """Numeração por projeto considera também os arquivos da base (colaboradores em outras máquinas). Sem código explícito, o próximo código
+        é escolhido DENTRO da transação de criação (`avoid_codes` = códigos da base): sem ler-escolher-repetir, logo sem colisão entre janelas."""
         taken = set(self._kb_prompt_codes(project_key))
-        for _ in range(50):
-            use = code
-            if not use:
-                use = prompt_ids.next_code(taken | set(self.store.prompt_codes(project_key)), parent)
-            if use in taken and code:
-                raise ServiceError("code_taken", f"{use} já existe na base de conhecimento (outro colaborador?).", 409)
-            try:
-                return _wrap(self.store.create_prompt, project_key, objective, body, code=use, **kw)
-            except ServiceError as e:
-                if e.code == "code_taken" and not code:
-                    taken.add(use)
-                    continue
-                raise
-        raise ServiceError("code_taken", "Não foi possível reservar um código.", 409)
+        if code:
+            if code in taken:
+                raise ServiceError("code_taken", f"{code} já existe na base de conhecimento (outro colaborador?).", 409)
+            return _wrap(self.store.create_prompt, project_key, objective, body, code=code, **kw)
+        try:
+            return _wrap(self.store.create_prompt, project_key, objective, body, code=None, parent=parent, avoid_codes=taken, **kw)
+        except ValueError:
+            raise ServiceError("bad_parent", "Código pai inválido ou profundidade máxima atingida.")
 
     @staticmethod
     def _prompt_file(p) -> str:
@@ -902,22 +897,38 @@ class BrainService(AttachmentsMixin, OnboardingMixin, ExecLoopMixin, UnifiedMixi
         return {"rel": rel, "base": b["id"]}
 
     def prompt_conflicts(self, project_key) -> list[dict]:
+        """Prompts da base que não batem com os locais. P10.1.12.2: lê só o CABEÇALHO de cada arquivo (antes: o arquivo inteiro, com validação
+        de caminho a cada um: 3,3 s com 1.500 prompts publicados) e guarda o sha por arquivo enquanto (mtime_ns, tamanho) não mudar."""
         res = self._resolve_kb(self.load_cfg(), project_key)
         if not res or not res["project"]:
             return []
         b, pid = res["project"]
         reg = kb.load_registry(b["path"])
         local = {c: {"sha": sh} for c, sh in self.store.prompt_shas(project_key).items()}
+        cache = self.__dict__.setdefault("_hdr_cache", {})
+        root_k = os.path.normcase(b["path"])
         out = []
         for d in kb.list_docs(b["path"], kb.project_dir(reg, pid) + "/prompts"):
             code = os.path.splitext(os.path.basename(d["rel"]))[0]
             if not prompt_ids.parse(code):
                 continue
-            first = kb.read_doc(b["path"], d["rel"]).split("\n", 1)[0]
-            m = re.search(r"sha256=([0-9a-f]{64})", first)
+            ck, sig = (root_k, d["rel"]), (d.get("mtime_ns"), d["bytes"])
+            hit = cache.get(ck)
+            if hit and hit[0] == sig:
+                sha = hit[1]
+            else:
+                try:
+                    first = kb.read_head(b["path"], d["rel"]).split("\n", 1)[0]
+                except OSError:
+                    continue
+                m = re.search(r"sha256=([0-9a-f]{64})", first)
+                sha = m.group(1) if m else None
+                if len(cache) > 50_000:
+                    cache.clear()
+                cache[ck] = (sig, sha)
             if code not in local:
                 out.append({"code": code, "kind": "remote_only", "rel": d["rel"]})
-            elif not m or m.group(1) != local[code]["sha"]:
+            elif not sha or sha != local[code]["sha"]:
                 out.append({"code": code, "kind": "diverged", "rel": d["rel"]})
         return out
 
