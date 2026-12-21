@@ -1,0 +1,15 @@
+/* P10.1.13 — ditado. Ocioso: só o botão (mesmo círculo do +/enviar); a faixa só existe durante gravar/transcrever/erro/aviso. */
+.ob-voice { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; padding: 4px 10px; font-size: 13px; color: var(--fg); }
+.ob-voice.err { color: var(--red, #d33); }
+.ob-voice .ob-link { font-size: 13px; min-height: 32px; padding: 0 6px; }
+.ob-voice-adj { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--muted); cursor: pointer; }
+.ob-rec-dot { width: 10px; height: 10px; border-radius: 50%; background: #e5484d; animation: sbpulse 1s infinite; }
+.ob-spin { width: 12px; height: 12px; border: 2px solid var(--border); border-top-color: var(--blue); border-radius: 50%; animation: ob-rot .8s linear infinite; }
+@keyframes ob-rot { to { transform: rotate(360deg); } }
+.ob-mic.ob-rec { background: #e5484d; color: #fff; border-color: #e5484d; }
+.ob-mic:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .ob-rec-dot, .ob-spin { animation: none; } }
+
+.ob-voice .ob-link { background: none; border: 0; color: var(--blue); cursor: pointer; font: inherit; }
+.ob-voice .ob-link:hover { text-decoration: underline; }
+button.ob-mic.ob-rec:not(.ob-plus) { background: transparent; color: #e5484d; }

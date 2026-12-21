@@ -9306,6 +9306,64 @@ async def api_transcribe(request):
         return JSONResponse({"error": str(e)}, status_code=500)
 
 
+# ── P10.1.13.1: ditado nas abas normais, reutilizando o serviço de transcrição do Brain (cw/obrain/voice.py) ──
+def _tab_voice_service():
+    from cw.obrain import voice as _ov
+    return _ov, _ov.get_service(os.path.join(DATA_DIR, "orbita_brain"))
+
+
+def _tab_voice_guard(request, mutate=True):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    if mutate and not _same_origin(request):
+        return JSONResponse({"error": "origem inválida"}, status_code=403)
+    return None
+
+
+async def api_voice_status(request):
+    bad = _tab_voice_guard(request, mutate=False)
+    if bad:
+        return bad
+    _ov, v = _tab_voice_service()
+    return JSONResponse({"ok": True, **v.status()})
+
+
+async def api_voice_transcribe(request):
+    """Corpo = bytes do áudio (WAV 16 kHz do navegador). ?tab=<chave>&uid=&lang=&normalize=. Só devolve texto; nunca envia à aba."""
+    bad = _tab_voice_guard(request)
+    if bad:
+        return bad
+    key = request.query_params.get("tab") or ""
+    if key not in S.paths:
+        return JSONResponse({"ok": False, "error": "aba não encontrada", "code": "no_tab"}, status_code=404)
+    _ov, v = _tab_voice_service()
+    lang = request.query_params.get("lang") or "pt"
+    if not (2 <= len(lang) <= 8 and lang.replace("-", "").isalpha()):
+        lang = "pt"
+    cl = request.headers.get("content-length")
+    try:
+        r = await v.transcribe("tab:" + key, request.query_params.get("uid") or None, request.stream(),
+                               int(cl) if cl and cl.isdigit() else None, request.is_disconnected, lang,
+                               request.query_params.get("normalize") != "0")
+    except _ov.VoiceError as e:
+        return JSONResponse({"ok": False, "error": e.message, "code": e.code}, status_code=e.status)
+    except asyncio.CancelledError:
+        return JSONResponse({"ok": False, "error": "cancelado", "code": "cancelled"}, status_code=499)
+    return JSONResponse(r, headers={"Cache-Control": "no-store"})
+
+
+async def api_voice_cancel(request):
+    bad = _tab_voice_guard(request)
+    if bad:
+        return bad
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    _ov, v = _tab_voice_service()
+    return JSONResponse({"ok": True, **v.cancel("tab:" + str((body or {}).get("tab") or ""), (body or {}).get("uid"))})
+
+
 async def api_paste(request):
     """Recebe imagem colada (Ctrl+V), salva em disco e retorna o caminho."""
     if not authed(request):
@@ -14915,6 +14973,9 @@ routes = [
     Route("/api/upload", api_upload, methods=["POST"]),
     Route("/api/fetch_url", api_fetch_url, methods=["POST"]),
     Route("/api/transcribe", api_transcribe, methods=["POST"]),
+    Route("/api/voice/status", api_voice_status, methods=["GET"]),
+    Route("/api/voice/transcribe", api_voice_transcribe, methods=["POST"]),
+    Route("/api/voice/cancel", api_voice_cancel, methods=["POST"]),
     Route("/api/paste", api_paste, methods=["POST"]),
     Route("/api/permission", api_permission, methods=["POST"]),
     Route("/api/auto", api_auto, methods=["POST"]),

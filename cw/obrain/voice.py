@@ -1,0 +1,429 @@
+"""P10.1.13 — ditado no Brain: áudio -> texto (rascunho). Sem envio automático, sem guardar áudio, sem log de conteúdo.
+
+Motores (adaptadores):
+  local_whisper  openai-whisper já instalado + modelo JÁ presente em disco. Nunca baixa modelo, nunca chama ffmpeg
+                 (recebe WAV PCM; o cliente converte para WAV 16 kHz mono no navegador). Custo: zero. Áudio não sai do PC.
+  openai         API de transcrição da OpenAI (mesmo contrato do bot Telegram do ERP). EXTERNO e PAGO: só com
+                 consentimento explícito na configuração + OPENAI_API_KEY no ambiente. Nunca é fallback automático.
+  fake           somente testes.
+Formatos não-WAV só são aceitos se houver ffmpeg no PATH (conversão por argv, sem shell); caso contrário, 415.
+"""
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import re
+import shutil
+import struct
+import subprocess
+import tempfile
+import time
+import uuid
+import wave
+from concurrent.futures import ThreadPoolExecutor
+
+MAX_BYTES = 16 * 1024 * 1024          # corpo máximo (WAV 16 kHz mono 16 bit ≈ 32 KB/s -> ~8 min)
+MAX_SECONDS = 300                     # duração máxima aceita
+MAX_CONCURRENT = 1                    # um motor por vez (CPU/RAM)
+TIMEOUT_S = 120
+RESULT_TTL_S = 180                    # idempotência: mesmo uid devolve o mesmo resultado nesse intervalo
+OPENAI_URL = "https://api.openai.com/v1/audio/transcriptions"
+OPENAI_LIMIT = 25 * 1024 * 1024
+ENGINES = ("auto", "local_whisper", "openai", "off")
+
+
+class VoiceError(Exception):
+    def __init__(self, code, message, status=400):
+        super().__init__(message)
+        self.code, self.message, self.status = code, message, status
+
+
+# ── detecção de conteúdo (nunca confia no nome/Content-Type) ─────────────────────────────────────
+def sniff(head: bytes) -> str:
+    if head[:4] == b"RIFF" and head[8:12] == b"WAVE":
+        return "wav"
+    if head[:4] == b"\x1aE\xdf\xa3":
+        return "webm"
+    if head[:4] == b"OggS":
+        return "ogg"
+    if head[4:8] == b"ftyp":
+        return "mp4"
+    if head[:4] == b"fLaC":
+        return "flac"
+    if head[:3] == b"ID3" or (len(head) > 1 and head[0] == 0xFF and (head[1] & 0xE0) == 0xE0):
+        return "mp3"
+    return ""
+
+
+def read_wav_pcm(path: str):
+    """WAV PCM16 -> (amostras float32 mono 16 kHz | None sem numpy, duração em s). Rejeita o resto com VoiceError.
+    Sem numpy (ex.: pacote enxuto) só WAV 16 kHz mono passa — é o que o navegador envia — e o motor local não roda."""
+    try:
+        import numpy as np
+    except Exception:
+        np = None
+    try:
+        with wave.open(path, "rb") as w:
+            ch, sw, rate, n = w.getnchannels(), w.getsampwidth(), w.getframerate(), w.getnframes()
+            if sw != 2 or ch not in (1, 2) or not (8000 <= rate <= 48000):
+                raise VoiceError("bad_audio", "WAV não suportado (use PCM 16 bits, mono/estéreo, 8–48 kHz).", 415)
+            dur = n / float(rate) if rate else 0
+            if dur > MAX_SECONDS:
+                raise VoiceError("too_long", f"Áudio maior que {MAX_SECONDS // 60} minutos.", 413)
+            if np is None:
+                if ch != 1 or rate != 16000:
+                    raise VoiceError("bad_audio", "Sem numpy no Órbita: envie WAV 16 kHz mono.", 415)
+                w.readframes(min(n, 16000))      # valida que o corpo é legível
+                return None, dur
+            raw = w.readframes(n)
+    except VoiceError:
+        raise
+    except (wave.Error, EOFError, struct.error):
+        raise VoiceError("bad_audio", "Arquivo de áudio inválido ou corrompido.", 415)
+    a = np.frombuffer(raw, dtype="<i2").astype("float32") / 32768.0
+    if ch == 2:
+        a = a[: len(a) // 2 * 2].reshape(-1, 2).mean(axis=1)
+    if rate != 16000 and len(a):
+        m = int(len(a) * 16000 / rate)
+        a = np.interp(np.linspace(0, len(a) - 1, m), np.arange(len(a)), a).astype("float32")
+    return a, dur
+
+
+# ── ajuste natural da fala (determinístico, local; sem LLM) ───────────────────────────────────────
+# nunca remove "é"/"e" simples (são palavras): só hesitações inequívocas, com vírgula/reticências opcionais
+_FILLER = re.compile(r"(?i)(?<![\w])(?:é{2,}|é(?=\.{3}|…)|e{2,}h*|eh+|hm+|hum+|ahn+|ãh+|uhn+)(?![\w])\s*[,.…]*")
+# tokens protegidos: caminhos, identificadores com dígito/_/./-, SIGLAS, P10.1.13, URLs, e-mails
+_PROTECT = re.compile(r"(?:[A-Za-z]:\\\S+|/\S*[/.]\S+|\S*[\\/]\S+|\b[A-Z]{2,}\d*[\w.\-]*\b|\b\w*[\d_]\w*(?:[.\-]\w+)*\b|https?://\S+|\S+@\S+\.\S+)")
+
+
+def adjust(text: str) -> str:
+    """Limpeza segura: remove só hesitações isoladas (“é…”, “hum,”), espaços, repetição idêntica de palavra
+    curta colada (“de de” fica — pode ser intencional) e capitaliza o início. Tokens técnicos ficam intactos."""
+    t = (text or "").strip()
+    if not t:
+        return ""
+    keep = []
+
+    def stash(m):
+        keep.append(m.group(0))
+        return f"\u0000{len(keep) - 1}\u0000"
+
+    t = _PROTECT.sub(stash, t)
+    t = _FILLER.sub("", t)
+    t = re.sub(r"[ \t]{2,}", " ", t)
+    t = re.sub(r"\s+([,.;:!?])", r"\1", t).strip(" ,;")
+    if t and t[0].isalpha():
+        t = t[0].upper() + t[1:]
+    return re.sub(r"\u0000(\d+)\u0000", lambda m: keep[int(m.group(1))], t)
+
+
+# ── motores ───────────────────────────────────────────────────────────────────────────────────────
+class Engine:
+    id = ""
+    label = ""
+    external = False
+    destination = ""
+
+    def available(self):
+        return False, "indisponível"
+
+    def run(self, samples, wav_path: str, language: str) -> str:   # bloqueante; roda em thread
+        raise NotImplementedError
+
+
+class FakeEngine(Engine):
+    id, label = "fake", "Motor de teste"
+
+    def __init__(self, text="olá mundo", delay=0.0, fail=None):
+        self.text, self.delay, self.fail, self.calls = text, delay, fail, 0
+
+    def available(self):
+        return True, ""
+
+    def run(self, samples, wav_path, language):
+        self.calls += 1
+        time.sleep(self.delay)
+        if self.fail:
+            raise RuntimeError(self.fail)
+        return self.text
+
+
+class LocalWhisperEngine(Engine):
+    id, label = "local_whisper", "Whisper local (neste PC)"
+    MODEL = os.environ.get("ORBITA_WHISPER_MODEL", "base")
+    # vocabulário do domínio: só orienta a grafia de termos (não é instrução); pode ser trocado/zerado por ORBITA_WHISPER_PROMPT
+    PROMPT = os.environ.get("ORBITA_WHISPER_PROMPT", "Órbita, Brain, Claude Code, ERP, Tailscale, SQLite, Telegram, Whisper, prompt P10.1.13, GitHub, Python.")
+
+    def __init__(self):
+        self._model = None
+
+    @staticmethod
+    def _model_file(name):
+        root = os.environ.get("XDG_CACHE_HOME") or os.path.join(os.path.expanduser("~"), ".cache")
+        return os.path.join(root, "whisper", f"{name}.pt")
+
+    def available(self):
+        try:
+            import importlib.util
+            if importlib.util.find_spec("whisper") is None:
+                return False, "openai-whisper não instalado"
+        except Exception:
+            return False, "openai-whisper não instalado"
+        if not os.path.exists(self._model_file(self.MODEL)):
+            return False, f"modelo '{self.MODEL}' não baixado (o Órbita não baixa modelos sozinho)"
+        return True, ""
+
+    def run(self, samples, wav_path, language):
+        import whisper
+        if samples is None:
+            raise VoiceError("engine_unavailable", "numpy ausente: o motor local não pode rodar.", 503)
+        if self._model is None:
+            self._model = whisper.load_model(self.MODEL, download_root=os.path.dirname(self._model_file(self.MODEL)))
+        r = self._model.transcribe(samples, language=language or "pt", fp16=False, condition_on_previous_text=False,
+                                  initial_prompt=self.PROMPT or None)
+        return (r.get("text") or "").strip()
+
+
+class OpenAIEngine(Engine):
+    id, label = "openai", "OpenAI (serviço externo, pago)"
+    external = True
+    destination = "api.openai.com"
+
+    def __init__(self, consent=lambda: False, opener=None, model=None):
+        self.consent, self.opener = consent, opener
+        self.model = model or os.environ.get("TRANSCRICAO_MODELO") or "whisper-1"
+
+    def available(self):
+        if not os.environ.get("OPENAI_API_KEY"):
+            return False, "OPENAI_API_KEY ausente no ambiente"
+        if not self.consent():
+            return False, "sem consentimento: o áudio sairia do PC para a OpenAI (cobrança por minuto)"
+        return True, ""
+
+    def run(self, samples, wav_path, language):
+        if os.path.getsize(wav_path) > OPENAI_LIMIT:
+            raise VoiceError("too_big", "Áudio acima de 25 MB.", 413)
+        import urllib.request
+        b = "----orbita" + uuid.uuid4().hex
+        with open(wav_path, "rb") as f:
+            data = f.read()
+        parts = []
+        for k, v in (("model", self.model), ("language", language or "pt"), ("response_format", "json")):
+            parts.append(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode())
+        parts.append(f'--{b}\r\nContent-Disposition: form-data; name="file"; filename="audio.wav"\r\nContent-Type: audio/wav\r\n\r\n'.encode()
+                     + data + b"\r\n")
+        parts.append(f"--{b}--\r\n".encode())
+        req = urllib.request.Request(OPENAI_URL, data=b"".join(parts), method="POST", headers={
+            "Authorization": "Bearer " + os.environ["OPENAI_API_KEY"], "Content-Type": f"multipart/form-data; boundary={b}"})
+        try:
+            with (self.opener or urllib.request.urlopen)(req, timeout=TIMEOUT_S) as r:
+                j = json.loads(r.read().decode("utf-8", "replace"))
+        except Exception as e:     # sem detalhes (podem conter URL/headers)
+            code = getattr(e, "code", 0)
+            if code in (401, 403):
+                raise VoiceError("engine_auth", "A chave de transcrição foi recusada.", 502)
+            raise VoiceError("engine_failed", "O serviço de transcrição não respondeu.", 502)
+        return (j.get("text") or "").strip() if isinstance(j, dict) else ""
+
+
+# ── serviço ───────────────────────────────────────────────────────────────────────────────────────
+class VoiceService:
+    def __init__(self, base_dir: str, engines=None, ffmpeg=None):
+        self.cfg_path = os.path.join(base_dir, "voice.json")
+        self.tmp = os.path.join(base_dir, "voice_tmp")
+        self.ffmpeg = ffmpeg if ffmpeg is not None else shutil.which("ffmpeg")
+        self._pool = ThreadPoolExecutor(max_workers=MAX_CONCURRENT, thread_name_prefix="voice")
+        self._busy = 0                      # threads de motor ainda rodando (mesmo após cancelar/timeout)
+        self._jobs = {}                     # (conv, uid) -> Task
+        self._done = {}                     # (conv, uid) -> (ts, resultado)
+        self.engines = engines if engines is not None else {
+            "local_whisper": LocalWhisperEngine(), "openai": OpenAIEngine(consent=lambda: bool(self.config().get("openai_consent")))}
+        self.purge()
+
+    # limpeza em reinício: nada de áudio sobra
+    def purge(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+        os.makedirs(self.tmp, exist_ok=True)
+        try:
+            os.chmod(self.tmp, 0o700)
+        except OSError:
+            pass
+
+    def config(self):
+        try:
+            with open(self.cfg_path, "r", encoding="utf-8") as f:
+                c = json.load(f)
+            c = c if isinstance(c, dict) else {}
+        except (OSError, ValueError):
+            c = {}
+        return {"engine": c.get("engine") if c.get("engine") in ENGINES else "auto", "openai_consent": bool(c.get("openai_consent"))}
+
+    def set_config(self, engine=None, openai_consent=None):
+        c = self.config()
+        if engine is not None:
+            if engine not in ENGINES:
+                raise VoiceError("bad_engine", "Motor inválido.", 400)
+            c["engine"] = engine
+        if openai_consent is not None:
+            c["openai_consent"] = bool(openai_consent)
+        fd, p = tempfile.mkstemp(prefix=".voice-", dir=os.path.dirname(self.cfg_path))
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(c, f)
+        os.replace(p, self.cfg_path)
+        return c
+
+    def pick(self):
+        """'auto' = só motor LOCAL. Nunca cai para serviço pago sozinho."""
+        c = self.config()
+        want = c["engine"]
+        if want == "off":
+            raise VoiceError("disabled", "O ditado está desligado nas configurações.", 503)
+        order = ["local_whisper"] if want == "auto" else [want]
+        for k in order:
+            e = self.engines.get(k)
+            if e and e.available()[0]:
+                return e
+        e = self.engines.get(order[0])
+        why = e.available()[1] if e else "motor desconhecido"
+        raise VoiceError("engine_unavailable", f"Nenhum motor de transcrição disponível ({why}).", 503)
+
+    def status(self):
+        c = self.config()
+        out = []
+        for e in self.engines.values():
+            ok, why = e.available()
+            out.append({"id": e.id, "label": e.label, "available": ok, "reason": why, "external": e.external, "destination": e.destination})
+        try:
+            cur = self.pick().id
+        except VoiceError:
+            cur = ""
+        return {"config": c, "engines": out, "current": cur, "ffmpeg": bool(self.ffmpeg),
+                "limits": {"max_bytes": MAX_BYTES, "max_seconds": MAX_SECONDS, "concurrent": MAX_CONCURRENT, "timeout_s": TIMEOUT_S},
+                "formats": {"wav": True, "other": bool(self.ffmpeg)}}
+
+    # ── transcrição ─────────────────────────────────────────────────────────────────────────────
+    async def transcribe(self, conv_id, uid, stream, content_length, is_disconnected, language="pt", normalize=True):
+        key = (conv_id, uid or uuid.uuid4().hex)
+        now = time.time()
+        self._done = {k: v for k, v in self._done.items() if now - v[0] < RESULT_TTL_S}
+        if key in self._done:
+            return dict(self._done[key][1], repeated=True)
+        job = self._jobs.get(key)
+        if job is None:
+            job = asyncio.ensure_future(self._run(key, stream, content_length, language, normalize))
+            self._jobs[key] = job
+            job.add_done_callback(lambda _t, k=key: self._jobs.pop(k, None))
+        # cliente desconectou -> cancela (só o dono do job decide; duplicatas apenas aguardam)
+        watcher = asyncio.ensure_future(self._watch(job, is_disconnected))
+        try:
+            return dict(await asyncio.shield(job))
+        finally:
+            watcher.cancel()
+
+    async def _watch(self, job, is_disconnected):
+        while not job.done():
+            await asyncio.sleep(0.5)
+            try:
+                if await is_disconnected():
+                    job.cancel()
+                    return
+            except Exception:
+                return
+
+    def cancel(self, conv_id, uid):
+        job = self._jobs.get((conv_id, uid))
+        if job and not job.done():
+            job.cancel()
+            return {"cancelled": True}
+        return {"cancelled": False}
+
+    async def _run(self, key, stream, content_length, language, normalize):
+        if content_length is not None and content_length > MAX_BYTES:
+            raise VoiceError("too_big", f"Áudio acima de {MAX_BYTES // (1024 * 1024)} MB.", 413)
+        engine = self.pick()
+        if self._busy >= MAX_CONCURRENT:
+            raise VoiceError("busy", "Já há uma transcrição em andamento. Aguarde e tente de novo.", 429)
+        src = os.path.join(self.tmp, uuid.uuid4().hex + ".bin")
+        wav = None
+        try:
+            n = 0
+            with open(src, "wb") as f:
+                async for chunk in stream:
+                    n += len(chunk)
+                    if n > MAX_BYTES:
+                        raise VoiceError("too_big", f"Áudio acima de {MAX_BYTES // (1024 * 1024)} MB.", 413)
+                    f.write(chunk)
+            if n < 64:
+                raise VoiceError("bad_audio", "Áudio vazio.", 415)
+            with open(src, "rb") as f:
+                kind = sniff(f.read(16))
+            if not kind:
+                raise VoiceError("bad_audio", "Formato de áudio não reconhecido.", 415)
+            wav = src
+            if kind != "wav":
+                if not self.ffmpeg:
+                    raise VoiceError("format_unsupported", f"Formato {kind} exige conversão no navegador (ffmpeg não está instalado no PC).", 415)
+                wav = src + ".wav"
+                await asyncio.to_thread(self._convert, src, wav)
+            samples, dur = await asyncio.to_thread(read_wav_pcm, wav)
+            if dur < 0.3:
+                raise VoiceError("bad_audio", "Áudio curto demais.", 415)
+            t0 = time.time()
+            text = await self._engine_call(engine, samples, wav, language)
+            if not text.strip():
+                raise VoiceError("empty", "Não entendi nada no áudio. Pode repetir?", 422)
+            res = {"ok": True, "original": text.strip(), "text": adjust(text) if normalize else text.strip(),
+                   "adjusted": bool(normalize), "engine": engine.id, "external": engine.external,
+                   "duration": round(dur, 1), "elapsed": round(time.time() - t0, 2)}
+            self._done[key] = (time.time(), res)
+            return res
+        finally:
+            for p in {src, wav}:
+                if p:
+                    try:
+                        os.remove(p)
+                    except OSError:
+                        pass
+
+    async def _engine_call(self, engine, samples, wav, language):
+        loop = asyncio.get_running_loop()
+        if self._busy >= MAX_CONCURRENT:
+            raise VoiceError("busy", "Já há uma transcrição em andamento. Aguarde e tente de novo.", 429)
+        self._busy += 1
+        fut = loop.run_in_executor(self._pool, engine.run, samples, wav, language)
+        fut.add_done_callback(lambda _f: self._release())      # libera só quando a thread de fato termina
+        try:
+            return await asyncio.wait_for(asyncio.shield(fut), TIMEOUT_S)
+        except asyncio.TimeoutError:
+            raise VoiceError("timeout", "A transcrição demorou demais e foi interrompida.", 504)
+        except VoiceError:
+            raise
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            raise VoiceError("engine_failed", "Falha ao transcrever o áudio.", 502)
+
+    def _release(self):
+        self._busy = max(0, self._busy - 1)
+
+    def _convert(self, src, dst):
+        try:
+            subprocess.run([self.ffmpeg, "-nostdin", "-v", "error", "-y", "-i", src, "-t", str(MAX_SECONDS + 1), "-ac", "1", "-ar", "16000",
+                            "-c:a", "pcm_s16le", "-f", "wav", dst], check=True, timeout=60, capture_output=True,
+                           creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except Exception:
+            raise VoiceError("bad_audio", "Não consegui converter o áudio.", 415)
+
+
+_SERVICES = {}
+
+
+def get_service(base_dir: str) -> "VoiceService":
+    """Uma instância por pasta de dados, compartilhada por Brain e abas normais (mesmo limite de concorrência e mesma limpeza)."""
+    base_dir = os.path.abspath(base_dir)
+    if base_dir not in _SERVICES:
+        _SERVICES.clear()
+        os.makedirs(base_dir, exist_ok=True)
+        _SERVICES[base_dir] = VoiceService(base_dir)
+    return _SERVICES[base_dir]
