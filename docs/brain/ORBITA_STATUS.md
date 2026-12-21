@@ -245,3 +245,7 @@ Implementado na branch `p10.1.10-brain-experience`; candidata **rc26** (rc24 pub
 
 ## Atualização P10.1.12.1 — Recuperação e desempenho (2026-12-20) [C]
 - rc30: estados de análise separados da execução técnica (falha / cancelada / incerta), tabela `report_attempts` (banco v9), reanálise idempotente sem reexecutar o prompt, reconciliação no reinício; desempenho do SQLite (fila FIFO de escritas, listas leves, anteparo de leituras, índices v10); cancelamento explícito de upload; homologação real controlada (3 interações reais, 16/16). Doc: `P10_1_12_1_BRAIN_RECOVERY.md`. iPhone/Safari, macOS e Tailscale não homologados.
+
+
+## rc31 — P10.1.12.2 + P10.1.13/13.1
+Desempenho/paginação do Brain e ditado por voz (Brain + abas) com Whisper local; no app instalado exige Python com Whisper configurado. Homologação física pendente. P10.1.13.2 (instalador do Whisper) futuro. Ver `P10_1_12_2_13_INTEGRACAO_rc31.md`.

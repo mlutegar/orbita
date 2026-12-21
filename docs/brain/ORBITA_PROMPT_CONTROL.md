@@ -298,3 +298,11 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Entrega:** reanálise de relatórios sem reexecutar o prompt técnico, estados claros de análise, tentativas persistidas, reconciliação no reinício; desempenho do SQLite com baseline antes/depois; cancelamento explícito de upload; regressões E2E investigadas.
 - **Banco:** migrações v9 (`report_attempts`) e v10 (índices), com backup prévio.
 - **Preservado, não implementado:** P10.1.13 (áudio), P10.1.14 (Brains avulsos), P10.3, P10.4, P11–P14.
+
+
+## P10.1.12.2 + P10.1.13 + P10.1.13.1 — Desempenho, paginação e ditado universal (rc31)
+- **Data:** 2026-12-21 · **Status:** implementado, testado e integrado; Whisper local homologado também no executável empacotado (voz sintética). Ver `P10_1_12_2_13_INTEGRACAO_rc31.md`, `P10_1_12_2_PERFORMANCE.md`, `P10_1_13_AUDIO.md`.
+- **Entrega:** ntfy fora do pool de threads (causa da cauda de latência), numeração atômica de prompts, paginação de prompts (50/página, busca e filtro globais), cache da base de conhecimento; microfone no Brain e nas abas normais com Whisper local (rascunho editável, nunca envia); Whisper no app empacotado via Python configurado.
+- **Banco:** sem migration (v10).
+- **Pendente de homologação física:** iPhone/Safari, macOS, Tailscale, fala humana real, instalador em máquina limpa.
+- **Futuro, NÃO implementado:** P10.1.13.2 (instalação/gerenciamento automático do Whisper), P10.1.14 (Brains avulsos), P10.3, P10.4, P11–P14.

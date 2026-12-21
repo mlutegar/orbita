@@ -190,3 +190,7 @@ Novos módulos `cw/obrain/access.py` (motor puro: validação de caminhos, reda�
 
 ## Atualização P10.1.12.1 — Análise de relatórios e escrita no SQLite
 `report_state` separa a análise (`analysis_failed|cancelled|uncertain`) da execução técnica; `report_attempts` guarda cada tentativa; `after_brain_run(code)` grava o desfecho real; `report_forward(retry=True)` reanalisa por CAS. `Store.tx(write)` serializa escritores em ordem de chegada (`_FifoLock`); listas usam colunas leves; `BrainService.read_heavy` limita leituras pesadas. Banco v10.
+
+
+## Voz (rc31)
+`cw/obrain/voice.py`: `VoiceService` único (Brain `/api/obrain/voice/*`, abas `/api/voice/*`), motores `local_whisper` (em processo ou, no app empacotado/com `whisper_python`, subprocesso do Python configurado), `openai` (consentimento explícito, nunca fallback) e `fake`. Áudio temporário em `voice_tmp`, apagado sempre.

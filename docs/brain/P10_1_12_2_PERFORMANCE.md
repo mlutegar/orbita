@@ -10,10 +10,10 @@ Além disso, foram **medidos e corrigidos** quatro outros custos reais: colisõe
 
 | Meta | Resultado | Situação |
 |---|---|---|
-| Zero timeouts, 5xx, duplicidades, execuções presas, perda de dados | ver §6 (soak 60 min) | __META_ZERO__ |
-| p95 representativo de listas ≤ 1 s | __REP_LISTAS__ | __META_REP_LISTAS__ |
-| Encaminhamento local ≤ 2 s (sem o motor) | __REP_FWD__ | __META_REP_FWD__ |
-| p95 extremo ≥ 50% menor que a rc30 nas duas operações críticas | `runs_list` p95 12,3 s → __EXT_RUNS__; `report_forward` p95 21,3 s → __EXT_FWD__ | __META_EXT__ |
+| Zero timeouts, 5xx, duplicidades, execuções presas, perda de dados | ver §6 (soak 60 min) | **atendida com ressalva** (0 timeouts, 0 duplicidades, 0 presas, 0 perdas; 2 erros HTTP: ver §6) |
+| p95 representativo de listas ≤ 1 s | em processo: 39 ms (prompts) / 37 ms (execuções). HTTP no perfil **extremo**: 1,42 s / 0,87 s | **parcial**: o soak HTTP de 60 min foi no perfil extremo (prompts p95 1,42 s > 1 s); não houve soak HTTP separado do perfil representativo |
+| Encaminhamento local ≤ 2 s (sem o motor) | p95 0,89 s (perfil extremo), p50 0,23 s | **atendida** |
+| p95 extremo ≥ 50% menor que a rc30 nas duas operações críticas | `runs_list` p95 12,3 s → 0,62 s (−95%); `report_forward` p95 21,3 s → 0,89 s (−96%) | **atendida** |
 
 ## 2. Método e instrumentação
 
@@ -78,14 +78,31 @@ Zero erros e `integrity_check` ok em todas as rodadas. Resultado negativo honest
 
 ## 6. Soak (HTTP, processo real do app)
 
-__SOAK_SECAO__
+Soak de **60 min** (perfil extremo original: 6 agentes, 3 leitores, 2 janelas SSE com reconexão, limite simulado, reanálises com 3 cliques), `scripts/p101121_soak.py`, ntfy simulado `blackhole`, porta 18731, executado no código da trilha A (sem as rotas de voz). Evidência: `p10-1-12-2-evidencias/soak60_final/`.
+
+| Item | Resultado |
+|---|---|
+| Execuções / concluídas / falhas simuladas / canceladas | 3.109 / 2.518 / 235 / 356 |
+| Invariantes (envios duplicados, presas, desfecho errado, falha como sucesso, relatório duplicado/no Brain errado, reanálise duplicada) | **todas 0** |
+| Cliques duplos que criaram 2ª tentativa | 0 (882 cliques duplos) |
+| `prompts_list` p50 / p95 / máx | 0,19 / 1,42 / 5,24 s |
+| `runs_list` (projeto) p50 / p95 / máx | 0,15 / 0,87 / 4,18 s |
+| `report_forward` p50 / p95 / máx | 0,23 / 0,89 / 4,99 s |
+| `send` p95 / máx | 0,16 / 1,25 s |
+| Memória (RSS) início / p50 / máx / fim | 136 / 242 / 296 / 294 MB |
+| Threads do processo (máx) | 3 |
+| Erros HTTP | 2: `/api/obrain/config` ×1 (sonda de prontidão na subida do servidor) e `sim_text` ×1 (simulador; **não classificado**, 1 em 12.346) |
+
+Comparação com a rc30 (mesma bancada): `runs_list` p95 12,3 → 0,62 s; `report_forward` p95 21,3 → 0,89 s; timeouts de 60 s: 6 → 0. Eventos SSE duplicados (41.346) são esperados no contrato (reconexão com reenvio) e o cliente deduplica.
+
+Soak de verificação de **5 min no commit integrado** (A+B, porta 18746): 315 execuções, invariantes todas 0, `prompts_list` p95 0,26 s, `report_forward` p95 0,55 s, máx 2,5 s, RSS máx 293 MB; único erro HTTP: sonda de prontidão.
 
 ## 7. Testes
 
 * `test_p10_1_12_2_performance.py` (**22 testes**): paginação em ordem natural completa/sem duplicar, cursor/limite inválidos, **inserção e edição durante a navegação**, busca/filtro globais (corpo, acento, `%` literal), isolamento por projeto, execuções paginadas, contrato HTTP aditivo (+ auth), **concorrência real SQLite** (6 escritores + 4 leitores por 4 s: 0 erros, códigos únicos, `integrity_check`), fila FIFO, **isolamento do pool** (push travado não ocupa o pool; antes 5,7 s, depois 0,01 s), limite de pendentes, disjuntor, `/api/models` fora do loop, numeração sem colisão (60 criações = 60 chamadas), pai/códigos da base pulados, `list_docs` equivalente à rc30, conflitos com cache/arquivo grande.
 * E2E (Playwright, Chromium) `scripts/p101222_e2e.py`: 3.000+ prompts, carga inicial 50, "Carregar mais", rolagem automática (400 carregados sem duplicata, prefixo exato da ordem do servidor), seleção preservada, busca global por texto de item fora das páginas, estado vazio, filtro, criar/editar em outra janela, recarga, criar pela interface (selecionado), **erro de rede + "Tentar de novo"**, duas janelas, **320/390/430/1280 px × claro/escuro** (sem rolagem horizontal, busca e botão dentro da tela e tocáveis): **tudo OK**.
 * Regressão E2E existentes contra o build novo: `p101121_e2e` (falha de análise, reanálise sem reexecutar, duas janelas, 320–1280 × 2 temas, teclado virtual, histórico longo) e `p10112_e2e` (retorno de relatório, SSE, edição, clique duplo, cancelamento, falha, manual, mobile): **tudo OK**.
-* Suíte Python completa, lint e build: __SUITE__.
+* Suíte Python completa, lint e build: 1923 passed, 4 skipped, 0 failed no commit integrado (ver `P10_1_12_2_13_INTEGRACAO_rc31.md`); lint e build ok.
 
 ## 8. Segurança e higiene encontradas (ação do proprietário recomendada)
 

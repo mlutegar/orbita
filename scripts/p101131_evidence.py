@@ -7,10 +7,10 @@ sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 from playwright.sync_api import sync_playwright
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--out", required=True); ap.add_argument("--port", type=int, default=8851); ap.add_argument("--wav", required=True)
+ap.add_argument("--out", required=True); ap.add_argument("--port", type=int, default=8851); ap.add_argument("--wav", required=True); ap.add_argument("--token", default="p101token")
 A = ap.parse_args()
 os.makedirs(A.out, exist_ok=True)
-URL = f"http://127.0.0.1:{A.port}/?t=p101token"
+URL = f"http://127.0.0.1:{A.port}/?t={A.token}"
 fails, log = [], []
 
 

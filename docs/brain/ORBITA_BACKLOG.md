@@ -263,3 +263,10 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 * iPhone/Safari físico, macOS e Tailscale (sem dispositivo disponível).
 * Capturas para apresentação só com autorização específica.
 * P10.1.13 (áudio), P10.1.14 (Brains avulsos), P10.3, P10.4, P11–P14 preservados.
+
+
+## Futuro (registrado na rc31)
+- **P10.1.13.2** — instalação/gerenciamento guiado do Whisper (Python, torch, modelo) no app instalado. **Não implementado.**
+- Worker Whisper persistente (evitar recarregar o modelo a cada ditado).
+- `flush_transcripts` fora do event loop (snapshot imutável).
+- Virtualização da lista de prompts e histórico de execuções por cursor na interface.
