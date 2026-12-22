@@ -486,3 +486,30 @@ def test_projeto_na_pasta_pessoal_ou_raiz_nao_vira_raiz_de_leitura(env):
     hk = NORM(home)
     kinds = [r["kind"] for r in env.svc.access_roots(hk)]
     assert "project" not in kinds
+
+
+# ───────────── P10.1.19: preservação do texto emitido antes/entre consultas ─────────────
+def test_p101019_texto_antes_e_depois_de_duas_consultas_sem_duplicidade(env):
+    env.mock.replies = ["Começo: vou olhar o mapa.\n```orbita-consulta\n" + json.dumps([{"op": "find", "query": "cloudflare"}]) + "\n```",
+                        "Achei o arquivo; confiro o trecho.\n```orbita-consulta\n" + json.dumps([{"op": "read", "path": "raw/CLOUDFLARE_MAP.md", "start": 10, "end": 12}]) + "\n```",
+                        "Correção: a linha 10 é dns-registro-9."]
+    r = send(env, "Analise o mapa de DNS")
+    c = r["assistant_message"]["content"]
+    assert r["ok"] and len(env.mock.calls) == 3
+    assert c.count("Começo: vou olhar o mapa.") == 1 and c.count("Achei o arquivo") == 1 and c.count("Correção: a linha 10") == 1
+    assert c.index("Começo") < c.index("Achei") < c.index("Correção") and "```" not in c and "orbita-consulta" not in c
+    assert env.svc.store.get_message(r["assistant_message"]["id"])["content"] == c          # persistido == exibido (reload)
+
+
+def test_p101019_falha_apos_consulta_preserva_texto_anterior(env):
+    first = "Texto anterior preservado.\n```orbita-consulta\n" + json.dumps([{"op": "find", "query": "app"}]) + "\n```"
+
+    async def complete(system, prompt, *, timeout=120):
+        env.mock.calls.append((system, prompt))
+        if len(env.mock.calls) == 1:
+            return eng.EngineResult(True, text=first, model="m")
+        return eng.EngineResult(False, code="boom", message="falhou")
+    env.mock.complete = complete
+    r = send(env, "continue")
+    m = env.svc.store.get_message(r["assistant_message"]["id"])
+    assert not r["ok"] and "Texto anterior preservado." in m["content"] and "orbita-consulta" not in m["content"] and m["status"] == "partial"
