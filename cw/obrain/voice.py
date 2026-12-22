@@ -30,7 +30,11 @@ TIMEOUT_S = 120
 RESULT_TTL_S = 180                    # idempotência: mesmo uid devolve o mesmo resultado nesse intervalo
 OPENAI_URL = "https://api.openai.com/v1/audio/transcriptions"
 OPENAI_LIMIT = 25 * 1024 * 1024
-ENGINES = ("auto", "local_whisper", "openai", "off")
+GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
+GROQ_MODEL = "whisper-large-v3"
+GROQ_LIMIT = 25 * 1024 * 1024
+GROQ_CONTEXT = "Michel Lutegar, IAZAN, IBMEC, Órbita, Claude."   # só orienta a grafia (parâmetro prompt do Whisper)
+ENGINES = ("auto", "local_whisper", "groq", "openai", "off")
 
 
 class VoiceError(Exception):
@@ -355,6 +359,61 @@ class OpenAIEngine(Engine):
         return (j.get("text") or "").strip() if isinstance(j, dict) else ""
 
 
+class GroqEngine(Engine):
+    """Whisper large-v3 hospedado na Groq. EXTERNO: só com consentimento explícito + GROQ_API_KEY no ambiente (.env).
+    A chave nunca é devolvida, logada nem incluída em mensagens de erro."""
+    id, label = "groq", "Groq whisper-large-v3 (serviço externo)"
+    external = True
+    destination = "api.groq.com"
+
+    def __init__(self, consent=lambda: False, opener=None):
+        self.consent, self.opener = consent, opener
+
+    @staticmethod
+    def has_key():
+        return bool(os.environ.get("GROQ_API_KEY", "").strip())
+
+    def available(self):
+        if not self.has_key():
+            return False, "GROQ_API_KEY ausente no .env"
+        if not self.consent():
+            return False, "sem consentimento: o áudio sairia do PC para a Groq"
+        return True, ""
+
+    def run(self, samples, wav_path, language):
+        if os.path.getsize(wav_path) > GROQ_LIMIT:
+            raise VoiceError("too_big", "Áudio acima de 25 MB.", 413)
+        import urllib.error
+        import urllib.request
+        b = "----orbita" + uuid.uuid4().hex
+        with open(wav_path, "rb") as f:
+            data = f.read()
+        lang = language if re.fullmatch(r"[a-z]{2,3}", language or "") else "pt"
+        parts = []
+        for k, v in (("model", GROQ_MODEL), ("language", lang), ("temperature", "0"), ("response_format", "json"), ("prompt", GROQ_CONTEXT)):
+            parts.append(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode("utf-8"))
+        parts.append(f'--{b}\r\nContent-Disposition: form-data; name="file"; filename="audio.wav"\r\nContent-Type: audio/wav\r\n\r\n'.encode()
+                     + data + b"\r\n")
+        parts.append(f"--{b}--\r\n".encode())
+        req = urllib.request.Request(GROQ_URL, data=b"".join(parts), method="POST", headers={
+            "Authorization": "Bearer " + os.environ.get("GROQ_API_KEY", "").strip(),
+            "Content-Type": f"multipart/form-data; boundary={b}", "User-Agent": "Orbita/voice"})
+        try:
+            with (self.opener or urllib.request.urlopen)(req, timeout=TIMEOUT_S - 10) as r:
+                j = json.loads(r.read().decode("utf-8", "replace"))
+        except urllib.error.HTTPError as e:     # mensagens fixas: nada do corpo/headers (podem citar a chave)
+            if e.code in (401, 403):
+                raise VoiceError("engine_auth", "Chave da Groq inválida ou sem permissão. Confira GROQ_API_KEY no .env.", 502)
+            if e.code == 429:
+                raise VoiceError("rate_limited", "Limite da Groq atingido. Aguarde um pouco e tente de novo.", 429)
+            raise VoiceError("engine_failed", "A Groq não conseguiu transcrever (erro do serviço). Tente de novo.", 502)
+        except (urllib.error.URLError, OSError, TimeoutError):
+            raise VoiceError("offline", "Sem conexão com a internet (ou com a Groq). Verifique a rede e tente de novo.", 503)
+        except Exception:
+            raise VoiceError("engine_failed", "A Groq não respondeu como esperado.", 502)
+        return (j.get("text") or "").strip() if isinstance(j, dict) else ""
+
+
 # ── serviço ───────────────────────────────────────────────────────────────────────────────────────
 class VoiceService:
     def __init__(self, base_dir: str, engines=None, ffmpeg=None):
@@ -366,7 +425,7 @@ class VoiceService:
         self._jobs = {}                     # (conv, uid) -> Task
         self._done = {}                     # (conv, uid) -> (ts, resultado)
         self.engines = engines if engines is not None else {
-            "local_whisper": LocalWhisperEngine(), "openai": OpenAIEngine(consent=lambda: bool(self.config().get("openai_consent")))}
+            "local_whisper": LocalWhisperEngine(), "groq": GroqEngine(consent=lambda: bool(self.config().get("groq_consent"))), "openai": OpenAIEngine(consent=lambda: bool(self.config().get("openai_consent")))}
         bind = getattr(self.engines.get("local_whisper"), "bind", None)
         if bind:
             bind(lambda: self.config().get("whisper_python", ""))
@@ -389,9 +448,10 @@ class VoiceService:
         except (OSError, ValueError):
             c = {}
         return {"engine": c.get("engine") if c.get("engine") in ENGINES else "auto", "openai_consent": bool(c.get("openai_consent")),
+                "groq_consent": bool(c.get("groq_consent")),
                 "whisper_python": c["whisper_python"] if isinstance(c.get("whisper_python"), str) else ""}
 
-    def set_config(self, engine=None, openai_consent=None, whisper_python=None):
+    def set_config(self, engine=None, openai_consent=None, whisper_python=None, groq_consent=None):
         c = self.config()
         if engine is not None:
             if engine not in ENGINES:
@@ -399,6 +459,8 @@ class VoiceService:
             c["engine"] = engine
         if openai_consent is not None:
             c["openai_consent"] = bool(openai_consent)
+        if groq_consent is not None:
+            c["groq_consent"] = bool(groq_consent)
         if whisper_python is not None:
             if whisper_python == "":
                 c["whisper_python"] = ""
@@ -414,12 +476,18 @@ class VoiceService:
         return c
 
     def pick(self):
-        """'auto' = só motor LOCAL. Nunca cai para serviço pago sozinho."""
+        """'auto' = Groq se há GROQ_API_KEY (pede consentimento na 1ª vez), senão Whisper local. O local também é escolha
+        manual (engine=local_whisper). Nunca troca de motor sozinho depois de uma falha."""
         c = self.config()
         want = c["engine"]
         if want == "off":
             raise VoiceError("disabled", "O ditado está desligado nas configurações.", 503)
-        order = ["local_whisper"] if want == "auto" else [want]
+        if want == "auto":
+            g = self.engines.get("groq")
+            want = "groq" if g is not None and getattr(g, "has_key", lambda: False)() else "local_whisper"
+        if want == "groq" and not c["groq_consent"] and self.engines.get("groq") and self.engines["groq"].has_key():
+            raise VoiceError("consent_required", "O áudio será enviado à Groq (api.groq.com) para ser transcrito. Confirme para continuar.", 403)
+        order = [want]
         for k in order:
             e = self.engines.get(k)
             if e and e.available()[0]:

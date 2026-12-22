@@ -9352,6 +9352,20 @@ async def api_voice_transcribe(request):
     return JSONResponse(r, headers={"Cache-Control": "no-store"})
 
 
+async def api_voice_config(request):
+    """Só o consentimento da Groq (aceite na 1ª vez). Motor e demais ajustes seguem pelo Brain."""
+    bad = _tab_voice_guard(request)
+    if bad:
+        return bad
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    _ov, v = _tab_voice_service()
+    c = v.set_config(groq_consent=bool((body or {}).get("groq_consent")))
+    return JSONResponse({"ok": True, "config": c})
+
+
 async def api_voice_cancel(request):
     bad = _tab_voice_guard(request)
     if bad:
@@ -14981,6 +14995,7 @@ routes = [
     Route("/api/voice/status", api_voice_status, methods=["GET"]),
     Route("/api/voice/transcribe", api_voice_transcribe, methods=["POST"]),
     Route("/api/voice/cancel", api_voice_cancel, methods=["POST"]),
+    Route("/api/voice/config", api_voice_config, methods=["POST"]),
     Route("/api/paste", api_paste, methods=["POST"]),
     Route("/api/permission", api_permission, methods=["POST"]),
     Route("/api/auto", api_auto, methods=["POST"]),

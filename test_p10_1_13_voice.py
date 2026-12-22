@@ -256,6 +256,7 @@ def test_resample_estereo_44k(tmp_path):
 # ── HTTP (app real) ────────────────────────────────────────────────────────────────────────
 @pytest.fixture
 def http(tmp_path, monkeypatch):
+    monkeypatch.delenv("GROQ_API_KEY", raising=False)
     monkeypatch.setattr(cw, "DATA_DIR", str(tmp_path / "d"))
     os.makedirs(tmp_path / "d", exist_ok=True)
     monkeypatch.setattr(cw._db, "db_enabled", lambda: False)
@@ -395,3 +396,62 @@ def test_externo_run_subprocesso_sem_segredos(tmp_path, monkeypatch):
     with pytest.raises(V.VoiceError) as e:
         eng.run(None, str(p), "pt")
     assert e.value.code == "engine_failed"
+
+
+# ── P10.1.13.2: Groq ──────────────────────────────────────────────────────────────────────
+def _groq_svc(tmp_path, monkeypatch, opener, consent=True):
+    monkeypatch.setenv("GROQ_API_KEY", "gsk-segredo-teste")
+    e = V.GroqEngine(consent=lambda: consent, opener=opener)
+    s = V.VoiceService(str(tmp_path), engines={"local_whisper": V.FakeEngine("local"), "groq": e})
+    return s
+
+
+def test_groq_contrato_consentimento_e_sem_vazar_chave(tmp_path, monkeypatch):
+    seen = {}
+
+    class R(io.BytesIO):
+        def __enter__(self): return self
+        def __exit__(self, *a): return False
+
+    def opener(req, timeout=0):
+        seen["url"], seen["auth"], seen["body"] = req.full_url, req.headers.get("Authorization"), req.data
+        return R(b'{"text": " ola groq "}')
+    s = _groq_svc(tmp_path, monkeypatch, opener, consent=False)
+    with pytest.raises(V.VoiceError) as x:
+        s.pick()
+    assert x.value.code == "consent_required"                         # auto + chave: pede consentimento, nada enviado
+    assert "url" not in seen
+    s.set_config(groq_consent=True)
+    s.engines["groq"].consent = lambda: True
+    r = run(s.transcribe("c", None, agen(wav_bytes()), None, never()))
+    assert r["original"] == "ola groq" and r["engine"] == "groq" and r["external"] is True
+    assert seen["url"] == "https://api.groq.com/openai/v1/audio/transcriptions" and seen["auth"] == "Bearer gsk-segredo-teste"
+    for need in (b"whisper-large-v3", b"\r\npt\r\n", b'name="temperature"\r\n\r\n0\r\n'):
+        assert need in seen["body"]
+    assert "gsk-segredo-teste" not in str(s.status()) and "gsk-segredo-teste" not in str(r)
+    s.set_config(engine="local_whisper")
+    assert s.pick().id == "fake"                                      # local segue como opção manual
+
+
+@pytest.mark.parametrize("exc,code", [("401", "engine_auth"), ("429", "rate_limited"), ("500", "engine_failed"),
+                                      ("net", "offline"), ("timeout", "offline"), ("json", "engine_failed")])
+def test_groq_erros_sem_expor_segredo(tmp_path, monkeypatch, exc, code):
+    import urllib.error
+
+    def opener(req, timeout=0):
+        if exc in ("401", "429", "500"):
+            raise urllib.error.HTTPError(req.full_url, int(exc), "gsk-segredo-teste", {}, io.BytesIO(b"gsk-segredo-teste"))
+        if exc == "net":
+            raise urllib.error.URLError("gsk-segredo-teste")
+        if exc == "timeout":
+            raise TimeoutError("gsk-segredo-teste")
+        class R(io.BytesIO):
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+        return R(b"<html>nao json</html>")
+    s = _groq_svc(tmp_path, monkeypatch, opener)
+    s.set_config(engine="groq", groq_consent=True)
+    with pytest.raises(V.VoiceError) as x:
+        run(s.transcribe("c", None, agen(wav_bytes()), None, never()))
+    assert x.value.code == code and "gsk-segredo-teste" not in str(x.value)
+    assert not os.listdir(os.path.join(str(tmp_path), "tmp")) if os.path.isdir(os.path.join(str(tmp_path), "tmp")) else True
