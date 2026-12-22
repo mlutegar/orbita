@@ -21,6 +21,7 @@ VOICES = [
 ]
 DEFAULT_VOICE = VOICES[0][0]
 MAX_CHARS = 3000
+CHUNK_CHARS = 300   # o edge-tts sintetiza ~em tempo real: trechos curtos começam a tocar em poucos segundos
 TIMEOUT_S = 30
 NOTICE = ("O texto desta resposta será enviado ao serviço de voz online da Microsoft (via edge-tts, "
           "não oficial) para virar áudio. Blocos de código, comandos, links e possíveis segredos são "
@@ -55,6 +56,32 @@ def clean_text(text):
     return t[:MAX_CHARS]
 
 
+def split_chunks(clean, size=CHUNK_CHARS):
+    """Divide o texto já higienizado em trechos de até `size` caracteres, preferindo fim de frase."""
+    out, cur = [], ""
+    for sent in re.split(r"(?<=[.!?…;:])\s+", clean):
+        while len(sent) > size:                       # frase gigante: corta no último espaço
+            cut = sent.rfind(" ", 0, size) or size
+            if cut <= 0:
+                cut = size
+            if cur:
+                out.append(cur)
+                cur = ""
+            out.append(sent[:cut].strip())
+            sent = sent[cut:].strip()
+        if cur and len(cur) + 1 + len(sent) > size:
+            out.append(cur)
+            cur = ""
+        cur = (cur + " " + sent).strip() if cur else sent
+    if cur:
+        out.append(cur)
+    return [c for c in out if c]
+
+
+def parts_count(text):
+    return len(split_chunks(clean_text(text))) or 1
+
+
 def available():
     return _edge is not None
 
@@ -82,8 +109,8 @@ async def _synth(text, voice):
 _pending = {}  # request_id -> task (cancelável por /api/tts/cancel)
 
 
-async def speak(text, voice, consent, request_id=None, synth=None):
-    """Devolve bytes MP3. Levanta TtsError (sem consentimento, sem texto, rede...)."""
+async def speak(text, voice, consent, request_id=None, synth=None, part=0):
+    """Devolve bytes MP3 do trecho `part` (0 = primeiro). Levanta TtsError (sem consentimento, sem texto, rede...)."""
     if consent is not True:
         raise TtsError("consent_required", "É preciso autorizar o envio do texto ao serviço externo.", 403)
     if not available() and synth is None:
@@ -91,6 +118,11 @@ async def speak(text, voice, consent, request_id=None, synth=None):
     clean = clean_text(text)
     if not clean:
         raise TtsError("empty", "Nada público para ler nesta resposta.", 422)
+    chunks = split_chunks(clean)
+    try:
+        clean = chunks[int(part or 0)]
+    except (IndexError, ValueError, TypeError):
+        raise TtsError("bad_part", "Trecho inexistente.", 400)
     task = asyncio.ensure_future(asyncio.wait_for((synth or _synth)(clean, valid_voice(voice)), TIMEOUT_S))
     rid = str(request_id or "")[:64]
     if rid:

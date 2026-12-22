@@ -58,5 +58,14 @@ assert.equal(t.ttsClaimAuto('ob:9'), true); assert.equal(t.ttsClaimAuto('ob:9'),
 // 4) erro de rede: volta a idle com mensagem, sem player
 mode = 'net'; await t.ttsSpeak('tab:c:1', 'y')
 assert.equal(t.ttsState().status, 'idle'); assert.match(t.ttsState().error, /Sem conexão/)
+// 5) resposta longa em 3 trechos: toca em sequência, pede partes 0,1,2 e termina em idle
+globalThis.Audio = class { constructor(u) { this.src = u; players.push(this) } play() { setTimeout(() => this.onended?.(), 5); return Promise.resolve() } pause() {} removeAttribute() {} }
+const before = calls.length; mode = 'multi'
+globalThis.__api = (p, body, o) => { calls.push([p, body]); return Promise.resolve({ ok: true, headers: { get: () => '3' }, blob: async () => new Blob(['mp3']) }) }
+await t.ttsSpeak('tab:d:1', 'longo')
+assert.deepEqual(calls.slice(before).map(c => c[1].part), [0, 1, 2]); assert.equal(t.ttsState().status, 'idle'); assert.equal(t.ttsState().error, '')
+// 6) timeout do cliente (AbortError sem ação do usuário) mostra mensagem, não fica mudo
+globalThis.__api = () => Promise.reject(Object.assign(new Error('abort'), { name: 'AbortError' }))
+await t.ttsSpeak('tab:e:1', 'z'); assert.match(t.ttsState().error, /demorou demais/)
 fs.rmSync(dir, { recursive: true, force: true })
 console.log('OK tts_controller')

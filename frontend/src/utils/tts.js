@@ -40,32 +40,65 @@ export function ttsStop() {
   if (had) api('/api/tts/cancel', { id }, { noRetry: true, timeout: 5000 }).catch(() => {})
 }
 
+// O serviço sintetiza ~em tempo real: a resposta é pedida em trechos (parte 0, 1, 2...). O primeiro toca em
+// poucos segundos e o seguinte é buscado enquanto o atual toca. Nunca fica "preparando" sem prazo (45 s/trecho).
+async function fetchPart(id, text, part, my) {
+  const res = await api('/api/tts/speak', { id, text, part, voice: ttsPrefs.voice(), consent: ttsPrefs.consent() },
+    { noRetry: true, timeout: 45000, signal: ac.signal })
+  if (my !== seq) return null
+  if (!res.ok) {
+    let msg = 'Falha na leitura em voz alta.'
+    try { msg = (await res.json()).error || msg } catch { /* corpo não-JSON */ }
+    throw Object.assign(new Error(msg), { friendly: true })
+  }
+  const total = Number(res.headers?.get?.('X-Tts-Parts')) || 1
+  const blob = await res.blob()
+  return my !== seq ? null : { blob, total }
+}
+
+function playBlob(blob, my) {
+  return new Promise((resolve, reject) => {
+    if (url) { URL.revokeObjectURL(url); url = null }
+    url = URL.createObjectURL(blob)
+    audio = new Audio(url)
+    audio.onended = () => resolve()
+    audio.onerror = () => reject(Object.assign(new Error('Não foi possível tocar o áudio.'), { friendly: true }))
+    set({ status: 'playing' })
+    audio.play().catch(e => reject(Object.assign(new Error(
+      e?.name === 'NotAllowedError' ? 'O navegador bloqueou a reprodução automática. Clique em Ouvir.' : 'Não foi possível tocar o áudio.'), { friendly: true })))
+  })
+}
+
 export async function ttsSpeak(id, text) {
   ttsStop()
   const my = seq
   ac = new AbortController()
   set({ id, status: 'loading', error: '' })
   try {
-    const res = await api('/api/tts/speak', { id, text, voice: ttsPrefs.voice(), consent: ttsPrefs.consent() },
-      { noRetry: true, timeout: 45000, signal: ac.signal })
-    if (my !== seq) return
-    if (!res.ok) {
-      let msg = 'Falha na leitura em voz alta.'
-      try { msg = (await res.json()).error || msg } catch { /* corpo não-JSON */ }
-      return set({ id: null, status: 'idle', error: msg })
+    let cur = await fetchPart(id, text, 0, my)
+    if (!cur) return
+    const total = cur.total
+    for (let i = 0; i < total; i++) {
+      // pré-busca do próximo trecho durante a reprodução deste (erro dele só aparece quando for a vez dele)
+      const next = i + 1 < total ? fetchPart(id, text, i + 1, my).then(v => ({ v }), e => ({ e })) : null
+      await playBlob(cur.blob, my)
+      if (my !== seq) return
+      if (!next) break
+      set({ status: 'loading' })
+      const r = await next
+      if (my !== seq) return
+      if (r.e) throw r.e
+      if (!r.v) return
+      cur = r.v
     }
-    const blob = await res.blob()
-    if (my !== seq) return
-    url = URL.createObjectURL(blob)
-    audio = new Audio(url)
-    audio.onended = () => { if (my === seq) { cleanup(); set({ id: null, status: 'idle' }) } }
-    audio.onerror = () => { if (my === seq) { cleanup(); set({ id: null, status: 'idle', error: 'Não foi possível tocar o áudio.' }) } }
-    set({ status: 'playing' })
-    await audio.play()
+    if (my === seq) { cleanup(); set({ id: null, status: 'idle' }) }
   } catch (e) {
     if (my !== seq) return
     cleanup()
-    set({ id: null, status: 'idle', error: e?.name === 'AbortError' ? '' : 'Sem conexão com o serviço de voz.' })
+    const msg = e?.friendly ? e.message
+      : e?.name === 'AbortError' ? 'O serviço de voz demorou demais. Tente novamente.'
+      : 'Sem conexão com o serviço de voz.'
+    set({ id: null, status: 'idle', error: msg })
   }
 }
 

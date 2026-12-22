@@ -57,6 +57,22 @@ def test_cancelar_sintese_pendente():
     run(main())
 
 
+def test_trechos_curtos_e_parte_pedida():
+    texto = " ".join("Esta é a frase número %d da resposta longa." % i for i in range(60))
+    ch = tts.split_chunks(tts.clean_text(texto))
+    assert len(ch) > 3 and all(len(c) <= tts.CHUNK_CHARS for c in ch)
+    assert tts.parts_count(texto) == len(ch)
+    vistos = []
+
+    async def fake(t, v):
+        vistos.append(t)
+        return b"mp3"
+    assert run(tts.speak(texto, None, True, synth=fake, part=1)) == b"mp3" and vistos == [ch[1]]
+    with pytest.raises(tts.TtsError) as e:
+        run(tts.speak(texto, None, True, synth=fake, part=999))
+    assert e.value.code == "bad_part"
+
+
 @pytest.mark.skipif(os.environ.get("ORBITA_TTS_LIVE") != "1", reason="rede externa só com autorização explícita")
 def test_sintese_real_ptbr():
     audio = run(tts.speak("Olá, este é um teste sintético do Órbita.", "pt-BR-FranciscaNeural", True))

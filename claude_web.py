@@ -9398,13 +9398,15 @@ async def api_tts_speak(request):
         b = {}
     b = b if isinstance(b, dict) else {}
     try:
-        audio = await _tts.speak(b.get("text"), b.get("voice"), b.get("consent"), b.get("id"))
+        part = b.get("part", 0)
+        audio = await _tts.speak(b.get("text"), b.get("voice"), b.get("consent"), b.get("id"), part=part)
+        total = _tts.parts_count(b.get("text"))
     except _tts.TtsError as e:
         return JSONResponse({"ok": False, "error": e.message, "code": e.code}, status_code=e.status)
     except asyncio.CancelledError:
         return JSONResponse({"ok": False, "error": "cancelado", "code": "cancelled"}, status_code=499)
     from starlette.responses import Response
-    return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
+    return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "no-store", "X-Tts-Parts": str(total)})
 
 
 async def api_tts_cancel(request):

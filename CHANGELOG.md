@@ -459,3 +459,8 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Ditado pela Groq (opcional)**: com `GROQ_API_KEY` no `.env` e o seu consentimento na 1ª vez, o ditado usa o whisper-large-v3 da Groq (o áudio sai do PC para api.groq.com). Sem chave, ou escolhendo o motor local, nada sai do PC. Não há troca automática de motor após falha.
 - **Resposta falada (opcional)**: botão "Ouvir/Parar" nas respostas (Esc para). O texto (sem código, comandos, links e segredos) só é enviado ao serviço de voz do Microsoft Edge (cliente não oficial `edge-tts`, sem garantia de disponibilidade nem de gratuidade) depois do seu consentimento. Leitura automática desligada por padrão.
 - Sem migração de banco (continua v10). Novo arquivo `THIRD_PARTY_NOTICES.txt` (edge-tts é LGPL-3.0).
+
+## 0.2.0-rc33
+
+- **Resposta falada corrigida**: o serviço de voz sintetiza quase em tempo real, então respostas longas estouravam o prazo e o botão ficava em "Parar (preparando…)" sem tocar. Agora o texto é lido em trechos curtos: o primeiro toca em poucos segundos e o próximo é preparado enquanto o atual toca.
+- Se o serviço demorar demais, falhar ou o navegador bloquear o áudio, aparece uma mensagem clara e o botão volta ao normal (antes o prazo estourado passava em silêncio). Esc continua cancelando.
