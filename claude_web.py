@@ -14341,6 +14341,11 @@ async def api_exec_cancel(request):
     if provider_for_key(key) not in ("claude", "codex"):
         return JSONResponse({"error": "Este provedor não oferece cancelamento seguro. Aguarde terminar ou feche a aba.",
                              "code": "unsupported_provider"}, status_code=409)
+    # P10.1.17: identidade da execução. Com `msg_id`, um clique atrasado NÃO cancela uma execução mais nova da aba
+    # (corrida com término natural + novo envio): responde "já terminou" e não toca em nada.
+    want_run = str(body.get("msg_id") or "").strip()
+    if want_run and busy and not any(r.get("msg_id") == want_run for r in RUNS.active_for_key(key)):
+        return JSONResponse({"ok": True, "note": "Essa execução já terminou; nada foi cancelado.", "cancel": None, "stale_run": True})
     acted = _deny_pending(key)
     if not busy and not acted and not CANCELS.active(key):
         return JSONResponse({"ok": True, "note": "Nada em execução.", "cancel": None})
@@ -15584,12 +15589,29 @@ def main():
     if want_tray:
         # P38: trava de instancia. Dono vivo e respondendo -> traz a janela dele; trava
         # orfa (processo morto, ou vivo mas sem responder no /api/ping) -> este processo assume.
+        # P10.1.18: exclusao atomica por perfil (mutex). Dono vivo -> espera ele subir/sair (inicializacao simultanea,
+        # atualizacao) e traz a janela dele; nunca sobe um segundo backend. Dono que morreu libera o mutex sozinho.
+        _t_end = time.time() + 12.0
+        while not lifecycle.acquire_instance_mutex(DATA_DIR):
+            if appwindow.activate_existing(_port):
+                print("[claude_web] Orbita ja esta aberto - janela trazida para frente.")
+                return
+            if time.time() >= _t_end:
+                _lk0 = lifecycle.evaluate_lock(DATA_DIR)
+                if _lk0 == "orphan_hung":      # dono vivo mas sem responder: o fluxo antigo o encerra (so se for o Orbita)
+                    lifecycle.take_over_orphan(DATA_DIR, _lk0)
+                    _t_end = time.time() + 6.0
+                    continue
+                print("[claude_web] Orbita ja esta aberto (iniciando ou ocupado) - nada foi iniciado.")
+                return
+            time.sleep(0.4)
         _lk = lifecycle.evaluate_lock(DATA_DIR)
         if _lk in ("orphan_dead", "orphan_hung"):
             log.warning("instancia anterior orfa (%s) - assumindo", _lk)
             lifecycle.take_over_orphan(DATA_DIR, _lk)
         elif appwindow.activate_existing(_port):
             print("[claude_web] Orbita ja esta aberto - janela trazida para frente.")
+            lifecycle.release_instance_mutex()
             return
     _free_port(_port)
     if want_tray:

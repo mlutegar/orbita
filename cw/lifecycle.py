@@ -279,6 +279,7 @@ def shutdown_all(stop_server=None, exit_process: bool = True, deadline: float = 
         except Exception:
             log.exception("lifecycle: matar filhos")
         release_lock()
+        release_instance_mutex()
         if exit_process:
             hard_exit(0)
     threading.Thread(target=_run, name="orbita-shutdown", daemon=True).start()
@@ -404,3 +405,60 @@ def free_port_posix(port: int) -> list:
         kill_pids(pids, force=True)
         time.sleep(0.8)
     return pids
+
+
+# ── exclusao atomica por perfil (P10.1.18) ───────────────────────────────────
+# O par evaluate_lock + write_lock tem janela de corrida: duas inicializacoes simultaneas veem "none" e sobem dois
+# backends. Um mutex nomeado do Windows (namespace da sessao do usuario) e' atomico e e' liberado pelo SO se o
+# processo morrer de qualquer jeito - sem trava presa. O nome deriva da pasta de dados: perfil de teste = outro mutex.
+
+_instance_mutex = None
+
+
+def mutex_name(data_dir: str) -> str:
+    import hashlib
+    norm = os.path.normcase(os.path.abspath(data_dir))
+    return "Local\\OrbitaInstance-" + hashlib.sha1(norm.encode("utf-8")).hexdigest()[:16]
+
+
+def acquire_instance_mutex(data_dir: str) -> bool:
+    """True = este processo e' o dono (ou a plataforma nao tem mutex: a trava em arquivo continua valendo)."""
+    global _instance_mutex
+    if os.name != "nt":
+        return True
+    if _instance_mutex is not None:
+        return True
+    try:
+        import ctypes
+        from ctypes import wintypes
+        k32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        k32.CreateMutexW.restype = wintypes.HANDLE
+        k32.CreateMutexW.argtypes = [ctypes.c_void_p, wintypes.BOOL, wintypes.LPCWSTR]
+        h = k32.CreateMutexW(None, False, mutex_name(data_dir))
+        err = ctypes.get_last_error()
+        if not h:
+            log.warning("lifecycle: mutex de instancia indisponivel (erro %s) - segue so com a trava em arquivo", err)
+            return True
+        if err == 183:                      # ERROR_ALREADY_EXISTS: outro processo e' o dono
+            k32.CloseHandle.argtypes = [wintypes.HANDLE]
+            k32.CloseHandle(h)
+            return False
+        _instance_mutex = h
+        return True
+    except Exception:
+        log.exception("lifecycle: mutex de instancia falhou - segue so com a trava em arquivo")
+        return True
+
+
+def release_instance_mutex() -> None:
+    global _instance_mutex
+    h, _instance_mutex = _instance_mutex, None
+    if h and os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+            k = ctypes.WinDLL("kernel32")
+            k.CloseHandle.argtypes = [wintypes.HANDLE]
+            k.CloseHandle(h)
+        except Exception:
+            pass

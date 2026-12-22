@@ -1,5 +1,5 @@
 import { useApp } from '../context/AppContext'
-import { api, T } from '../api'
+import { api, apiFetch, T } from '../api'
 import { primeKeyboard } from '../utils/primeKeyboard'
 
 /**
@@ -65,22 +65,36 @@ export default function useTabActions() {
     api('/api/clear', { key }).catch(() => flashErr('Erro ao limpar conversa. Tente novamente.'))
   }
 
-  function interrupt(key) {
+  function interrupt(key, msgId) {
     const tb = tabs[key]
     if (!tb) return
     // P1.2: o pedido vira UMA operação de cancelamento no servidor (cliques repetidos reutilizam a mesma). O painel
     // "ExecHealthPanel" mostra os estados reais e os prazos; não existe mais um "parando..." sem fim.
+    // P10.1.17: `msg_id` (quando conhecido) amarra o pedido àquela execução; o servidor ignora se já terminou.
     const base = tb.permId ? { ...tb, permId: null } : tb
+    const undo = () => dispatch({ type: 'UPSERT_TAB', tab: { ...base, cancelRequested: false } })
     dispatch({ type: 'UPSERT_TAB', tab: { ...base, cancelRequested: true } })
-    api('/api/exec/cancel', { key }, { noRetry: true, timeout: 15000 })
+    const body = msgId ? { key, msg_id: msgId } : { key }
+    api('/api/exec/cancel', body, { noRetry: true, timeout: 15000 })
       .then(async r => {
+        const d = await r.json().catch(() => ({}))
         if (!r.ok) {
-          const d = await r.json().catch(() => ({}))
-          dispatch({ type: 'UPSERT_TAB', tab: { ...base, cancelRequested: false } })
+          undo()
           flashErr(d.error || 'Não foi possível pedir o cancelamento. Tente novamente.')
+        } else if (!d.cancel) {
+          undo()                       // nada em execução / já terminou sozinha: não deixa "cancelando..." preso
         }
       })
-      .catch(() => flashErr('Erro ao interromper o Claude. Tente novamente.'))
+      .catch(async () => {
+        // Sem resposta (rede/tempo): o pedido pode ter chegado. Confere o estado REAL antes de declarar erro.
+        try {
+          const h = await (await apiFetch('/api/exec/health?key=' + encodeURIComponent(key), { timeout: 6000 })).json()
+          if (h && h.cancel && !h.cancel.terminal) return   // o servidor recebeu: segue o acompanhamento real
+          if (h && !h.busy) { undo(); return }              // terminou por conta própria
+        } catch { /* sem confirmação: cai no erro */ }
+        undo()
+        flashErr('Erro ao interromper o Claude. Tente novamente.')
+      })
   }
 
   function openTerminal(key) {
