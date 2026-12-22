@@ -381,3 +381,17 @@ body.kb-open .ob-tabs-select { display: none; }
 .ob-xattempts { margin: 6px 0; padding-left: 18px; font-size: 12px; opacity: .85 }
 .ob-xattempts li[data-state="failed"], .ob-xattempts li[data-state="uncertain"] { color: var(--warn, #b45309) }
 .ob-xreport.rs-analysis_failed, .ob-xreport.rs-analysis_cancelled, .ob-xreport.rs-analysis_uncertain { border-color: var(--warn, #b45309) }
+
+/* P10.1.22 — modais no celular: altura na viewport dinâmica (barra do Safari/teclado), safe areas, cabeçalho e ações sempre alcançáveis */
+.ob-modal { padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); overscroll-behavior: contain; }
+.ob-modalbox, .ob-execbox { max-height: 92vh; max-height: calc(100dvh - 24px); min-height: 0; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+.ob-execbox > .ob-h { position: sticky; top: -16px; z-index: 2; background: var(--card, #1e1e1e); padding: 4px 0; margin: -4px 0 0; }
+.ob-execbox > .ob-actions:last-child { position: sticky; bottom: -16px; z-index: 2; background: var(--card, #1e1e1e); padding: 10px 0 calc(6px + env(safe-area-inset-bottom)); margin: 0; border-top: 1px solid var(--border, rgba(128,128,128,.3)); }
+.ob-exec-ta { min-height: 120px; max-height: 45dvh; }
+@media (max-width: 600px) {
+  .ob-modal { align-items: flex-end; padding-bottom: max(8px, env(safe-area-inset-bottom)); }
+  .ob-modalbox, .ob-execbox { max-height: calc(100dvh - 16px); padding: 12px; }
+  .ob-execbox > .ob-h { top: -12px; } .ob-execbox > .ob-actions:last-child { bottom: -12px; }
+  .ob-execbox > .ob-actions:last-child .confirm-btn { flex: 1 1 100%; min-height: 44px; }
+}
+@media (max-height: 480px) and (orientation: landscape) { .ob-exec-ta { max-height: 30dvh; min-height: 72px; } .ob-execbox > .ob-actions:last-child .confirm-btn { flex: 1 1 auto; } }
