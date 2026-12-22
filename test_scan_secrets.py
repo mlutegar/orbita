@@ -134,3 +134,20 @@ def test_padroes_antigos_mantidos(tmp_path, capsys):
         rc, out = _varre(_pacote(tmp_path, nome, dado), capsys)
         assert rc == 1, nome
         (tmp_path / "pacote" / nome).unlink()
+
+
+# rc32: o bundle publico de CAs do certifi (dependencia do edge-tts) e' liberado; outro .pem, ou chave dentro dele, continua acusado
+def test_certifi_cacert_liberado_mas_outro_pem_nao(tmp_path, capsys):
+    d = tmp_path / "pacote"
+    (d / "certifi").mkdir(parents=True)
+    (d / "certifi" / "cacert.pem").write_bytes(b"-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n")
+    assert _varre(str(d), capsys)[0] == 0
+    (d / "outro").mkdir()
+    (d / "outro" / "cacert.pem").write_bytes(b"x")
+    rc, out = _varre(str(d), capsys)
+    assert rc == 1 and "nome de arquivo proibido" in out
+    (d / "outro" / "cacert.pem").unlink()
+    chave = ("-----BEGIN PRIVATE KEY-----\n" + _corpo(3, 64) + "\n-----END PRIVATE KEY-----\n").encode()
+    (d / "certifi" / "cacert.pem").write_bytes(chave)
+    rc, out = _varre(str(d), capsys)
+    assert rc == 1 and "private-key" in out

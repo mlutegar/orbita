@@ -47,6 +47,10 @@ FORBIDDEN_NAMES = re.compile(
     r"claude_web_[a-z_]+\.(json|tmp)|orbita\.db(-wal|-shm)?|.*\.pem|id_rsa.*|"
     r".*\.log(\.\d+)?|\.git(ignore)?)$", re.I)
 
+# Bundle publico de CAs do certifi (dependencia do edge-tts/aiohttp): nao e' segredo; so este caminho exato e' liberado
+# (o conteudo continua passando pela varredura de padroes).
+PUBLIC_PEM = re.compile(r"(^|[\\/])certifi[\\/]cacert\.pem$", re.I)
+
 
 def local_secret_values():
     vals = {}
@@ -151,7 +155,7 @@ def main(argv):
     for f in iter_files(paths):
         nfiles += 1
         rel = os.path.relpath(f)
-        if FORBIDDEN_NAMES.search(f):
+        if FORBIDDEN_NAMES.search(f) and not PUBLIC_PEM.search(f):
             findings.append((rel, "nome de arquivo proibido no pacote"))
         try:
             blob = open(f, "rb").read()
