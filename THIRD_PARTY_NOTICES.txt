@@ -1,0 +1,13 @@
+Orbita - avisos de componentes de terceiros (resumo; a lista completa de dependencias e' requirements.lock)
+
+edge-tts (https://github.com/rany2/edge-tts) - LGPL-3.0-only (srt.py: MIT)
+  Usado, sem modificacoes, para a "resposta falada". E' um cliente NAO oficial do servico de leitura em voz alta do
+  Microsoft Edge: nao ha contrato, garantia de disponibilidade nem de gratuidade. O texto so e' enviado com
+  consentimento explicito do usuario.
+  Distribuicao: o Orbita e' empacotado em pasta (onedir); a biblioteca fica como modulos Python separados dentro do
+  pacote e pode ser substituida pelo usuario por outra versao compativel (pip install edge-tts==<versao> no
+  ambiente do codigo-fonte). Codigo-fonte da versao usada: https://pypi.org/project/edge-tts/ e o repositorio acima.
+  Texto da licenca: https://www.gnu.org/licenses/lgpl-3.0.txt e https://www.gnu.org/licenses/gpl-3.0.txt
+
+aiohttp, aiohappyeyeballs, aiosignal, frozenlist, multidict, propcache, yarl - Apache-2.0 / MIT / BSD (dependencias do edge-tts)
+certifi - MPL-2.0 | tabulate - MIT

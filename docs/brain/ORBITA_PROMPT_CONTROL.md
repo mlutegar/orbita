@@ -306,3 +306,9 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Banco:** sem migration (v10).
 - **Pendente de homologação física:** iPhone/Safari, macOS, Tailscale, fala humana real, instalador em máquina limpa.
 - **Futuro, NÃO implementado:** P10.1.13.2 (instalação/gerenciamento automático do Whisper), P10.1.14 (Brains avulsos), P10.3, P10.4, P11–P14.
+
+## RC32 — Integração de cancelamento, instância única, preservação do Brain, modais mobile, Groq e voz (0.2.0-rc32)
+- **Status:** integrado em `integration/rc32` (base rc31 `35efd1d`); publicação conforme política do canal Teste. Ver `P10_1_RC32_INTEGRACAO.md`.
+- **Prompts:** P10.1.17/18 (cancelamento por identidade + mutex Windows), P10.1.19 (preservação de respostas do Brain), P10.1.22 (modais mobile), P10.1.13.2 (Groq, **sem homologação real**), P10.1.23.3 (resposta falada edge-tts).
+- **Banco:** sem migração (v10).
+- **Pendente de homologação física:** Groq real, iPhone/Safari, macOS, Tailscale, WebView2, reprodução de áudio, instalador em máquina limpa.

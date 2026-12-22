@@ -270,3 +270,7 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 - Worker Whisper persistente (evitar recarregar o modelo a cada ditado).
 - `flush_transcripts` fora do event loop (snapshot imutável).
 - Virtualização da lista de prompts e histórico de execuções por cursor na interface.
+
+## Registrado na rc32
+- **Feito (rc32):** P10.1.17/18, P10.1.19, P10.1.22, P10.1.13.2 (Groq; falta homologar com chave real), P10.1.23.3 (edge-tts).
+- **Aberto:** passar `msg_id` também no cancelamento genérico das abas; remover `GROQ_API_KEY` do ambiente herdado por terminais/Claude; teste visual dos modais de anexos; `numpy` e `test_p10_1_4_onboarding` (trava) nos testes; revisão jurídica LGPL.

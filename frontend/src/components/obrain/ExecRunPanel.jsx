@@ -144,7 +144,7 @@ export default function ExecRunPanel({ run, project, compact = false, reportOnly
       <div className="ob-actions ob-xactions">
         <button className="confirm-btn ob-xbtn" onClick={() => setOpen(o => !o)} aria-expanded={open} data-testid="ob-xdetail">{open ? 'Recolher detalhes' : 'Detalhes'}</button>
         {run.tab_key && state.tabs?.[run.tab_key] && <button className="confirm-btn ob-xbtn" onClick={openTab} data-testid="ob-xopen-tab">{view === 'waiting_auth' ? 'Abrir aba para autorizar' : 'Abrir aba técnica'}</button>}
-        {active && view !== 'interrupting' && run.tab_key && <button className="confirm-btn ob-xbtn" onClick={() => tabs.interrupt(run.tab_key)} data-testid="ob-xcancel">Cancelar execução</button>}
+        {active && view !== 'interrupting' && run.tab_key && <button className="confirm-btn ob-xbtn" onClick={() => tabs.interrupt(run.tab_key, run.id)} data-testid="ob-xcancel">Cancelar execução</button>}
         {!active && !showReportBox && !noReport && run.tab_key && <button className="confirm-btn ob-xbtn" onClick={() => setRep(r => !r)} data-testid="ob-xmanual">Enviar relatório ao Brain</button>}
       </div>
       </>}

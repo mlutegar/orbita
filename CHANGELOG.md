@@ -449,3 +449,13 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - O instalador **não inclui** o Whisper nem o modelo. No app instalado, o ditado só transcreve se você apontar o Python que já tem o `openai-whisper` e o modelo `base` (configuração do ditado); sem isso aparece uma mensagem dizendo o que falta.
 - **Mais fluido com muitos prompts**: avisos externos lentos não travam mais o Órbita, a numeração de prompts não colide entre janelas, a lista de prompts é paginada (50 por vez, com busca e filtro em todo o projeto) e a consulta de modelos não bloqueia o servidor.
 - Sem migração de banco (continua v10).
+
+## 0.2.0-rc32
+
+- **Cancelamento mais confiável**: o botão de cancelar da execução do Brain amarra o pedido à execução certa; um clique atrasado não cancela uma execução mais nova. Se a rede falha no meio do pedido, o Órbita confere o estado real antes de mostrar erro.
+- **Uma só instância por perfil (Windows)**: abrir o Órbita duas vezes ao mesmo tempo não sobe dois servidores; a janela existente vem para a frente.
+- **Brain preserva o que já disse**: em respostas com várias consultas aos arquivos, o texto emitido antes e entre as consultas não se perde (nem na falha ou no cancelamento) e o bloco interno de consulta nunca aparece.
+- **Modal "Executar prompt" no celular**: altura pela viewport dinâmica, áreas seguras, cabeçalho e botões sempre alcançáveis.
+- **Ditado pela Groq (opcional)**: com `GROQ_API_KEY` no `.env` e o seu consentimento na 1ª vez, o ditado usa o whisper-large-v3 da Groq (o áudio sai do PC para api.groq.com). Sem chave, ou escolhendo o motor local, nada sai do PC. Não há troca automática de motor após falha.
+- **Resposta falada (opcional)**: botão "Ouvir/Parar" nas respostas (Esc para). O texto (sem código, comandos, links e segredos) só é enviado ao serviço de voz do Microsoft Edge (cliente não oficial `edge-tts`, sem garantia de disponibilidade nem de gratuidade) depois do seu consentimento. Leitura automática desligada por padrão.
+- Sem migração de banco (continua v10). Novo arquivo `THIRD_PARTY_NOTICES.txt` (edge-tts é LGPL-3.0).

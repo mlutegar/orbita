@@ -17,6 +17,7 @@ sys.path.insert(0, ROOT)
 
 # static/ = frontend React já buildado; precisa ir junto no pacote.
 datas = [(os.path.join(ROOT, "static"), "static"),
+         (os.path.join(ROOT, "THIRD_PARTY_NOTICES.txt"), "."),
          # fonte unica da versao: cw/version.py le este arquivo em tempo de execucao (P48)
          (os.path.join(ROOT, "VERSION"), ".")]
 
