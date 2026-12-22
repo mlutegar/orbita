@@ -25,7 +25,7 @@ hiddenimports = []
 hiddenimports += collect_submodules("uvicorn")
 hiddenimports += collect_submodules("claude_agent_sdk")
 for mod in ("asyncpg", "bcrypt", "dotenv", "sse_starlette", "multipart",
-            "pystray", "PIL.Image", "claude_web_db_sqlite",
+            "pystray", "PIL.Image", "edge_tts", "aiohttp", "claude_web_db_sqlite",
             "cryptography.hazmat.primitives.asymmetric.ed25519"):
     hiddenimports.append(mod)
 # Módulos locais do próprio projeto.

@@ -9,6 +9,7 @@ import { Sparkles, Copy, Check, FileText, Paperclip, User } from 'lucide-react'
 import Icon, { IconText } from '../Icon'
 import { prettyModelId } from '../../utils/model'
 import GeneratedFiles from './GeneratedFiles'
+import TtsButton from '../TtsButton'
 import PathCode, { PathLink } from './PathCode'
 import useOpenInFiles from '../files/useOpenInFiles'
 
@@ -1132,6 +1133,7 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
               {copyState === 'ok' ? <Check size={12} /> : <Copy size={12} />}
               {copyState === 'ok' ? 'copiado' : 'copiar'}
             </button>
+            {item.text && <TtsButton mode="bare" id={'tab:' + (tabKey || '') + ':' + (item.id || item.seq || item.ts || (item.text || '').length)} text={item.text} streaming={!!isStreaming} />}
           </div>
 
           <LongPressMenu />

@@ -9378,6 +9378,47 @@ async def api_voice_cancel(request):
     return JSONResponse({"ok": True, **v.cancel("tab:" + str((body or {}).get("tab") or ""), (body or {}).get("uid"))})
 
 
+# ── P10.1.23.3: resposta falada (edge-tts). Áudio só em memória; texto só sai com consentimento ──
+async def api_tts_status(request):
+    bad = _tab_voice_guard(request, mutate=False)
+    if bad:
+        return bad
+    from cw import tts as _tts
+    return JSONResponse({"ok": True, **_tts.status()})
+
+
+async def api_tts_speak(request):
+    bad = _tab_voice_guard(request)
+    if bad:
+        return bad
+    from cw import tts as _tts
+    try:
+        b = await request.json()
+    except Exception:
+        b = {}
+    b = b if isinstance(b, dict) else {}
+    try:
+        audio = await _tts.speak(b.get("text"), b.get("voice"), b.get("consent"), b.get("id"))
+    except _tts.TtsError as e:
+        return JSONResponse({"ok": False, "error": e.message, "code": e.code}, status_code=e.status)
+    except asyncio.CancelledError:
+        return JSONResponse({"ok": False, "error": "cancelado", "code": "cancelled"}, status_code=499)
+    from starlette.responses import Response
+    return Response(audio, media_type="audio/mpeg", headers={"Cache-Control": "no-store"})
+
+
+async def api_tts_cancel(request):
+    bad = _tab_voice_guard(request)
+    if bad:
+        return bad
+    from cw import tts as _tts
+    try:
+        b = await request.json()
+    except Exception:
+        b = {}
+    return JSONResponse({"ok": True, "cancelled": _tts.cancel((b or {}).get("id") if isinstance(b, dict) else None)})
+
+
 async def api_paste(request):
     """Recebe imagem colada (Ctrl+V), salva em disco e retorna o caminho."""
     if not authed(request):
@@ -14996,6 +15037,9 @@ routes = [
     Route("/api/voice/transcribe", api_voice_transcribe, methods=["POST"]),
     Route("/api/voice/cancel", api_voice_cancel, methods=["POST"]),
     Route("/api/voice/config", api_voice_config, methods=["POST"]),
+    Route("/api/tts/status", api_tts_status, methods=["GET"]),
+    Route("/api/tts/speak", api_tts_speak, methods=["POST"]),
+    Route("/api/tts/cancel", api_tts_cancel, methods=["POST"]),
     Route("/api/paste", api_paste, methods=["POST"]),
     Route("/api/permission", api_permission, methods=["POST"]),
     Route("/api/auto", api_auto, methods=["POST"]),
