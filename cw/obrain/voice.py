@@ -94,6 +94,15 @@ def read_wav_pcm(path: str):
     return a, dur
 
 
+_SECRET = re.compile(r"(?i)(gsk_[\w\-]{8,}|sk-[\w\-]{8,}|bearer\s+\S+|(?:api[_-]?key|token|secret|senha|password)\s*[:=]\s*\S+|[A-Za-z0-9_\-]{32,})")
+
+
+def redact(v, limit=300):
+    """Texto de parâmetro exibido na interface: mascara chaves/tokens/cabeçalhos e limita o tamanho."""
+    t = _SECRET.sub("[oculto]", str(v or ""))
+    return t if len(t) <= limit else t[:limit] + "…"
+
+
 # ── ajuste natural da fala (determinístico, local; sem LLM) ───────────────────────────────────────
 # nunca remove "é"/"e" simples (são palavras): só hesitações inequívocas, com vírgula/reticências opcionais
 _FILLER = re.compile(r"(?i)(?<![\w])(?:é{2,}|é(?=\.{3}|…)|e{2,}h*|eh+|hm+|hum+|ahn+|ãh+|uhn+)(?![\w])\s*[,.…]*")
@@ -134,6 +143,10 @@ class Engine:
 
     def run(self, samples, wav_path: str, language: str) -> str:   # bloqueante; roda em thread
         raise NotImplementedError
+
+    def describe(self, language="pt"):
+        """Provedor, modelo e parâmetros que de fato são usados em run() (sem segredos)."""
+        return {"provider": self.label, "model": "", "params": {}}
 
 
 class FakeEngine(Engine):
@@ -196,6 +209,11 @@ class LocalWhisperEngine(Engine):
         if not os.path.exists(self._model_file(self.MODEL)):
             return False, f"modelo '{self.MODEL}' não baixado (o Órbita não baixa modelos sozinho)"
         return True, ""
+
+    def describe(self, language="pt"):
+        lang = language if re.fullmatch(r"[a-z]{2,3}", language or "") else "pt"
+        return {"provider": "Whisper local (neste PC)", "model": self.MODEL,
+                "params": {"language": lang, "fp16": False, "condition_on_previous_text": False, "initial_prompt": redact(self.PROMPT) or None}}
 
     def run(self, samples, wav_path, language):
         if self._use_external():
@@ -326,6 +344,9 @@ class OpenAIEngine(Engine):
         self.consent, self.opener = consent, opener
         self.model = model or os.environ.get("TRANSCRICAO_MODELO") or "whisper-1"
 
+    def describe(self, language="pt"):
+        return {"provider": "OpenAI", "model": self.model, "params": {"language": language or "pt", "response_format": "json"}}
+
     def available(self):
         if not os.environ.get("OPENAI_API_KEY"):
             return False, "OPENAI_API_KEY ausente no ambiente"
@@ -368,6 +389,11 @@ class GroqEngine(Engine):
 
     def __init__(self, consent=lambda: False, opener=None):
         self.consent, self.opener = consent, opener
+
+    def describe(self, language="pt"):
+        lang = language if re.fullmatch(r"[a-z]{2,3}", language or "") else "pt"
+        return {"provider": "Groq", "model": GROQ_MODEL,
+                "params": {"language": lang, "temperature": 0, "response_format": "json", "prompt": redact(GROQ_CONTEXT)}}
 
     @staticmethod
     def has_key():
@@ -501,7 +527,7 @@ class VoiceService:
         out = []
         for e in self.engines.values():
             ok, why = e.available()
-            out.append({"id": e.id, "label": e.label, "available": ok, "reason": why, "external": e.external, "destination": e.destination})
+            out.append({"id": e.id, "label": e.label, "available": ok, "reason": why, "external": e.external, "destination": e.destination, **e.describe("pt")})
         try:
             cur = self.pick().id
         except VoiceError:
@@ -581,7 +607,10 @@ class VoiceService:
             text = await self._engine_call(engine, samples, wav, language)
             if not text.strip():
                 raise VoiceError("empty", "Não entendi nada no áudio. Pode repetir?", 422)
-            res = {"ok": True, "original": text.strip(), "text": adjust(text) if normalize else text.strip(),
+            det = dict(engine.describe(language), engine=engine.id, external=engine.external, destination=engine.destination,
+                       duration=round(dur, 1), size_bytes=os.path.getsize(wav), source_bytes=n, converted=(wav != src),
+                       elapsed=round(time.time() - t0, 2))
+            res = {"ok": True, "details": det, "original": text.strip(), "text": adjust(text) if normalize else text.strip(),
                    "adjusted": bool(normalize), "engine": engine.id, "external": engine.external,
                    "duration": round(dur, 1), "elapsed": round(time.time() - t0, 2)}
             self._done[key] = (time.time(), res)

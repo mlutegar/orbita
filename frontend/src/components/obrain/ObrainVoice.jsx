@@ -3,7 +3,8 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from '../Icon'
 import { T, api } from '../../api'
-import { oPost } from './obrainApi'
+import { oGet, oPost } from './obrainApi'
+import { Card } from '../settings/ui'
 import './voice.css'
 import { MAX_RECORD_S, AUDIO_EXT, pickMime, voiceSupport, fmtDur, blobToWav16k, insertAtCaret, swapSegment, voiceErrorText } from '../../utils/voiceUtil'
 
@@ -18,7 +19,10 @@ export function useVoiceInput({ convId, textRef, setText, taRef, scope = 'brain'
   const [phase, setPhase] = useState('idle')          // idle | recording | transcribing | error | unsupported
   const [elapsed, setElapsed] = useState(0)
   const [error, setError] = useState('')
-  const [notice, setNotice] = useState(null)          // { adjusted, original, engine, external } após inserir
+  const [notice, setNotice] = useState(null)          // { adjusted, original, engine, external, details } após inserir
+  const [stage, setStage] = useState('')              // etapa real: converting | uploading | engine
+  const [engineInfo, setEngineInfo] = useState(null)  // motor que será/está usado (do servidor), exibido durante a transcrição
+  const fileRef = useRef(null)
   const [adjust, setAdjustState] = useState(readAdjust)
   const R = useRef({ rec: null, stream: null, chunks: [], timer: 0, t0: 0, ac: null, uid: '', blob: null, caret: null, textAt: '', mime: '', gen: 0, stopping: false, discard: false })
   const phaseRef = useRef('idle')
@@ -67,7 +71,7 @@ export function useVoiceInput({ convId, textRef, setText, taRef, scope = 'brain'
     const caret = textRef.current === r.textAt ? r.caret : null           // texto mudou durante a transcrição -> anexa ao fim
     const out = insertAtCaret(textRef.current, res.text, caret)
     setText(out.text)
-    setNotice({ adjusted: res.text, original: res.original, engine: res.engine, external: res.external })
+    setNotice({ adjusted: res.text, original: res.original, engine: res.engine, external: res.external, details: res.details || null })
     requestAnimationFrame(() => { onInserted?.(); const ta = taRef.current; if (ta) { try { ta.focus(); ta.setSelectionRange(out.end, out.end) } catch { /* ok */ } } })
   }, [setText, textRef, taRef, onInserted])
 
@@ -76,18 +80,26 @@ export function useVoiceInput({ convId, textRef, setText, taRef, scope = 'brain'
     const gen = ++r.gen
     r.discard = false
     r.blob = blob; r.uid = r.uid || newUid()
-    setError(''); go('transcribing')
+    setError(''); go('transcribing'); setStage('converting')
     const ac = new AbortController(); r.ac = ac
     const tid = setTimeout(() => ac.abort(), 130000)
     const fail = (msg) => { if (gen === r.gen) { setError(msg); go('error') } }
     try {
       let body = blob
+      setEngineInfo(null); setStage('converting')
+      const stUrl = scope === 'tab' ? '/api/voice/status' : '/api/obrain/voice/status'
+      fetch(`${stUrl}?t=${encodeURIComponent(T)}`, { signal: ac.signal }).then(x => x.json()).then(st => {   // motor real escolhido (sem trocar em silêncio)
+        if (gen !== r.gen) return
+        const e = (st.engines || []).find(x => x.id === st.current)
+        if (e) setEngineInfo({ id: e.id, label: e.label, model: e.model, external: e.external, destination: e.destination })
+      }).catch(() => {})
       if (!/wav/i.test(blob.type || '')) {
         try { body = await blobToWav16k(blob) } catch { body = blob }       // sem decodificador: tenta o original (o servidor só aceita se tiver ffmpeg)
       }
       if (gen !== r.gen) return
       if (body.size > MAX_UPLOAD_BYTES) return fail('Áudio longo demais (máximo de 5 minutos).')
       const conv = convRef.current
+      setStage('uploading')
       const base = scope === 'tab' ? `/api/voice/transcribe?tab=${encodeURIComponent(conv)}` : `/api/obrain/voice/transcribe?conv=${encodeURIComponent(conv)}`
       const res = await fetch(`${base}&uid=${encodeURIComponent(r.uid)}&lang=pt&normalize=${adjustRef.current ? 1 : 0}&t=${encodeURIComponent(T)}`,
         { method: 'POST', body, signal: ac.signal, headers: { 'Content-Type': 'application/octet-stream' } })
@@ -102,6 +114,7 @@ export function useVoiceInput({ convId, textRef, setText, taRef, scope = 'brain'
         r.askedConsent = false
         return transcribe(blob)
       }
+      if (j.engine) setEngineInfo(i => ({ ...(i || {}), id: j.engine, label: j.details?.provider || i?.label, model: j.details?.model, external: j.external }))
       if (!res.ok || !j.ok) return fail(j.error || `Falha na transcrição (HTTP ${res.status}).`)
       r.blob = null; r.uid = ''; r.ac = null
       insert(j); go('idle')
@@ -164,10 +177,11 @@ export function useVoiceInput({ convId, textRef, setText, taRef, scope = 'brain'
   const retry = useCallback(() => { const b = R.current.blob; if (b) transcribe(b); else start() }, [start, transcribe])
   const dismiss = useCallback(() => { reset(false); go('idle') }, [reset])
 
+  const pickAudio = useCallback(() => fileRef.current?.click(), [])
   const pickFile = useCallback((file) => {
     if (!file || !convRef.current || phaseRef.current === 'transcribing' || phaseRef.current === 'recording') return
     setNotice(null)
-    if (!(file.type?.startsWith('audio/') || AUDIO_EXT.test(file.name || ''))) { setError('Esse arquivo não parece ser de áudio.'); go('error'); return }
+    if (!(file.type?.startsWith('audio/') || AUDIO_EXT.test(file.name || ''))) { setError('Esse arquivo não parece ser de áudio. Formatos aceitos: MP3, OGG, WAV, M4A, WebM e FLAC.'); go('error'); return }
     if (file.size > MAX_FILE_BYTES) { setError('Arquivo de áudio grande demais (máximo de 60 MB).'); go('error'); return }
     const r = R.current
     r.caret = taRef.current ? taRef.current.selectionStart : null; r.textAt = textRef.current; r.uid = ''
@@ -181,7 +195,7 @@ export function useVoiceInput({ convId, textRef, setText, taRef, scope = 'brain'
     setNotice(null)
   }, [notice, setText, textRef])
 
-  return { phase, elapsed, error, notice, adjust, setAdjust, start, stop, cancel, retry, dismiss, pickFile, useOriginal, clearNotice: () => setNotice(null) }
+  return { fileRef, pickAudio, stage, engineInfo, phase, elapsed, error, notice, adjust, setAdjust, start, stop, cancel, retry, dismiss, pickFile, useOriginal, clearNotice: () => setNotice(null) }
 }
 
 export function VoiceButton({ v, disabled, className = 'ob-plus ob-mic', style, size = 18 }) {
@@ -195,14 +209,62 @@ export function VoiceButton({ v, disabled, className = 'ob-plus ob-mic', style, 
   )
 }
 
+/** Configurações: escolha do motor (nunca troca sozinho), disponibilidade, modelo e parâmetros suportados. */
+export function VoiceEngineCard() {
+  const [st, setSt] = useState(null)
+  const [msg, setMsg] = useState('')
+  const load = useCallback(() => oGet('voice/status').then(r => { if (r.ok) setSt(r) }), [])
+  useEffect(() => { load() }, [load])
+  if (!st) return null
+  const save = async (body) => { const r = await oPost('voice/config', body); setMsg(r.ok ? 'Salvo.' : (r.error || 'Falhou.')); load() }
+  const choices = [['auto', 'Automático (Groq se houver GROQ_API_KEY; senão Whisper local)'], ['groq', 'Groq'], ['local_whisper', 'Whisper local'], ['off', 'Desligado']]
+  const shown = st.engines.filter(e => e.id === 'groq' || e.id === 'local_whisper')
+  return (
+    <Card icon="mic" title="Transcrição de áudio" desc="Motor usado no ditado e em “Transcrever áudio”. Se o motor escolhido falhar, o Órbita avisa; não troca de motor sozinho.">
+      <div data-testid="ob-voice-engine-card">
+        <select className="txt" value={st.config.engine} onChange={e => save({ engine: e.target.value })} aria-label="Motor de transcrição" data-testid="ob-voice-engine-select">
+          {choices.map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+        </select>
+        {shown.map(e => (
+          <div key={e.id} className="st-row-desc" style={{ marginTop: 8 }} data-testid={`ob-voice-eng-${e.id}`}>
+            <b>{e.provider || e.label}</b> — {e.available ? 'disponível' : `indisponível: ${e.reason}`}{e.external ? ` · externo (${e.destination})` : ' · neste PC'}<br />
+            Modelo: {e.model || '—'} · Parâmetros: {Object.entries(e.params || {}).filter(([, v]) => v !== null && v !== undefined).map(([k, v]) => `${k}=${String(v)}`).join(', ') || '—'}
+          </div>
+        ))}
+        <div className="st-row-desc" style={{ marginTop: 6 }}>Em uso agora: {st.current ? (shown.find(e => e.id === st.current)?.provider || st.current) : 'nenhum'} · Formatos: MP3, OGG, WAV, M4A, WebM, FLAC (máx. 5 min){st.ffmpeg ? '' : '; a conversão é feita no navegador'}.</div>
+        {msg && <div className="st-row-desc" role="status">{msg}</div>}
+      </div>
+    </Card>
+  )
+}
+
+const fmtBytes = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round((n || 0) / 1024))} KB`)
+
+/** Detalhes expansíveis: só o que o servidor de fato usou. Prompt já vem mascarado; chaves/cabeçalhos nunca chegam aqui. */
+export function VoiceDetails({ d }) {
+  const p = d.params || {}
+  const rows = [['Provedor', d.provider], ['Modelo', d.model], ['Idioma', p.language], ['Temperatura', p.temperature ?? 'padrão do modelo'], ['Formato de resposta', p.response_format || 'texto'],
+    ['Duração do áudio', `${d.duration}s`], ['Tamanho enviado', fmtBytes(d.size_bytes)], ['Tempo de processamento', `${d.elapsed}s`]]
+  const extra = Object.entries(p).filter(([k, v]) => !['language', 'temperature', 'response_format'].includes(k) && v !== null && v !== undefined)
+  return (
+    <details className="ob-voice-det" data-testid="ob-voice-details" style={{ width: '100%' }}>
+      <summary>Detalhes da transcrição</summary>
+      <dl style={{ margin: '4px 0', display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '2px 10px', fontSize: 12 }}>
+        {rows.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd style={{ margin: 0 }}>{String(v)}</dd></React.Fragment>)}
+        {extra.map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd style={{ margin: 0, wordBreak: 'break-word' }}>{String(v)}</dd></React.Fragment>)}
+      </dl>
+    </details>
+  )
+}
+
 export function VoiceStrip({ v }) {
-  const fileRef = useRef(null)
+  const fileRef = v.fileRef
   const { phase, notice } = v
-  if (phase === 'idle' && !notice) return <input ref={fileRef} type="file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.opus,.webm,.aac,.flac" hidden data-testid="ob-voice-file" onChange={e => { v.pickFile(e.target.files?.[0]); e.target.value = '' }} />
-  const pickBtn = <button type="button" className="ob-link" onClick={() => fileRef.current?.click()} data-testid="ob-voice-upload">Transcrever um arquivo de áudio</button>
+  if (phase === 'idle' && !notice) return <input ref={fileRef} type="file" accept=".mp3,.ogg,.wav,.m4a,.webm,.flac,audio/mpeg,audio/ogg,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,audio/webm,audio/flac" hidden data-testid="ob-voice-file" onChange={e => { v.pickFile(e.target.files?.[0]); e.target.value = '' }} />
+  const pickBtn = <button type="button" className="ob-link" onClick={v.pickAudio} data-testid="ob-voice-upload">Transcrever um arquivo de áudio</button>
   return (
     <div className={`ob-voice${phase === 'error' || phase === 'unsupported' ? ' err' : ''}`} role="status" aria-live="polite" data-testid="ob-voice" data-phase={phase}>
-      <input ref={fileRef} type="file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.opus,.webm,.aac,.flac" hidden data-testid="ob-voice-file" onChange={e => { v.pickFile(e.target.files?.[0]); e.target.value = '' }} />
+      <input ref={fileRef} type="file" accept=".mp3,.ogg,.wav,.m4a,.webm,.flac,audio/mpeg,audio/ogg,audio/wav,audio/x-wav,audio/mp4,audio/x-m4a,audio/webm,audio/flac" hidden data-testid="ob-voice-file" onChange={e => { v.pickFile(e.target.files?.[0]); e.target.value = '' }} />
       {phase === 'recording' && <>
         <span className="ob-rec-dot" aria-hidden="true" /><span data-testid="ob-voice-time">Gravando {fmtDur(v.elapsed)}</span>
         <label className="ob-voice-adj"><input type="checkbox" checked={v.adjust} onChange={e => v.setAdjust(e.target.checked)} data-testid="ob-voice-adjust" /> Ajustar fala</label>
@@ -210,7 +272,8 @@ export function VoiceStrip({ v }) {
         <button type="button" className="ob-link" onClick={v.cancel} data-testid="ob-voice-cancel">Cancelar</button>
       </>}
       {phase === 'transcribing' && <>
-        <span className="ob-spin" aria-hidden="true" /><span>Transcrevendo…</span>
+        <span className="ob-spin" aria-hidden="true" />
+        <span data-testid="ob-voice-engine">{({ converting: 'Preparando o áudio…', uploading: 'Enviando e transcrevendo…', engine: 'Transcrevendo…' })[v.stage] || 'Transcrevendo…'}{v.engineInfo?.label ? ` Motor: ${v.engineInfo.label}${v.engineInfo.model ? ` (${v.engineInfo.model})` : ''}${v.engineInfo.external ? ' · serviço externo' : ' · neste PC'}` : ''}</span>
         <button type="button" className="ob-link" onClick={v.cancel} data-testid="ob-voice-cancel">Cancelar</button>
       </>}
       {phase === 'error' && <>
@@ -223,7 +286,8 @@ export function VoiceStrip({ v }) {
         <button type="button" className="ob-link" onClick={v.dismiss} data-testid="ob-voice-dismiss">Fechar</button>
       </>}
       {phase === 'idle' && notice && <>
-        <span>Ditado inserido no rascunho{notice.external ? ' (via serviço externo)' : ''}. Revise antes de enviar.</span>
+        <span>Texto inserido no rascunho{notice.details?.provider ? ` (${notice.details.provider}${notice.external ? ', serviço externo' : ', neste PC'})` : notice.external ? ' (via serviço externo)' : ''}. Revise antes de enviar.</span>
+        {notice.details && <VoiceDetails d={notice.details} />}
         {notice.adjusted !== notice.original && <button type="button" className="ob-link" onClick={v.useOriginal} data-testid="ob-voice-original">Usar texto original</button>}
         <label className="ob-voice-adj"><input type="checkbox" checked={v.adjust} onChange={e => v.setAdjust(e.target.checked)} data-testid="ob-voice-adjust" /> Ajustar fala</label>
         <button type="button" className="ob-link" onClick={v.clearNotice} aria-label="Fechar aviso" data-testid="ob-voice-close"><Icon name="x" size={14} /></button>

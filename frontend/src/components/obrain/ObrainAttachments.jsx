@@ -210,7 +210,7 @@ export function AttachButtons({ draft, disabled, onPickPrevious, children }) {
       <input ref={camRef} type="file" accept="image/*" capture="environment" hidden onChange={onFiles} data-testid="ob-cam-input" />
       <button type="button" className="ob-plus" disabled={disabled} aria-haspopup="menu" aria-expanded={open} aria-label="Adicionar anexo" title="Adicionar (arquivos, foto, anexos anteriores)" onClick={() => setOpen(o => !o)} data-testid="ob-plus"><Icon name="plus" size={20} /></button>
       {open && (
-        <div className="ob-plusmenu" role="menu" aria-label="Adicionar" data-testid="ob-plusmenu">
+        <div className="ob-plusmenu" role="menu" aria-label="Adicionar" data-testid="ob-plusmenu" onClick={e => { if (e.target.closest?.('button')) setOpen(false) }}>
           <button type="button" role="menuitem" autoFocus onClick={pick(() => fileRef.current?.click())} title="Anexar arquivos (ou arraste/cole imagens)" data-testid="ob-attach"><Icon name="file" /> Anexar arquivos</button>
           {canCam && <button type="button" role="menuitem" onClick={pick(() => camRef.current?.click())} data-testid="ob-camera"><Icon name="image" /> Foto / câmera</button>}
           <button type="button" role="menuitem" onClick={pick(onPickPrevious)} title="Reutilizar um anexo já enviado a este projeto" data-testid="ob-reuse-btn"><Icon name="refresh" /> Anexos anteriores</button>

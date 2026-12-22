@@ -8,6 +8,7 @@ import { oGet, oPost, fmtDate } from './obrainApi'
 import ObrainInstructions from './ObrainInstructions'
 import ObrainAccess from './ObrainAccess'
 import { setPref } from './execStore'
+import { VoiceEngineCard } from './ObrainVoice'
 
 const SCOPE_LABEL = { personal: 'Pessoal', corporate: 'Corporativo', project: 'Específico de projeto' }
 const slug = (s) => String(s || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40)
@@ -179,6 +180,7 @@ export default function ObrainSettings() {
 
       <InstructionsCard cfg={cfg} />
       <ReportReturnCard />
+      <VoiceEngineCard />
 
       <ObrainAccess projects={cfg.projects || []} />
 

@@ -306,3 +306,8 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Banco:** sem migration (v10).
 - **Pendente de homologação física:** iPhone/Safari, macOS, Tailscale, fala humana real, instalador em máquina limpa.
 - **Futuro, NÃO implementado:** P10.1.13.2 (instalação/gerenciamento automático do Whisper), P10.1.14 (Brains avulsos), P10.3, P10.4, P11–P14.
+
+## P10.1.13.3 — Transparência e transcrição de arquivos
+- **Data:** 2026-12-22 · **Branch:** feat/rc32-groq-voice · **Status:** implementado; verificado (motor/parâmetros, arquivo, cancelamento) com motor simulado; suíte completa não executada.
+- **Entrega:** motor real (Groq ou Whisper local) exibido durante a transcrição; detalhes expansíveis (provedor, modelo, parâmetros enviados, idioma, temperatura, formato, duração, tamanho, tempo; prompt mascarado por `redact`); cartão em Configurações → Órbita Brain para escolher motor e ver disponibilidade/modelo/parâmetros; item "Transcrever áudio" no menu "+" do Brain e botão "áudio" nas abas; arrastar áudio para o campo; resultado só no rascunho. Sem troca silenciosa de motor; temporários apagados em sucesso, erro e cancelamento.
+- **Pendente:** teste manual com áudio real (MP3/M4A/OGG/FLAC) no app; sem testes automatizados novos (não autorizados).

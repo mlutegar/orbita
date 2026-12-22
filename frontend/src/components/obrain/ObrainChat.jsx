@@ -7,6 +7,7 @@ import { BrainPromptCtx, PendingResults } from './PromptCard'
 import { KIND_LABEL } from './obrainApi'
 import ObrainSetup from './ObrainSetup'
 import { useVoiceInput, VoiceButton, VoiceStrip } from './ObrainVoice'
+import { AUDIO_EXT } from '../../utils/voiceUtil'
 import { useAttachmentDraft, DraftChips, AttachButtons, PreviousPicker, MessageAttachments, AttachmentViewer } from './ObrainAttachments'
 
 const FILE_STATUS = { lido: 'lido', listado: 'listado', encontrado: 'encontrado', nao_encontrado: 'não encontrado', bloqueado: 'bloqueado', limitado: 'limitado', ambiguo: 'ambíguo', erro: 'erro' }
@@ -258,11 +259,12 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
       <div className={`ob-composer${dragOver ? ' ob-dragover' : ''}`} data-testid="ob-composer"
         onDragOver={e => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); setDragOver(true) } }}
         onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(false) }}
-        onDrop={e => { if (e.dataTransfer?.files?.length) { e.preventDefault(); draft.add(e.dataTransfer.files) } setDragOver(false) }}>
+        onDrop={e => { if (e.dataTransfer?.files?.length) { e.preventDefault(); const fs = Array.from(e.dataTransfer.files); const au = fs.filter(f => AUDIO_EXT.test(f.name || '')); if (au.length) voice.pickFile(au[0]); const rest = fs.filter(f => !au.includes(f)); if (rest.length) draft.add(rest) } setDragOver(false) }}>
         <DraftChips draft={draft} onOpen={setViewer} />
         <VoiceStrip v={voice} />
         <div className="ob-bar">
           <AttachButtons draft={draft} disabled={!conv} onPickPrevious={() => setPicker(true)}>
+            <button type="button" role="menuitem" onClick={() => voice.pickAudio()} title="Transcrever um arquivo de áudio (MP3, OGG, WAV, M4A, WebM, FLAC) para o rascunho" data-testid="ob-transcribe-audio"><Icon name="mic" /> Transcrever áudio</button>
             {allowed.length > 1 && <label className="ob-menu-engine">Motor<select className="txt ob-engine" value={engine} onChange={e => setEngine(e.target.value)} aria-label="Motor" data-testid="ob-engine">
               {allowed.map(e => <option key={e.id} value={e.id}>{e.label}</option>)}</select></label>}
           </AttachButtons>

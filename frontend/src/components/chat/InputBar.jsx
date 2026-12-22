@@ -6,6 +6,7 @@ import { newMsgId, setMsgState } from '../../utils/msgStates'
 import { withShortcut } from '../../hooks/shortcuts'
 import { uploadWithProgress, registerUpload, finishUpload } from '../../utils/uploads'
 import { useVoiceInput, VoiceButton, VoiceStrip } from '../obrain/ObrainVoice'
+import { AUDIO_EXT } from '../../utils/voiceUtil'
 import { Paperclip, ArrowUp, Terminal as TerminalIcon, Sparkles, ListPlus, Maximize2, Minimize2 } from 'lucide-react'
 import useTabActions from '../../hooks/useTabActions'
 import Icon from '../Icon'
@@ -530,7 +531,9 @@ export default function InputBar() {
     e.preventDefault()
     setDragOver(false)
     if (!activeTab || busy) return
-    const files = Array.from(e.dataTransfer.files || [])
+    let files = Array.from(e.dataTransfer.files || [])
+    const audio = files.filter(f => AUDIO_EXT.test(f.name || ''))      // áudio: transcreve para o rascunho (não anexa)
+    if (audio.length) { voice.pickFile(audio[0]); files = files.filter(f => !audio.includes(f)) }
     if (!files.length) return
     const existing = stagedFiles
     let slots = MAX_FILES - existing.length
@@ -871,6 +874,19 @@ export default function InputBar() {
               style={{ display: 'none' }}
               onChange={uploadFile}
             />
+
+            {/* Transcrever arquivo de áudio (P10.1.13.3) */}
+            <button
+              title="Transcrever áudio (MP3, OGG, WAV, M4A, WebM, FLAC): o texto vai para o rascunho"
+              aria-label="Transcrever áudio"
+              data-testid="tab-transcribe-audio"
+              onClick={() => voice.pickAudio()}
+              disabled={!activeKey || voice.phase === 'recording' || voice.phase === 'transcribing'}
+              style={{ background: 'transparent', border: 'none', cursor: activeKey ? 'pointer' : 'default', color: 'var(--z500)', padding: '3px', display: 'flex', alignItems: 'center', fontSize: 12, gap: 3 }}
+              className="hover:text-zinc-300 transition-colors focus:outline-none"
+            >
+              <Icon name="file" size={14} /> áudio
+            </button>
 
             {/* Abrir terminal */}
             <button
