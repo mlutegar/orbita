@@ -31,3 +31,8 @@ Base: master `35efd1d` (rc31). Branch `integration/rc32`. Cada trilha integrada 
 - `window.confirm` do consentimento Groq: depende de o WebView2 exibir o diálogo (a validar no app instalado).
 - edge-tts: serviço não oficial, pode falhar/mudar a qualquer momento; sem promessa de gratuidade; LGPL-3.0 (aviso incluído; biblioteca substituível no pacote onedir). Revisão jurídica não feita.
 - iPhone/Safari: autoplay do áudio pode exigir gesto.
+
+## Publicação (canal Teste)
+- Commit `76a03dc` na master (fast-forward, sem force push); tag `v0.2.0-rc32` (pré-lançamento). Dry-run oficial no mesmo commit: Windows, Mac arm64 e Mac Intel verdes (o 1º dry-run, em `57194cf`, falhou na varredura de segredos por `certifi/cacert.pem`; corrigido liberando só esse caminho público).
+- SHA256: `Orbita-Setup-0.2.0-rc32.exe` e343c8c7dca7a093678854be76c908fea18793aa06e9248694a413041b9398f6 (28 576 008 B); arm64.dmg f0668155ff0a57641243fa27b7bc4a173a1a2343babfc6cdc978a8c4d2deb62f (32 024 272 B); intel.dmg 1213134bedb0b1bcb8fc6ed421c981b1d564b162db5651774db5ad8ec893365f (33 159 782 B). Tamanhos e hashes conferem com `latest.json`; assinatura Ed25519 válida (`load_manifest`; manifesto adulterado é rejeitado); `is_newer(rc32, rc31)` = verdadeiro. Atualização rc31→rc32 real no app instalado: **não** executada (não se reinicia a instância em uso).
+- Rollback: o canal Teste aceita só versão maior; para voltar, reinstalar manualmente o instalador da rc31 (tag `v0.2.0-rc31`) ou publicar rc33 com o revert. Dados em `%APPDATA%\Orbita` intactos (sem migração).
