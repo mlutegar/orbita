@@ -289,6 +289,12 @@ class AccessMixin:
             st["sources"] += sources
             self.emit({"type": "obrain", "event": "consulta", "conv_id": conv_id, "stage": "done", "label": label, "sources": sources})
             last = st["rounds"] >= acc.MAX_ROUNDS
+            seg = acc.strip_requests(acc_text["text"] or r.text)      # P10.1.19: o texto público já emitido é preservado como segmento do mesmo turno
+            if seg and seg != acc_text.get("last_seg"):
+                acc_text["prefix"] = acc_text.get("prefix", "") + seg + f"\n\n_↳ {label}…_\n\n"
+                acc_text["last_seg"] = seg
+            elif seg:
+                acc_text["prefix"] = acc_text.get("prefix", "") + f"_↳ {label}…_\n\n"
             acc_text["text"] = ""
             r = await redo(acc.followup_prompt(rendered, last), blocks if st["native"] else [])
         return r

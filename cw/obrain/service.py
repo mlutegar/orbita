@@ -107,6 +107,13 @@ def _wrap(fn, *a, **k):
         raise ServiceError(e.code, e.message, 409 if e.code in ("conflict", "code_taken", "busy") else 400)
 
 
+def _partial(acc) -> str:
+    """P10.1.19: texto público acumulado do turno (segmentos anteriores + atual), sem o bloco de protocolo interno."""
+    cur = acc["text"]
+    cut = cur.find("```orbita-consulta")
+    return acc.get("prefix", "") + (cur[:cut].rstrip() if cut >= 0 else cur)
+
+
 class BrainService(AttachmentsMixin, OnboardingMixin, ExecLoopMixin, UnifiedMixin, AccessMixin):
     def __init__(self, data_dir: str, engines: eng.Registry, *, norm=lambda p: p, allow_local_clone=False):
         self.dir = os.path.join(data_dir, "orbita_brain")
@@ -524,7 +531,7 @@ class BrainService(AttachmentsMixin, OnboardingMixin, ExecLoopMixin, UnifiedMixi
     async def _execute(self, run, cv, um, am, e, text) -> dict:
         conv_id, key = cv["id"], cv["project_key"]
         st = self.store
-        acc = {"text": "", "last": 0.0}
+        acc = {"text": "", "last": 0.0, "prefix": ""}
         final = {"ok": False}
         status, code = "error", ""
         try:
@@ -537,6 +544,7 @@ class BrainService(AttachmentsMixin, OnboardingMixin, ExecLoopMixin, UnifiedMixi
                     cut = shown.find("```orbita-consulta")      # P10.1.11: o pedido de consulta é protocolo interno, não vai para a tela
                     if cut >= 0:
                         shown = shown[:cut].rstrip()
+                    shown = acc["prefix"] + shown               # P10.1.19: segmentos anteriores do mesmo turno
                     await asyncio.to_thread(st.update_message, am["id"], content=shown)
                     self.emit({"type": "obrain", "event": "delta", "conv_id": conv_id, "msg_id": am["id"], "content": shown})
             final = await self._do_turn(run, cv, um, am, e, text, on_delta, acc)
@@ -545,13 +553,13 @@ class BrainService(AttachmentsMixin, OnboardingMixin, ExecLoopMixin, UnifiedMixi
         except asyncio.CancelledError:
             cancelled = conv_id in self._cancel_flags
             self._cancel_flags.discard(conv_id)
-            await asyncio.shield(self._finish_failed(run, am, conv_id, e, acc["text"], "cancelled" if cancelled else "interrupted",
+            await asyncio.shield(self._finish_failed(run, am, conv_id, e, _partial(acc), "cancelled" if cancelled else "interrupted",
                                                      "Resposta cancelada." if cancelled else "Execução interrompida."))
             final = {"ok": False, "code": "cancelled", "error": "cancelado", "cancelled": True, "user_message": um,
                      "assistant_message": st.get_message(am["id"]), "engine": e.id}
             return final
         except Exception as ex:      # nunca deixa a mensagem em "streaming" para sempre
-            await asyncio.shield(self._finish_failed(run, am, conv_id, e, acc["text"], "error", f"Erro interno ({type(ex).__name__})."))
+            await asyncio.shield(self._finish_failed(run, am, conv_id, e, _partial(acc), "error", f"Erro interno ({type(ex).__name__})."))
             final = {"ok": False, "code": "internal_error", "error": type(ex).__name__, "user_message": um, "engine": e.id}
             return final
         finally:
@@ -615,6 +623,7 @@ class BrainService(AttachmentsMixin, OnboardingMixin, ExecLoopMixin, UnifiedMixi
                     if recovering and attempt == 1 and not recovery_reason:
                         recovery_reason = None
                 acc["text"] = ""
+                acc["prefix"] = ""
                 r = await e.stream_turn(brain_id=conv_id, claude_sid=sess["claude_session_id"], resume=resume, system=system,
                                         prompt=prompt, on_delta=on_delta, blocks=blocks or None, timeout=300 if blocks else 240)
                 if r.session_missing and attempt == 1:
@@ -633,7 +642,7 @@ class BrainService(AttachmentsMixin, OnboardingMixin, ExecLoopMixin, UnifiedMixi
                                                on_delta=on_delta, blocks=b2 or None, timeout=300 if b2 else 240)
                 r = await self.access_rounds(astate, key, conv_id, r, _redo, acc)
                 sources = sources + astate["sources"]
-                r.text = acc_mod.strip_requests(r.text) if r.ok else r.text
+                r.text = (acc.get("prefix", "") + acc_mod.strip_requests(r.text)) if r.ok else r.text
             if r.ok:
                 await asyncio.to_thread(st.update_session, sess["id"], turns=sess["turns"] + 1, ctx_tokens=r.ctx_tokens, bootstrapped=1)
                 if r.compacted:
@@ -652,14 +661,14 @@ class BrainService(AttachmentsMixin, OnboardingMixin, ExecLoopMixin, UnifiedMixi
                         return await e.complete(system, prompt + "\n\n" + p2, timeout=150)
                     er = await self.access_rounds(astate, key, conv_id, er, _redo2, acc)
                     sources = sources + astate["sources"]
-                    er.text = acc_mod.strip_requests(er.text) if er.ok else er.text
+                    er.text = (acc.get("prefix", "") + acc_mod.strip_requests(er.text)) if er.ok else er.text
             res = {"ok": er.ok, "text": er.text, "code": er.code, "message": er.message, "retryable": er.retryable, "model": er.model}
             if er.ok:
                 await on_delta(er.text)
         if notice:
             await asyncio.to_thread(st.add_message, conv_id, "system", notice, engine=e.id, status="notice")
         if not res["ok"]:
-            partial = acc["text"]
+            partial = _partial(acc)
             if partial.strip():
                 await asyncio.to_thread(st.update_message, am["id"], content=partial, status="partial")
             else:
