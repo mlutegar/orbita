@@ -317,7 +317,7 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
     @guard(True)
     async def voice_config(request, b):
         try:
-            return JSONResponse({"ok": True, "config": vsvc().set_config(b.get("engine"), b.get("openai_consent"), b.get("whisper_python"))})
+            return JSONResponse({"ok": True, "config": vsvc().set_config(b.get("engine"), b.get("openai_consent"), b.get("whisper_python"), b.get("groq_consent"))})
         except ovoice.VoiceError as e:
             return _verr(e)
 

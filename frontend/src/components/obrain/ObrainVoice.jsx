@@ -93,6 +93,15 @@ export function useVoiceInput({ convId, textRef, setText, taRef, scope = 'brain'
         { method: 'POST', body, signal: ac.signal, headers: { 'Content-Type': 'application/octet-stream' } })
       const j = await res.json().catch(() => ({}))
       if (gen !== r.gen) return
+      if (j.code === 'consent_required' && !r.askedConsent) {            // 1ª vez com a Groq: pede o ok e repete a chamada
+        r.askedConsent = true
+        if (!window.confirm('O áudio será enviado à Groq (api.groq.com) para ser transcrito. Só o áudio desta gravação; nada é enviado sem você gravar. Permitir?')) return fail('Transcrição cancelada: sem permissão para enviar o áudio à Groq.')
+        const cfg = scope === 'tab' ? '/api/voice/config' : '/api/obrain/voice/config'
+        const cr = await fetch(`${cfg}?t=${encodeURIComponent(T)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ groq_consent: true }) })
+        if (!cr.ok) return fail('Não consegui salvar a permissão. Tente de novo.')
+        r.askedConsent = false
+        return transcribe(blob)
+      }
       if (!res.ok || !j.ok) return fail(j.error || `Falha na transcrição (HTTP ${res.status}).`)
       r.blob = null; r.uid = ''; r.ac = null
       insert(j); go('idle')
@@ -100,7 +109,7 @@ export function useVoiceInput({ convId, textRef, setText, taRef, scope = 'brain'
       if (gen !== r.gen) return
       fail(e?.name === 'AbortError' ? 'A transcrição demorou demais.' : 'Sem conexão com o Órbita. Tente de novo.')
     } finally { clearTimeout(tid) }
-  }, [insert, scope])
+  }, [insert, scope]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const finishRecording = useCallback(() => {
     const r = R.current
