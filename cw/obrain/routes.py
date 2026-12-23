@@ -19,7 +19,7 @@ from .store import GLOBAL_KEY
 RUNS_LIMIT = 300      # P10.1.12.1: a lista traz as mais recentes + tudo que exige ação (vivas, pendentes, em análise, com falha de análise)
 
 
-def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, project_ok, norm, log=None, tab_info=lambda key: None, extra=None):
+def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, project_ok, norm, log=None, tab_info=lambda key: None, extra=None, tab_state=lambda key: {"state": "missing"}):
     """projects() -> [{path, name}] conhecidos; project_ok(path) -> bool (pertence ao Órbita/pastas permitidas)."""
 
     def guard(mutate=False, raw=False):
@@ -606,6 +606,19 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         from .exec_loop import public_run
         return JSONResponse({"ok": True, "run": public_run(await t(svc.exec_fail, b.get("run_id") or "", b.get("state") or "failed", b.get("error") or ""))})
 
+    # ── P10.1.20: instruções de continuidade para abas existentes (nunca enviam sozinhas; o envio é do cliente, após o clique) ──
+    @guard(True)
+    async def followup_lookup(request, b):
+        r = await t(lambda: svc.followup_lookup(pkey(b.get("project")), code=b.get("code") or None, run_id=b.get("run_id") or None,
+                                                source_msg=str(b.get("source_msg") or "")[:64] or None, tab_state=tab_state))
+        return JSONResponse({"ok": True, **r})
+
+    @guard(True)
+    async def followup_prepare(request, b):
+        r = await t(lambda: svc.followup_prepare(pkey(b.get("project")), b.get("text"), code=b.get("code") or None, run_id=b.get("run_id") or None,
+                                                 source_msg=str(b.get("source_msg") or "")[:64] or None, tab_state=tab_state))
+        return JSONResponse({"ok": True, **r})
+
     def _fill_sid(run):
         """O id da sessão Claude só existe depois da 1ª resposta: completa o rastreio (execução ↔ sessão) quando já houver."""
         if run.get("tab_key") and not run.get("claude_session_id"):
@@ -682,6 +695,18 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
     async def report_edit(request, b):
         await _run_checked(b.get("run_id"))
         return JSONResponse({"ok": True, "run": await t(svc.report_edit, b.get("run_id"), b.get("text"))})
+
+    @guard(True)
+    async def exec_close(request, b):
+        from .exec_loop import public_run
+        await _run_checked(b.get("run_id"))
+        return JSONResponse({"ok": True, "run": public_run(await t(svc.exec_close, b.get("run_id"), b.get("force") is True))})
+
+    @guard(True)
+    async def exec_reopen(request, b):
+        from .exec_loop import public_run
+        await _run_checked(b.get("run_id"))
+        return JSONResponse({"ok": True, "run": public_run(await t(svc.exec_reopen, b.get("run_id")))})
 
     @guard(True)
     async def report_dismiss(request, b):
@@ -828,10 +853,12 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         Route(f"{P}/instr/template", instr_template), Route(f"{P}/instr/export", instr_export), Route(f"{P}/prompts/versions", prompt_versions), Route(f"{P}/projects/locate", project_locate, methods=["POST"]),
         Route(f"{P}/prompts/exec", exec_prepare, methods=["POST"]), Route(f"{P}/prompts/exec/opened", exec_opened, methods=["POST"]),
         Route(f"{P}/prompts/exec/sent", exec_sent, methods=["POST"]), Route(f"{P}/prompts/exec/fail", exec_fail, methods=["POST"]),
+        Route(f"{P}/followups/lookup", followup_lookup, methods=["POST"]), Route(f"{P}/followups", followup_prepare, methods=["POST"]),
         Route(f"{P}/prompts/exec/report", exec_report, methods=["POST"]), Route(f"{P}/prompts/runs", exec_list),
         Route(f"{P}/prompts/runs/report", exec_report_get), Route(f"{P}/prompts/runs/report/forward", report_forward, methods=["POST"]),
         Route(f"{P}/prompts/runs/report/edit", report_edit, methods=["POST"]),
         Route(f"{P}/prompts/runs/report/retry", report_retry, methods=["POST"]), Route(f"{P}/prompts/runs/report/attempts", report_attempts), Route(f"{P}/prompts/runs/report/dismiss", report_dismiss, methods=["POST"]),
+        Route(f"{P}/prompts/runs/close", exec_close, methods=["POST"]), Route(f"{P}/prompts/runs/reopen", exec_reopen, methods=["POST"]),
         Route(f"{P}/report-pref", report_pref_get), Route(f"{P}/report-pref", report_pref_set, methods=["POST"]),
         Route(f"{P}/instructions", instr_get), Route(f"{P}/instructions", instr_set, methods=["POST"]),
         Route(f"{P}/kb/inspect", kb_inspect, methods=["POST"]), Route(f"{P}/kb/upgrade", kb_upgrade, methods=["POST"]),

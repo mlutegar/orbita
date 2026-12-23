@@ -381,3 +381,19 @@ body.kb-open .ob-tabs-select { display: none; }
 .ob-xattempts { margin: 6px 0; padding-left: 18px; font-size: 12px; opacity: .85 }
 .ob-xattempts li[data-state="failed"], .ob-xattempts li[data-state="uncertain"] { color: var(--warn, #b45309) }
 .ob-xreport.rs-analysis_failed, .ob-xreport.rs-analysis_cancelled, .ob-xreport.rs-analysis_uncertain { border-color: var(--warn, #b45309) }
+
+/* P10.1.24 — central de prompts */
+.ob-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0; }
+.ob-chip { padding: 3px 10px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); color: var(--fg); font: inherit; font-size: 12px; cursor: pointer; }
+.ob-chip.on { border-color: var(--blue); background: var(--blue-dim); }
+.ob-citem { flex-wrap: wrap; align-items: flex-start; cursor: default; }
+.ob-citem-main { display: flex; align-items: center; gap: 6px; width: 100%; background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.ob-cmeta { width: 100%; }
+.ob-cpend { width: 100%; margin: 2px 0; padding-left: 18px; font-size: 12px; color: var(--amber); }
+.ob-cactions { width: 100%; flex-wrap: wrap; }
+
+/* P10.1.20 — cartão de instrução de continuidade (envio para aba técnica existente) */
+.ob-fucard { border-left: 3px solid var(--accent, #6c8cff); }
+.ob-fucard .ob-fu-dest { margin: 6px 0; }
+.ob-fucard .ob-fu-dest dd { overflow-wrap: anywhere; }
+.ob-fucard .ob-actions { flex-wrap: wrap; }

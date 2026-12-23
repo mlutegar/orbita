@@ -14815,6 +14815,15 @@ def _obrain_tab_info(key):
     return {"path": p, "claude_session_id": (S.session_meta.get(key) or {}).get("claude_session_id"), "model": model}
 
 
+def _obrain_tab_state(key):
+    """P10.1.20: estado REAL da aba de destino de uma continuação: open (com `busy`) | closed (reabrível na mesma sessão) | missing."""
+    if key in S.paths:
+        return {"state": "open", "busy": bool(S.busy.get(key))}
+    if key in S.closed_tabs:
+        return {"state": "closed", "busy": False}
+    return {"state": "missing", "busy": False}
+
+
 def _obrain_claude_available():
     try:
         return (True, "") if get_claude_cmd() else (False, "Claude CLI não encontrado.")
@@ -14883,7 +14892,7 @@ def _obrain_routes():
     # build_routes só usa atributos do serviço dentro dos handlers: o proxy preserva a resolução tardia.
     return _obroutes.build_routes(_Lazy(), authed=authed, is_admin=_is_admin_req, same_origin=_same_origin,
                                   projects=_obrain_projects, project_ok=_brain_project_ok, norm=norm, log=log,
-                                  tab_info=_obrain_tab_info, extra=_obrain_history_projects)
+                                  tab_info=_obrain_tab_info, extra=_obrain_history_projects, tab_state=_obrain_tab_state)
 
 
 routes = [

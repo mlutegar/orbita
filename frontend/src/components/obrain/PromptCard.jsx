@@ -7,6 +7,7 @@ import { usePromptExec } from './promptExec'
 import { useBrainCfg } from './obrainStore'
 import { useApp } from '../../context/AppContext'
 import ExecRunPanel from './ExecRunPanel'
+import { LifecycleButton } from './PromptLifecycle'
 import { RETRY_STATES } from './execState'
 import { useExecRuns, runsFor, loadRuns } from './execStore'
 
@@ -90,7 +91,7 @@ export default function PromptCard({ project, code, title, text, status, sourceM
       <div className="ob-pcard-head">
         <span className="ob-pcard-id" data-testid="ob-pcard-id">{code}</span>
         <span className="ob-pcard-title ob-grow">{title}</span>
-        {status && <span className="ob-badge ob-muted">{PROMPT_STATUS_LABEL[status] || status}</span>}
+        {last?.closed_at ? <span className="ob-badge ob-muted" data-testid="ob-pcard-closed">Encerrado</span> : status && <span className="ob-badge ob-muted">{PROMPT_STATUS_LABEL[status] || status}</span>}
       </div>
       <pre className={'ob-pcard-body' + (long && !open ? ' clamp' : '')} data-testid="ob-pcard-body">{text}</pre>
       <div className="ob-actions ob-pcard-actions">
@@ -99,6 +100,7 @@ export default function PromptCard({ project, code, title, text, status, sourceM
         {onEdit && <button className="confirm-btn" onClick={onEdit} data-testid="ob-pcard-edit">Editar</button>}
         {canExecute && <button className="confirm-btn ob-primary" onClick={() => setDlg(true)} data-testid="ob-pcard-exec"><Icon name="play" /> Executar no Claude Code</button>}
         {last?.tab_key && <button className="confirm-btn" onClick={() => exec.openTab(last.tab_key)} data-testid="ob-pcard-goto">Ir para a aba {code}</button>}
+        <LifecycleButton project={project} run={last} />
         {extra}
       </div>
       {dlg && <ExecuteDialog project={project} code={code} title={title} text={text} sourceMsg={sourceMsg} onClose={() => setDlg(false)} onDone={onChanged} />}
@@ -139,6 +141,8 @@ export function PromptDraftBlock({ code }) {
   const lines = shown.split('\n').length
   const long = lines > COLLAPSED_LINES
   const title = ref?.title || first
+  const snapR = useExecRuns()
+  const lastRun = ref && ctx ? runsFor(snapR, ctx.project, ref.code).slice(-1)[0] : null
   const startEdit = async () => {
     setErr('')
     const r = await oGet('prompts', { project: ctx.project, code: ref.code })
@@ -155,10 +159,11 @@ export function PromptDraftBlock({ code }) {
       <div className="ob-pcard-head">
         <span className="ob-pcard-id" data-testid="ob-pcard-id">{ref ? ref.code : '…'}</span>
         <span className="ob-pcard-title ob-grow">{title}</span>
-        <span className="ob-badge ob-muted">{streaming ? 'recebendo…' : ref ? (PROMPT_STATUS_LABEL[ref.status] || ref.status) : 'registrando…'}{ref?.rev > 1 ? ` · v${ref.rev}` : ''}</span>
+        <span className="ob-badge ob-muted">{streaming ? 'recebendo…' : lastRun?.closed_at ? 'Encerrado' : ref ? (PROMPT_STATUS_LABEL[ref.status] || ref.status) : 'registrando…'}{ref?.rev > 1 ? ` · v${ref.rev}` : ''}</span>
         <button className="ob-ico" onClick={async () => { await copyText(shown); setCopied(true); setTimeout(() => setCopied(false), 1500) }} title="Copiar" aria-label="Copiar prompt" data-testid="ob-pdraft-copy"><Icon name="copy" size={14} />{copied && <span className="ob-ico-t">Copiado</span>}</button>
         {ref && !streaming && <button className="ob-ico" onClick={startEdit} title="Editar" aria-label="Editar prompt" data-testid="ob-pdraft-edit"><Icon name="edit" size={14} /></button>}
         {long && <button className="ob-ico" onClick={() => setOpen(o => !o)} aria-expanded={open} title={open ? 'Recolher' : `Expandir (${lines} linhas)`} aria-label="Expandir" data-testid="ob-pdraft-expand"><Icon name={open ? 'chevron-up' : 'chevron-down'} size={14} /></button>}
+        {lastRun && !streaming && <LifecycleButton project={ctx.project} run={lastRun} compact />}
         {ctx && ctx.canExecute && ref && !streaming && <button className="ob-ico ob-ico-primary" onClick={() => setDlg(true)} title="Executar no Claude Code (você revisa antes)" data-testid="ob-pdraft-exec"><Icon name="play" size={14} /><span className="ob-ico-t">Executar</span></button>}
       </div>
       {edit

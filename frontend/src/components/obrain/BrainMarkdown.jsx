@@ -8,6 +8,7 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { makeMdComponents } from '../chat/Message'
 import { PromptDraftBlock, StreamCtx, PromptRefsCtx } from './PromptCard'
+import { FollowupBlock, MsgIdCtx } from './FollowupCard'
 
 const SAFE_HREF = /^(https?:\/\/|mailto:)/i
 export const ATT_REF = /\[anexo:\s*([A-Za-z0-9_-]{4,64})\s*\]/g
@@ -44,6 +45,7 @@ export const brainMdComponents = (() => {
       const ch = props.children
       const el = Array.isArray(ch) ? ch[0] : ch
       if (/language-orbita-prompt/.test(el?.props?.className || '')) return <PromptDraftBlock code={String(el.props.children ?? '').replace(/\n$/, '')} />
+      if (/language-orbita-continuacao/.test(el?.props?.className || '')) return <FollowupBlock code={String(el.props.children ?? '').replace(/\n$/, '')} />   // P10.1.20
       if (/language-orbita-memory/.test(el?.props?.className || '')) return null   // registro automático: aparece só como a indicação discreta "Memória atualizada"
       return base.pre(props)
     },
@@ -58,12 +60,12 @@ export const brainMdComponents = (() => {
   }
 })()
 
-function BrainMarkdown({ text, streaming = false, refs = [], attachments = {} }) {
+function BrainMarkdown({ text, streaming = false, refs = [], attachments = {}, msgId = '' }) {
   const shown = useMemo(() => linkAttachmentRefs(text, attachments), [text, attachments])
   const idxByBody = useMemo(() => { const mp = new Map(); promptBodies(text).forEach((b, i) => { if (!mp.has(b)) mp.set(b, i) }); return mp }, [text])
   const pr = useMemo(() => ({ refs, idxByBody }), [refs, idxByBody])
-  return <StreamCtx.Provider value={streaming}><PromptRefsCtx.Provider value={pr}><div className="ob-md">
+  return <StreamCtx.Provider value={streaming}><PromptRefsCtx.Provider value={pr}><MsgIdCtx.Provider value={msgId}><div className="ob-md">
     <ReactMarkdown remarkPlugins={[remarkGfm]} components={brainMdComponents}>{shown}</ReactMarkdown>
-  </div></PromptRefsCtx.Provider></StreamCtx.Provider>
+  </div></MsgIdCtx.Provider></PromptRefsCtx.Provider></StreamCtx.Provider>
 }
 export default memo(BrainMarkdown)

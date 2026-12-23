@@ -26,6 +26,7 @@ from . import kb, prompt_ids
 from .att_service import ONLY_ATTACH_TEXT, AttachmentsMixin
 from .ui_service import UnifiedMixin
 from .exec_loop import ExecLoopMixin
+from .followup import FollowupMixin
 from . import access as acc_mod
 from .access_service import AccessMixin
 from .onboarding import OnboardingMixin
@@ -107,7 +108,7 @@ def _wrap(fn, *a, **k):
         raise ServiceError(e.code, e.message, 409 if e.code in ("conflict", "code_taken", "busy") else 400)
 
 
-class BrainService(AttachmentsMixin, OnboardingMixin, ExecLoopMixin, UnifiedMixin, AccessMixin):
+class BrainService(AttachmentsMixin, OnboardingMixin, ExecLoopMixin, FollowupMixin, UnifiedMixin, AccessMixin):
     def __init__(self, data_dir: str, engines: eng.Registry, *, norm=lambda p: p, allow_local_clone=False):
         self.dir = os.path.join(data_dir, "orbita_brain")
         os.makedirs(self.dir, exist_ok=True)

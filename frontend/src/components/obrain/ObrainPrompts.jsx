@@ -5,6 +5,7 @@ import { oGet, oPost, PROMPT_STATUS_LABEL, fmtDate } from './obrainApi'
 import PromptCard from './PromptCard'
 import ExecRunPanel from './ExecRunPanel'
 import { useExecRuns, runsFor, loadRuns, putRun } from './execStore'
+import { useLifecycles, CentralFilters, PromptRow, attentionRank } from './PromptCentral'
 
 const STATUSES = Object.keys(PROMPT_STATUS_LABEL)
 const PAGE = 50
@@ -22,6 +23,7 @@ export default function ObrainPrompts({ project }) {
   const [q, setQ] = useState('')
   const [dq, setDq] = useState('')                            // busca com atraso: uma requisição por pausa de digitação, nunca por tecla
   const [flt, setFlt] = useState('')
+  const [lflt, setLflt] = useState('')                          // filtro por ESTADO do ciclo de vida (central)
   const [ver, setVer] = useState(0)                           // sobe a cada recarga: renova o detalhe do selecionado
   const [sel, setSel] = useState(null)
   const [form, setForm] = useState(null)
@@ -54,7 +56,7 @@ export default function ObrainPrompts({ project }) {
     setMeta(m => ({ ...m, conflicts: last.conflicts || m.conflicts, next: last.next ?? m.next, total: last.total, total_all: last.total_all, cursor, has_more: !!cursor }))
     setPhase('ready'); setVer(v => v + 1)
   }, [params])
-  useEffect(() => { setSel(null); setForm(null); setEditing(null); setQ(''); setDq(''); setFlt('') }, [project])
+  useEffect(() => { setSel(null); setForm(null); setEditing(null); setQ(''); setDq(''); setFlt(''); setLflt('') }, [project])
   useEffect(() => { load({ reset: true }) }, [load])
   const loadMore = useCallback(async () => {
     if (!meta.has_more || loadingMore || phase !== 'ready') return
@@ -80,6 +82,11 @@ export default function ObrainPrompts({ project }) {
     return () => window.removeEventListener('orbita-obrain', f)
   }, [load])
   const runs = runsFor(snap, project)
+  const life = useLifecycles(items, runs)
+  const counts = {}
+  items.forEach(p => { const k = life[p.code].lf.key; counts[k] = (counts[k] || 0) + 1 })
+  const shown = items.filter(p => !lflt || (lflt === 'attention' ? ['waiting_user', 'failed', 'report_received', 'completed'].includes(life[p.code].lf.key) : life[p.code].lf.key === lflt))
+    .map((p, i) => [p, i]).sort((a, b) => (attentionRank(life[a[0].code].lf) - attentionRank(life[b[0].code].lf)) || (a[1] - b[1])).map(x => x[0])   // atenção primeiro; estável
   useEffect(() => { loadRuns(project, { force: true }) }, [project, meta.total_all])
   // a lista vem sem o corpo (leve); o corpo e as execuções do prompt selecionado chegam por consulta própria
   const [detail, setDetail] = useState(null)
@@ -132,6 +139,7 @@ export default function ObrainPrompts({ project }) {
             <select className="txt" value={flt} onChange={e => setFlt(e.target.value)} aria-label="Filtrar por status" data-testid="ob-p-filter">
               <option value="">Todos os status</option>{STATUSES.map(s => <option key={s} value={s}>{PROMPT_STATUS_LABEL[s]}</option>)}</select>
           </div>
+          {phase === 'ready' && items.length > 0 && <CentralFilters counts={counts} value={lflt} onChange={setLflt} />}
           {phase === 'ready' && <div className="ob-count st-row-desc" role="status" data-testid="ob-p-count">
             {meta.total === meta.total_all ? `${items.length} de ${meta.total} prompts` : `${items.length} de ${meta.total} encontrados (${meta.total_all} no projeto)`}</div>}
           <div className="ob-list" role="list" aria-busy={phase === 'loading'}>
@@ -140,8 +148,8 @@ export default function ObrainPrompts({ project }) {
               <div className="ob-actions"><button className="confirm-btn" onClick={() => load({ reset: true })} data-testid="ob-p-retry">Tentar de novo</button></div></div>}
             {phase === 'ready' && items.length === 0 && <div className="ob-empty" data-testid="ob-p-empty">
               {meta.total_all > 0 ? 'Nenhum prompt corresponde à busca ou ao filtro.' : 'Nenhum prompt. O Brain pode propor blocos que você salva aqui.'}</div>}
-            {items.map(p => <button key={p.code} role="listitem" className={'ob-item' + (sel === p.code ? ' on' : '')} onClick={() => { setSel(p.code); setErr(''); setInfo('') }} data-testid="ob-prompt-item">
-              <b>{p.code}</b> <span className="ob-grow">{p.objective}</span><span className="ob-badge ob-muted">{PROMPT_STATUS_LABEL[p.status]}</span></button>)}
+            {shown.map(p => <PromptRow key={p.code} project={project} p={p} info={life[p.code]} selected={sel === p.code} onSelect={() => { setSel(p.code); setErr(''); setInfo('') }} />)}
+            {phase === 'ready' && items.length > 0 && shown.length === 0 && <div className="ob-empty" data-testid="ob-p-life-empty">Nenhum prompt carregado neste estado.</div>}
             {phase === 'ready' && meta.has_more && <div ref={sentinel} className="ob-more" data-testid="ob-p-more">
               <button className="confirm-btn" onClick={loadMore} disabled={loadingMore} data-testid="ob-p-load-more">{loadingMore ? 'Carregando…' : 'Carregar mais'}</button></div>}
             {moreErr && <div className="st-msg err" role="alert" data-testid="ob-p-more-err">{moreErr}</div>}

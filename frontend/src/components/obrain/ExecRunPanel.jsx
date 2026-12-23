@@ -130,7 +130,7 @@ export default function ExecRunPanel({ run, project, compact = false, reportOnly
     <div className={'ob-xrun' + (compact ? ' compact' : '') + (reportOnly ? ' reportonly' : '')} data-testid={reportOnly ? 'ob-xrun-pending' : 'ob-xrun'} data-run={run.id} data-state={view} data-report={rs}>
       {!reportOnly && <>
       <div className="ob-xhead">
-        <span className="ob-xtitle">Execução {run.code}{run.attempt > 1 ? ` · tentativa ${run.attempt}` : ''}</span>
+        <span className="ob-xtitle">{run.kind === 'followup' ? `Continuação de ${run.code}` : `Execução ${run.code}${run.attempt > 1 ? ` · tentativa ${run.attempt}` : ''}`}</span>
         <span className={'ob-badge ' + tone} data-testid="ob-xstate" role="status" aria-live="polite">{STATE_TEXT[view]}</span>
         {model && <span className="ob-badge ob-muted" data-testid="ob-xmodel">{model}</span>}
         <span className="ob-badge ob-muted" data-testid="ob-xtime" title="Duração da execução do agente (não são horas humanas)">{fmtElapsed(elapsedOf(run, now))}</span>
@@ -157,7 +157,7 @@ export default function ExecRunPanel({ run, project, compact = false, reportOnly
       </div>}
       {showReportBox && <div className={'ob-xreport rs-' + rs} data-testid="ob-xreport">
         <div className="ob-xrephead">
-          <b>{partial ? 'Resultado parcial recebido do agente' : 'Resultado recebido do agente'} — {run.code}{run.attempt > 1 ? ` (tentativa ${run.attempt})` : ''}</b>
+          <b>{partial ? 'Resultado parcial recebido do agente' : 'Resultado recebido do agente'} — {run.code}{run.kind === 'followup' ? ' (continuação)' : run.attempt > 1 ? ` (tentativa ${run.attempt})` : ''}</b>
           <span className={'ob-badge ' + (rs === 'analyzed' ? 'ob-ok' : rs === 'pending_review' || RETRY_STATES.includes(rs) ? 'ob-warn' : 'ob-muted')} data-testid="ob-xreport-state">{REPORT_TEXT[rs]}</span>
           {!run.report_complete && run.has_report && <span className="ob-badge ob-warn">incompleto</span>}
         </div>
