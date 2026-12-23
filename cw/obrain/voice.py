@@ -414,6 +414,93 @@ class GroqEngine(Engine):
         return (j.get("text") or "").strip() if isinstance(j, dict) else ""
 
 
+# ── chave da Groq: .env privado em DATA_DIR (fora do Git e da pasta de instalação) ──────────────────
+_KEY_RE = re.compile(r"[A-Za-z0-9_\-]{16,256}")
+GROQ_MODELS_URL = "https://api.groq.com/openai/v1/models"
+
+
+def _env_rewrite(env_path, name, value):
+    """Grava/substitui/remove NAME no .env preservando as demais linhas. Escrita atômica; nunca loga o valor."""
+    try:
+        with open(env_path, "r", encoding="utf-8") as f:
+            lines = f.read().splitlines()
+    except OSError:
+        lines = []
+    lines = [ln for ln in lines if not re.match(rf"\s*(export\s+)?{re.escape(name)}\s*=", ln)]
+    if value:
+        lines.append(f"{name}={value}")
+    os.makedirs(os.path.dirname(env_path), exist_ok=True)
+    fd, tmp = tempfile.mkstemp(prefix=".env-", dir=os.path.dirname(env_path))
+    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines) + ("\n" if lines else ""))
+    try:
+        os.chmod(tmp, 0o600)
+    except OSError:
+        pass
+    os.replace(tmp, env_path)
+
+
+def set_groq_key(env_path, key):
+    """key=None/'' remove. Retorna só um bool; a chave nunca volta."""
+    key = (key or "").strip()
+    if key and not _KEY_RE.fullmatch(key):
+        raise VoiceError("bad_key", "Chave inválida: use só letras, números, '-' e '_' (cole a chave inteira da Groq).", 400)
+    _env_rewrite(env_path, "GROQ_API_KEY", key)
+    if key:
+        os.environ["GROQ_API_KEY"] = key
+    else:
+        os.environ.pop("GROQ_API_KEY", None)
+    return bool(key)
+
+
+def groq_check_connection(opener=None):
+    """GET /models: autentica a chave sem enviar áudio e sem custo."""
+    import urllib.error
+    import urllib.request
+    if not GroqEngine.has_key():
+        raise VoiceError("no_key", "Nenhuma GROQ_API_KEY cadastrada.", 400)
+    req = urllib.request.Request(GROQ_MODELS_URL, method="GET", headers={
+        "Authorization": "Bearer " + os.environ.get("GROQ_API_KEY", "").strip(), "User-Agent": "Orbita/voice"})
+    try:
+        with (opener or urllib.request.urlopen)(req, timeout=15) as r:
+            j = json.loads(r.read().decode("utf-8", "replace"))
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            raise VoiceError("engine_auth", "Chave da Groq inválida ou sem permissão.", 502)
+        if e.code == 429:
+            raise VoiceError("rate_limited", "Limite da Groq atingido. Aguarde um pouco e tente de novo.", 429)
+        raise VoiceError("engine_failed", "A Groq respondeu com erro. Tente de novo.", 502)
+    except (urllib.error.URLError, OSError, TimeoutError):
+        raise VoiceError("offline", "Sem conexão com a internet (ou com a Groq).", 503)
+    except Exception:
+        raise VoiceError("engine_failed", "A Groq não respondeu como esperado.", 502)
+    ids = [m.get("id") for m in (j.get("data") or []) if isinstance(m, dict)] if isinstance(j, dict) else []
+    return {"model_available": GROQ_MODEL in ids}
+
+
+def groq_test_transcription(opener=None):
+    """Transcreve 1 s de silêncio gerado aqui (nenhum áudio do usuário). Pode gerar custo mínimo: o chamador exige confirmação."""
+    import wave
+    if not GroqEngine.has_key():
+        raise VoiceError("no_key", "Nenhuma GROQ_API_KEY cadastrada.", 400)
+    fd, path = tempfile.mkstemp(suffix=".wav")
+    os.close(fd)
+    try:
+        with wave.open(path, "wb") as w:
+            w.setnchannels(1)
+            w.setsampwidth(2)
+            w.setframerate(16000)
+            w.writeframes(b"\x00\x00" * 16000)
+        t0 = time.time()
+        GroqEngine(consent=lambda: True, opener=opener).run(None, path, "pt")   # lança VoiceError com mensagem fixa
+        return {"elapsed": round(time.time() - t0, 2)}
+    finally:
+        try:
+            os.remove(path)
+        except OSError:
+            pass
+
+
 # ── serviço ───────────────────────────────────────────────────────────────────────────────────────
 class VoiceService:
     def __init__(self, base_dir: str, engines=None, ffmpeg=None):
@@ -424,6 +511,7 @@ class VoiceService:
         self._busy = 0                      # threads de motor ainda rodando (mesmo após cancelar/timeout)
         self._jobs = {}                     # (conv, uid) -> Task
         self._done = {}                     # (conv, uid) -> (ts, resultado)
+        self.last_test = None               # {"kind","ok","at","error"} do último teste da Groq (só memória)
         self.engines = engines if engines is not None else {
             "local_whisper": LocalWhisperEngine(), "groq": GroqEngine(consent=lambda: bool(self.config().get("groq_consent"))), "openai": OpenAIEngine(consent=lambda: bool(self.config().get("openai_consent")))}
         bind = getattr(self.engines.get("local_whisper"), "bind", None)
@@ -475,6 +563,9 @@ class VoiceService:
         os.replace(p, self.cfg_path)
         return c
 
+    def record_test(self, kind, err=None):
+        self.last_test = {"kind": kind, "ok": err is None, "at": int(time.time()), "error": (err.message if err else "")}
+
     def pick(self):
         """'auto' = Groq se há GROQ_API_KEY (pede consentimento na 1ª vez), senão Whisper local. O local também é escolha
         manual (engine=local_whisper). Nunca troca de motor sozinho depois de uma falha."""
@@ -506,7 +597,11 @@ class VoiceService:
             cur = self.pick().id
         except VoiceError:
             cur = ""
-        return {"config": c, "engines": out, "current": cur, "ffmpeg": bool(self.ffmpeg),
+        g = self.engines.get("groq")
+        key = bool(g is not None and getattr(g, "has_key", lambda: False)())
+        state = "error" if (self.last_test and not self.last_test["ok"]) else ("available" if key and c["groq_consent"] else ("configured" if key else "not_configured"))
+        return {"groq": {"key_configured": key, "state": state, "last_test": self.last_test, "model": GROQ_MODEL},
+                "config": c, "engines": out, "current": cur, "ffmpeg": bool(self.ffmpeg),
                 "limits": {"max_bytes": MAX_BYTES, "max_seconds": MAX_SECONDS, "concurrent": MAX_CONCURRENT, "timeout_s": TIMEOUT_S},
                 "formats": {"wav": True, "other": bool(self.ffmpeg)}}
 

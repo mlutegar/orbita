@@ -11,6 +11,7 @@ import { OPS_MODE_LABEL, OPS_MODES } from '../../utils/opsGroups'
 import useGroupByProject from '../../hooks/useGroupByProject'
 import ProjectRootsPanel from '../ProjectRootsPanel'
 import AccountPanel from '../AccountPanel'
+import AudioPanel from '../AudioPanel'
 import UpdatePanel from '../UpdatePanel'
 import DevicesPanel from '../DevicesPanel'
 import TailscaleConnect from '../TailscaleConnect'
@@ -107,6 +108,7 @@ const SECTIONS = [
   { id: 'aparencia', icon: <Icon name="palette" />, label: 'Aparência' },
   { id: 'modelos', icon: <Icon name="brain" />, label: 'Modelos' },
   { id: 'abas', icon: <Icon name="layers" />, label: 'Abas' },
+  { id: 'audio', icon: <Icon name="mic" />, label: 'Áudio e transcrição' },
   { id: 'quickprompts', icon: <Icon name="zap" />, label: 'Quick Prompts' },
   { id: 'projetos', icon: <Icon name="folder" />, label: 'Projetos' },
   { id: 'atualizacoes', icon: <Icon name="refresh" />, label: 'Atualizações' },
@@ -302,6 +304,7 @@ export default function SettingsScreen({ active }) {
         </Card>
       )
       case 'modelos': return <ModelsPanel />
+      case 'audio': return <AudioPanel />
       case 'quickprompts': return <QuickPromptsPanel />
       case 'abas': return (
         <>
