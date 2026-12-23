@@ -9380,6 +9380,8 @@ async def api_voice_groq_key(request):
         body = await request.json()
     except Exception:
         body = {}
+    if not _is_admin_req(request):     # credencial do PC: só o administrador cadastra/substitui/remove
+        return JSONResponse({"ok": False, "error": "Apenas o administrador do Órbita pode alterar a chave da Groq.", "code": "admin_only"}, status_code=403)
     _ov, v = _tab_voice_service()
     k = (body or {}).get("key") if isinstance(body, dict) else None
     if not isinstance(k, str):
