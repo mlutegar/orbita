@@ -317,7 +317,7 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
     @guard(True)
     async def voice_config(request, b):
         try:
-            return JSONResponse({"ok": True, "config": vsvc().set_config(b.get("engine"), b.get("openai_consent"), b.get("whisper_python"), b.get("groq_consent"))})
+            return JSONResponse({"ok": True, "config": vsvc().set_config(b.get("engine"), b.get("openai_consent"), b.get("whisper_python"), b.get("groq_consent"), **{k: b[k] for k in ("language", "temperature", "context", "groq_model") if k in b})})
         except ovoice.VoiceError as e:
             return _verr(e)
 
@@ -326,9 +326,9 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         """Corpo = bytes do áudio. ?conv=&uid=&lang=pt&normalize=1. Só devolve texto; o envio é sempre manual."""
         cv = await _conv_ok(q(request, "conv"))
         cl = request.headers.get("content-length")
-        lang = q(request, "lang") or "pt"
-        if not (2 <= len(lang) <= 8 and lang.replace("-", "").isalpha()):
-            lang = "pt"
+        lang = q(request, "lang") or ""          # vazio = idioma salvo nos ajustes
+        if lang and not (2 <= len(lang) <= 8 and lang.replace("-", "").isalpha()):
+            lang = ""
         try:
             r = await vsvc().transcribe(cv["id"], q(request, "uid") or None, request.stream(), int(cl) if cl and cl.isdigit() else None,
                                         request.is_disconnected, lang, q(request, "normalize") != "0")

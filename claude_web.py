@@ -9337,9 +9337,9 @@ async def api_voice_transcribe(request):
     if key not in S.paths:
         return JSONResponse({"ok": False, "error": "aba não encontrada", "code": "no_tab"}, status_code=404)
     _ov, v = _tab_voice_service()
-    lang = request.query_params.get("lang") or "pt"
-    if not (2 <= len(lang) <= 8 and lang.replace("-", "").isalpha()):
-        lang = "pt"
+    lang = request.query_params.get("lang") or ""        # vazio = idioma salvo nos ajustes
+    if lang and not (2 <= len(lang) <= 8 and lang.replace("-", "").isalpha()):
+        lang = ""
     cl = request.headers.get("content-length")
     try:
         r = await v.transcribe("tab:" + key, request.query_params.get("uid") or None, request.stream(),
@@ -9365,7 +9365,8 @@ async def api_voice_config(request):
     b = body if isinstance(body, dict) else {}
     try:
         c = v.set_config(engine=b.get("engine") if b.get("engine") in ("auto", "groq", "local_whisper", "off") else None,
-                         groq_consent=bool(b["groq_consent"]) if "groq_consent" in b else None)
+                         groq_consent=bool(b["groq_consent"]) if "groq_consent" in b else None,
+                         **{k: b[k] for k in ("language", "temperature", "context", "groq_model") if k in b})
     except _ov.VoiceError as e:
         return JSONResponse({"ok": False, "error": e.message, "code": e.code}, status_code=e.status)
     return JSONResponse({"ok": True, "config": c})

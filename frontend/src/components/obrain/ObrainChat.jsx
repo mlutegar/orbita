@@ -8,6 +8,7 @@ import { KIND_LABEL } from './obrainApi'
 import ObrainSetup from './ObrainSetup'
 import TtsButton from '../TtsButton'
 import { useVoiceInput, VoiceButton, VoiceStrip } from './ObrainVoice'
+import { isAudioDrop } from '../../utils/voiceUtil'
 import { useAttachmentDraft, DraftChips, AttachButtons, PreviousPicker, MessageAttachments, AttachmentViewer } from './ObrainAttachments'
 
 const FILE_STATUS = { lido: 'lido', listado: 'listado', encontrado: 'encontrado', nao_encontrado: 'não encontrado', bloqueado: 'bloqueado', limitado: 'limitado', ambiguo: 'ambíguo', erro: 'erro' }
@@ -259,11 +260,11 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
       <div className={`ob-composer${dragOver ? ' ob-dragover' : ''}`} data-testid="ob-composer"
         onDragOver={e => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); setDragOver(true) } }}
         onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setDragOver(false) }}
-        onDrop={e => { if (e.dataTransfer?.files?.length) { e.preventDefault(); draft.add(e.dataTransfer.files) } setDragOver(false) }}>
+        onDrop={e => { const fs = Array.from(e.dataTransfer?.files || []); if (fs.length) { e.preventDefault(); const au = fs.find(isAudioDrop); const rest = au ? fs.filter(f => f !== au) : fs; if (au) voice.pickFile(au); if (rest.length) draft.add(rest) } setDragOver(false) }}>
         <DraftChips draft={draft} onOpen={setViewer} />
         <VoiceStrip v={voice} />
         <div className="ob-bar">
-          <AttachButtons draft={draft} disabled={!conv} onPickPrevious={() => setPicker(true)}>
+          <AttachButtons draft={draft} disabled={!conv} onPickPrevious={() => setPicker(true)} onTranscribe={voice.openFile} onVoiceSettings={voice.toggleSettings}>
             {allowed.length > 1 && <label className="ob-menu-engine">Motor<select className="txt ob-engine" value={engine} onChange={e => setEngine(e.target.value)} aria-label="Motor" data-testid="ob-engine">
               {allowed.map(e => <option key={e.id} value={e.id}>{e.label}</option>)}</select></label>}
           </AttachButtons>

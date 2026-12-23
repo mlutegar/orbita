@@ -188,7 +188,7 @@ export function DraftChips({ draft, onOpen }) {
 }
 
 /** P10.1.11.1: botão "+" do composer. Abre um menu com Anexar arquivos / Foto (câmera) / Anexos anteriores; entradas de arquivo escondidas. */
-export function AttachButtons({ draft, disabled, onPickPrevious, children }) {
+export function AttachButtons({ draft, disabled, onPickPrevious, onTranscribe, onVoiceSettings, children }) {
   const fileRef = useRef(null)
   const camRef = useRef(null)
   const boxRef = useRef(null)
@@ -214,6 +214,8 @@ export function AttachButtons({ draft, disabled, onPickPrevious, children }) {
           <button type="button" role="menuitem" autoFocus onClick={pick(() => fileRef.current?.click())} title="Anexar arquivos (ou arraste/cole imagens)" data-testid="ob-attach"><Icon name="file" /> Anexar arquivos</button>
           {canCam && <button type="button" role="menuitem" onClick={pick(() => camRef.current?.click())} data-testid="ob-camera"><Icon name="image" /> Foto / câmera</button>}
           <button type="button" role="menuitem" onClick={pick(onPickPrevious)} title="Reutilizar um anexo já enviado a este projeto" data-testid="ob-reuse-btn"><Icon name="refresh" /> Anexos anteriores</button>
+          {onTranscribe && <button type="button" role="menuitem" onClick={pick(onTranscribe)} title="Transcrever um arquivo de áudio (MP3, OGG, WAV, M4A, WebM, FLAC); o texto vai para o rascunho" data-testid="ob-transcribe"><Icon name="mic" /> Transcrever áudio</button>}
+          {onVoiceSettings && <button type="button" role="menuitem" onClick={pick(onVoiceSettings)} data-testid="ob-voice-settings-btn"><Icon name="settings" /> Ajustes de transcrição</button>}
           {children}
         </div>
       )}
