@@ -6,6 +6,7 @@ import { newMsgId, setMsgState } from '../../utils/msgStates'
 import { withShortcut } from '../../hooks/shortcuts'
 import { uploadWithProgress, registerUpload, finishUpload } from '../../utils/uploads'
 import { useVoiceInput, VoiceButton, VoiceStrip } from '../obrain/ObrainVoice'
+import { isAudioDrop } from '../../utils/voiceUtil'
 import { Paperclip, ArrowUp, Terminal as TerminalIcon, Sparkles, ListPlus, Maximize2, Minimize2 } from 'lucide-react'
 import useTabActions from '../../hooks/useTabActions'
 import Icon from '../Icon'
@@ -516,6 +517,7 @@ export default function InputBar() {
 
   // ── Drag & drop de arquivos ────────────────────────────────────────────────
   const [dragOver, setDragOver] = useState(false)
+  const [audioMenu, setAudioMenu] = useState(false)
 
   function handleDragOver(e) {
     e.preventDefault()
@@ -530,7 +532,9 @@ export default function InputBar() {
     e.preventDefault()
     setDragOver(false)
     if (!activeTab || busy) return
-    const files = Array.from(e.dataTransfer.files || [])
+    let files = Array.from(e.dataTransfer.files || [])
+    const au = files.find(isAudioDrop)                  // áudio arrastado = transcrição (rascunho), não anexo
+    if (au) { voice.pickFile(au); files = files.filter(f => f !== au) }
     if (!files.length) return
     const existing = stagedFiles
     let slots = MAX_FILES - existing.length
@@ -898,6 +902,23 @@ export default function InputBar() {
             {/* Voz: mesmo serviço de transcrição do Brain; o texto vai para o rascunho, nunca envia */}
             <VoiceButton v={voice} disabled={!activeKey} className="ob-mic hover:text-zinc-300 transition-colors focus:outline-none" size={16}
               style={{ background: 'transparent', border: 'none', cursor: 'pointer', padding: '3px', fontSize: 14, color: voice.phase === 'recording' ? '#e5484d' : 'var(--z500)', display: 'flex', alignItems: 'center' }} />
+
+            {/* Áudio: transcrever arquivo / ajustes (mesmo serviço do Brain) */}
+            <span style={{ position: 'relative', display: 'flex' }}>
+              <button type="button" title="Transcrever áudio e ajustes" aria-haspopup="menu" aria-expanded={audioMenu} disabled={!activeKey} data-testid="tab-audio-menu"
+                onClick={() => setAudioMenu(o => !o)} onKeyDown={e => { if (e.key === 'Escape') setAudioMenu(false) }}
+                style={{ background: 'transparent', border: 'none', cursor: activeKey ? 'pointer' : 'default', color: 'var(--z500)', padding: '3px', display: 'flex', alignItems: 'center', opacity: activeKey ? 1 : 0.4 }}
+                className="hover:text-zinc-300 transition-colors focus:outline-none"><Icon name="plus" size={16} /></button>
+              {audioMenu && (
+                <div role="menu" style={{ position: 'absolute', bottom: '100%', left: 0, zIndex: 20, background: 'var(--bg2, #1c1c1f)', border: '1px solid var(--border, #333)', borderRadius: 8, padding: 4, minWidth: 210 }}
+                  onMouseLeave={() => setAudioMenu(false)}>
+                  <button type="button" role="menuitem" data-testid="tab-transcribe" className="ob-link" style={{ display: 'block', width: '100%', textAlign: 'left', padding: '6px 8px' }}
+                    onClick={() => { setAudioMenu(false); voice.openFile() }}>Transcrever áudio</button>
+                  <button type="button" role="menuitem" className="ob-link" style={{ display: 'block', width: '100%', textAlign: 'left', padding: '6px 8px' }}
+                    onClick={() => { setAudioMenu(false); voice.toggleSettings() }}>Ajustes de transcrição</button>
+                </div>
+              )}
+            </span>
 
             {/* Melhorar prompt */}
             {text.trim().length > 0 && (

@@ -2,6 +2,8 @@
 
 export const MAX_RECORD_S = 300           // espelha MAX_SECONDS do servidor
 export const AUDIO_EXT = /\.(wav|mp3|m4a|mp4|aac|ogg|oga|opus|webm|flac)$/i
+/** Arrastar/soltar: só áudio inequívoco (MP3, OGG, WAV, M4A, WebM, FLAC...) vira transcrição; o resto segue como anexo. */
+export const isAudioDrop = (f) => !!f && (/^audio\//.test(f.type || '') || /\.(wav|mp3|m4a|aac|ogg|oga|opus|flac)$/i.test(f.name || ''))
 export const MIME_CANDIDATES = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus']
 
 /** Primeiro formato que o runtime grava (Chrome/WebView2: webm/opus; Safari/WKWebView: mp4/aac). '' = deixar o padrão. */

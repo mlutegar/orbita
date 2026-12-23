@@ -33,6 +33,8 @@ OPENAI_LIMIT = 25 * 1024 * 1024
 GROQ_URL = "https://api.groq.com/openai/v1/audio/transcriptions"
 GROQ_MODEL = "whisper-large-v3"
 GROQ_LIMIT = 25 * 1024 * 1024
+GROQ_MODELS = ("whisper-large-v3", "whisper-large-v3-turbo")
+CONTEXT_MAX = 800                     # limite prático do parâmetro prompt/initial_prompt (~224 tokens)
 GROQ_CONTEXT = "Michel Lutegar, IAZAN, IBMEC, Órbita, Claude."   # só orienta a grafia (parâmetro prompt do Whisper)
 ENGINES = ("auto", "local_whisper", "groq", "openai", "off")
 
@@ -128,9 +130,14 @@ class Engine:
     label = ""
     external = False
     destination = ""
+    opts = None                    # ajustes do usuário (voice.json) aplicados nesta chamada; definido pelo serviço
 
     def available(self):
         return False, "indisponível"
+
+    def params(self, language: str) -> dict:
+        """Parâmetros REAIS desta transcrição (os mesmos que run() usa). Nunca inclui chave/cabeçalho."""
+        return {"language": language or None}
 
     def run(self, samples, wav_path: str, language: str) -> str:   # bloqueante; roda em thread
         raise NotImplementedError
@@ -151,6 +158,16 @@ class FakeEngine(Engine):
         if self.fail:
             raise RuntimeError(self.fail)
         return self.text
+
+
+def _local_params(opts, language):
+    """Parâmetros do Whisper local (em processo ou no Python externo)."""
+    o = opts or {}
+    ctx, t = o.get("context"), o.get("temperature")
+    lang = None if language == "auto" else (language if re.fullmatch(r"[a-z]{2,3}", language or "") else "pt")
+    return {"model": LocalWhisperEngine.MODEL, "language": lang,
+            "temperature": t if t is not None else "padrão do Whisper (0 com fallback até 1)",
+            "initial_prompt": (LocalWhisperEngine.PROMPT if ctx is None else ctx)[:CONTEXT_MAX]}
 
 
 class LocalWhisperEngine(Engine):
@@ -197,16 +214,22 @@ class LocalWhisperEngine(Engine):
             return False, f"modelo '{self.MODEL}' não baixado (o Órbita não baixa modelos sozinho)"
         return True, ""
 
+    def params(self, language):
+        return _local_params(self.opts, language)
+
     def run(self, samples, wav_path, language):
         if self._use_external():
+            self._ext.opts = self.opts
             return self._ext.run(samples, wav_path, language)
         import whisper
         if samples is None:
             raise VoiceError("engine_unavailable", "numpy ausente: o motor local não pode rodar.", 503)
         if self._model is None:
             self._model = whisper.load_model(self.MODEL, download_root=os.path.dirname(self._model_file(self.MODEL)))
-        r = self._model.transcribe(samples, language=language or "pt", fp16=False, condition_on_previous_text=False,
-                                  initial_prompt=self.PROMPT or None)
+        p = self.params(language)
+        kw = {"temperature": p["temperature"]} if isinstance(p["temperature"], float) else {}
+        r = self._model.transcribe(samples, language=p["language"], fp16=False, condition_on_previous_text=False,
+                                  initial_prompt=p["initial_prompt"] or None, **kw)
         return (r.get("text") or "").strip()
 
 
@@ -217,14 +240,16 @@ import sys, os, json, wave
 try:
     import numpy as np, whisper
     model, lang, wav, root = sys.argv[1:5]
+    temp = sys.argv[5] if len(sys.argv) > 5 else ""
+    kw = {"temperature": float(temp)} if temp else {}
     if not os.path.exists(os.path.join(root, model + ".pt")):
         print(json.dumps({"err": "model_missing"})); sys.exit(0)
     with wave.open(wav, "rb") as w:
         raw = w.readframes(w.getnframes())
     a = np.frombuffer(raw, dtype="<i2").astype("float32") / 32768.0
     m = whisper.load_model(model, download_root=root)
-    r = m.transcribe(a, language=lang or "pt", fp16=False, condition_on_previous_text=False,
-                     initial_prompt=os.environ.get("ORBITA_WHISPER_PROMPT_IN") or None)
+    r = m.transcribe(a, language=lang or None, fp16=False, condition_on_previous_text=False,
+                     initial_prompt=os.environ.get("ORBITA_WHISPER_PROMPT_IN") or None, **kw)
     print(json.dumps({"text": (r.get("text") or "").strip()}))
 except ImportError:
     print(json.dumps({"err": "import"}))
@@ -292,14 +317,16 @@ class ExternalWhisperEngine(Engine):
         ok, v = validate_python_path(self.get_python())
         if not ok:
             raise VoiceError("engine_unavailable", "Python do Whisper não configurado.", 503)
-        lang = language if re.fullmatch(r"[a-z]{2,3}", language or "") else "pt"
+        pr = _local_params(self.opts, language)        # mesmos parâmetros mostrados ao usuário
+        lang = pr["language"] if re.fullmatch(r"[a-z]{2,3}", pr["language"] or "") else ""
         root = os.path.dirname(LocalWhisperEngine._model_file(LocalWhisperEngine.MODEL))
         keep = ("SystemRoot", "SYSTEMROOT", "PATH", "TEMP", "TMP", "USERPROFILE", "HOME", "APPDATA", "LOCALAPPDATA", "XDG_CACHE_HOME", "LANG")
         env = {k: os.environ[k] for k in keep if k in os.environ}
-        env["ORBITA_WHISPER_PROMPT_IN"] = LocalWhisperEngine.PROMPT
+        env["ORBITA_WHISPER_PROMPT_IN"] = pr["initial_prompt"]
         env["PYTHONIOENCODING"] = "utf-8"
         try:
-            r = subprocess.run([v, "-E", "-c", _WORKER_CODE, LocalWhisperEngine.MODEL, lang, wav_path, root],
+            r = subprocess.run([v, "-E", "-c", _WORKER_CODE, LocalWhisperEngine.MODEL, lang, wav_path, root,
+                                str(pr["temperature"]) if isinstance(pr["temperature"], float) else ""],
                                capture_output=True, timeout=TIMEOUT_S - 5, env=env, stdin=subprocess.DEVNULL,
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except subprocess.TimeoutExpired:
@@ -333,6 +360,9 @@ class OpenAIEngine(Engine):
             return False, "sem consentimento: o áudio sairia do PC para a OpenAI (cobrança por minuto)"
         return True, ""
 
+    def params(self, language):
+        return {"model": self.model, "language": language or "pt", "response_format": "json"}
+
     def run(self, samples, wav_path, language):
         if os.path.getsize(wav_path) > OPENAI_LIMIT:
             raise VoiceError("too_big", "Áudio acima de 25 MB.", 413)
@@ -362,7 +392,7 @@ class OpenAIEngine(Engine):
 class GroqEngine(Engine):
     """Whisper large-v3 hospedado na Groq. EXTERNO: só com consentimento explícito + GROQ_API_KEY no ambiente (.env).
     A chave nunca é devolvida, logada nem incluída em mensagens de erro."""
-    id, label = "groq", "Groq whisper-large-v3 (serviço externo)"
+    id, label = "groq", "Groq Whisper (serviço externo)"
     external = True
     destination = "api.groq.com"
 
@@ -380,6 +410,18 @@ class GroqEngine(Engine):
             return False, "sem consentimento: o áudio sairia do PC para a Groq"
         return True, ""
 
+    def params(self, language):
+        o = self.opts or {}
+        lang = "" if language == "auto" else (language if re.fullmatch(r"[a-z]{2,3}", language or "") else "pt")
+        t = o.get("temperature")
+        ctx = o.get("context")
+        p = {"model": o.get("groq_model") if o.get("groq_model") in GROQ_MODELS else GROQ_MODEL, "language": lang or None,
+             "temperature": 0.0 if t is None else min(1.0, max(0.0, float(t))), "response_format": "json"}
+        ctx = (GROQ_CONTEXT if ctx is None else ctx)[:CONTEXT_MAX]
+        if ctx:
+            p["prompt"] = ctx
+        return p
+
     def run(self, samples, wav_path, language):
         if os.path.getsize(wav_path) > GROQ_LIMIT:
             raise VoiceError("too_big", "Áudio acima de 25 MB.", 413)
@@ -388,9 +430,11 @@ class GroqEngine(Engine):
         b = "----orbita" + uuid.uuid4().hex
         with open(wav_path, "rb") as f:
             data = f.read()
-        lang = language if re.fullmatch(r"[a-z]{2,3}", language or "") else "pt"
         parts = []
-        for k, v in (("model", GROQ_MODEL), ("language", lang), ("temperature", "0"), ("response_format", "json"), ("prompt", GROQ_CONTEXT)):
+        for k, v in self.params(language).items():
+            if v is None:
+                continue
+            v = "%g" % v if isinstance(v, float) else v
             parts.append(f'--{b}\r\nContent-Disposition: form-data; name="{k}"\r\n\r\n{v}\r\n'.encode("utf-8"))
         parts.append(f'--{b}\r\nContent-Disposition: form-data; name="file"; filename="audio.wav"\r\nContent-Type: audio/wav\r\n\r\n'.encode()
                      + data + b"\r\n")
@@ -533,9 +577,13 @@ class VoiceService:
             c = {}
         return {"engine": c.get("engine") if c.get("engine") in ENGINES else "auto", "openai_consent": bool(c.get("openai_consent")),
                 "groq_consent": bool(c.get("groq_consent")),
+                "language": c["language"] if isinstance(c.get("language"), str) and re.fullmatch(r"[a-z]{2,3}|auto", c["language"]) else "pt",
+                "temperature": float(c["temperature"]) if isinstance(c.get("temperature"), (int, float)) and not isinstance(c.get("temperature"), bool) and 0 <= c["temperature"] <= 1 else None,
+                "context": c["context"][:CONTEXT_MAX] if isinstance(c.get("context"), str) else None,
+                "groq_model": c["groq_model"] if c.get("groq_model") in GROQ_MODELS else GROQ_MODEL,
                 "whisper_python": c["whisper_python"] if isinstance(c.get("whisper_python"), str) else ""}
 
-    def set_config(self, engine=None, openai_consent=None, whisper_python=None, groq_consent=None):
+    def set_config(self, engine=None, openai_consent=None, whisper_python=None, groq_consent=None, **tune):
         c = self.config()
         if engine is not None:
             if engine not in ENGINES:
@@ -545,6 +593,27 @@ class VoiceService:
             c["openai_consent"] = bool(openai_consent)
         if groq_consent is not None:
             c["groq_consent"] = bool(groq_consent)
+        if "language" in tune:
+            if not (isinstance(tune["language"], str) and re.fullmatch(r"[a-z]{2,3}|auto", tune["language"])):
+                raise VoiceError("bad_language", "Idioma inválido (use um código como pt, en ou auto).", 400)
+            c["language"] = tune["language"]
+        if "temperature" in tune:
+            t = tune["temperature"]
+            if t is None or t == "":
+                c["temperature"] = None
+            elif isinstance(t, bool) or not isinstance(t, (int, float)) or not 0 <= t <= 1:
+                raise VoiceError("bad_temperature", "A temperatura deve ficar entre 0 e 1.", 400)
+            else:
+                c["temperature"] = float(t)
+        if "context" in tune:
+            x = tune["context"]
+            if x is not None and not isinstance(x, str):
+                raise VoiceError("bad_context", "Contexto inválido.", 400)
+            c["context"] = None if x is None else x.strip()[:CONTEXT_MAX]
+        if "groq_model" in tune:
+            if tune["groq_model"] not in GROQ_MODELS:
+                raise VoiceError("bad_model", "Modelo da Groq inválido.", 400)
+            c["groq_model"] = tune["groq_model"]
         if whisper_python is not None:
             if whisper_python == "":
                 c["whisper_python"] = ""
@@ -596,7 +665,14 @@ class VoiceService:
         g = self.engines.get("groq")
         key = bool(g is not None and getattr(g, "has_key", lambda: False)())
         state = "error" if (self.last_test and not self.last_test["ok"]) else ("available" if key and c["groq_consent"] else ("configured" if key else "not_configured"))
-        return {"groq": {"key_configured": key, "state": state, "last_test": self.last_test, "model": GROQ_MODEL},
+        eff = None
+        if cur:
+            e = next(x for x in self.engines.values() if x.id == cur)
+            e.opts = c
+            eff = {"engine": cur, "label": e.label, "external": e.external, "destination": e.destination, "params": e.params(c["language"])}
+        return {"effective": eff, "options": {"groq_models": list(GROQ_MODELS), "context_max": CONTEXT_MAX, "groq_context": GROQ_CONTEXT,
+                                              "local_context": getattr(LocalWhisperEngine, "PROMPT", ""), "local_model": getattr(LocalWhisperEngine, "MODEL", "")},
+                "groq": {"key_configured": key, "state": state, "last_test": self.last_test, "model": GROQ_MODEL},
                 "config": c, "engines": out, "current": cur, "ffmpeg": bool(self.ffmpeg),
                 "limits": {"max_bytes": MAX_BYTES, "max_seconds": MAX_SECONDS, "concurrent": MAX_CONCURRENT, "timeout_s": TIMEOUT_S},
                 "formats": {"wav": True, "other": bool(self.ffmpeg)}}
@@ -641,6 +717,8 @@ class VoiceService:
         if content_length is not None and content_length > MAX_BYTES:
             raise VoiceError("too_big", f"Áudio acima de {MAX_BYTES // (1024 * 1024)} MB.", 413)
         engine = self.pick()
+        cfg = self.config()
+        language = language or cfg["language"]
         if self._busy >= MAX_CONCURRENT:
             raise VoiceError("busy", "Já há uma transcrição em andamento. Aguarde e tente de novo.", 429)
         src = os.path.join(self.tmp, uuid.uuid4().hex + ".bin")
@@ -669,10 +747,13 @@ class VoiceService:
             if dur < 0.3:
                 raise VoiceError("bad_audio", "Áudio curto demais.", 415)
             t0 = time.time()
+            engine.opts = cfg
             text = await self._engine_call(engine, samples, wav, language)
             if not text.strip():
                 raise VoiceError("empty", "Não entendi nada no áudio. Pode repetir?", 422)
-            res = {"ok": True, "original": text.strip(), "text": adjust(text) if normalize else text.strip(),
+            res = {"ok": True, "params": dict(engine.params(language)),
+                   "input": {"format": kind, "bytes": n, "wav_bytes": os.path.getsize(wav)},
+                   "label": engine.label, "destination": engine.destination, "original": text.strip(), "text": adjust(text) if normalize else text.strip(),
                    "adjusted": bool(normalize), "engine": engine.id, "external": engine.external,
                    "duration": round(dur, 1), "elapsed": round(time.time() - t0, 2)}
             self._done[key] = (time.time(), res)
