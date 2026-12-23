@@ -296,7 +296,11 @@ def test_migracao_v9_para_v10_indices_preserva_dados_backup_e_rollback(tmp_path,
     monkeypatch.setattr(storemod, "SCHEMA_VERSION", 9)
     st = storemod.Store(db)
     st.create_prompt("k", "obj", "corpo", code="P0")
-    r = st.create_prompt_run("k", "P0", text="t", cwd="k", return_mode="review")
+    # create_prompt_run já usa a coluna `kind` (v11): num banco v9 a linha é inserida direto, como uma execução legada
+    with st.tx() as _c:
+        _c.execute("INSERT INTO prompt_runs(id,project_key,code,prompt_rev,prompt_sha,attempt,text,text_sha,cwd,state,created_at,updated_at,return_mode)"
+                   " VALUES('run_0000000000000001','k','P0',1,'s',1,'t','h','k','sent',1,1,'review')")
+    r = {"id": "run_0000000000000001"}
     st.finalize_prompt_run(r["id"], outcome="done", report="rel", complete=True, source="result_message")
     monkeypatch.setattr(storemod, "SCHEMA_VERSION", 10)
     st10 = storemod.Store(db)
@@ -309,5 +313,7 @@ def test_migracao_v9_para_v10_indices_preserva_dados_backup_e_rollback(tmp_path,
     bk = os.path.join(os.path.dirname(db), "backups", "pre-migracao")
     old = [f for f in os.listdir(bk) if f.startswith("brain-v9-")]
     assert old and sqlite3.connect(os.path.join(bk, old[0])).execute("PRAGMA user_version").fetchone()[0] == 9
+    monkeypatch.setattr(storemod, "SCHEMA_VERSION", 12)       # a listagem leve já lê colunas das v11 (kind/parent_run_id) e v12
+    st10 = storemod.Store(db)
     light = st10.list_prompt_runs_light("k")
     assert light and "text" not in light[0] and light[0]["_has_report"] == 1

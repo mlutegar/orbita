@@ -16,7 +16,7 @@ from contextlib import contextmanager
 
 from . import prompt_ids
 
-SCHEMA_VERSION = 10
+SCHEMA_VERSION = 12
 GLOBAL_KEY = "__global__"
 MEMORY_KINDS = ("fact", "hypothesis", "decision", "plan", "result", "pending", "context", "preference", "goal", "activity")
 MEMORY_STATUS = ("proposed", "active", "done", "rejected", "superseded")
@@ -151,6 +151,15 @@ MIGRATIONS = {
     CREATE INDEX idx_prompts_sha ON prompts(project_key, sha);
     CREATE INDEX idx_pr_live ON prompt_runs(created_at) WHERE outcome IS NULL;
     CREATE INDEX idx_pr_proj_created ON prompt_runs(project_key, created_at)
+    """,
+    11: """
+    ALTER TABLE prompt_runs ADD COLUMN kind TEXT NOT NULL DEFAULT 'exec';
+    ALTER TABLE prompt_runs ADD COLUMN parent_run_id TEXT;
+    CREATE INDEX idx_pr_parent ON prompt_runs(parent_run_id)
+    """,
+    12: """
+    ALTER TABLE prompt_runs ADD COLUMN closed_at REAL;
+    ALTER TABLE prompt_runs ADD COLUMN closed_reason TEXT
     """,
     2: """
     CREATE TABLE promotions(id TEXT PRIMARY KEY, project_key TEXT NOT NULL, base_id TEXT, source_rel TEXT,
@@ -321,8 +330,8 @@ class Store:
             pr = c.execute("SELECT * FROM prompts WHERE project_key=? AND code=?", (project_key, code)).fetchone()
             if not pr:
                 raise StoreError("not_found", "Prompt inexistente.")
-            rows = [dict(r) for r in c.execute("SELECT id,attempt,state,outcome FROM prompt_runs WHERE project_key=? AND code=? ORDER BY attempt", (project_key, code))]
-            live = [r for r in rows if r["state"] in ("prepared", "opened", "sent") and r["outcome"] in (None, "unknown")]
+            rows = [dict(r) for r in c.execute("SELECT id,attempt,state,outcome,kind FROM prompt_runs WHERE project_key=? AND code=? ORDER BY attempt", (project_key, code))]
+            live = [r for r in rows if r["kind"] == "exec" and r["state"] in ("prepared", "opened", "sent") and r["outcome"] in (None, "unknown")]
             if live and not force_new:
                 return {**dict(c.execute("SELECT * FROM prompt_runs WHERE id=?", (live[-1]["id"],)).fetchone()), "existing": True}
             t = _now()
@@ -333,6 +342,51 @@ class Store:
                       (rid, project_key, code, pr["rev"], pr["sha"], n, source_msg or pr["source_msg"], conv_id, text, sha256(text), cwd,
                        None, None, None, "prepared", None, None, t, t, return_mode, 1 if auto_analyze else 0, model))
             self._log(c, "prompt_run", rid, "create", None, f"{code}#{n}")
+            return {**dict(c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone()), "existing": False}
+
+    def latest_exec_run(self, project_key, code):
+        """Última execução ORIGINAL (não continuação) do prompt que já tem aba/sessão: é o destino de uma instrução de continuidade."""
+        with self.tx(write=False) as c:
+            r = c.execute("SELECT * FROM prompt_runs WHERE project_key=? AND code=? AND kind='exec' AND tab_key IS NOT NULL "
+                          "AND state IN ('sent','completed') ORDER BY attempt DESC LIMIT 1", (project_key, code)).fetchone()
+            return dict(r) if r else None
+
+    def find_followup(self, parent_id, source_msg):
+        """Continuação mais recente deste cartão (destino + origem = mensagem do Brain + bloco), com o texto que foi de fato enviado (original ou
+        editado), em qualquer estado: o cartão a reencontra após recarga/reinício/outro aparelho. Sem origem não há o que reencontrar."""
+        if not source_msg:
+            return None
+        with self.tx(write=False) as c:
+            r = c.execute("SELECT * FROM prompt_runs WHERE parent_run_id=? AND kind='followup' AND source_msg=? ORDER BY created_at DESC LIMIT 1",
+                          (parent_id, source_msg)).fetchone()
+            return dict(r) if r else None
+
+    def create_followup(self, parent_id, *, text, source_msg=None, conv_id=None, return_mode=None, auto_analyze=False) -> dict:
+        """Instrução de continuidade para a sessão EXISTENTE do `parent_id`. Não reexecuta o prompt original e não cria aba.
+        Idempotente: mesma instrução (texto idêntico, mesma origem, mesmo destino) ainda viva → devolve a mesma, `existing`."""
+        from .kb import sha256
+        with self.tx() as c:
+            par = c.execute("SELECT * FROM prompt_runs WHERE id=?", (parent_id,)).fetchone()
+            if not par or par["kind"] != "exec":
+                raise StoreError("not_found", "Execução de destino inexistente.")
+            if not par["tab_key"]:
+                raise StoreError("no_target", "O prompt de destino ainda não tem aba/sessão.")
+            th = sha256(text)
+            dup = c.execute("SELECT * FROM prompt_runs WHERE parent_run_id=? AND kind='followup' AND text_sha=? AND COALESCE(source_msg,'')=? "
+                            "AND state IN ('prepared','opened','sent') AND outcome IS NULL ORDER BY created_at DESC LIMIT 1",
+                            (parent_id, th, source_msg or "")).fetchone()
+            if dup:
+                return {**dict(dup), "existing": True}
+            n = (c.execute("SELECT MAX(attempt) FROM prompt_runs WHERE project_key=? AND code=?", (par["project_key"], par["code"])).fetchone()[0] or 0) + 1
+            t = _now()
+            rid = _id("run")
+            c.execute("INSERT INTO prompt_runs(id,project_key,code,prompt_rev,prompt_sha,attempt,source_msg,conv_id,text,text_sha,cwd,"
+                      "tab_key,claude_session_id,run_msg_id,state,error,report_sent_at,created_at,updated_at,return_mode,auto_analyze,model,kind,parent_run_id)"
+                      " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+                      (rid, par["project_key"], par["code"], par["prompt_rev"], par["prompt_sha"], n, source_msg, conv_id, text, th, par["cwd"],
+                       par["tab_key"], par["claude_session_id"], None, "prepared", None, None, t, t, return_mode, 1 if auto_analyze else 0, par["model"],
+                       "followup", parent_id))
+            self._log(c, "prompt_run", rid, "create_followup", None, f"{par['code']}#{n}")
             return {**dict(c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone()), "existing": False}
 
     def get_prompt_run(self, rid):
@@ -351,7 +405,7 @@ class Store:
     # colunas LEVES: a lista da UI nunca precisa do texto do prompt nem do relatório (só do tamanho); o texto sai por consulta própria
     _RUN_LIGHT = ("id,project_key,code,prompt_rev,prompt_sha,attempt,source_msg,conv_id,text_sha,cwd,tab_key,claude_session_id,run_msg_id,state,error,"
                   "report_sent_at,created_at,updated_at,outcome,started_at,finished_at,duration_s,model,tool_count,report_sha,report_source,report_complete,"
-                  "report_state,return_mode,auto_analyze,queued_at,forwarded_at,forward_run_id,analyzed_at,analysis_attempts,analysis_code,analysis_error,"
+                  "closed_at,closed_reason,report_state,return_mode,auto_analyze,queued_at,forwarded_at,forward_run_id,analyzed_at,analysis_attempts,analysis_code,analysis_error,kind,parent_run_id,"
                   "(report_text IS NOT NULL AND TRIM(report_text)<>'') AS _has_report,"
                   "LENGTH(COALESCE(NULLIF(report_edited,''),report_text,'')) AS _report_len,(report_edited IS NOT NULL AND report_edited<>'') AS _is_edited")
 
@@ -429,6 +483,28 @@ class Store:
                 c.execute(f"UPDATE prompt_runs SET {keys}, updated_at=? WHERE id=?", (*f.values(), _now(), rid))
             return dict(c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone())
 
+
+    # ── P10.1.24: encerramento pelo usuário (≠ desfecho do processo). Só marca; sessão, histórico, relatório e versões ficam intactos ──
+    def close_prompt_run(self, rid, reason="user"):
+        with self.tx() as c:
+            r = c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone()
+            if not r:
+                raise StoreError("not_found", "Execução inexistente.")
+            if r["closed_at"] is None:
+                now = _now()
+                c.execute("UPDATE prompt_runs SET closed_at=?, closed_reason=?, updated_at=? WHERE id=?", (now, (reason or "user")[:40], now, rid))
+                self._log(c, "prompt_run", rid, "close", None, reason)
+            return dict(c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone())
+
+    def reopen_prompt_run(self, rid):
+        with self.tx() as c:
+            r = c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone()
+            if not r:
+                raise StoreError("not_found", "Execução inexistente.")
+            if r["closed_at"] is not None:
+                c.execute("UPDATE prompt_runs SET closed_at=NULL, closed_reason=NULL, updated_at=? WHERE id=?", (_now(), rid))
+                self._log(c, "prompt_run", rid, "reopen", None, None)
+            return dict(c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone())
 
     # ── P10.1.12: conclusão da execução e retorno do relatório (tudo idempotente, por comparação-e-troca) ──
     REPORT_STATES = ("none", "available", "pending_review", "queued", "forwarding", "forwarded", "analyzed", "dismissed",

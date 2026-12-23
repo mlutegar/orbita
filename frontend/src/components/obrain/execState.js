@@ -94,3 +94,61 @@ export function lastActivity(items) {
   }
   return ''
 }
+
+// ── P10.1.24 — ciclo de vida do PROMPT (central de prompts): derivado do prompt + última execução persistida + estado ao vivo. ──
+// Três ideias separadas: conclusão do PROCESSO (outcome), sucesso da TAREFA (decisão humana/Brain: 'analisado' ≠ aprovado) e ENCERRAMENTO pelo usuário (closed_at).
+export const LIFE_TEXT = {
+  draft: 'Rascunho', sent: 'Enviado', running: 'Executando', waiting_user: 'Aguardando você', report_received: 'Relatório recebido', completed: 'Processo concluído',
+  analyzing: 'Analisando', analyzed: 'Analisado', failed: 'Falhou', cancelled: 'Cancelado', closed: 'Encerrado', manual_done: 'Marcado como concluído',
+}
+export const LIFE_ORDER = ['waiting_user', 'failed', 'report_received', 'completed', 'analyzing', 'running', 'sent', 'draft', 'manual_done', 'analyzed', 'cancelled', 'closed']
+export const LIFE_ATTENTION = ['waiting_user', 'failed', 'report_received', 'completed']
+const ANALYZING = ['queued', 'forwarding', 'forwarded']
+
+/** @returns {{key:string,label:string,view?:string}} — `label` é o texto honesto (ex.: "Falha ao analisar", "Interrompido / desconhecido"). */
+export function lifecycleOf(prompt, runs, getLive = () => null, getTab = () => null) {
+  const last = (runs || [])[(runs || []).length - 1]
+  const r = (key, label) => ({ key, label: label || LIFE_TEXT[key] })
+  if (!last) {
+    const s = prompt?.status
+    if (s === 'sent') return r('sent'); if (s === 'running') return r('running'); if (s === 'failed') return r('failed')
+    if (s === 'cancelled') return r('cancelled'); if (s === 'done') return r('manual_done')
+    return r('draft')
+  }
+  if (last.closed_at) return r('closed')
+  const view = deriveExecState(last, getLive(last), getTab(last))
+  const rs = last.report_state || 'none'
+  if (!last.outcome) {
+    if (view === 'waiting_auth') return { ...r('waiting_user', 'Aguardando autorização'), view }
+    if (view === 'starting' || view === 'waiting') return { ...r('sent'), view }
+    if (view === 'failed') return { ...r('failed'), view }
+    if (view === 'cancelled') return { ...r('cancelled'), view }
+    if (view === 'completed') return { ...r('completed'), view }
+    if (view === 'unknown') return { ...r('failed', STATE_TEXT.unknown), view }
+    return { ...r('running', STATE_TEXT[view]), view }
+  }
+  if (view === 'failed') return { ...r('failed'), view }
+  if (view === 'cancelled') return { ...r('cancelled'), view }
+  if (view === 'unknown') return { ...r('failed', STATE_TEXT.unknown), view }
+  if (RETRY_STATES.includes(rs)) return { ...r('failed', REPORT_TEXT[rs]), view }
+  if (rs === 'pending_review') return { ...r('waiting_user', REPORT_TEXT.pending_review), view }
+  if (ANALYZING.includes(rs)) return { ...r('analyzing'), view }
+  if (rs === 'analyzed') return { ...r('analyzed'), view }
+  if (last.has_report || rs === 'available' || rs === 'dismissed') return { ...r('report_received'), view }
+  return { ...r('completed'), view }
+}
+
+/** Pendências REAIS (nunca inventadas): só o que os dados mostram. */
+export function pendenciesOf(prompt, runs, lf) {
+  const out = []
+  const last = (runs || [])[(runs || []).length - 1]
+  if (lf?.key === 'closed') return out
+  if (lf?.view === 'waiting_auth') out.push('Autorização pendente na aba técnica')
+  if (last?.report_state === 'pending_review') out.push('Relatório aguarda sua confirmação')
+  if (last && RETRY_STATES.includes(last.report_state)) out.push('Análise do relatório precisa ser refeita')
+  if (last?.outcome === 'failed' || last?.outcome === 'unknown') out.push('Execução sem sucesso confirmado')
+  if ((prompt?.pending || '').trim()) out.push('Pendências registradas no prompt')
+  return out
+}
+
+export const lastRunOf = (runs) => (runs || [])[(runs || []).length - 1] || null

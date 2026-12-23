@@ -10,7 +10,7 @@ import { putRun, setPref } from './execStore'
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms))
 
-async function sendWithRetry(key, text, msgId) {
+export async function sendWithRetry(key, text, msgId) {
   // a aba recém-aberta pode levar um instante para existir no servidor (404 session_not_found): repete COM O MESMO msg_id (idempotente)
   let last = null
   for (let i = 0; i < 20; i++) {
