@@ -9362,8 +9362,62 @@ async def api_voice_config(request):
     except Exception:
         body = {}
     _ov, v = _tab_voice_service()
-    c = v.set_config(groq_consent=bool((body or {}).get("groq_consent")))
+    b = body if isinstance(body, dict) else {}
+    try:
+        c = v.set_config(engine=b.get("engine") if b.get("engine") in ("auto", "groq", "local_whisper", "off") else None,
+                         groq_consent=bool(b["groq_consent"]) if "groq_consent" in b else None)
+    except _ov.VoiceError as e:
+        return JSONResponse({"ok": False, "error": e.message, "code": e.code}, status_code=e.status)
     return JSONResponse({"ok": True, "config": c})
+
+
+async def api_voice_groq_key(request):
+    """Cadastra/substitui ({"key": "..."}) ou remove ({"key": ""}) a GROQ_API_KEY no .env de DATA_DIR. Nunca devolve a chave."""
+    bad = _tab_voice_guard(request)
+    if bad:
+        return bad
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    _ov, v = _tab_voice_service()
+    k = (body or {}).get("key") if isinstance(body, dict) else None
+    if not isinstance(k, str):
+        return JSONResponse({"ok": False, "error": "informe 'key' (vazio remove)", "code": "bad_key"}, status_code=400)
+    try:
+        has = _ov.set_groq_key(os.path.join(DATA_DIR, ".env"), k)
+    except _ov.VoiceError as e:
+        return JSONResponse({"ok": False, "error": e.message, "code": e.code}, status_code=e.status)
+    except OSError:
+        return JSONResponse({"ok": False, "error": "Não consegui gravar o .env.", "code": "env_write"}, status_code=500)
+    v.last_test = None
+    return JSONResponse({"ok": True, "key_configured": has}, headers={"Cache-Control": "no-store"})
+
+
+async def api_voice_groq_test(request):
+    """{"mode": "connection"} (sem custo) ou {"mode": "transcription", "confirm_cost": true} (1 s de silêncio; pode ter custo mínimo)."""
+    bad = _tab_voice_guard(request)
+    if bad:
+        return bad
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    b = body if isinstance(body, dict) else {}
+    mode = b.get("mode")
+    _ov, v = _tab_voice_service()
+    if mode not in ("connection", "transcription"):
+        return JSONResponse({"ok": False, "error": "mode inválido", "code": "bad_mode"}, status_code=400)
+    if mode == "transcription" and b.get("confirm_cost") is not True:
+        return JSONResponse({"ok": False, "error": "Confirme o envio de um áudio de teste à Groq (pode gerar custo mínimo).", "code": "consent_required"}, status_code=403)
+    try:
+        fn = _ov.groq_check_connection if mode == "connection" else _ov.groq_test_transcription
+        r = await asyncio.to_thread(fn)
+    except _ov.VoiceError as e:
+        v.record_test(mode, e)
+        return JSONResponse({"ok": False, "error": e.message, "code": e.code}, status_code=e.status)
+    v.record_test(mode)
+    return JSONResponse({"ok": True, "mode": mode, **r}, headers={"Cache-Control": "no-store"})
 
 
 async def api_voice_cancel(request):
@@ -15048,6 +15102,8 @@ routes = [
     Route("/api/voice/transcribe", api_voice_transcribe, methods=["POST"]),
     Route("/api/voice/cancel", api_voice_cancel, methods=["POST"]),
     Route("/api/voice/config", api_voice_config, methods=["POST"]),
+    Route("/api/voice/groq/key", api_voice_groq_key, methods=["POST"]),
+    Route("/api/voice/groq/test", api_voice_groq_test, methods=["POST"]),
     Route("/api/tts/status", api_tts_status, methods=["GET"]),
     Route("/api/tts/speak", api_tts_speak, methods=["POST"]),
     Route("/api/tts/cancel", api_tts_cancel, methods=["POST"]),

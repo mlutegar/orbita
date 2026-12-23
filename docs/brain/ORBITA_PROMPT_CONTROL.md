@@ -349,3 +349,9 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Banco:** v10→v11→v12 e v11→v12 validadas em bancos temporários com dados sintéticos (dados idênticos, integridade ok, backup prévio `backups/pre-migracao/`).
 - **Validação:** 153 testes de Brain/execução/migração + regressão relevante, lint e build, E2E no frontend real (continuidade, aba ocupada/fechada, clique duplicado, encerramento ativo e inativo, reabertura sem reexecutar, persistência após reiniciar, mobile 390 px, isolamento entre projetos).
 - **Pendente (manual):** homologação com Claude Code real no app instalado (iPhone/desktop), retorno automático ao Brain com análise automática ligada.
+
+
+## P10.1.13.2 — Configuração da Groq (branch feat/p10.1.13.2-groq-config, base rc33)
+- Seção Configurações > "Áudio e transcrição" (frontend/src/components/AudioPanel.jsx): motor Groq (preferencial)/Whisper local/desligado, cadastrar/substituir/remover GROQ_API_KEY, autorizar envio, "Testar conexão" (GET /models, sem custo) e "Testar transcrição" (1 s de silêncio, exige confirmação de custo), estado configurado/disponível/erro.
+- Chave só em DATA_DIR/.env (atômico, 0600), nunca devolvida/logada. Rotas: /api/voice/groq/key, /api/voice/groq/test, /api/voice/config (engine). Mesmo serviço para Brain e abas; sem fallback silencioso.
+- Verificado com mock (config segura, transcrição, persistência). NÃO homologado com chamada real à Groq; ESLint/build e UI no navegador não rodados (worktree sem node_modules); test_p10_1_13_voice.py não coletou aqui (falta claude_agent_sdk no Python local). Sem publicação individual.
