@@ -18,5 +18,5 @@
 | P10.1.20.2 | Orquestração em backend independente do painel aberto | **reservado, não iniciado** | — | definir escopo; sem automação em segundo plano até lá |
 | P10.1.15.3 | Consulta visual autorizada de evidências pelo Brain (enviar imagem ao modelo) | **reservado, não iniciado** | — | exige autorização por escopo |
 | P10.1.28 | Backup privado (MENSAGENS.md, evidências); absorve P10.1.27.2 | **reservado, não iniciado** | — | sem sincronizar via Git |
-| P10.1.26 | Estabilidade crítica: fila e envio (sem “Na fila” silencioso) | implementado e validado; publicação na 0.2.0-rc36 (Teste) — ver `ORBITA_PROMPT_CONTROL.md` | _(preenchido no registro da publicação)_ | homologação no app instalado; fila por aba ainda só drena com a aba aberta no app |
+| P10.1.26 | Estabilidade crítica: fila e envio (sem “Na fila” silencioso) | publicado na 0.2.0-rc36 (Teste) | `6701dd4`, tag `v0.2.0-rc36` | homologação no app instalado (`P10_1_26_ESTABILIDADE_rc36.md`); fila do servidor ainda drena pelo navegador → P10.1.20.2 |
 | P10.1.25 | Backlog preservado | **registrado, não iniciado** | — | ver `ORBITA_BACKLOG.md` |
