@@ -28,6 +28,7 @@ from .ui_service import UnifiedMixin
 from .evidence_service import EvidenceMixin
 from .exec_loop import ExecLoopMixin
 from .followup import FollowupMixin
+from .orchestration import OrchestrationMixin
 from . import access as acc_mod
 from .access_service import AccessMixin
 from .messages_service import MessagesMixin
@@ -117,7 +118,7 @@ def _partial(acc) -> str:
     return acc.get("prefix", "") + (cur[:cut].rstrip() if cut >= 0 else cur)
 
 
-class BrainService(MessagesMixin, EvidenceMixin, AttachmentsMixin, OnboardingMixin, ExecLoopMixin, FollowupMixin, UnifiedMixin, AccessMixin):
+class BrainService(OrchestrationMixin, MessagesMixin, EvidenceMixin, AttachmentsMixin, OnboardingMixin, ExecLoopMixin, FollowupMixin, UnifiedMixin, AccessMixin):
     def __init__(self, data_dir: str, engines: eng.Registry, *, norm=lambda p: p, allow_local_clone=False):
         self.dir = os.path.join(data_dir, "orbita_brain")
         os.makedirs(self.dir, exist_ok=True)
@@ -604,6 +605,9 @@ class BrainService(MessagesMixin, EvidenceMixin, AttachmentsMixin, OnboardingMix
         astate = await self.access_begin(key, text, conv_id, native=streaming)
         extra = ([prep["head"]] if prep["head"] else []) + prep["texts"] + actx["parts"] + astate["parts"]
         extra_sources = prep["sources"] + actx["sources"] + astate["sources"]
+        _ob, _os = await asyncio.to_thread(self.orch_brain_block, key, self.tab_state_fn)      # P10.1.20.1: inventário real, só deste projeto
+        if _ob:
+            extra, extra_sources = extra + [_ob], extra_sources + _os
         blocks = (prep["blocks"] + actx["blocks"] + astate["blocks"]) if streaming else []
         astate["sources"] = []          # as fontes do início já estão em extra_sources; daqui em diante só as rodadas pedidas pelo modelo
         if a_rows and not (text or "").strip() or text == ONLY_ATTACH_TEXT:

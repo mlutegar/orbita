@@ -641,6 +641,54 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
                                                  source_msg=str(b.get("source_msg") or "")[:64] or None, tab_state=tab_state))
         return JSONResponse({"ok": True, **r})
 
+    # ── P10.1.20.1: orquestração (inventário, perguntas, decisões, dependências). Alvo SEMPRE revalidado no backend. ──
+    svc.tab_state_fn = tab_state
+
+    @guard()
+    async def orch_inventory(request, _):
+        return JSONResponse({"ok": True, **await t(svc.orch_inventory, pkey(q(request, "project")), tab_state)})
+
+    @guard(True)
+    async def orch_config(request, b):
+        return JSONResponse({"ok": True, "cfg": await t(lambda: svc.orch_config(pkey(b.get("project")), b.get("cfg") if isinstance(b.get("cfg"), dict) else None,
+                                                                              authorize_minutes=b.get("authorize_minutes")))})
+
+    @guard(True)
+    async def orch_decide(request, b):
+        return JSONResponse({"ok": True, "decision": await t(svc.orch_decide, pkey(b.get("project")), str(b.get("question_id") or "")[:40], tab_state)})
+
+    @guard(True)
+    async def orch_apply(request, b):
+        # o ator vem da ROTA (usuário clicou) ou do modo automático explícito; nunca de texto de agente
+        actor = "auto" if b.get("auto") is True else "user"
+        return JSONResponse({"ok": True, "decision": await t(lambda: svc.orch_apply(pkey(b.get("project")), str(b.get("decision_id") or "")[:40], actor=actor,
+                                                                                   text=b.get("text") if isinstance(b.get("text"), str) else None, tab_state=tab_state))})
+
+    @guard(True)
+    async def orch_dismiss(request, b):
+        return JSONResponse({"ok": True, "decision": await t(svc.orch_dismiss, pkey(b.get("project")), str(b.get("decision_id") or "")[:40])})
+
+    @guard(True)
+    async def orch_dep(request, b):
+        return JSONResponse({"ok": True, **await t(lambda: svc.orch_dep_set(pkey(b.get("project")), b.get("code"), b.get("on"), b.get("status") or "confirmed", remove=bool(b.get("remove"))))})
+
+    @guard(True)
+    async def orch_validate(request, b):
+        return JSONResponse({"ok": True, **await t(svc.orch_validate, pkey(b.get("project")), b.get("code"), b.get("value") is not False)})
+
+    @guard(True)
+    async def orch_close(request, b):
+        actor = "auto" if b.get("auto") is True else "user"
+        return JSONResponse({"ok": True, **await t(lambda: svc.orch_close(pkey(b.get("project")), b.get("code"), actor=actor, tab_state=tab_state))})
+
+    @guard()
+    async def orch_parallel(request, _):
+        return JSONResponse({"ok": True, **await t(svc.orch_parallel_suggest, pkey(q(request, "project")))})
+
+    @guard(True)
+    async def orch_parallel_auth(request, b):
+        return JSONResponse({"ok": True, **await t(svc.orch_parallel_authorize, pkey(b.get("project")), b.get("codes"))})
+
     def _fill_sid(run):
         """O id da sessão Claude só existe depois da 1ª resposta: completa o rastreio (execução ↔ sessão) quando já houver."""
         if run.get("tab_key") and not run.get("claude_session_id"):
@@ -943,6 +991,11 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         Route(f"{P}/instr/template", instr_template), Route(f"{P}/instr/export", instr_export), Route(f"{P}/prompts/versions", prompt_versions), Route(f"{P}/projects/locate", project_locate, methods=["POST"]),
         Route(f"{P}/prompts/exec", exec_prepare, methods=["POST"]), Route(f"{P}/prompts/exec/opened", exec_opened, methods=["POST"]),
         Route(f"{P}/prompts/exec/sent", exec_sent, methods=["POST"]), Route(f"{P}/prompts/exec/fail", exec_fail, methods=["POST"]),
+        Route(f"{P}/orchestration", orch_inventory), Route(f"{P}/orchestration/config", orch_config, methods=["POST"]),
+        Route(f"{P}/orchestration/decide", orch_decide, methods=["POST"]), Route(f"{P}/orchestration/apply", orch_apply, methods=["POST"]),
+        Route(f"{P}/orchestration/dismiss", orch_dismiss, methods=["POST"]), Route(f"{P}/orchestration/dep", orch_dep, methods=["POST"]),
+        Route(f"{P}/orchestration/validate", orch_validate, methods=["POST"]), Route(f"{P}/orchestration/close", orch_close, methods=["POST"]),
+        Route(f"{P}/orchestration/parallel", orch_parallel), Route(f"{P}/orchestration/parallel/authorize", orch_parallel_auth, methods=["POST"]),
         Route(f"{P}/followups/lookup", followup_lookup, methods=["POST"]), Route(f"{P}/followups", followup_prepare, methods=["POST"]),
         Route(f"{P}/prompts/exec/report", exec_report, methods=["POST"]), Route(f"{P}/prompts/runs", exec_list),
         Route(f"{P}/prompts/runs/report", exec_report_get), Route(f"{P}/prompts/runs/report/forward", report_forward, methods=["POST"]),
