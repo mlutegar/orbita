@@ -1,0 +1,9 @@
+# P10.1.29 — Integração consolidada do Brain (0.2.0-rc35)
+
+- **Base:** `origin/master` = `ea535aa` (rc34 já publicada; P10.1.20/24 presentes, `fccd281`/`ff71681` não reaplicados). **Branch:** `feat/p10.1.29-integracao-brain`.
+- **Reaplicados (13 commits):** áudio `5452204 8641324 5b745b0 f019611 583a777 250038b`; auditoria `d5d1073`; regras `34b354a e48db4d`; evidências `e44f534`; mensagens `bed088a ec0df0e`; orquestração `112b103`.
+- **Conflitos:** `ORBITA_PROMPT_CONTROL.md` (4×, mantidas as duas frentes), `service.py` (herança de mixins), `ObrainScreen.jsx` (abas), `obrain.css`. Sem conflito textual em `context.py`, `routes.py`, `claude_web.py`.
+- **Correções do integrador:** registro automático/idempotente de prompts (`register_prompt`); limitação "painel aberto" na UI da orquestração; teste de evidências compatível com Starlette < 0.43; `scripts/p101131b_pkg_test.py` com `**NOWIN` (reprovava `test_p34`).
+- **Validação (dados sintéticos, motor/Groq/Claude FALSOS):** pytest 517 ok + 1485 ok (rodadas separadas); 21 arquivos `*.test.mjs` ok; ESLint e build ok; Ruff: erros `F/E9` idênticos à base (20), +5 de estilo vindos dos commits integrados; E2E Chromium desktop/mobile: evidências (26 checagens), mensagens (fase 1+2 com reinício, mobile), áudio (wav/mp3/ogg/flac/webm/m4a, cancelamento, chave ausente da página), continuidade/central (fases 1+2), integração (abas + painel de orquestração + limitação). Sem migração (schema 12).
+- **Limitações:** o modo automático da orquestração só age com o painel aberto (P10.1.20.2 reservada); **ffmpeg não é embutido no instalador** (formatos não-WAV dependem de ffmpeg no PC ou decodificação do navegador); Groq real, Claude real e áudio audível no WebView2 **não** foram homologados. Mensagens e evidências ficam fora do Git e do backup (P10.1.28).
+- **Rollback:** reinstalar `Orbita-Setup-0.2.0-rc34.exe` (tag `v0.2.0-rc34` intacta); sem migração, o banco continua compatível.

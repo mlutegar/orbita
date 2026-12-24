@@ -23,13 +23,14 @@ def call(method, path, body=None, ctype=None, timeout=180):
 def check(n, c, extra=""):
     print(("OK   " if c else "FAIL ") + n, str(extra)[:300]); res.append({"check": n, "ok": bool(c), "detail": str(extra)[:600]})
 
+NOWIN = {"creationflags": 0x08000000} if os.name == "nt" else {}
 UID = "a2x" + str(int(time.time()))
 wav = open(A.wav, "rb").read()
 st, j = call("GET", "/api/ping"); check("servidor responde", st == 200, j)
 # processo que escuta a porta
 out = subprocess.run(["powershell", "-NoProfile", "-Command",
     f"$c=Get-NetTCPConnection -LocalPort {A.port} -State Listen|Select -First 1; (Get-CimInstance Win32_Process -Filter \"ProcessId=$($c.OwningProcess)\").ExecutablePath"],
-    capture_output=True, text=True).stdout.strip()
+    capture_output=True, text=True, **NOWIN).stdout.strip()
 check("processo e o executavel empacotado (Orbita.exe), nao o servidor de dev", out.lower().endswith("orbita.exe") and "dist" in out.lower(), out)
 st, j = call("GET", "/api/obrain/voice/status"); 
 eng = {e["id"]: e for e in j.get("engines", [])}

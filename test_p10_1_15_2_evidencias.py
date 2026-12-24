@@ -251,7 +251,14 @@ def http(tmp_path, monkeypatch):
     monkeypatch.setattr(cw.S, "session_meta", {}, raising=False)
 
     def client(cookie=True, origin=None, host=None):
-        c = TestClient(cw.app, base_url="http://testserver", client=(host, 5000)) if host else TestClient(cw.app, base_url="http://testserver")
+        if host:
+            async def remote_app(scope, receive, send):     # Starlette < 0.43 não aceita TestClient(client=...): troca o IP do escopo
+                if scope.get("type") in ("http", "websocket"):
+                    scope = dict(scope, client=(host, 5000))
+                return await cw.app(scope, receive, send)
+            c = TestClient(remote_app, base_url="http://testserver")
+        else:
+            c = TestClient(cw.app, base_url="http://testserver")
         if cookie:
             c.cookies.set("sid", cw.TOKEN)
         if origin:

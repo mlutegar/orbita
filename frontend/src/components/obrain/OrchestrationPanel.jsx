@@ -96,7 +96,7 @@ export default function OrchestrationPanel({ project, onChanged }) {
             {cfg.auth_active && <button className="confirm-btn" onClick={() => cfgSet({}, 0)} data-testid="ob-orch-revoke">Revogar autorização</button>}
             <button className="confirm-btn" onClick={() => cfgSet({ paused: !cfg.paused })} data-testid="ob-orch-pause">{cfg.paused ? 'Retomar automação' : 'Pausar automação / assumir controle'}</button>
           </div>
-          <div className="st-row-desc">Padrão: manual. Nunca automático: custos, dados reais, deploy, merge, operações destrutivas, escopo ou permissões.</div>
+          <div className="st-row-desc">Padrão: manual. Nunca automático: custos, dados reais, deploy, merge, operações destrutivas, escopo ou permissões. Limitação: o modo automático só age enquanto este painel estiver aberto no app; não há automação em segundo plano.</div>
         </div>
         {inv.cycle && <div className="st-msg err" role="alert" data-testid="ob-orch-cycle">Dependência circular: {inv.cycle.join(' → ')}</div>}
         <h4 className="ob-h">Perguntas dos agentes</h4>

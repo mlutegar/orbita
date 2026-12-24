@@ -558,7 +558,8 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         from .service import _wrap
         fields = {k: b[k] for k in ("objective", "body", "status", "dependencies", "decisions", "report", "commits", "pending", "title") if k in b}
         p = await t(_wrap, svc.store.update_prompt, pkey(b.get("project")), b.get("code"), b.get("rev"), **fields)
-        return JSONResponse({"ok": True, "prompt": p})
+        reg = await t(svc.register_prompt, pkey(b.get("project")), b.get("code"))
+        return JSONResponse({"ok": True, "prompt": p, "registered": bool(reg.get("registered"))})
 
     @guard(True)
     async def prompt_publish(request, b):

@@ -1,9 +1,22 @@
-# Índice de prompts (Órbita Brain)
+# Índice de desenvolvimento do Órbita (repositório)
 
-Índice enxuto. **A fonte única de histórico e detalhes é `ORBITA_PROMPT_CONTROL.md`** (esta pasta); aqui só uma linha por prompt, para não haver dois controles divergentes. Texto dos prompts: `prompts/<id>.prompt.md`.
-Ao integrar, mesclar com a master preservando as linhas das outras frentes.
+**Este é o índice do REPOSITÓRIO** (prompts de desenvolvimento do próprio Órbita). Não confundir com os `PROMPTS.md` **por projeto na base de conhecimento** (`projects/<id>/PROMPTS.md`), que o Brain grava sozinho ao gerar/revisar/enviar cada prompt de um projeto do usuário (`cw/obrain/prompt_register.py`, `register_prompt`) e que nunca vêm para cá.
+
+- Histórico e detalhes: `ORBITA_PROMPT_CONTROL.md` (fonte única; nada aqui o substitui).
+- Texto integral de cada prompt: `prompts/<código>.prompt.md`.
+- Pendências abertas e backlog: `ORBITA_BACKLOG.md`. Uma linha por prompt; ao integrar, mesclar sem apagar linhas de outras frentes.
 
 | Prompt | Objetivo | Status | Commit | Pendência |
 |---|---|---|---|---|
-| P10.1.27 | Central de mensagens do Brain (aba Mensagens, `MENSAGENS.md`) | implementado, não integrado | `81d04d5e` | integração |
-| P10.1.27.1 | Ajustes: mensagens fora de consulta cross-project, protocolo com cercas/código íntegros | verificado (testes + navegador desktop/mobile), não integrado | ver `git log` da branch `feat/p10.1.27-brain-mensagens` | integração; backup/sync de `MENSAGENS.md` entre computadores; teste com IA real |
+| P10.1.13.2/13.3 | Groq: seção Áudio e transcrição, chave só no `.env` privado, parâmetros reais, arquivos de áudio, cancelamento | integrado na P10.1.29 | `5452204`..`250038b` (origem `7e9ef01`..`3db97f9`) | homologação com Groq real e áudio real (M4A/ffmpeg) |
+| P10.1.15 | Auditoria das instruções e funcionalidades do Brain (doc) | integrado na P10.1.29 | `d5d1073` (origem `5d490c8`) | — |
+| P10.1.15.1 | Regras operacionais, truncamento explícito, registro `.prompt.md`/`PROMPTS.md` | integrado; registro automático ao gerar corrigido na P10.1.29 | `34b354a`, `e48db4d` (origem `b5731d2`, `f503ca7`) | homologação no app |
+| P10.1.15.2 | Central de Evidências e autorização de prints (privada, fora do Git) | integrado na P10.1.29 | `e44f534` (origem `208883e`) | backup privado → P10.1.28; consulta visual → P10.1.15.3 |
+| P10.1.20.1 | Orquestração inteligente dos agentes (opt-in, revogável, anti-loop) | integrado na P10.1.29; automático só com o painel aberto | `112b103` (origem `70c2bc7`) | backend independente do painel → P10.1.20.2 |
+| P10.1.27 / 27.1 | Central de mensagens do Brain (`MENSAGENS.md`, privada, fora do Git) | integrado na P10.1.29 | `bed088a`, `ec0df0e` (origem `81d04d5e`, `7b5c6dec`) | backup privado → P10.1.28 (absorve P10.1.27.2) |
+| P10.1.29 | Integração consolidada do Brain (este índice; registro automático de prompts) | em validação | ver `ORBITA_PROMPT_CONTROL.md` | publicação Teste após validação |
+| P10.1.20.2 | Orquestração em backend independente do painel aberto | **reservado, não iniciado** | — | definir escopo; sem automação em segundo plano até lá |
+| P10.1.15.3 | Consulta visual autorizada de evidências pelo Brain (enviar imagem ao modelo) | **reservado, não iniciado** | — | exige autorização por escopo |
+| P10.1.28 | Backup privado (MENSAGENS.md, evidências); absorve P10.1.27.2 | **reservado, não iniciado** | — | sem sincronizar via Git |
+| P10.1.26 | Estabilidade crítica | **registrado, não iniciado** | — | escopo a definir |
+| P10.1.25 | Backlog preservado | **registrado, não iniciado** | — | ver `ORBITA_BACKLOG.md` |

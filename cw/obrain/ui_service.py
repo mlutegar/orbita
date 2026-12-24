@@ -379,6 +379,7 @@ class UnifiedMixin:
                 p = self.store.get_prompt(run["project_key"], run["code"])
                 if p and p["status"] in ("draft", "ready"):
                     self.store.update_prompt(run["project_key"], run["code"], None, status="sent")
+                    self.register_prompt(run["project_key"], run["code"])
             except Exception:
                 pass
         return run

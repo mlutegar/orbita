@@ -472,3 +472,13 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Encerrar / Reabrir prompt**: no cartão da conversa, na aba Prompts e em cada linha. Encerrar fecha só a aba técnica e preserva sessão, histórico e relatórios; com execução ativa ou fila pendente pede confirmação. Reabrir retoma a sessão e nunca reexecuta.
 - **Banco**: migrations v11 e v12 (colunas novas em `prompt_runs`; dados existentes preservados), com cópia de segurança automática antes de migrar (`backups/pre-migracao`).
 
+
+## 0.2.0-rc35
+
+- **Áudio e transcrição (Groq)**: Configurações ganha a seção "Áudio e transcrição" (motor Groq ou Whisper local, chave guardada só no `.env` privado, teste de conexão e de transcrição, só o administrador altera a chave). A transcrição mostra o motor real e os parâmetros enviados, aceita arquivos de áudio e pode ser cancelada sem travar.
+- **Central de mensagens do Brain**: aba Mensagens (privada, não vai para o Git) com rascunho, envio marcado por você, respostas e status.
+- **Central de Evidências**: aba Evidências com autorização de prints por escopo (desligada por padrão, revogável); o Brain só consulta o que você liberar.
+- **Orquestração dos agentes**: painel na aba Prompts (automático opt-in, revogável, com proteção contra loops e dependências). **O modo automático só age com esse painel aberto no app**; não há automação em segundo plano.
+- **Regras operacionais do Brain**: modos de trabalho, aviso de truncamento por nível e instruções revisadas.
+- **Registro de prompts corrigido**: o texto integral do prompt é gravado na base assim que o rascunho é gerado (e atualizado a cada revisão ou mudança de estado), sem duplicar e sem gravar segredos.
+- Sem migração de banco (continua na versão 12).

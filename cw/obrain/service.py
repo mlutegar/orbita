@@ -850,7 +850,9 @@ class BrainService(OrchestrationMixin, MessagesMixin, EvidenceMixin, Attachments
                                            reuse_same_body=True)
                     action = "existing" if p.get("_reused") else "created"
                 self.store.set_msg_prompt(msg["id"], idx, project_key, p["code"])
-                out.append({"idx": idx, "code": p["code"], "title": p.get("title") or p["objective"], "status": p["status"], "action": action})
+                reg_state = self.register_prompt(project_key, p["code"]) if action in ("created", "revised") else None
+                out.append({"idx": idx, "code": p["code"], "title": p.get("title") or p["objective"], "status": p["status"], "action": action,
+                            **({"registered": bool(reg_state.get("registered"))} if reg_state else {})})
                 if action == "created":
                     try:
                         self.store.add_memory(project_key, "activity", f"Prompt {p['code']} gerado pelo Brain: {(p.get('title') or p['objective'])[:200]}",
@@ -890,8 +892,8 @@ class BrainService(OrchestrationMixin, MessagesMixin, EvidenceMixin, Attachments
 
     @staticmethod
     def _prompt_file(p) -> str:
-        return (f"<!-- orbita-prompt code={p['code']} sha256={p['sha']} -->\n# {p['code']} — {p['objective']}\n\n"
-                f"Status: {p['status']}\n\n{p['body']}\n")
+        return (f"<!-- orbita-prompt code={p['code']} sha256={p['sha']} rev={p.get('rev', 1)} -->\n# {p['code']} — {p['objective']}\n\n"
+                f"Status: {p['status']} · Revisão: {p.get('rev', 1)}\n\n{p['body']}\n")
 
     def publish_prompt(self, project_key, code, *, overwrite=False) -> dict:
         """Grava o texto integral em projects/<id>/prompts/<code>.prompt.md (ou no <code>.md legado, se já existir) e atualiza a linha
@@ -924,6 +926,38 @@ class BrainService(OrchestrationMixin, MessagesMixin, EvidenceMixin, Attachments
             old = ""
         _wrap(kb.write_doc, b["path"], idx, prompt_register.upsert_row(old, p))
         return {"rel": rel, "base": b["id"], "index": idx}
+
+    def register_prompt(self, project_key, code) -> dict:
+        """P10.1.29 — registro automático e idempotente na base (texto integral em `<código>.prompt.md` + linha no PROMPTS.md do projeto), chamado
+        quando o rascunho é gerado/revisado e quando o estado muda. Nunca levanta: o registro é auxiliar e não pode quebrar a conversa.
+        Regras: sem base associada → não registra; segredo no texto → não grava; arquivo legado `<código>.md` é atualizado no lugar; arquivo
+        cujo sha é de uma revisão NOSSA anterior é atualizado (revisão), enquanto sha desconhecido (outro colaborador) nunca é sobrescrito."""
+        try:
+            p = self.store.get_prompt(project_key, code)
+            if not p:
+                return {"registered": False, "reason": "not_found"}
+            if kb.scan_secrets(p["body"]) or kb.scan_secrets(p["objective"] or ""):
+                return {"registered": False, "reason": "secret_blocked"}
+            res = self._resolve_kb(self.load_cfg(), project_key)
+            if not res or not res["project"]:
+                return {"registered": False, "reason": "not_linked"}
+            b, pid = res["project"]
+            reg = kb.load_registry(b["path"])
+            base = f"{kb.project_dir(reg, pid)}/prompts/{code}"
+            rel, legacy = base + prompt_register.SUFFIX, base + ".md"
+            if not os.path.exists(kb.safe_join(b["path"], rel)) and os.path.exists(kb.safe_join(b["path"], legacy)):
+                rel = legacy
+            overwrite = False
+            if os.path.exists(kb.safe_join(b["path"], rel)):
+                m = re.search(r"sha256=([0-9a-f]{64})", kb.read_doc(b["path"], rel).split("\n", 1)[0])
+                known = {v["sha"] for v in self.store.prompt_versions(project_key, code)}
+                if not m or m.group(1) not in known:
+                    return {"registered": False, "reason": "conflict", "rel": rel}
+                overwrite = True
+            r = self.publish_prompt(project_key, code, overwrite=overwrite)
+            return {"registered": True, **r}
+        except (ServiceError, StoreError, kb.KBError, OSError) as e:
+            return {"registered": False, "reason": "error", "error": str(e)[:200]}
 
     def prompt_conflicts(self, project_key) -> list[dict]:
         """Prompts da base que não batem com os locais. P10.1.12.2: lê só o CABEÇALHO de cada arquivo (antes: o arquivo inteiro, com validação

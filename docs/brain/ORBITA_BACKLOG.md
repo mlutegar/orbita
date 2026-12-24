@@ -274,3 +274,10 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 ## Registrado na rc32
 - **Feito (rc32):** P10.1.17/18, P10.1.19, P10.1.22, P10.1.13.2 (Groq; falta homologar com chave real), P10.1.23.3 (edge-tts).
 - **Aberto:** passar `msg_id` também no cancelamento genérico das abas; remover `GROQ_API_KEY` do ambiente herdado por terminais/Claude; teste visual dos modais de anexos; `numpy` e `test_p10_1_4_onboarding` (trava) nos testes; revisão jurídica LGPL.
+
+## Registrado na P10.1.29 (integração consolidada do Brain)
+- **P10.1.20.2** — orquestração em backend independente do painel aberto. Hoje o modo automático é disparado pelo frontend e só age com o painel aberto (limitação explícita na UI); não há automação em segundo plano. Reservado, não iniciado.
+- **P10.1.15.3** — consulta visual autorizada de evidências (enviar imagem ao modelo, por escopo e com revogação). Reservado, não iniciado.
+- **P10.1.28** — backup privado de `MENSAGENS.md` e `orbita_brain/evidence/` (fora do Git); absorve a P10.1.27.2. Reservado, não iniciado.
+- **P10.1.26** — estabilidade crítica. Registrado, escopo a definir. **P10.1.25** — backlog preservado (itens acima). Não iniciado.
+- **Homologação real pendente:** Groq real, áudio M4A/ffmpeg no app instalado, Claude Code real (continuidade, orquestração, mensagens, evidências).
