@@ -66,3 +66,14 @@ Portas HTTPS aceitas pelo Tailscale Serve: 443, 8443 e 10000.
 1. Rodar o backup e o comando `serve` acima; conferir `tailscale serve status`.
 2. No iPhone (Tailscale ligado), abrir `https://mlutegar.tailf4225c.ts.net:8443/`, entrar, abrir o Brain, tocar no microfone e aceitar a permissão do Safari.
 3. Repetir numa aba normal; testar também permissão negada (Ajustes › Safari › Microfone) e retorno ao endereço HTTP.
+
+## Publicação (canal Teste)
+- Tag `v0.2.0-rc38` (anotada) em `fdc46cc` (master integrada por fast-forward, sem force push). Dry-run oficial prévio no mesmo commit: windows, mac arm64 e mac Intel verdes (run 51675061788); pipeline da tag: run 51679581256, todos os jobs verdes, incluindo `release`.
+- Pré-lançamento com `latest.json` + `latest.json.sig`. Assinatura Ed25519 verificada com `cw.updater.verify_signature` (sem exceção); `is_newer(rc38, rc37)` = verdadeiro.
+- SHA256 (conferidos contra o manifesto):
+  - `Orbita-Setup-0.2.0-rc38.exe` — `d5a16befb5649ffdb47b39cc104052f915f72c44bcd577cd2990b2f3365eb1ba` (28 720 757 B)
+  - `Orbita-0.2.0-rc38-arm64.dmg` — `cb1cb26dbde5989c1584db502706157b20bf1c62589036624e3ec1bf3588cb7b`
+  - `Orbita-0.2.0-rc38-intel.dmg` — `9aa3c628d0ce56c876469653abda0a991626c9a99475fca5e7a78c16e347fd2c`
+- **Não instalado** automaticamente; o app em uso (rc37) segue como está.
+- Rollback: reinstalar a rc37 (release `v0.2.0-rc37` mantida). Tags publicadas não são movidas. A rota Serve nunca foi criada pelo Órbita (ver rollback acima).
+- Suíte completa: 2034 passaram; falhas: `test_resample_estereo_44k` (ambiente sem `numpy`, sem relação com a mudança) e 2 de `test_p48` (build antigo do front frente ao `VERSION`; passam após `npm run build`, 22/22).
