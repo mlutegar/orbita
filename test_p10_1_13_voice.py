@@ -455,3 +455,78 @@ def test_groq_erros_sem_expor_segredo(tmp_path, monkeypatch, exc, code):
         run(s.transcribe("c", None, agen(wav_bytes()), None, never()))
     assert x.value.code == code and "gsk-segredo-teste" not in str(x.value)
     assert not os.listdir(os.path.join(str(tmp_path), "tmp")) if os.path.isdir(os.path.join(str(tmp_path), "tmp")) else True
+
+
+def test_cancelar_servico_externo_libera_na_hora_sem_duplicar_nem_misturar(tmp_path):
+    e = V.FakeEngine("antigo", delay=1.5, cancel_mode="abandon")
+    s, _ = svc(tmp_path, e)
+
+    async def go():
+        t = asyncio.ensure_future(s.transcribe("c", "u1", agen(wav_bytes()), None, never()))
+        await asyncio.sleep(0.3)
+        assert s.cancel("c", "u1") == {"cancelled": True}
+        with pytest.raises(asyncio.CancelledError):
+            await t
+        e.text, e.delay = "novo", 0.0
+        t0 = time.time()
+        r = await s.transcribe("c", "u2", agen(wav_bytes()), None, never())   # sem 429 e sem esperar a antiga
+        return r, time.time() - t0
+    r, dt = run(go())
+    assert r["text"] == "Novo" and dt < 1.0 and e.calls == 2
+    assert s._busy == 0 or s._busy == 1                                     # a antiga ainda termina em segundo plano
+    time.sleep(1.5)
+    assert s._busy == 0 and s._abandoned == 0 and os.listdir(s.tmp) == []
+    assert ("c", "u1") not in s._done                                        # resultado cancelado nunca é entregue
+
+
+def test_cancelar_motor_nao_interrompivel_mantem_a_vaga(tmp_path):
+    e = V.FakeEngine("x", delay=0.8)                                        # sem cancel_mode: thread não interrompível
+    s, _ = svc(tmp_path, e)
+
+    async def go():
+        t = asyncio.ensure_future(s.transcribe("c", "u1", agen(wav_bytes()), None, never()))
+        await asyncio.sleep(0.3)
+        s.cancel("c", "u1")
+        with pytest.raises(asyncio.CancelledError):
+            await t
+        with pytest.raises(V.VoiceError) as x:
+            await s.transcribe("c", "u2", agen(wav_bytes()), None, never())
+        assert x.value.code == "busy"
+    run(go())
+    time.sleep(0.8)
+    assert s._busy == 0
+
+
+def test_limite_de_abandonadas_evita_acumulo(tmp_path):
+    e = V.FakeEngine("x", delay=1.0, cancel_mode="abandon")
+    s, _ = svc(tmp_path, e)
+
+    async def go():
+        for i in range(V.MAX_ABANDONED):
+            t = asyncio.ensure_future(s.transcribe("c", f"u{i}", agen(wav_bytes()), None, never()))
+            await asyncio.sleep(0.2)
+            s.cancel("c", f"u{i}")
+            with pytest.raises(asyncio.CancelledError):
+                await t
+        with pytest.raises(V.VoiceError) as x:
+            await s.transcribe("c", "z", agen(wav_bytes()), None, never())
+        assert x.value.code == "busy"
+    run(go())
+    time.sleep(1.3)
+    assert s._busy == 0 and s._abandoned == 0
+
+
+def test_token_de_cancelamento_encerra_so_o_processo_da_chamada():
+    import subprocess
+    tok = V.CancelToken()
+    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        tok.attach(p)
+        tok.cancel()
+        assert p.wait(timeout=5) is not None and other.poll() is None
+        late = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        tok.attach(late)                                   # cancelado antes de o processo existir: morre ao anexar
+        assert late.wait(timeout=5) is not None
+    finally:
+        other.kill()

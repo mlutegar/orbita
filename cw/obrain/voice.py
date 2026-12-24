@@ -11,6 +11,7 @@ Formatos não-WAV só são aceitos se houver ffmpeg no PATH (conversão por argv
 from __future__ import annotations
 
 import asyncio
+import contextvars
 import json
 import os
 import re
@@ -18,6 +19,7 @@ import shutil
 import struct
 import subprocess
 import tempfile
+import threading
 import time
 import uuid
 import wave
@@ -36,7 +38,38 @@ GROQ_LIMIT = 25 * 1024 * 1024
 GROQ_MODELS = ("whisper-large-v3", "whisper-large-v3-turbo")
 CONTEXT_MAX = 800                     # limite prático do parâmetro prompt/initial_prompt (~224 tokens)
 GROQ_CONTEXT = "Michel Lutegar, IAZAN, IBMEC, Órbita, Claude."   # só orienta a grafia (parâmetro prompt do Whisper)
+MAX_ABANDONED = 3                     # threads de motor externo já canceladas e ainda terminando (não bloqueiam o usuário)
 ENGINES = ("auto", "local_whisper", "groq", "openai", "off")
+
+
+class CancelToken:
+    """Sinal de cancelamento de UMA chamada de motor (nunca compartilhado entre transcrições)."""
+    def __init__(self):
+        self.event = threading.Event()
+        self.proc = None
+        self._lock = threading.Lock()
+
+    def attach(self, proc):
+        with self._lock:
+            self.proc = proc
+            if self.event.is_set():
+                self._kill(proc)
+
+    def cancel(self):
+        with self._lock:
+            self.event.set()
+            if self.proc is not None:
+                self._kill(self.proc)
+
+    @staticmethod
+    def _kill(proc):
+        try:
+            proc.kill()
+        except Exception:
+            pass
+
+
+_CANCEL = contextvars.ContextVar("voice_cancel", default=None)
 
 
 class VoiceError(Exception):
@@ -130,6 +163,9 @@ class Engine:
     label = ""
     external = False
     destination = ""
+    # "abandon": serviço externo (só espera rede); cancelar descarta a resposta e libera a vaga na hora.
+    # "kill": subprocesso; cancelar encerra o processo. False: thread não interrompível (a vaga só volta ao terminar).
+    cancel_mode = False
     opts = None                    # ajustes do usuário (voice.json) aplicados nesta chamada; definido pelo serviço
 
     def available(self):
@@ -146,8 +182,8 @@ class Engine:
 class FakeEngine(Engine):
     id, label = "fake", "Motor de teste"
 
-    def __init__(self, text="olá mundo", delay=0.0, fail=None):
-        self.text, self.delay, self.fail, self.calls = text, delay, fail, 0
+    def __init__(self, text="olá mundo", delay=0.0, fail=None, cancel_mode=False):
+        self.text, self.delay, self.fail, self.calls, self.cancel_mode = text, delay, fail, 0, cancel_mode
 
     def available(self):
         return True, ""
@@ -295,6 +331,7 @@ class ExternalWhisperEngine(Engine):
     """Whisper local rodando num Python JÁ instalado e configurado pelo usuário (app empacotado não leva whisper/torch).
     Subprocesso por argv fixo, sem shell, ambiente mínimo (sem chaves), timeout, apaga nada além do próprio WAV do servidor."""
     id, label = "local_whisper", "Whisper local (Python configurado)"
+    cancel_mode = "kill"
 
     def __init__(self, get_python):
         self.get_python = get_python
@@ -324,17 +361,26 @@ class ExternalWhisperEngine(Engine):
         env = {k: os.environ[k] for k in keep if k in os.environ}
         env["ORBITA_WHISPER_PROMPT_IN"] = pr["initial_prompt"]
         env["PYTHONIOENCODING"] = "utf-8"
+        tok = _CANCEL.get()
         try:
-            r = subprocess.run([v, "-E", "-c", _WORKER_CODE, LocalWhisperEngine.MODEL, lang, wav_path, root,
-                                str(pr["temperature"]) if isinstance(pr["temperature"], float) else ""],
-                               capture_output=True, timeout=TIMEOUT_S - 5, env=env, stdin=subprocess.DEVNULL,
-                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-        except subprocess.TimeoutExpired:
-            raise VoiceError("timeout", "A transcrição demorou demais e foi interrompida.", 504)
+            proc = subprocess.Popen([v, "-E", "-c", _WORKER_CODE, LocalWhisperEngine.MODEL, lang, wav_path, root,
+                                     str(pr["temperature"]) if isinstance(pr["temperature"], float) else ""],
+                                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, env=env, stdin=subprocess.DEVNULL,
+                                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except OSError:
             raise VoiceError("engine_unavailable", "Não consegui executar o Python do Whisper.", 503)
+        if tok is not None:
+            tok.attach(proc)                       # cancelar encerra este processo (e só este)
         try:
-            j = json.loads(r.stdout.decode("utf-8", "replace").strip().splitlines()[-1])
+            out, _err = proc.communicate(timeout=TIMEOUT_S - 5)
+        except subprocess.TimeoutExpired:
+            proc.kill()
+            proc.communicate()
+            raise VoiceError("timeout", "A transcrição demorou demais e foi interrompida.", 504)
+        if tok is not None and tok.event.is_set():
+            raise VoiceError("cancelled", "Transcrição cancelada.", 499)
+        try:
+            j = json.loads(out.decode("utf-8", "replace").strip().splitlines()[-1])
         except Exception:
             raise VoiceError("engine_failed", "Falha ao transcrever o áudio.", 502)
         if j.get("err") == "import":
@@ -347,6 +393,7 @@ class ExternalWhisperEngine(Engine):
 class OpenAIEngine(Engine):
     id, label = "openai", "OpenAI (serviço externo, pago)"
     external = True
+    cancel_mode = "abandon"
     destination = "api.openai.com"
 
     def __init__(self, consent=lambda: False, opener=None, model=None):
@@ -394,6 +441,7 @@ class GroqEngine(Engine):
     A chave nunca é devolvida, logada nem incluída em mensagens de erro."""
     id, label = "groq", "Groq Whisper (serviço externo)"
     external = True
+    cancel_mode = "abandon"
     destination = "api.groq.com"
 
     def __init__(self, consent=lambda: False, opener=None):
@@ -547,8 +595,10 @@ class VoiceService:
         self.cfg_path = os.path.join(base_dir, "voice.json")
         self.tmp = os.path.join(base_dir, "voice_tmp")
         self.ffmpeg = ffmpeg if ffmpeg is not None else shutil.which("ffmpeg")
-        self._pool = ThreadPoolExecutor(max_workers=MAX_CONCURRENT, thread_name_prefix="voice")
-        self._busy = 0                      # threads de motor ainda rodando (mesmo após cancelar/timeout)
+        self._pool = ThreadPoolExecutor(max_workers=MAX_CONCURRENT + MAX_ABANDONED, thread_name_prefix="voice")
+        self._busy = 0                      # motores ocupando o PC (cancelados externos/processos mortos já não contam)
+        self._lock = threading.Lock()
+        self._abandoned = 0                 # threads de serviço externo canceladas, só terminando em segundo plano
         self._jobs = {}                     # (conv, uid) -> Task
         self._done = {}                     # (conv, uid) -> (ts, resultado)
         self.last_test = None               # {"kind","ok","at","error"} do último teste da Groq (só memória)
@@ -772,24 +822,61 @@ class VoiceService:
 
     async def _engine_call(self, engine, samples, wav, language):
         loop = asyncio.get_running_loop()
-        if self._busy >= MAX_CONCURRENT:
+        if self._busy >= MAX_CONCURRENT or self._abandoned >= MAX_ABANDONED:
             raise VoiceError("busy", "Já há uma transcrição em andamento. Aguarde e tente de novo.", 429)
-        self._busy += 1
-        fut = loop.run_in_executor(self._pool, engine.run, samples, wav, language)
-        fut.add_done_callback(lambda _f: self._release())      # libera só quando a thread de fato termina
+        tok = CancelToken()
+        state = {"slot": True, "gone": False}       # slot: ainda conta em _busy; gone: cancelada/abandonada
+        lock = self._lock
+        with lock:
+            self._busy += 1
+
+        def give_back():                            # devolve a vaga uma única vez
+            with lock:
+                if state["slot"]:
+                    state["slot"] = False
+                    self._busy = max(0, self._busy - 1)
+
+        def work():                                 # roda na thread do motor; ao terminar, nada fica contado
+            try:
+                return engine.run(samples, wav, language)
+            finally:
+                with lock:
+                    if state["gone"] and engine.cancel_mode == "abandon":
+                        self._abandoned = max(0, self._abandoned - 1)
+                give_back()
+
+        ctx = contextvars.copy_context()
+        ctx.run(_CANCEL.set, tok)
+        fut = loop.run_in_executor(self._pool, ctx.run, work)
+        fut.add_done_callback(lambda f: f.cancelled() or f.exception())   # resultado descartado nunca vaza nem gera aviso
+
+        def drop():
+            """Cancelamento/timeout: libera a vaga só quando isso é seguro para os recursos do PC."""
+            tok.cancel()
+            with lock:
+                state["gone"] = True
+                if engine.cancel_mode == "abandon" and state["slot"]:
+                    self._abandoned += 1            # serviço externo: só espera rede; o resultado é descartado
+            if engine.cancel_mode == "abandon":
+                give_back()
+            elif engine.cancel_mode == "kill":
+                give_back()                         # processo encerrado: CPU/RAM já liberados
+            # thread não interrompível (Whisper em processo): a vaga volta quando ela terminar
+
         try:
             return await asyncio.wait_for(asyncio.shield(fut), TIMEOUT_S)
         except asyncio.TimeoutError:
+            drop()
             raise VoiceError("timeout", "A transcrição demorou demais e foi interrompida.", 504)
-        except VoiceError:
+        except VoiceError as e:
+            if e.code == "cancelled":
+                drop()
             raise
         except asyncio.CancelledError:
+            drop()
             raise
         except Exception:
             raise VoiceError("engine_failed", "Falha ao transcrever o áudio.", 502)
-
-    def _release(self):
-        self._busy = max(0, self._busy - 1)
 
     def _convert(self, src, dst):
         try:
