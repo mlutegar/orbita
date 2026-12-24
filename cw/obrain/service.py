@@ -22,7 +22,7 @@ from . import engine as eng
 from . import git as ogit
 from . import att_backup
 from . import attachments as att_limits
-from . import kb, prompt_ids
+from . import kb, prompt_ids, prompt_register
 from .att_service import ONLY_ATTACH_TEXT, AttachmentsMixin
 from .ui_service import UnifiedMixin
 from .exec_loop import ExecLoopMixin
@@ -864,7 +864,7 @@ class BrainService(AttachmentsMixin, OnboardingMixin, ExecLoopMixin, FollowupMix
             docs = kb.list_docs(b["path"], kb.project_dir(reg, pid) + "/prompts")
         except kb.KBError:
             return []
-        return [os.path.splitext(os.path.basename(d["rel"]))[0] for d in docs if prompt_ids.parse(os.path.splitext(os.path.basename(d["rel"]))[0])]
+        return [c for c in (prompt_register.code_from_name(d["rel"]) for d in docs) if c]
 
     def create_prompt(self, project_key, objective, body, *, code=None, parent=None, **kw):
         """Numeração por projeto considera também os arquivos da base (colaboradores em outras máquinas). Sem código explícito, o próximo código
@@ -885,7 +885,8 @@ class BrainService(AttachmentsMixin, OnboardingMixin, ExecLoopMixin, FollowupMix
                 f"Status: {p['status']}\n\n{p['body']}\n")
 
     def publish_prompt(self, project_key, code, *, overwrite=False) -> dict:
-        """Grava o prompt em projects/<id>/prompts/<code>.md. Nunca sobrescreve arquivo de outra origem."""
+        """Grava o texto integral em projects/<id>/prompts/<code>.prompt.md (ou no <code>.md legado, se já existir) e atualiza a linha
+        do código no PROMPTS.md do projeto. Nunca sobrescreve arquivo de outra origem."""
         p = self.store.get_prompt(project_key, code)
         if not p:
             raise ServiceError("not_found", "Prompt inexistente.", 404)
@@ -894,7 +895,10 @@ class BrainService(AttachmentsMixin, OnboardingMixin, ExecLoopMixin, FollowupMix
             raise ServiceError("not_linked", "Associe o projeto a uma base de conhecimento primeiro.")
         b, pid = res["project"]
         reg = kb.load_registry(b["path"])
-        rel = f"{kb.project_dir(reg, pid)}/prompts/{code}.md"
+        rel = f"{kb.project_dir(reg, pid)}/prompts/{code}{prompt_register.SUFFIX}"
+        legacy = f"{kb.project_dir(reg, pid)}/prompts/{code}.md"
+        if not os.path.exists(kb.safe_join(b["path"], rel)) and os.path.exists(kb.safe_join(b["path"], legacy)):
+            rel = legacy
         fp = kb.safe_join(b["path"], rel)
         if os.path.exists(fp):
             existing = kb.read_doc(b["path"], rel)
@@ -904,7 +908,13 @@ class BrainService(AttachmentsMixin, OnboardingMixin, ExecLoopMixin, FollowupMix
                                    "Renumere o prompt ou resolva o conflito na base.", 409,
                                    {"rel": rel, "remote_sha": m.group(1) if m else None, "local_sha": p["sha"]})
         _wrap(kb.write_doc, b["path"], rel, self._prompt_file(p))
-        return {"rel": rel, "base": b["id"]}
+        idx = f"{kb.project_dir(reg, pid)}/PROMPTS.md"
+        try:
+            old = kb.read_doc(b["path"], idx)
+        except kb.KBError:
+            old = ""
+        _wrap(kb.write_doc, b["path"], idx, prompt_register.upsert_row(old, p))
+        return {"rel": rel, "base": b["id"], "index": idx}
 
     def prompt_conflicts(self, project_key) -> list[dict]:
         """Prompts da base que não batem com os locais. P10.1.12.2: lê só o CABEÇALHO de cada arquivo (antes: o arquivo inteiro, com validação
@@ -919,8 +929,8 @@ class BrainService(AttachmentsMixin, OnboardingMixin, ExecLoopMixin, FollowupMix
         root_k = os.path.normcase(b["path"])
         out = []
         for d in kb.list_docs(b["path"], kb.project_dir(reg, pid) + "/prompts"):
-            code = os.path.splitext(os.path.basename(d["rel"]))[0]
-            if not prompt_ids.parse(code):
+            code = prompt_register.code_from_name(d["rel"])
+            if not code:
                 continue
             ck, sig = (root_k, d["rel"]), (d.get("mtime_ns"), d["bytes"])
             hit = cache.get(ck)

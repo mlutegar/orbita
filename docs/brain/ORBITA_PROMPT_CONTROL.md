@@ -349,3 +349,8 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Banco:** v10→v11→v12 e v11→v12 validadas em bancos temporários com dados sintéticos (dados idênticos, integridade ok, backup prévio `backups/pre-migracao/`).
 - **Validação:** 153 testes de Brain/execução/migração + regressão relevante, lint e build, E2E no frontend real (continuidade, aba ocupada/fechada, clique duplicado, encerramento ativo e inativo, reabertura sem reexecutar, persistência após reiniciar, mobile 390 px, isolamento entre projetos).
 - **Pendente (manual):** homologação com Claude Code real no app instalado (iPhone/desktop), retorno automático ao Brain com análise automática ligada.
+
+## P10.1.15.1 — Regras operacionais do Brain
+- **Data:** 2026-12-24 · **Branch:** `feat/p10.1.15.1-regras-brain` · **Status:** implementado e testado localmente (114 testes do Brain passam); **não integrado, não publicado**. Prompt integral: `docs/brain/prompts/P10.1.15.1.prompt.md`. Auditoria de origem: P10.1.15 (`5d490c8`).
+- **Entrega:** bloco `OPERATING` no contexto (modos RÁPIDO/COMPLETO etc.), aviso de truncamento por nível, `TEMPLATE` corrigido, `prompt_register.py` (`.prompt.md` + linha no PROMPTS.md via `publish_prompt`).
+- **Pendências:** registro automático ao gerar o prompt (hoje só ao publicar); P10.1.15.2 (prints/evidências); P10.1.20.1; P10.1.27 edita os mesmos arquivos (`context.py`, `service.py`, este controle): conflito de merge a resolver pelo integrador.

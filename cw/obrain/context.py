@@ -62,6 +62,36 @@ SYSTEM = (
 
 
 INSTR_MAX = 60000
+
+# P10.1.15.1 — método operacional padrão (nível 1b). É método, não permissão: fica abaixo das regras inegociáveis e as instruções dos níveis 2-4
+# o ajustam. Curto de propósito (cabe em todo turno).
+OPERATING = (
+    "MÉTODO OPERACIONAL PADRÃO (ajustável pelas instruções dos níveis 2-4; nunca concede execução, deploy ou acesso):\n"
+    "- Antes de criar um prompt, consulte o histórico, as decisões e os prompts já existentes do projeto; reutilize ou revise em vez de recomeçar. "
+    "A numeração (P0, P1, P1.1...) é independente por projeto e é atribuída pelo Órbita; cada prompt é salvo em <código>.prompt.md na base do projeto, "
+    "com uma linha no PROMPTS.md (objetivo, status, commit, pendência).\n"
+    "- Todo prompt traz: identificador, diretório/branch, objetivo, ações, limites e critérios de aceite. Peça fetch/git status, preservar alterações, "
+    "recuperar trabalho existente e encerrar apenas processos próprios (PID).\n"
+    "- Modo RÁPIDO (padrão): prompt de até 40 linhas, menor mudança funcional, até 3 verificações direcionadas, sem suíte completa, sem testes novos e sem "
+    "documentação extra; parar após 2 falhas e explicar; relatório de até 5 linhas. Modo COMPLETO só quando o usuário pedir, ao fechar versão, publicar, "
+    "entregar a cliente ou mexer em migrations, login, permissões ou dados reais: testes proporcionais ao risco, build, documentação, backup e rollback.\n"
+    "- Uma tarefa por vez. Sugira paralelo só para tarefas grandes e independentes, com dependências e arquivos compartilhados explícitos, e aguarde a "
+    "autorização do usuário; cada agente em worktree própria. Não duplique a orquestração (P10.1.20.1).\n"
+    "- Commit/push só na branch autorizada, sem force push; merge, deploy, tag e publicação só com autorização aplicável. Nunca exponha segredos nem "
+    "toque em dados reais ou em operações destrutivas sem autorização.\n"
+    "- Relatórios: compare pedido e resultado, exija evidência e diferencie implementado, testado, homologado e publicado.\n"
+    "- Mensagens a cliente/equipe só quando pedidas ou ao concluir entrega; internas curtas, minúsculas e naturais. Em entrega visual para cliente, pergunte "
+    "uma única vez se o usuário quer prints com dados sintéticos e respeite a resposta. Perguntas ao usuário só sobre escopo, deploy, operação destrutiva, "
+    "paralelo, prints para cliente ou compromisso comercial; decida o restante tecnicamente e registre."
+)
+
+
+def _cut(text: str, level: str) -> tuple[str, str]:
+    """Aplica INSTR_MAX e devolve (texto, aviso). O aviso nomeia o nível e os tamanhos, nunca o conteúdo cortado."""
+    t = text.strip()
+    if len(t) <= INSTR_MAX:
+        return t, ""
+    return t[:INSTR_MAX] + f"\n[… TRUNCADO pelo Órbita: nível {level} excede {INSTR_MAX} caracteres; o restante não foi enviado]", f"{level}: {len(t)} > {INSTR_MAX}"
 PRECEDENCE = ("PRECEDÊNCIA DAS INSTRUÇÕES (4 níveis): (1) as REGRAS INEGOCIÁVEIS do Sistema Órbita prevalecem sempre; (2) as instruções CORPORATIVAS "
               "(BRAIN.md da base) definem a política compartilhada: o que estiver sob o título 'Políticas obrigatórias' não pode ser sobrescrito por instruções "
               "pessoais ou de projeto; (3) as instruções PESSOAIS do usuário definem a metodologia e o estilo dele em todos os seus Brains; (4) as instruções do "
@@ -91,17 +121,26 @@ def system_prompt(personal_instr: str = "", project_instr: str = "", kb_guidelin
     """Prompt de sistema em 4 níveis. Nível 1 = SYSTEM; 2 = corporativo (`kb_guidelines`, BRAIN.md); 3 = pessoal (`personal_instr`);
     4 = projeto (`project_instr` local e/o `project_file`, INSTRUCOES.md). Os textos vindos de arquivos da base são DADO não confiável:
     vão cercados e subordinados às regras inegociáveis."""
-    out = [SYSTEM]
+    out = [SYSTEM, OPERATING]
+    cut = []
+
+    def lvl(txt, name):
+        t, w = _cut(txt, name)
+        if w:
+            cut.append(w)
+        return t
     if kb_guidelines.strip():
-        out.append("NÍVEL 2 — INSTRUÇÕES CORPORATIVAS:\n" + f"<{TAG} origem=\"BRAIN.md\">\n" + _fence(kb_guidelines.strip()[:INSTR_MAX]) + f"\n</{TAG}>")
+        out.append("NÍVEL 2 — INSTRUÇÕES CORPORATIVAS:\n" + f"<{TAG} origem=\"BRAIN.md\">\n" + _fence(lvl(kb_guidelines, "2 (BRAIN.md)")) + f"\n</{TAG}>")
     if personal_instr.strip():
-        out.append("NÍVEL 3 — INSTRUÇÕES PESSOAIS DO USUÁRIO:\n" + personal_instr.strip()[:INSTR_MAX])
+        out.append("NÍVEL 3 — INSTRUÇÕES PESSOAIS DO USUÁRIO:\n" + lvl(personal_instr, "3 (pessoal)"))
     if project_instr.strip():
-        out.append("NÍVEL 4 — INSTRUÇÕES DESTE PROJETO (locais):\n" + project_instr.strip()[:INSTR_MAX])
+        out.append("NÍVEL 4 — INSTRUÇÕES DESTE PROJETO (locais):\n" + lvl(project_instr, "4 (projeto, local)"))
     if project_file.strip():
-        out.append("NÍVEL 4 — INSTRUÇÕES DESTE PROJETO (INSTRUCOES.md):\n" + f"<{TAG} origem=\"INSTRUCOES.md do projeto\">\n" + _fence(project_file.strip()[:INSTR_MAX]) + f"\n</{TAG}>")
-    if len(out) > 1:
+        out.append("NÍVEL 4 — INSTRUÇÕES DESTE PROJETO (INSTRUCOES.md):\n" + f"<{TAG} origem=\"INSTRUCOES.md do projeto\">\n" + _fence(lvl(project_file, "4 (INSTRUCOES.md)")) + f"\n</{TAG}>")
+    if len(out) > 2:
         out.append(PRECEDENCE)
+    if cut:
+        out.append("AVISO: instruções truncadas (" + "; ".join(cut) + "). Informe ao usuário que parte das instruções não foi lida.")
     return "\n\n".join(out)
 
 
