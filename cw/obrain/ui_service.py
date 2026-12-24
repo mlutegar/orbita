@@ -63,13 +63,17 @@ TEMPLATE = """# Instruções de gestão de projetos (modelo — edite à vontade
 - Investigue o que já existe no projeto antes de propor funcionalidades novas.
 
 ## Prompts
-- Numere os prompts como P0, P1, P2 e desdobramentos P1.1, P1.2.
-- Gere prompts completos e executáveis, com: diretório, branch, objetivo, escopo, restrições, testes, critérios de aceitação,
-  documentação, commit, push e relatório final.
-- Avalie o que pode rodar em paralelo; use worktrees independentes só quando eu autorizar.
+- Numere os prompts como P0, P1, P2 e desdobramentos P1.1, P1.2 (numeração independente por projeto).
+- Todo prompt traz: identificador, diretório/branch, objetivo, ações, limites e critérios de aceite.
+- Modo RÁPIDO é o padrão: até 40 linhas, menor mudança, até 3 verificações direcionadas, sem suíte completa nem testes novos,
+  parar após 2 falhas, relatório de até 5 linhas.
+- Modo COMPLETO só quando eu pedir, ao fechar versão, publicar, entregar a cliente ou mexer em migrations, login, permissões ou
+  dados reais: testes proporcionais ao risco, build, documentação, backup e rollback.
+- Salve cada prompt em <código>.prompt.md e registre uma linha no PROMPTS.md (objetivo, status, commit, pendência).
+- Avalie o que pode rodar em paralelo; sugira só tarefas independentes e use worktrees próprias só quando eu autorizar.
 
 ## Git, testes e publicação
-- Preserve alterações Git existentes. Nunca use force push nem reset destrutivo.
+- Preserve alterações Git existentes. Nunca use force push nem reset destrutivo. Commit/push só na branch autorizada.
 - Não autorize deploy automaticamente. Diferencie implementação, testes, homologação e publicação.
 
 ## Relatórios e evidências
