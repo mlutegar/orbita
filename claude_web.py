@@ -4808,6 +4808,10 @@ async def auth_middleware(request, call_next):
     if path.startswith("/api/v1/agents/"):
         return await call_next(request)
 
+    # P10.1.15.2: registro de print por agente autorizado: a autorização (token orb_evd_…, escopo e revogável) é validada no handler; só do próprio PC.
+    if path == "/api/obrain/evidence/agent":
+        return await call_next(request)
+
     if user is None:
         # Contrato do gateway (Mnemo, bot do Telegram): /api/ask* responde 403
         # {"error":"forbidden"} para token ausente/invalido (como no Orbita antigo).

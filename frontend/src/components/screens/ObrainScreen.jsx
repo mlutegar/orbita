@@ -7,6 +7,7 @@ import Icon from '../Icon'
 import ObrainChat from '../obrain/ObrainChat'
 import ObrainKnowledge from '../obrain/ObrainKnowledge'
 import ObrainPrompts from '../obrain/ObrainPrompts'
+import ObrainEvidencias from '../obrain/ObrainEvidencias'
 import ObrainMemory from '../obrain/ObrainMemory'
 import ObrainSession from '../obrain/ObrainSession'
 import ObrainInstructions from '../obrain/ObrainInstructions'
@@ -16,7 +17,7 @@ import { obrainSet, refreshBrainCfg, useBrainCfg, useObrain } from '../obrain/ob
 import '../obrain/obrain.css'
 
 const TABS = [
-  ['chat', 'Conversa'], ['kb', 'Conhecimento'], ['prompts', 'Prompts'], ['decisions', 'Decisões'], ['pending', 'Pendências'], ['memory', 'Memória'], ['instr', 'Instruções'], ['session', 'Sessão'],
+  ['chat', 'Conversa'], ['kb', 'Conhecimento'], ['prompts', 'Prompts'], ['evidencias', 'Evidências'], ['decisions', 'Decisões'], ['pending', 'Pendências'], ['memory', 'Memória'], ['instr', 'Instruções'], ['session', 'Sessão'],
 ]
 const DEC = ['decision'], PEN = ['pending'], MEM = ['fact', 'hypothesis', 'plan', 'result', 'context', 'preference', 'goal', 'activity']
 
@@ -81,8 +82,8 @@ export default function ObrainScreen({ active }) {
   const proj = cfg?.projects?.find(p => p.path === ui.project)
   const assoc = isGlobal ? (cfg?.global_base_id ? { base_id: cfg.global_base_id, project_id: '' } : null) : proj?.association
   const name = isGlobal ? 'Órbita Brain (global)' : `${proj?.name || 'Projeto'} Brain`
-  const tab = TABS.some(t => t[0] === ui.tab) && !(isGlobal && ui.tab === 'prompts') ? ui.tab : 'chat'
-  const tabs = TABS.filter(([id]) => !(isGlobal && id === 'prompts'))
+  const tab = TABS.some(t => t[0] === ui.tab) && !(isGlobal && (ui.tab === 'prompts' || ui.tab === 'evidencias')) ? ui.tab : 'chat'
+  const tabs = TABS.filter(([id]) => !(isGlobal && (id === 'prompts' || id === 'evidencias')))
   const needPick = !ui.chosen || (!isGlobal && !proj)
 
   return (
@@ -114,6 +115,7 @@ export default function ObrainScreen({ active }) {
                 onSaved={(m) => { setTick(t => t + 1); if (typeof m === 'string') { setFlash(m); setTimeout(() => setFlash(''), 3500) } }} />}
               {tab === 'kb' && <ObrainKnowledge project={ui.project} baseId={assoc?.base_id} projectId={assoc?.project_id} isGlobal={isGlobal} />}
               {tab === 'prompts' && <ObrainPrompts project={ui.project} projectName={proj?.name || ''} />}
+              {tab === 'evidencias' && <ObrainEvidencias project={ui.project} />}
               {tab === 'decisions' && <ObrainMemory project={ui.project} kinds={DEC} title="Decisões registradas" />}
               {tab === 'pending' && <ObrainMemory project={ui.project} kinds={PEN} title="Pendências" />}
               {tab === 'session' && <ObrainSession project={ui.project} onSaved={() => setTick(t => t + 1)} />}
