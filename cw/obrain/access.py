@@ -101,6 +101,8 @@ def is_sensitive_rel(rel: str) -> str:
     if not parts:
         return ""
     name = parts[-1]
+    if name.upper() == "MENSAGENS.MD":
+        return "mensagens privadas (só pela consulta rotulada do próprio Brain)"
     if name.lower() in SENSITIVE_DIRS:
         return f"pasta sensível ({name})"
     if _SENS_NAME.match(name):

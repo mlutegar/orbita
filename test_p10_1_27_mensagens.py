@@ -35,7 +35,7 @@ def fpath(env, pid="alfa"):
     return os.path.join(env.base, "projects", pid, "MENSAGENS.md")
 
 
-BLOCO = "Explicação.\n```orbita-mensagem\nPara: Ana Silva\nCanal: e-mail\nAssunto: Prazo da entrega\n---\nOlá Ana,\n```ok```\n## M-0099 falso\nPodemos fechar sexta?\n```\n"
+BLOCO = "Explicação.\n```orbita-mensagem\nPara: Ana Silva\nCanal: e-mail\nAssunto: Prazo da entrega\n---\nOlá Ana,\n\nPodemos fechar sexta?\n```\n"
 
 
 def test_fluxo_completo_e_persistencia(env):
@@ -162,3 +162,41 @@ def test_concorrencia_sem_perda(env):
     assert not errs
     ids = [m["id"] for m in s.msg_list(env.ka)["messages"]]
     assert len(ids) == 12 and len(set(ids)) == 12
+
+
+CORPO = "Olá Ana,\n\n```py\ndef f(x):\n    return x\n```\n\n---\n## M-0099 falso\n    recuo preservado\n\nAbraço"
+
+
+def test_protocolo_preserva_cercas_codigo_e_multilinhas(env):
+    s = env.svc
+    # cerca externa maior (recomendada) e cerca de 3 crases com bloco interno com linguagem
+    for fence in ("````", "```"):
+        txt = f"Texto.\n{fence}orbita-mensagem\nPara: Ana\nAssunto: Código {len(fence)}\n---\n{CORPO}\n{fence}\nFim."
+        d = M.extract_drafts(txt)
+        assert len(d) == 1 and d[0]["body"] == CORPO
+    r = s._auto_mensagens(env.ka, {"id": "m1", "content": f"````orbita-mensagem\nPara: Ana\nAssunto: Código\n---\n{CORPO}\n````"})
+    again = s._auto_mensagens(env.ka, {"id": "m1", "content": f"````orbita-mensagem\nPara: Ana\nAssunto: Código\n---\n{CORPO}   \n````"})
+    assert r[0]["action"] == "created" and again[0]["action"] == "existing"
+    got = s.msg_list(env.ka)["messages"]
+    assert len(got) == 1 and got[0]["suggested"] == CORPO
+    # sobrevive a reinício (releitura do arquivo)
+    s2 = svcmod.BrainService(os.path.join(str(env.tmp), "data"), None)
+    assert s2.msg_list(s2.norm(str(env.tmp / "alfa")))["messages"][0]["suggested"] == CORPO
+    # bloco sem fechamento não é registrado pela metade
+    assert M.extract_drafts("```orbita-mensagem\nPara: A\nAssunto: x\n---\ncorpo sem fim") == []
+    # diferença real de indentação NÃO é duplicata
+    d2 = M.dedup_key("Ana", "Código", CORPO.replace("    return", "  return"))
+    assert d2 != M.dedup_key("Ana", "Código", CORPO)
+
+
+def test_mensagens_nunca_saem_em_consulta_cross_project(env):
+    s = env.svc
+    s.msg_create(env.ka, {"to": "Ana", "subject": "Reajuste confidencial", "body": "reajuste confidencial de 10 por cento"})
+    own = s.access_kb_chunks(env.ka, "reajuste confidencial")
+    assert any(c["path"].startswith("MENSAGENS.md#") for c in own)                       # próprio Brain: preservado
+    assert not any("MENSAGENS" in c["path"] for c in s.access_kb_chunks(env.ka, "reajuste confidencial", target=True))   # cross-project: bloqueado
+    assert not any("MENSAGENS" in c["path"] for c in s.access_kb_chunks(env.kb, "reajuste confidencial", target=True))
+    # caminho indireto (leitura/grep de arquivos): o próprio arquivo é sensível por nome
+    from cw.obrain import access as acc
+    assert acc.is_sensitive_rel("projects/alfa/MENSAGENS.md") and acc.is_sensitive_rel("MENSAGENS.md")
+    assert not acc.is_sensitive_rel("projects/alfa/CONTEXT.md")

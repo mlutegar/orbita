@@ -354,3 +354,9 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Data:** 2026-12-24 · **Branch:** `feat/p10.1.27-brain-mensagens` (sobre a master) · **Status:** implementado e verificado; **não integrado nem publicado**. Prompt em `docs/brain/prompts/P10.1.27.prompt.md`.
 - **O quê:** aba Mensagens por Brain (`MENSAGENS.md` em `projects/<id>/`, ou `global/`), protocolo `orbita-mensagem`, cartão no chat, consulta rotulada pelo Brain (sugestão não enviada × enviada × resposta recebida). Módulos novos: `cw/obrain/messages.py`, `messages_service.py`, `ObrainMensagens.jsx`, `MensagemCard.jsx`; ganchos mínimos em `service.py`, `routes.py`, `context.py`, `kb.py`, `ObrainScreen.jsx`, `BrainMarkdown.jsx`.
 - **Privacidade:** `**/MENSAGENS.md` acrescentado ao `.gitignore` da base (só acrescenta); sem sync remoto automático.
+
+## P10.1.27.1 — Ajustes da Central de Mensagens
+- **Data:** 2026-12-24 · **Branch:** `feat/p10.1.27-brain-mensagens` · **Status:** verificado; não integrado nem publicado. Índice: `PROMPTS.md`; prompt: `prompts/P10.1.27.1.prompt.md`.
+- **Privacidade cross-project:** `access_kb_chunks(target=True)` não devolve mensagens; `MENSAGENS.md` virou arquivo sensível por nome (`is_sensitive_rel`) para leitura/grep em raízes autorizadas. Consulta do próprio Brain preservada (trechos rotulados).
+- **Protocolo:** extração por varredura de cercas (cerca externa maior recomendada; com 3 crases, cerca interna com linguagem é tolerada); corpo íntegro (código, indentação, linhas em branco); deduplicação ignora só espaços no fim das linhas.
+- **Lacuna registrada:** o backup criptografado existente (`att_backup`: banco + anexos) **não** inclui `MENSAGENS.md`, e o arquivo é ignorado pelo Git de propósito; logo ele não é copiado nem sincronizado entre computadores. Decisão pendente (não implementada): incluir no backup privado ou exportação manual.

@@ -357,7 +357,7 @@ class BrainService(MessagesMixin, AttachmentsMixin, OnboardingMixin, ExecLoopMix
                 "has_bases": bool(cfg["bases"]), "project_key": project_key, "session": self.session_info(cv["id"]),
                 "run": self.store.running_run(cv["id"])}
 
-    def _retrieve(self, project_key, query):
+    def _retrieve(self, project_key, query, messages=True):
         cfg = self.load_cfg()
         res = self._resolve_kb(cfg, project_key)
         chunks = []
@@ -373,7 +373,8 @@ class BrainService(MessagesMixin, AttachmentsMixin, OnboardingMixin, ExecLoopMix
                 seen.add(b["id"])
                 reg = kb.load_registry(b["path"])
                 chunks += ctx.retrieve_kb(b["path"], reg, None, True, query, base_id=b["id"], max_chars=2500, max_chunks=4)
-            chunks += self.msg_chunks(project_key, query, base_id=(res["project"][0]["id"] if res["project"] else ""))      # P10.1.27
+            if messages:
+                chunks += self.msg_chunks(project_key, query, base_id=(res["project"][0]["id"] if res["project"] else ""))      # P10.1.27
         mem = ctx.select_memory(self.store.list_memory(project_key), query)
         return mem, chunks
 
