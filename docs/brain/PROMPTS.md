@@ -14,7 +14,7 @@
 | P10.1.15.2 | Central de Evidências e autorização de prints (privada, fora do Git) | integrado na P10.1.29 | `e44f534` (origem `208883e`) | backup privado → P10.1.28; consulta visual → P10.1.15.3 |
 | P10.1.20.1 | Orquestração inteligente dos agentes (opt-in, revogável, anti-loop) | integrado na P10.1.29; automático só com o painel aberto | `112b103` (origem `70c2bc7`) | backend independente do painel → P10.1.20.2 |
 | P10.1.27 / 27.1 | Central de mensagens do Brain (`MENSAGENS.md`, privada, fora do Git) | integrado na P10.1.29 | `bed088a`, `ec0df0e` (origem `81d04d5e`, `7b5c6dec`) | backup privado → P10.1.28 (absorve P10.1.27.2) |
-| P10.1.29 | Integração consolidada do Brain (este índice; registro automático de prompts) | em validação | ver `ORBITA_PROMPT_CONTROL.md` | publicação Teste após validação |
+| P10.1.29 | Integração consolidada do Brain (este índice; registro automático de prompts) | publicado na 0.2.0-rc35 (Teste) | `8604916`, tag `v0.2.0-rc35` | homologação no app instalado (`P10_1_29_INTEGRACAO_rc35.md`) |
 | P10.1.20.2 | Orquestração em backend independente do painel aberto | **reservado, não iniciado** | — | definir escopo; sem automação em segundo plano até lá |
 | P10.1.15.3 | Consulta visual autorizada de evidências pelo Brain (enviar imagem ao modelo) | **reservado, não iniciado** | — | exige autorização por escopo |
 | P10.1.28 | Backup privado (MENSAGENS.md, evidências); absorve P10.1.27.2 | **reservado, não iniciado** | — | sem sincronizar via Git |

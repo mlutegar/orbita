@@ -404,4 +404,4 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Índices:** `docs/brain/PROMPTS.md` é o índice de desenvolvimento do repositório (unificou o antigo `prompts/PROMPTS.md`); os `PROMPTS.md` por projeto vivem na base de conhecimento.
 - **Orquestração:** automático continua opt-in, revogável, anti-loop; **só age com o painel aberto** (texto na UI); backend independente → P10.1.20.2.
 - **Backlog registrado (não implementado aqui):** P10.1.20.2, P10.1.15.3, P10.1.28 (absorve P10.1.27.2), P10.1.26, P10.1.25. Ver `ORBITA_BACKLOG.md`.
-- **Validação:** ver relatório de publicação abaixo (preenchido ao final).
+- **Validação e publicação:** ver `P10_1_29_INTEGRACAO_rc35.md` (publicado na `v0.2.0-rc35`, commit `8604916`).
