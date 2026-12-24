@@ -8,6 +8,7 @@ import ObrainChat from '../obrain/ObrainChat'
 import ObrainKnowledge from '../obrain/ObrainKnowledge'
 import ObrainPrompts from '../obrain/ObrainPrompts'
 import ObrainMemory from '../obrain/ObrainMemory'
+import ObrainMensagens from '../obrain/ObrainMensagens'
 import ObrainSession from '../obrain/ObrainSession'
 import ObrainInstructions from '../obrain/ObrainInstructions'
 import { GitBadge } from '../obrain/GitPanel'
@@ -16,7 +17,7 @@ import { obrainSet, refreshBrainCfg, useBrainCfg, useObrain } from '../obrain/ob
 import '../obrain/obrain.css'
 
 const TABS = [
-  ['chat', 'Conversa'], ['kb', 'Conhecimento'], ['prompts', 'Prompts'], ['decisions', 'Decisões'], ['pending', 'Pendências'], ['memory', 'Memória'], ['instr', 'Instruções'], ['session', 'Sessão'],
+  ['chat', 'Conversa'], ['kb', 'Conhecimento'], ['prompts', 'Prompts'], ['mensagens', 'Mensagens'], ['decisions', 'Decisões'], ['pending', 'Pendências'], ['memory', 'Memória'], ['instr', 'Instruções'], ['session', 'Sessão'],
 ]
 const DEC = ['decision'], PEN = ['pending'], MEM = ['fact', 'hypothesis', 'plan', 'result', 'context', 'preference', 'goal', 'activity']
 
@@ -114,6 +115,7 @@ export default function ObrainScreen({ active }) {
                 onSaved={(m) => { setTick(t => t + 1); if (typeof m === 'string') { setFlash(m); setTimeout(() => setFlash(''), 3500) } }} />}
               {tab === 'kb' && <ObrainKnowledge project={ui.project} baseId={assoc?.base_id} projectId={assoc?.project_id} isGlobal={isGlobal} />}
               {tab === 'prompts' && <ObrainPrompts project={ui.project} projectName={proj?.name || ''} />}
+              {tab === 'mensagens' && <ObrainMensagens project={ui.project} />}
               {tab === 'decisions' && <ObrainMemory project={ui.project} kinds={DEC} title="Decisões registradas" />}
               {tab === 'pending' && <ObrainMemory project={ui.project} kinds={PEN} title="Pendências" />}
               {tab === 'session' && <ObrainSession project={ui.project} onSaved={() => setTick(t => t + 1)} />}

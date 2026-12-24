@@ -503,6 +503,28 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         await t(_wrap, svc.store.delete_memory, b.get("id"))
         return JSONResponse({"ok": True})
 
+    # mensagens (P10.1.27): o caminho do MENSAGENS.md vem sempre da associação do projeto, nunca do cliente
+    @guard()
+    async def msgs_list(request, _):
+        key = pkey(q(request, "project"))
+        return JSONResponse({"ok": True, **await t(svc.msg_list, key, q(request, "q"), q(request, "status"), q(request, "to"), q(request, "subject"), q(request, "kind"))})
+
+    @guard(True)
+    async def msgs_create(request, b):
+        return JSONResponse({"ok": True, "message": await t(svc.msg_create, pkey(b.get("project")), b)})
+
+    @guard(True)
+    async def msgs_update(request, b):
+        return JSONResponse({"ok": True, "message": await t(svc.msg_update, pkey(b.get("project")), str(b.get("id") or ""), b, b.get("rev"))})
+
+    @guard(True)
+    async def msgs_action(request, b):
+        return JSONResponse({"ok": True, "message": await t(svc.msg_action, pkey(b.get("project")), str(b.get("id") or ""), str(b.get("action") or ""), b, b.get("rev"))})
+
+    @guard(True)
+    async def msgs_reply(request, b):
+        return JSONResponse({"ok": True, "message": await t(svc.msg_reply, pkey(b.get("project")), str(b.get("id") or ""), b, b.get("rev"))})
+
     # ── prompts ──
     @guard()
     async def prompts_list(request, _):
@@ -832,6 +854,9 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         Route(f"{P}/conflicts/apply", conflicts_apply, methods=["POST"]), Route(f"{P}/conflicts/abort", conflicts_abort, methods=["POST"]),
         Route(f"{P}/kb/tree", kb_tree), Route(f"{P}/kb/doc", kb_doc_get), Route(f"{P}/kb/doc", kb_doc_put, methods=["POST"]),
         Route(f"{P}/kb/import", kb_import, methods=["POST"]),
+        Route(f"{P}/mensagens", msgs_list), Route(f"{P}/mensagens/create", msgs_create, methods=["POST"]),
+        Route(f"{P}/mensagens/update", msgs_update, methods=["POST"]), Route(f"{P}/mensagens/action", msgs_action, methods=["POST"]),
+        Route(f"{P}/mensagens/reply", msgs_reply, methods=["POST"]),
         Route(f"{P}/promotions", promo_list), Route(f"{P}/promotions/request", promo_request, methods=["POST"]),
         Route(f"{P}/promotions/approve", promo_approve, methods=["POST"]), Route(f"{P}/promotions/reject", promo_reject, methods=["POST"]),
         Route(f"{P}/git/status", git_status), Route(f"{P}/git/diff", git_diff),

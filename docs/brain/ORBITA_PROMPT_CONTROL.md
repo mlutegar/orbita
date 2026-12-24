@@ -349,3 +349,8 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Banco:** v10→v11→v12 e v11→v12 validadas em bancos temporários com dados sintéticos (dados idênticos, integridade ok, backup prévio `backups/pre-migracao/`).
 - **Validação:** 153 testes de Brain/execução/migração + regressão relevante, lint e build, E2E no frontend real (continuidade, aba ocupada/fechada, clique duplicado, encerramento ativo e inativo, reabertura sem reexecutar, persistência após reiniciar, mobile 390 px, isolamento entre projetos).
 - **Pendente (manual):** homologação com Claude Code real no app instalado (iPhone/desktop), retorno automático ao Brain com análise automática ligada.
+
+## P10.1.27 — Central de mensagens do Brain
+- **Data:** 2026-12-24 · **Branch:** `feat/p10.1.27-brain-mensagens` (sobre a master) · **Status:** implementado e verificado; **não integrado nem publicado**. Prompt em `docs/brain/prompts/P10.1.27.prompt.md`.
+- **O quê:** aba Mensagens por Brain (`MENSAGENS.md` em `projects/<id>/`, ou `global/`), protocolo `orbita-mensagem`, cartão no chat, consulta rotulada pelo Brain (sugestão não enviada × enviada × resposta recebida). Módulos novos: `cw/obrain/messages.py`, `messages_service.py`, `ObrainMensagens.jsx`, `MensagemCard.jsx`; ganchos mínimos em `service.py`, `routes.py`, `context.py`, `kb.py`, `ObrainScreen.jsx`, `BrainMarkdown.jsx`.
+- **Privacidade:** `**/MENSAGENS.md` acrescentado ao `.gitignore` da base (só acrescenta); sem sync remoto automático.

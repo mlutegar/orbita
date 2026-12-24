@@ -44,6 +44,8 @@ id_ed25519*
 *.log
 attachments/
 backups/
+# P10.1.27: mensagens privadas do Brain
+**/MENSAGENS.md
 # P10.1.7: documentos EXPLICITAMENTE compartilhados ficam em projects/<id>/documentos-compartilhados/ (não ignorada);
 # só entram no Git se você incluir num commit. Anexos privados (attachments/) continuam sempre fora do Git.
 """

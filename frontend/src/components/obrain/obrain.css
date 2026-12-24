@@ -410,3 +410,16 @@ body.kb-open .ob-tabs-select { display: none; }
 .ob-fucard .ob-fu-dest { margin: 6px 0; }
 .ob-fucard .ob-fu-dest dd { overflow-wrap: anywhere; }
 .ob-fucard .ob-actions { flex-wrap: wrap; }
+
+/* P10.1.27 — Mensagens */
+.ob-mfilters { display: grid; grid-template-columns: 2fr 1fr 1fr 1fr; gap: 6px; }
+.ob-mform { display: flex; flex-direction: column; gap: 6px; padding: 8px 10px; }
+.ob-mgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.ob-mgrid .ob-mwide { grid-column: 1 / -1; }
+.ob-mcard .ob-meta { padding: 0 10px 4px; }
+.ob-mcard .ob-mactions { padding: 6px 10px 8px; }
+.ob-mreplies { border-top: 1px dashed var(--border); margin: 4px 10px 0; padding-top: 4px; }
+.ob-mreply { border-left: 3px solid var(--accent, #6a8cff); padding-left: 8px; margin: 4px 0; }
+.ob-mver { padding: 0 10px; font-size: 13px; color: var(--muted); }
+.ob-ms-arquivada { opacity: .65; }
+@media (max-width: 700px) { .ob-mfilters, .ob-mgrid { grid-template-columns: 1fr; } }

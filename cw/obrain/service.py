@@ -29,6 +29,7 @@ from .exec_loop import ExecLoopMixin
 from .followup import FollowupMixin
 from . import access as acc_mod
 from .access_service import AccessMixin
+from .messages_service import MessagesMixin
 from .onboarding import OnboardingMixin
 from .store import GLOBAL_KEY, Store, StoreError
 
@@ -115,7 +116,7 @@ def _partial(acc) -> str:
     return acc.get("prefix", "") + (cur[:cut].rstrip() if cut >= 0 else cur)
 
 
-class BrainService(AttachmentsMixin, OnboardingMixin, ExecLoopMixin, FollowupMixin, UnifiedMixin, AccessMixin):
+class BrainService(MessagesMixin, AttachmentsMixin, OnboardingMixin, ExecLoopMixin, FollowupMixin, UnifiedMixin, AccessMixin):
     def __init__(self, data_dir: str, engines: eng.Registry, *, norm=lambda p: p, allow_local_clone=False):
         self.dir = os.path.join(data_dir, "orbita_brain")
         os.makedirs(self.dir, exist_ok=True)
@@ -372,6 +373,7 @@ class BrainService(AttachmentsMixin, OnboardingMixin, ExecLoopMixin, FollowupMix
                 seen.add(b["id"])
                 reg = kb.load_registry(b["path"])
                 chunks += ctx.retrieve_kb(b["path"], reg, None, True, query, base_id=b["id"], max_chars=2500, max_chunks=4)
+            chunks += self.msg_chunks(project_key, query, base_id=(res["project"][0]["id"] if res["project"] else ""))      # P10.1.27
         mem = ctx.select_memory(self.store.list_memory(project_key), query)
         return mem, chunks
 
@@ -685,12 +687,13 @@ class BrainService(AttachmentsMixin, OnboardingMixin, ExecLoopMixin, FollowupMix
         amf = await asyncio.to_thread(st.get_message, am["id"])
         mem_r = await asyncio.to_thread(self._auto_memory, key, amf, conv_id)
         registered = await asyncio.to_thread(self._auto_prompts, key, amf, conv_id)
+        msgs_reg = await asyncio.to_thread(self._auto_mensagens, key, amf)      # P10.1.27
         if mem_r["created"] or mem_r["updated"] or mem_r["needs_confirmation"] or registered:
             self.emit({"type": "obrain", "event": "memory", "conv_id": conv_id, "project_key": key})
         if registered or mem_r["created"] or mem_r["needs_confirmation"]:
             amf = await asyncio.to_thread(st.get_message, am["id"])
         return {"ok": True, "user_message": um, "assistant_message": amf, "engine": e.id,
-                "prompt_drafts": extract_prompt_drafts(res["text"]), "prompts_registered": registered,
+                "prompt_drafts": extract_prompt_drafts(res["text"]), "prompts_registered": registered, "mensagens_registered": msgs_reg,
                 "memory_updates": {"created": mem_r["created"], "updated": mem_r["updated"], "blocked": mem_r["blocked"]},
                 "memory_proposals": mem_r["needs_confirmation"]}
 

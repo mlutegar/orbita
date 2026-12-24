@@ -1,0 +1,133 @@
+// P10.1.27 — aba Mensagens do Brain: central de mensagens (MENSAGENS.md na base do projeto). Compacta, desktop/mobile.
+// "Copiar" não é "enviar": o Órbita não envia nada; a mensagem só vira "enviada" quando o usuário marca.
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
+import Icon from '../Icon'
+import { oGet, oPost, copyText } from './obrainApi'
+
+export const MSG_STATUS = { rascunho: 'rascunho', pendente: 'pendente de envio', enviada: 'enviada', respondida: 'respondida', arquivada: 'arquivada' }
+const stLabel = (m) => (m.kind === 'recebida' && m.status === 'pendente') ? 'a responder' : (MSG_STATUS[m.status] || m.status)
+const ORIGIN = { brain: 'sugerida pelo Brain', manual: 'manual', antiga: 'mensagem antiga', recebida: 'recebida' }
+const fmt = (iso) => { try { return new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) } catch { return iso || '' } }
+const EMPTY = { kind: 'saida', origin: 'manual', to: '', channel: '', subject: '', body: '' }
+
+function Form({ init, onSave, onCancel, busy, isNew }) {
+  const [f, setF] = useState(init)
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value })
+  const rec = f.kind === 'recebida'
+  return (
+    <div className="ob-mform" data-testid="ob-mform">
+      {isNew && <div className="ob-line">
+        <select className="txt" value={rec ? 'recebida' : f.origin} aria-label="Tipo" data-testid="ob-mform-kind"
+          onChange={e => setF({ ...f, kind: e.target.value === 'recebida' ? 'recebida' : 'saida', origin: e.target.value })}>
+          <option value="manual">Nova mensagem a enviar</option><option value="antiga">Salvar mensagem antiga</option><option value="recebida">Mensagem recebida</option></select></div>}
+      <div className="ob-mgrid">
+        <input className="txt" placeholder={rec ? 'De (quem enviou)' : 'Destinatário'} value={f.to} onChange={set('to')} aria-label="Destinatário" data-testid="ob-mform-to" />
+        <input className="txt" placeholder="Canal (WhatsApp, e-mail…)" value={f.channel} onChange={set('channel')} aria-label="Canal" data-testid="ob-mform-channel" />
+        <input className="txt ob-mwide" placeholder="Assunto" value={f.subject} onChange={set('subject')} aria-label="Assunto" data-testid="ob-mform-subject" />
+      </div>
+      <textarea className="txt" rows={6} placeholder="Texto da mensagem" value={f.body} onChange={set('body')} aria-label="Texto" data-testid="ob-mform-body" />
+      <div className="ob-actions"><button className="confirm-btn ob-primary" onClick={() => onSave(f)} disabled={busy || !f.subject.trim() || !f.body.trim() || (!rec && !f.to.trim())} data-testid="ob-mform-save">Salvar</button>
+        <button className="confirm-btn" onClick={onCancel}>Cancelar</button></div>
+    </div>
+  )
+}
+
+function Card({ m, project, reload, setErr }) {
+  const [mode, setMode] = useState('')              // '' | edit | sent | reply
+  const [open, setOpen] = useState(false)
+  const [copied, setCopied] = useState(false)
+  const [sent, setSent] = useState({ sent: m.sent || m.suggested, channel: m.channel })
+  const [rep, setRep] = useState({ from: m.to, channel: m.channel, text: '' })
+  const [busy, setBusy] = useState(false)
+  const call = async (path, body) => {
+    setBusy(true); setErr('')
+    const r = await oPost(`mensagens/${path}`, { project, id: m.id, rev: m.rev, ...body })
+    setBusy(false)
+    if (!r.ok) { setErr(r.code === 'conflict' ? 'Esta mensagem foi alterada em outro lugar. Lista recarregada; tente de novo.' : (r.error || 'Falhou.')); await reload(); return false }
+    setMode(''); await reload(); return true
+  }
+  const text = m.sent || m.suggested
+  const long = text.split('\n').length > 5 || text.length > 400
+  const out = m.kind === 'saida'
+  return (
+    <div className={`ob-pcard ob-mcard ob-ms-${m.status}`} data-testid="ob-msg" data-id={m.id} data-status={m.status}>
+      <div className="ob-pcard-head">
+        <span className="ob-pcard-id">{m.id}</span>
+        <span className="ob-pcard-title ob-grow">{m.subject}</span>
+        <span className="ob-badge ob-muted" data-testid="ob-msg-status">{stLabel(m)}</span>
+      </div>
+      <div className="ob-meta">{out ? 'Para' : 'De'}: <b>{m.to || '—'}</b>{m.channel ? ` · ${m.channel}` : ''} · {ORIGIN[m.origin] || m.origin} · criada {fmt(m.created)}{m.sent_at ? ` · enviada ${fmt(m.sent_at)}` : ''}{m.copied_at && !m.sent_at ? ` · copiada ${fmt(m.copied_at)} (não enviada)` : ''}</div>
+      {mode === 'edit'
+        ? <Form init={{ kind: m.kind, origin: m.origin, to: m.to, channel: m.channel, subject: m.subject, body: m.suggested }} busy={busy} onCancel={() => setMode('')}
+          onSave={(f) => call('update', { to: f.to, channel: f.channel, subject: f.subject, body: f.body })} />
+        : <pre className={'ob-pcard-body' + (long && !open ? ' clamp' : '')} data-testid="ob-msg-body">{text}</pre>}
+      {m.sent && m.sent !== m.suggested && mode !== 'edit' && <details className="ob-mver"><summary>Versão originalmente sugerida</summary><pre className="ob-pcard-body">{m.suggested}</pre></details>}
+      {m.replies.length > 0 && <div className="ob-mreplies" data-testid="ob-msg-replies">{m.replies.map(r => (
+        <div key={r.id} className="ob-mreply"><div className="ob-meta">{r.id} · {fmt(r.at)} · de <b>{r.from || '—'}</b>{r.channel ? ` · ${r.channel}` : ''}</div><pre className="ob-pcard-body">{r.text}</pre></div>))}</div>}
+      {mode === 'sent' && <div className="ob-mform"><div className="st-row-desc">Confirme o texto que você de fato enviou (pode diferir da sugestão).</div>
+        <input className="txt" value={sent.channel} onChange={e => setSent({ ...sent, channel: e.target.value })} placeholder="Canal" aria-label="Canal de envio" />
+        <textarea className="txt" rows={5} value={sent.sent} onChange={e => setSent({ ...sent, sent: e.target.value })} aria-label="Texto enviado" data-testid="ob-msent-text" />
+        <div className="ob-actions"><button className="confirm-btn ob-primary" disabled={busy || !sent.sent.trim()} onClick={() => call('action', { action: 'sent', sent: sent.sent, channel: sent.channel })} data-testid="ob-msent-ok">Confirmar: já enviei</button>
+          <button className="confirm-btn" onClick={() => setMode('')}>Cancelar</button></div></div>}
+      {mode === 'reply' && <div className="ob-mform"><input className="txt" value={rep.from} onChange={e => setRep({ ...rep, from: e.target.value })} placeholder="De" aria-label="Quem respondeu" />
+        <input className="txt" value={rep.channel} onChange={e => setRep({ ...rep, channel: e.target.value })} placeholder="Canal" aria-label="Canal da resposta" />
+        <textarea className="txt" rows={4} value={rep.text} onChange={e => setRep({ ...rep, text: e.target.value })} placeholder="Texto recebido" aria-label="Texto da resposta" data-testid="ob-mreply-text" />
+        <div className="ob-actions"><button className="confirm-btn ob-primary" disabled={busy || !rep.text.trim()} onClick={() => call('reply', rep)} data-testid="ob-mreply-ok">Registrar resposta</button>
+          <button className="confirm-btn" onClick={() => setMode('')}>Cancelar</button></div></div>}
+      {!mode && <div className="ob-actions ob-mactions">
+        <button className="ob-link" data-testid="ob-msg-copy" onClick={async () => { await copyText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); if (out && !m.sent_at) call('action', { action: 'copied' }) }}><Icon name="copy" size={12} /> {copied ? 'copiada' : 'copiar'}</button>
+        <button className="ob-link" data-testid="ob-msg-edit" onClick={() => setMode('edit')}><Icon name="edit" size={12} /> editar</button>
+        {out && !m.sent_at && <button className="ob-link" data-testid="ob-msg-sent" onClick={() => setMode('sent')}>marcar como enviada</button>}
+        {out && !m.sent_at && m.status === 'rascunho' && <button className="ob-link" onClick={() => call('action', { action: 'pending' })}>pendente de envio</button>}
+        <button className="ob-link" data-testid="ob-msg-reply" onClick={() => setMode('reply')}>{out ? 'registrar resposta' : 'registrar minha resposta/anotação'}</button>
+        {!out && m.status !== 'respondida' && <button className="ob-link" onClick={() => call('action', { action: 'answered' })}>marcar como respondida</button>}
+        {m.status === 'arquivada' ? <button className="ob-link" onClick={() => call('action', { action: 'restore' })}>restaurar</button> : <button className="ob-link" onClick={() => call('action', { action: 'archive' })}>arquivar</button>}
+        {long && <button className="ob-link" onClick={() => setOpen(o => !o)} aria-expanded={open}>{open ? 'recolher' : 'expandir'}</button>}
+      </div>}
+    </div>
+  )
+}
+
+export default function ObrainMensagens({ project }) {
+  const [data, setData] = useState(null)
+  const [q, setQ] = useState('')
+  const [status, setStatus] = useState('')
+  const [to, setTo] = useState('')
+  const [subject, setSubject] = useState('')
+  const [err, setErr] = useState('')
+  const [adding, setAdding] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const load = useCallback(async () => {
+    const r = await oGet('mensagens', { project, q, status, to, subject })
+    if (r.ok) { setData(r); setErr(prev => (prev.startsWith('Esta mensagem') ? prev : '')) } else { setData(d => d || { messages: [], counts: {}, recipients: [], total: 0 }); setErr(r.error || 'Não foi possível carregar as mensagens.') }
+  }, [project, q, status, to, subject])
+  useEffect(() => { const h = setTimeout(load, 200); return () => clearTimeout(h) }, [load])
+  const create = async (f) => {
+    setBusy(true); setErr('')
+    const r = await oPost('mensagens/create', { project, kind: f.kind, origin: f.origin, to: f.to, channel: f.channel, subject: f.subject, body: f.body })
+    setBusy(false)
+    if (r.ok) { setAdding(false); load() } else setErr(r.error || 'Não foi possível salvar.')
+  }
+  const filtered = useMemo(() => !!(q || status || to || subject), [q, status, to, subject])
+  const list = data?.messages || []
+  return (
+    <div className="ob-pane" data-testid="ob-mensagens">
+      <div className="ob-line"><h3 className="ob-h ob-grow">Mensagens</h3>
+        <button className="confirm-btn" onClick={() => setAdding(a => !a)} data-testid="ob-msg-new"><Icon name="plus" /> Nova</button></div>
+      <div className="st-row-desc">Mensagens que o Brain sugere para você enviar e as respostas recebidas. O Órbita não envia nada: copie, envie por conta própria e marque como enviada. Registro privado (fora do Git remoto).</div>
+      <div className="ob-mfilters">
+        <input className="txt" placeholder="Buscar…" value={q} onChange={e => setQ(e.target.value)} aria-label="Buscar mensagens" data-testid="ob-msg-q" />
+        <select className="txt" value={status} onChange={e => setStatus(e.target.value)} aria-label="Filtrar por status" data-testid="ob-msg-fstatus"><option value="">Todos os status</option>
+          {Object.entries(MSG_STATUS).map(([k, v]) => <option key={k} value={k}>{v}{data?.counts?.[k] ? ` (${data.counts[k]})` : ''}</option>)}</select>
+        <select className="txt" value={to} onChange={e => setTo(e.target.value)} aria-label="Filtrar por destinatário" data-testid="ob-msg-fto"><option value="">Todos os destinatários</option>
+          {(data?.recipients || []).map(r => <option key={r} value={r}>{r}</option>)}</select>
+        <input className="txt" placeholder="Assunto" value={subject} onChange={e => setSubject(e.target.value)} aria-label="Filtrar por assunto" data-testid="ob-msg-fsubject" />
+      </div>
+      {err && <div className="st-msg err" role="alert" data-testid="ob-msg-err">{err}</div>}
+      {adding && <Form init={EMPTY} isNew busy={busy} onSave={create} onCancel={() => setAdding(false)} />}
+      {!data ? <div className="st-row-desc">Carregando…</div>
+        : list.length === 0 ? <div className="ob-empty" data-testid="ob-msg-empty">{filtered ? 'Nenhuma mensagem com esses filtros.' : 'Nenhuma mensagem ainda. Quando o Brain sugerir uma mensagem para enviar, ela aparece aqui; você também pode criar, salvar uma antiga ou registrar uma recebida.'}</div>
+          : list.map(m => <Card key={m.id + ':' + m.rev} m={m} project={project} reload={load} setErr={setErr} />)}
+    </div>
+  )
+}

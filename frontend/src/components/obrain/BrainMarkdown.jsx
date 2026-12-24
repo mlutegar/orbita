@@ -9,6 +9,7 @@ import remarkGfm from 'remark-gfm'
 import { makeMdComponents } from '../chat/Message'
 import { PromptDraftBlock, StreamCtx, PromptRefsCtx } from './PromptCard'
 import { FollowupBlock, MsgIdCtx } from './FollowupCard'
+import { MensagemBlock } from './MensagemCard'
 
 const SAFE_HREF = /^(https?:\/\/|mailto:)/i
 export const ATT_REF = /\[anexo:\s*([A-Za-z0-9_-]{4,64})\s*\]/g
@@ -46,6 +47,7 @@ export const brainMdComponents = (() => {
       const el = Array.isArray(ch) ? ch[0] : ch
       if (/language-orbita-prompt/.test(el?.props?.className || '')) return <PromptDraftBlock code={String(el.props.children ?? '').replace(/\n$/, '')} />
       if (/language-orbita-continuacao/.test(el?.props?.className || '')) return <FollowupBlock code={String(el.props.children ?? '').replace(/\n$/, '')} />   // P10.1.20
+      if (/language-orbita-mensagem/.test(el?.props?.className || '')) return <MensagemBlock code={String(el.props.children ?? '').replace(/\n$/, '')} />   // P10.1.27
       if (/language-orbita-memory/.test(el?.props?.className || '')) return null   // registro automático: aparece só como a indicação discreta "Memória atualizada"
       return base.pre(props)
     },
