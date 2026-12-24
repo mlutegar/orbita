@@ -25,6 +25,7 @@ from . import attachments as att_limits
 from . import kb, prompt_ids
 from .att_service import ONLY_ATTACH_TEXT, AttachmentsMixin
 from .ui_service import UnifiedMixin
+from .evidence_service import EvidenceMixin
 from .exec_loop import ExecLoopMixin
 from .followup import FollowupMixin
 from . import access as acc_mod
@@ -115,7 +116,7 @@ def _partial(acc) -> str:
     return acc.get("prefix", "") + (cur[:cut].rstrip() if cut >= 0 else cur)
 
 
-class BrainService(AttachmentsMixin, OnboardingMixin, ExecLoopMixin, FollowupMixin, UnifiedMixin, AccessMixin):
+class BrainService(EvidenceMixin, AttachmentsMixin, OnboardingMixin, ExecLoopMixin, FollowupMixin, UnifiedMixin, AccessMixin):
     def __init__(self, data_dir: str, engines: eng.Registry, *, norm=lambda p: p, allow_local_clone=False):
         self.dir = os.path.join(data_dir, "orbita_brain")
         os.makedirs(self.dir, exist_ok=True)
@@ -373,7 +374,7 @@ class BrainService(AttachmentsMixin, OnboardingMixin, ExecLoopMixin, FollowupMix
                 reg = kb.load_registry(b["path"])
                 chunks += ctx.retrieve_kb(b["path"], reg, None, True, query, base_id=b["id"], max_chars=2500, max_chunks=4)
         mem = ctx.select_memory(self.store.list_memory(project_key), query)
-        return mem, chunks
+        return self._ev_augment(project_key, query, mem, chunks)      # P10.1.15.2: evidências liberadas (só metadados)
 
     def preview_context(self, project_key, query):
         mem, chunks = self._retrieve(project_key, query)
@@ -431,7 +432,7 @@ class BrainService(AttachmentsMixin, OnboardingMixin, ExecLoopMixin, FollowupMix
         except Exception:
             kbtxt, projtxt = "", ""
         pers = self.store.get_user_instruction("personal", "")
-        return ctx.system_prompt(pers["text"] if pers else "", (ins.get("projects") or {}).get(project_key, ""), kbtxt, projtxt)
+        return self._ev_guidelines(project_key, ctx.system_prompt(pers["text"] if pers else "", (ins.get("projects") or {}).get(project_key, ""), kbtxt, projtxt))      # P10.1.15.2
 
     def run_status(self, conv_id):
         r = self.store.running_run(conv_id)

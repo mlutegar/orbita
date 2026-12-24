@@ -813,6 +813,71 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
     async def conflicts_abort(request, b):
         return JSONResponse({"ok": True, **await svc.conflicts_abort(b.get("base"), b.get("confirm"))})
 
+    # ── Evidências (P10.1.15.2): armazenamento privado por projeto; o projeto vem SEMPRE da sessão/consulta autenticada, nunca de um caminho ──
+    @guard()
+    async def ev_list(request, _):
+        return JSONResponse({"ok": True, **await t(svc.ev_list, pkey(q(request, "project")))})
+
+    @guard(True, raw=True)
+    async def ev_import(request, _):
+        cl = request.headers.get("content-length")
+        meta = {"description": q(request, "desc"), "purpose": q(request, "purpose"), "prompt_code": q(request, "prompt"), "run_id": q(request, "run"),
+                "synthetic": q(request, "synthetic") != "0", "brain_access": q(request, "brain") == "1"}
+        r = await svc.ev_import(pkey(q(request, "project")), q(request, "name"), request.stream(), int(cl) if cl and cl.isdigit() else None, meta)
+        return JSONResponse({"ok": True, "item": r})
+
+    @guard()
+    async def ev_file(request, _):
+        path, it = await t(svc.ev_file_path, pkey(q(request, "project")), q(request, "id"), q(request, "thumb") == "1")
+        thumb = q(request, "thumb") == "1"
+        hdr = {"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store", "Cross-Origin-Resource-Policy": "same-origin",
+               "Content-Security-Policy": "default-src 'none'; sandbox"}
+        return FileResponse(path, media_type="image/jpeg" if thumb else it["mime"], filename=it["name"],
+                            content_disposition_type="inline" if (thumb or q(request, "inline") == "1") else "attachment", headers=hdr)
+
+    @guard(True)
+    async def ev_update(request, b):
+        f = {k: b[k] for k in ("description", "purpose", "prompt_code", "run_id", "synthetic", "brain_access") if k in b}
+        return JSONResponse({"ok": True, "item": await t(svc.ev_update, pkey(b.get("project")), str(b.get("id") or ""), f)})
+
+    @guard(True)
+    async def ev_delete(request, b):
+        return JSONResponse({"ok": True, **await t(svc.ev_delete, pkey(b.get("project")), str(b.get("id") or ""))})
+
+    @guard(True)
+    async def ev_grant(request, b):
+        return JSONResponse({"ok": True, **await t(svc.ev_grant, pkey(b.get("project")), str(b.get("scope") or ""), str(b.get("prompt_code") or ""),
+                                                  str(b.get("run_id") or ""), str(b.get("label") or ""))})
+
+    @guard(True)
+    async def ev_revoke(request, b):
+        return JSONResponse({"ok": True, **await t(svc.ev_revoke, pkey(b.get("project")), str(b.get("id") or ""), b.get("purge") is True)})
+
+    @guard(True)
+    async def ev_pref(request, b):
+        return JSONResponse({"ok": True, **await t(svc.ev_pref, pkey(b.get("project")), b.get("value"))})
+
+    async def ev_agent(request):
+        """Registro por agente com autorização (token `orb_evd_…` no cabeçalho Authorization). Sem sessão de usuário: a autorização É a credencial,
+        limitada ao escopo dela, revogável e só aceita do próprio computador (sem proxy)."""
+        try:
+            if request.method != "POST":
+                return JSONResponse({"ok": False, "error": "método inválido"}, status_code=405)
+            auth = request.headers.get("authorization", "")
+            tok = auth[7:].strip() if auth.lower().startswith("bearer ") else ""
+            host = request.client.host if request.client else ""
+            local = host in ("127.0.0.1", "::1", "localhost") and not request.headers.get("x-forwarded-for") and not request.headers.get("forwarded")
+            cl = request.headers.get("content-length")
+            r = await svc.ev_agent_register(tok, local, q(request, "name") or "print.png", request.stream(), int(cl) if cl and cl.isdigit() else None,
+                                            {"description": q(request, "desc"), "prompt_code": q(request, "prompt"), "synthetic": q(request, "synthetic") != "0"})
+            return JSONResponse({"ok": True, **r})
+        except ServiceError as e:
+            return JSONResponse({"ok": False, "error": e.message, "code": e.code}, status_code=e.status)
+        except Exception:
+            if log:
+                log.exception("obrain: erro em evidence/agent")
+            return JSONResponse({"ok": False, "error": "erro interno", "code": "internal_error"}, status_code=500)
+
     P = "/api/obrain"
     return [
         Route(f"{P}/config", cfg_get), Route(f"{P}/bases", base_add, methods=["POST"]),
@@ -869,5 +934,9 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         Route(f"{P}/prompts/update", prompt_update, methods=["POST"]), Route(f"{P}/prompts/publish", prompt_publish, methods=["POST"]),
         Route(f"{P}/backups", backups), Route(f"{P}/backups/make", backup_make, methods=["POST"]),
         Route(f"{P}/backups/restore", backup_restore, methods=["POST"]),
+        Route(f"{P}/evidence", ev_list), Route(f"{P}/evidence/import", ev_import, methods=["POST"]), Route(f"{P}/evidence/file", ev_file),
+        Route(f"{P}/evidence/update", ev_update, methods=["POST"]), Route(f"{P}/evidence/delete", ev_delete, methods=["POST"]),
+        Route(f"{P}/evidence/grant", ev_grant, methods=["POST"]), Route(f"{P}/evidence/revoke", ev_revoke, methods=["POST"]),
+        Route(f"{P}/evidence/pref", ev_pref, methods=["POST"]), Route(f"{P}/evidence/agent", ev_agent, methods=["POST"]),
         Route(f"{P}/export", export), Route(f"{P}/history", history),
     ]

@@ -349,3 +349,8 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Banco:** v10→v11→v12 e v11→v12 validadas em bancos temporários com dados sintéticos (dados idênticos, integridade ok, backup prévio `backups/pre-migracao/`).
 - **Validação:** 153 testes de Brain/execução/migração + regressão relevante, lint e build, E2E no frontend real (continuidade, aba ocupada/fechada, clique duplicado, encerramento ativo e inativo, reabertura sem reexecutar, persistência após reiniciar, mobile 390 px, isolamento entre projetos).
 - **Pendente (manual):** homologação com Claude Code real no app instalado (iPhone/desktop), retorno automático ao Brain com análise automática ligada.
+
+## P10.1.15.2 — Central de Evidências e autorização de prints
+- **Data:** 2026-12-24 · **Branch:** `feat/p10.1.15.2-evidencias` (sobre master `ea535aa`) · **Modo:** COMPLETO · **Status:** implementado e testado localmente (16 testes + E2E de 26 checagens desktop/mobile, lint e build ok); **não integrado, não publicado**. Prompt: `docs/brain/prompts/P10.1.15.2.prompt.md`. Detalhes: `P10_1_15_2_EVIDENCIAS.md`.
+- **Entrega:** aba Evidências, autorização de prints por escopo (desligada por padrão, revogável), importação, registro por agente (token, só local), consulta do Brain só a metadados liberados, `EVIDENCIAS.md` derivado, armazenamento privado.
+- **Pendências:** incluir `orbita_brain/evidence/` no backup criptografado; enviar imagem ao modelo; captura de tela pessoal (exigiria autorização específica); conflitos de merge esperados com P10.1.27/P10.1.15.1/P10.1.20.1 (aditivos, em `service.py`, `routes.py`, `ObrainScreen.jsx`, `obrain.css`); sem `PROMPTS.md` do Órbita no repositório para registrar a linha.
