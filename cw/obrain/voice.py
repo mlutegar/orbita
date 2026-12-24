@@ -427,8 +427,7 @@ def _env_rewrite(env_path, name, value):
     except OSError:
         lines = []
     lines = [ln for ln in lines if not re.match(rf"\s*(export\s+)?{re.escape(name)}\s*=", ln)]
-    if value:
-        lines.append(f"{name}={value}")
+    lines.append(f"{name}={value}")      # valor vazio = remoção: a linha vazia (carregada com override) impede que outro .env a reponha
     os.makedirs(os.path.dirname(env_path), exist_ok=True)
     fd, tmp = tempfile.mkstemp(prefix=".env-", dir=os.path.dirname(env_path))
     with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as f:
@@ -441,15 +440,12 @@ def _env_rewrite(env_path, name, value):
 
 
 def set_groq_key(env_path, key):
-    """key=None/'' remove. Retorna só um bool; a chave nunca volta."""
+    """key=None/'' remove (grava GROQ_API_KEY= vazio no .env privado; credenciais em outros arquivos/ambiente não são editadas). Retorna só um bool."""
     key = (key or "").strip()
     if key and not _KEY_RE.fullmatch(key):
         raise VoiceError("bad_key", "Chave inválida: use só letras, números, '-' e '_' (cole a chave inteira da Groq).", 400)
     _env_rewrite(env_path, "GROQ_API_KEY", key)
-    if key:
-        os.environ["GROQ_API_KEY"] = key
-    else:
-        os.environ.pop("GROQ_API_KEY", None)
+    os.environ["GROQ_API_KEY"] = key       # remoção = vazio (has_key() fica falso); não toca em .env de outros projetos
     return bool(key)
 
 
