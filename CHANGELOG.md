@@ -464,3 +464,11 @@ O texto da seção vira o item "Novidades" das notas do Release.
 
 - **Resposta falada corrigida**: o serviço de voz sintetiza quase em tempo real, então respostas longas estouravam o prazo e o botão ficava em "Parar (preparando…)" sem tocar. Agora o texto é lido em trechos curtos: o primeiro toca em poucos segundos e o próximo é preparado enquanto o atual toca.
 - Se o serviço demorar demais, falhar ou o navegador bloquear o áudio, aparece uma mensagem clara e o botão volta ao normal (antes o prazo estourado passava em silêncio). Esc continua cancelando.
+
+## 0.2.0-rc34
+
+- **Continuidade em abas existentes**: o Brain pode propor uma instrução para uma aba que já executou um prompt. Você revisa, edita e envia com um clique; a mensagem vai à MESMA sessão (sem reexecutar o prompt original). Aba ocupada entra na fila; aba fechada é reaberta na mesma sessão; clique duplo envia uma vez só. A resposta volta ao Brain pelo mesmo caminho dos relatórios.
+- **Central de prompts**: a aba Prompts mostra o estado real de cada prompt (rascunho, enviado, executando, aguardando você, relatório recebido, processo concluído, analisando, analisado, falhou, cancelado, encerrado), com contadores, filtros e os que precisam de atenção primeiro. "Processo concluído" não significa tarefa resolvida.
+- **Encerrar / Reabrir prompt**: no cartão da conversa, na aba Prompts e em cada linha. Encerrar fecha só a aba técnica e preserva sessão, histórico e relatórios; com execução ativa ou fila pendente pede confirmação. Reabrir retoma a sessão e nunca reexecuta.
+- **Banco**: migrations v11 e v12 (colunas novas em `prompt_runs`; dados existentes preservados), com cópia de segurança automática antes de migrar (`backups/pre-migracao`).
+

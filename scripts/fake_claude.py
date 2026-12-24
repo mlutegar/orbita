@@ -106,10 +106,14 @@ if "[[CONSULTA" in CMD:  # P10.1.11: o modelo pede ao Órbita para ler arquivos 
 if "RESULTADO DAS CONSULTAS" in prompt:      # P10.1.11: devolução do Órbita; o fake ecoa os cabeçalhos para o teste conferir o que realmente chegou
     reply = "[fake] resultado das consultas recebido | " + " | ".join(__import__("re").findall(r"\[(?:READ|FIND|GREP|PROJECT|KB|LIST)\] [^\n]*", prompt))[:700]
     n = 3
+if "[[CONT" in CMD:      # P10.1.20: bloco orbita-continuacao para uma aba que já executou o prompt (código depois de "[[CONT")
+    _c = CMD.split("[[CONT", 1)[1].split("]]")[0].strip() or "P0"
+    reply = "Segue a continuidade:\n\n```orbita-continuacao\nPrompt: " + _c + "\n---\nConfirme o resultado e liste as pendências reais.\n```\n\nRevise antes de enviar."
+    n = 3
 if "[[MD]]" in CMD:      # resposta fixa em Markdown (renderizacao/XSS nos E2E)
     reply = MD_REPLY
     n = 3
-words = (reply + " " + " ".join(f"p{i}" for i in range(max(0, n - 3)))).split(" ") if ("[[MD]]" not in CMD and "[[PROMPT]]" not in CMD and "[[AUTO" not in CMD and "[[CONSULTA" not in CMD and "RESULTADO DAS CONSULTAS" not in prompt) else reply.split(" ")
+words = (reply + " " + " ".join(f"p{i}" for i in range(max(0, n - 3)))).split(" ") if ("[[MD]]" not in CMD and "[[PROMPT]]" not in CMD and "[[AUTO" not in CMD and "[[CONSULTA" not in CMD and "[[CONT" not in CMD and "RESULTADO DAS CONSULTAS" not in prompt) else reply.split(" ")
 step = 0.15 if ("[[SLOW" in CMD or os.path.exists(os.path.join(home, "force_slow"))) else 0.01
 sofar = ""
 for i, w in enumerate(words):
