@@ -75,11 +75,11 @@ export function useVoiceInput({ convId, textRef, setText, taRef, scope = 'brain'
     const caret = textRef.current === r.textAt ? r.caret : null           // texto mudou durante a transcrição -> anexa ao fim
     const out = insertAtCaret(textRef.current, res.text, caret)
     setText(out.text)
-    setNotice({ adjusted: res.text, original: res.original, engine: res.engine, external: res.external, label: res.label, params: res.params, input: res.input, duration: res.duration, elapsed: res.elapsed })
+    setNotice({ adjusted: res.text, original: res.original, engine: res.engine, external: res.external, label: res.label, params: res.params, input: res.input, duration: res.duration, elapsed: res.elapsed, source: R.current.src })
     requestAnimationFrame(() => { onInserted?.(); const ta = taRef.current; if (ta) { try { ta.focus(); ta.setSelectionRange(out.end, out.end) } catch { /* ok */ } } })
   }, [setText, textRef, taRef, onInserted])
 
-  const transcribe = useCallback(async (blob) => {
+  const transcribe = useCallback(async (blob, keepInfo) => {
     const r = R.current
     const gen = ++r.gen
     r.discard = false
@@ -87,7 +87,7 @@ export function useVoiceInput({ convId, textRef, setText, taRef, scope = 'brain'
     setError(''); go('transcribing')
     const ac = new AbortController(); r.ac = ac
     const tid = setTimeout(() => ac.abort(), 130000)
-    clearInterval(r.timer); r.t0 = Date.now(); setElapsed(0); setInfo(null)
+    clearInterval(r.timer); r.t0 = Date.now(); setElapsed(0); if (!keepInfo) setInfo(null)
     const tmr = setInterval(() => setElapsed((Date.now() - r.t0) / 1000), 500); r.timer = tmr   // tempo decorrido real
     loadStatus().then(j => { if (gen === r.gen) setInfo(j?.effective || null) })             // motor que o servidor vai usar
     const fail = (msg) => { if (gen === r.gen) { setError(msg); go('error') } }
@@ -111,7 +111,7 @@ export function useVoiceInput({ convId, textRef, setText, taRef, scope = 'brain'
         const cr = await fetch(`${cfg}?t=${encodeURIComponent(T)}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ groq_consent: true }) })
         if (!cr.ok) return fail('Não consegui salvar a permissão. Tente de novo.')
         r.askedConsent = false
-        return transcribe(blob)
+        return transcribe(blob, true)
       }
       if (!res.ok || !j.ok) return fail(j.error || `Falha na transcrição (HTTP ${res.status}).`)
       r.blob = null; r.uid = ''; r.ac = null
@@ -148,7 +148,7 @@ export function useVoiceInput({ convId, textRef, setText, taRef, scope = 'brain'
     if (!sup.ok) { setError(sup.reason); go('unsupported'); return }
     const r = R.current
     r.starting = true
-    r.gen++; r.discard = false; r.chunks = []; r.blob = null; r.uid = ''
+    r.gen++; r.discard = false; r.chunks = []; r.blob = null; r.uid = ''; r.src = null
     const ta = taRef.current
     r.caret = ta ? ta.selectionStart : null; r.textAt = textRef.current
     try {
@@ -182,6 +182,7 @@ export function useVoiceInput({ convId, textRef, setText, taRef, scope = 'brain'
     if (file.size > MAX_FILE_BYTES) { setError('Arquivo de áudio grande demais (máximo de 60 MB).'); go('error'); return }
     const r = R.current
     r.caret = taRef.current ? taRef.current.selectionStart : null; r.textAt = textRef.current; r.uid = ''
+    r.src = { format: (/\.([a-z0-9]+)$/i.exec(file.name || '')?.[1] || file.type || 'áudio').toLowerCase(), bytes: file.size }   // arquivo original (o navegador converte para WAV antes de enviar)
     transcribe(file)
   }, [taRef, textRef, transcribe])
 
@@ -217,7 +218,7 @@ export function VoiceParams({ p, extra = {}, predicted }) {
   if (!p) return null
   const rows = [['Modelo', p.model], ['Idioma', p.language || 'automático'], ['Temperatura', p.temperature], ['Formato da resposta', p.response_format || 'texto'],
     ['Contexto (prompt)', p.prompt ?? p.initial_prompt ?? '(nenhum)'],
-    ...(extra.input ? [['Arquivo', `${extra.input.format} · ${fmtBytes(extra.input.bytes)} (enviado como WAV ${fmtBytes(extra.input.wav_bytes)})`]] : []),
+    ...(extra.input ? [['Arquivo', extra.source ? `${extra.source.format} · ${fmtBytes(extra.source.bytes)} (enviado como ${extra.input.format} ${fmtBytes(extra.input.bytes)}; processado como WAV ${fmtBytes(extra.input.wav_bytes)})` : `gravação · ${extra.input.format} ${fmtBytes(extra.input.bytes)}`]] : []),
     ...(extra.duration != null ? [['Duração do áudio', `${extra.duration}s`]] : []), ...(extra.elapsed != null ? [['Tempo de processamento', `${extra.elapsed}s`]] : [])]
   return (
     <details className="ob-voice-det" data-testid="ob-voice-params">
