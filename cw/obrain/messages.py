@@ -330,7 +330,7 @@ def matches(m: dict, q="", status="", to="", subject="", kind="") -> bool:
 _OPEN = re.compile(r"^(`{3,})orbita-mensagem[ \t]*$")
 _BARE = re.compile(r"^(`{3,})[ \t]*$")
 _INFO = re.compile(r"^(`{3,})[ \t]*\S")
-_PROTO_KEYS = {"para": "to", "canal": "channel", "assunto": "subject"}
+_PROTO_KEYS = {"para": "to", "destinatário": "to", "destinatario": "to", "canal": "channel", "assunto": "subject"}
 
 
 def _blocks(text: str) -> list[str]:
@@ -380,8 +380,9 @@ def extract_drafts(text: str, limit=5) -> list[dict]:
                 break
             f[key] = v.strip()
         body = "\n".join(lines[sep + 1:]).strip("\n").rstrip()
-        if ok and f.get("to") and f.get("subject") and body.strip() and len(body) <= MAX_TEXT:
-            out.append({"to": f["to"][:MAX_FIELD], "channel": f.get("channel", "")[:MAX_FIELD], "subject": f["subject"][:MAX_FIELD], "body": body})
+        # P10.1.27.3: destinatário/assunto desconhecidos ficam vazios (editáveis na central); nada é inventado. Ao menos um dos dois ou o corpo bastam.
+        if ok and body.strip() and len(body) <= MAX_TEXT:
+            out.append({"to": f.get("to", "")[:MAX_FIELD], "channel": f.get("channel", "")[:MAX_FIELD], "subject": f.get("subject", "")[:MAX_FIELD], "body": body})
         if len(out) >= limit:
             break
     return out

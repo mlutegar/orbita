@@ -115,7 +115,7 @@ def test_protocolo_dedup_e_segredos(env):
     assert lst[0]["suggested"].startswith("Olá Ana") and lst[0]["to"] == "Ana Silva"
     # explicações comuns e blocos inválidos NÃO viram mensagem
     assert M.extract_drafts("Sugiro escrever para a Ana sobre o prazo.") == []
-    assert M.extract_drafts("```orbita-mensagem\nAssunto: x\n---\ncorpo\n```") == []         # sem destinatário
+    assert M.extract_drafts("```orbita-mensagem\nAssunto: x\n---\ncorpo\n```")[0]["to"] == ""         # P10.1.27.3: sem destinatário vira campo editável
     assert M.extract_drafts("```orbita-mensagem\nPara: A\nAssunto: x\nFoo: y\n---\ncorpo\n```") == []
     assert s._auto_mensagens(env.kb, {"id": "m2", "content": "Só conversa."}) == []
     # segredo bloqueado (manual e automático)
@@ -200,3 +200,34 @@ def test_mensagens_nunca_saem_em_consulta_cross_project(env):
     from cw.obrain import access as acc
     assert acc.is_sensitive_rel("projects/alfa/MENSAGENS.md") and acc.is_sensitive_rel("MENSAGENS.md")
     assert not acc.is_sensitive_rel("projects/alfa/CONTEXT.md")
+
+
+def test_p10_1_27_3_captura_revisao_lookup(env):
+    s = env.svc
+    blk = lambda body, extra="Assunto: Cobrança": f"```orbita-mensagem\nPara: Alexandra\n{extra}\n---\n{body}\n```"
+    r = s._auto_mensagens(env.ka, {"id": "m1", "content": blk("Oi Alexandra, tudo bem?")})
+    assert r[0]["action"] == "created" and r[0]["status"] == "pendente"
+    assert s._auto_mensagens(env.ka, {"id": "m1", "content": blk("Oi Alexandra, tudo bem?")})[0]["action"] == "existing"      # replay
+    # revisão atualiza a pendente não enviada (mesmo ID), sem duplicar
+    rv = s._auto_mensagens(env.ka, {"id": "m2", "content": blk("Oi Alexandra, tudo bem? Segue o valor.")})
+    assert rv[0]["action"] == "updated" and rv[0]["id"] == r[0]["id"]
+    lst = s.msg_list(env.ka)["messages"]
+    assert len(lst) == 1 and lst[0]["suggested"].endswith("valor.") and lst[0]["rev"] == 2
+    # lookup: exato e versão antiga (não exata)
+    assert s.msg_lookup(env.ka, {"to": "Alexandra", "subject": "Cobrança", "body": "Oi Alexandra, tudo bem? Segue o valor."})["exact"] is True
+    old = s.msg_lookup(env.ka, {"to": "Alexandra", "subject": "Cobrança", "body": "Oi Alexandra, tudo bem?"})
+    assert old["found"] and old["exact"] is False
+    # marcada como enviada: nova revisão NÃO sobrescreve, cria outra
+    s.msg_action(env.ka, r[0]["id"], "sent", {}, lst[0]["rev"])
+    nv = s._auto_mensagens(env.ka, {"id": "m3", "content": blk("Versão nova depois do envio")})
+    assert nv[0]["action"] == "created" and nv[0]["id"] != r[0]["id"]
+    assert [m["status"] for m in s.msg_list(env.ka, status="enviada")["messages"]] == ["enviada"]
+    # campos desconhecidos: sem assunto/destinatário, nada inventado além do provisório editável
+    r2 = s._auto_mensagens(env.ka, {"id": "m4", "content": "```orbita-mensagem\nCanal: WhatsApp\n---\nTexto solto\n```"})
+    assert r2[0]["to"] == "" and r2[0]["subject"]
+    # salvar manual de bloco comum é idempotente com dedupe e isolado por projeto
+    d = {"to": "Equipe", "subject": "Rascunho", "body": "corpo comum", "dedupe": True}
+    a = s.msg_create(env.ka, d)
+    b = s.msg_create(env.ka, d)
+    assert b["existing"] and a["id"] == b["id"]
+    assert s.msg_lookup(env.kb, {"to": "Equipe", "subject": "Rascunho", "body": "corpo comum"})["found"] is False

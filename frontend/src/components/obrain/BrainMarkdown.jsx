@@ -9,7 +9,7 @@ import remarkGfm from 'remark-gfm'
 import { makeMdComponents } from '../chat/Message'
 import { PromptDraftBlock, StreamCtx, PromptRefsCtx } from './PromptCard'
 import { FollowupBlock, MsgIdCtx } from './FollowupCard'
-import { MensagemBlock } from './MensagemCard'
+import { MensagemBlock, SaveAsMessage } from './MensagemCard'
 
 const SAFE_HREF = /^(https?:\/\/|mailto:)/i
 export const ATT_REF = /\[anexo:\s*([A-Za-z0-9_-]{4,64})\s*\]/g
@@ -49,6 +49,10 @@ export const brainMdComponents = (() => {
       if (/language-orbita-continuacao/.test(el?.props?.className || '')) return <FollowupBlock code={String(el.props.children ?? '').replace(/\n$/, '')} />   // P10.1.20
       if (/language-orbita-mensagem/.test(el?.props?.className || '')) return <MensagemBlock code={String(el.props.children ?? '').replace(/\n$/, '')} />   // P10.1.27
       if (/language-orbita-memory/.test(el?.props?.className || '')) return null   // registro automático: aparece só como a indicação discreta "Memória atualizada"
+      // P10.1.27.3: só blocos de TEXTO comum ganham a ação manual (nunca código, comandos ou relatórios)
+      const lang = (/language-([\w-]+)/.exec(el?.props?.className || '') || [])[1] || ''
+      const body = String(el?.props?.children ?? '').replace(/\n$/, '')
+      if (['', 'text', 'txt', 'plain', 'plaintext'].includes(lang.toLowerCase())) return <>{base.pre(props)}<SaveAsMessage text={body} /></>
       return base.pre(props)
     },
     a({ href, children }) {

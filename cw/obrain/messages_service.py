@@ -66,16 +66,18 @@ class MessagesMixin:
     # ── criação ─────────────────────────────────────────────────────────────
     def _msg_new(self, segs, d, *, origin, status, kind="saida", source="") -> tuple[dict, bool]:
         to, subject = M.check_line("Destinatário", d.get("to")), M.check_line("Assunto", d.get("subject"))
+        if origin == "brain" and not subject:        # P10.1.27.3: captura automática não inventa dados; o assunto provisório é editável
+            subject = M.check_line("Assunto", f"Mensagem para {to}") if to else "Mensagem sugerida pelo Brain"
         if not subject:
             raise M.MsgError("bad_input", "Informe o assunto.")
-        if kind == "saida" and not to:
+        if kind == "saida" and not to and origin != "brain":
             raise M.MsgError("bad_input", "Informe o destinatário.")
         body = M.check_text("Mensagem", d.get("body", d.get("suggested", "")))
         if not body.strip():
             raise M.MsgError("bad_input", "A mensagem está vazia.")
         dk = M.dedup_key(to, subject, body)
         for m in M.messages_of(segs):
-            if m.get("dedup") == dk and m["kind"] == kind and origin in ("brain", "antiga"):
+            if m.get("dedup") == dk and m["kind"] == kind and (origin in ("brain", "antiga") or d.get("dedupe")):
                 return m, False
         ts = M.now_iso()
         m = {"id": M.next_id(segs), "kind": kind, "status": status, "to": to, "channel": M.check_line("Canal", d.get("channel")), "origin": origin,
@@ -83,9 +85,45 @@ class MessagesMixin:
         segs.append(("msg", m))
         return m, True
 
+    @staticmethod
+    def _msg_revise(segs, d, source):
+        """Revisão do Brain (mesmo Para+Assunto, ambos informados): atualiza a sugestão AINDA NÃO ENVIADA e não editada pelo usuário; nunca mexe em
+        enviada/respondida/arquivada, e texto idêntico a qualquer mensagem existente é só replay (tratado pela deduplicação)."""
+        to, subject = M._norm(d.get("to")), M._norm(d.get("subject"))
+        if not to or not subject:
+            return None
+        body = M.check_text("Mensagem", d.get("body", ""))
+        dk = M.dedup_key(d.get("to"), d.get("subject"), body)
+        if any(m.get("dedup") == dk for m in M.messages_of(segs)):
+            return None
+        for m in reversed(M.messages_of(segs)):
+            untouched = m.get("dedup") == M.dedup_key(m.get("to"), m.get("subject"), m.get("suggested", ""))     # o usuário não editou o texto
+            if (m["kind"] == "saida" and m["origin"] == "brain" and m["status"] == "pendente" and not m.get("sent_at") and not m.get("replies") and untouched
+                    and M._norm(m.get("to")) == to and M._norm(m.get("subject")) == subject):
+                m["suggested"], m["dedup"], m["source"] = body, dk, M._line(source)
+                m["rev"], m["updated"] = int(m.get("rev") or 1) + 1, M.now_iso()
+                return m
+        return None
+
+    def msg_lookup(self, project_key, d) -> dict:
+        """Consulta (sem gravar) se o texto de um cartão já está registrado neste projeto: exato (mesma chave) ou, se foi revisado depois, a
+        mensagem vigente com mesmo destinatário+assunto."""
+        fp = self._msg_file(project_key)
+        to, subject, body = M._line(d.get("to")), M._line(d.get("subject")), M.check_text("Mensagem", d.get("body", ""))
+        subject = subject or (f"Mensagem para {to}" if to else "Mensagem sugerida pelo Brain")
+        dk = M.dedup_key(to, subject, body)
+        msgs = M.messages_of(self._wrapm(M.read_segments, fp))
+        for m in msgs:
+            if m.get("dedup") == dk and m["kind"] == "saida":
+                return {"found": True, "exact": True, "message": M.public(m)}
+        for m in reversed(msgs):
+            if m["kind"] == "saida" and to and M._norm(m.get("to")) == M._norm(to) and M._norm(m.get("subject")) == M._norm(subject):
+                return {"found": True, "exact": False, "message": M.public(m)}
+        return {"found": False}
+
     def msg_create(self, project_key, d) -> dict:
         kind = "recebida" if d.get("kind") == "recebida" else "saida"
-        origin = "recebida" if kind == "recebida" else ("antiga" if d.get("origin") == "antiga" else "manual")
+        origin = "recebida" if kind == "recebida" else (d.get("origin") if d.get("origin") in ("antiga", "brain") else "manual")
         status = d.get("status") if d.get("status") in M.STATUSES else ("pendente" if kind == "recebida" else "rascunho")
         fp = self._msg_file(project_key)
 
@@ -109,6 +147,10 @@ class MessagesMixin:
         def go(segs):
             for d in drafts:
                 try:
+                    rev = self._msg_revise(segs, d, f"msg:{msg.get('id', '')}")
+                    if rev:
+                        out.append({"id": rev["id"], "subject": rev["subject"], "to": rev["to"], "status": rev["status"], "action": "updated"})
+                        continue
                     m, new = self._msg_new(segs, d, origin="brain", status="pendente", source=f"msg:{msg.get('id', '')}")
                     out.append({"id": m["id"], "subject": m["subject"], "to": m["to"], "status": m["status"], "action": "created" if new else "existing"})
                 except M.MsgError as e:

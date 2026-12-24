@@ -20,3 +20,4 @@
 | P10.1.28 | Backup privado (MENSAGENS.md, evidências); absorve P10.1.27.2 | **reservado, não iniciado** | — | sem sincronizar via Git |
 | P10.1.26 | Estabilidade crítica: fila e envio (sem “Na fila” silencioso) | publicado na 0.2.0-rc36 (Teste) | `6701dd4`, tag `v0.2.0-rc36` | homologação no app instalado (`P10_1_26_ESTABILIDADE_rc36.md`); fila do servidor ainda drena pelo navegador → P10.1.20.2 |
 | P10.1.25 | Backlog preservado | **registrado, não iniciado** | — | ver `ORBITA_BACKLOG.md` |
+| P10.1.27.3 | Captura inteligente de mensagens (instrução reforçada, cartão com registro confirmado, revisão sem duplicar, “Salvar como mensagem”) | implementado na branch `feat/p10.1.27.3-captura-mensagens`, não integrado | HASH | integrar e publicar no Teste (integrador); homologar com IA real |
