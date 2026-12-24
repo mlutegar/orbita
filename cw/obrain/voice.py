@@ -658,18 +658,22 @@ class VoiceService:
         for e in self.engines.values():
             ok, why = e.available()
             out.append({"id": e.id, "label": e.label, "available": ok, "reason": why, "external": e.external, "destination": e.destination})
+        needs_consent = False
         try:
             cur = self.pick().id
-        except VoiceError:
+        except VoiceError as ex:
             cur = ""
+            needs_consent = ex.code == "consent_required"      # motor = Groq, só falta o aceite: mostra o que será usado
         g = self.engines.get("groq")
         key = bool(g is not None and getattr(g, "has_key", lambda: False)())
         state = "error" if (self.last_test and not self.last_test["ok"]) else ("available" if key and c["groq_consent"] else ("configured" if key else "not_configured"))
         eff = None
-        if cur:
-            e = next(x for x in self.engines.values() if x.id == cur)
+        eff_id = cur or ("groq" if needs_consent else "")
+        if eff_id:
+            e = next(x for x in self.engines.values() if x.id == eff_id)
             e.opts = c
-            eff = {"engine": cur, "label": e.label, "external": e.external, "destination": e.destination, "params": e.params(c["language"])}
+            eff = {"engine": eff_id, "label": e.label, "external": e.external, "destination": e.destination,
+                   "params": e.params(c["language"]), "needs_consent": needs_consent}
         return {"effective": eff, "options": {"groq_models": list(GROQ_MODELS), "context_max": CONTEXT_MAX, "groq_context": GROQ_CONTEXT,
                                               "local_context": getattr(LocalWhisperEngine, "PROMPT", ""), "local_model": getattr(LocalWhisperEngine, "MODEL", "")},
                 "groq": {"key_configured": key, "state": state, "last_test": self.last_test, "model": GROQ_MODEL},
