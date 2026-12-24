@@ -3591,14 +3591,78 @@ async def _reconnect_client(key):
         return None
 
 
-def _run_state(key, msg_id, state, error=None):
-    """Órbita P1.1: muda o estado de uma execucao e avisa todas as telas (evento msg_state)."""
+def _run_state(key, msg_id, state, error=None, wait=None):
+    """Órbita P1.1: muda o estado de uma execucao e avisa todas as telas (evento msg_state).
+    P10.1.26: o evento leva o MOTIVO da espera (`wait`) e o erro, para a interface nunca mostrar um 'Na fila' mudo."""
     if not msg_id:
         return
-    rec = RUNS.set_state(msg_id, state, error)
+    rec = RUNS.set_state(msg_id, state, error, wait)
     if rec:
         broadcast({"type": "msg_state", "key": key, "msg_id": msg_id, "run_id": rec["run_id"],
-                   "state": rec["state"]})
+                   "state": rec["state"], "wait": rec.get("wait") or "", "error": rec.get("error") or ""})
+
+
+# ── P10.1.26: envio ponta a ponta sem espera silenciosa ─────────────────────────────────────────────
+SEND_STAGE_TIMEOUT_S = 90          # teto de CADA etapa de preparo (retomar sessão, checar CLI): passou disso é falha acionável, não espera
+SEND_ORPHAN_AFTER_S = 30           # 'received'/'queued' sem tarefa viva há mais que isto = órfão (nunca iniciou)
+SEND_TASKS = {}                    # msg_id -> asyncio.Task do envio (cancelável enquanto não iniciou)
+SEND_META = {}                     # msg_id -> {text, attachments}: o texto NUNCA se perde se o envio é cancelado/falha antes de iniciar
+SEND_STAGE = {}                    # key -> {msg_id, stage, label, since}: etapa de preparo em curso (diagnóstico leve, sem sondar processos)
+
+
+class _SendStageTimeout(Exception):
+    def __init__(self, stage, label):
+        super().__init__("etapa '%s' passou de %ss" % (stage, SEND_STAGE_TIMEOUT_S))
+        self.stage, self.label = stage, label
+
+
+async def _send_stage(key, mid, stage, label, coro):
+    """Executa uma etapa de preparo registrando QUAL é (para o motivo da espera) e com teto: se travar, falha com erro claro
+    e solta a trava da aba — as mensagens seguintes não ficam presas atrás de uma etapa que nunca volta."""
+    SEND_STAGE[key] = {"msg_id": mid or "", "stage": stage, "label": label, "since": time.time()}
+    try:
+        return await asyncio.wait_for(coro, SEND_STAGE_TIMEOUT_S)
+    except asyncio.TimeoutError:
+        raise _SendStageTimeout(stage, label)
+    finally:
+        if (SEND_STAGE.get(key) or {}).get("msg_id") == (mid or ""):
+            SEND_STAGE.pop(key, None)
+
+
+def _wait_reason(key):
+    """Por que uma mensagem desta aba está esperando (texto para a interface)."""
+    st = SEND_STAGE.get(key)
+    if st:
+        return "Preparando a mensagem anterior (%s há %ds)." % (st["label"], int(time.time() - st["since"]))
+    if S.busy.get(key):
+        return "Esta aba ainda está executando a mensagem anterior; a sua segue em ordem quando ela terminar."
+    return "Esperando a vez nesta aba."
+
+
+def _track_send_task(task, mid, text="", attachments=None):
+    if not mid:
+        return task
+    SEND_TASKS[mid] = task
+    SEND_META[mid] = {"text": text or "", "attachments": attachments or []}
+
+    def _done(_t, _m=mid):
+        SEND_TASKS.pop(_m, None)
+        rec = RUNS.get(_m)
+        if rec is None or rec["state"] in ("done", "failed", "cancelled", "unknown"):
+            SEND_META.pop(_m, None)
+    task.add_done_callback(_done)
+    return task
+
+
+def _fail_prestart(key, mid, code, human, log_exc=None):
+    """Falha ANTES de a execução começar: estado 'failed' com o motivo, erro visível e acionável. Nada rodou."""
+    rec = RUNS.get(mid) if mid else None
+    if rec is not None and rec["state"] in ("done", "failed", "cancelled", "unknown"):
+        return
+    _LAST_ERROR[key] = {"kind": code, "details": str(log_exc or human)[:400], "ts": time.time()}
+    emit(key, {"type": "error", "text": human, "kind": code, "recoverable": True, "msg_id": mid or "",
+               "next_step": "Nada foi executado. Use \"Recuperar sessão\" ou envie de novo."})
+    _run_state(key, mid, "failed", code)
 
 
 def _obrain_exec_done(key, msg_id, end_state, st):
@@ -4044,16 +4108,35 @@ async def api_tab_activate(request):
 
 
 async def _run_send_impl(text, key, display_text=None, file_names=None, attachments=None, resend=False, extra_emit=None):
-    if _refresh_missing(key):
-        emit(key, {"type": "error", "text": "A pasta desta aba não foi encontrada (%s). Use \"Reapontar\" ou \"Tentar de novo\" no aviso da aba." % MISSING_TABS.get(key, "")})
-        _run_state(key, (extra_emit or {}).get("msg_id"), "failed", "folder_missing")
-        return
-    lock = S.send_locks.setdefault(key, asyncio.Lock())
-    async with lock:
-        await _cancel_idle_listener(key)
-        await _run_send_locked(text, key, display_text=display_text,
-                               file_names=file_names, attachments=attachments, resend=resend,
-                               extra_emit=extra_emit)
+    mid = (extra_emit or {}).get("msg_id") or None
+    try:
+        if _refresh_missing(key):
+            emit(key, {"type": "error", "text": "A pasta desta aba não foi encontrada (%s). Use \"Reapontar\" ou \"Tentar de novo\" no aviso da aba." % MISSING_TABS.get(key, "")})
+            _run_state(key, mid, "failed", "folder_missing")
+            return
+        lock = S.send_locks.setdefault(key, asyncio.Lock())
+        if lock.locked() and mid:
+            _run_state(key, mid, "queued", wait=_wait_reason(key))     # P10.1.26: a espera sempre diz o motivo
+        async with lock:
+            await _send_stage(key, mid, "idle_listener", "encerrando a escuta anterior", _cancel_idle_listener(key))
+            await _run_send_locked(text, key, display_text=display_text,
+                                   file_names=file_names, attachments=attachments, resend=resend,
+                                   extra_emit=extra_emit)
+    except asyncio.CancelledError:
+        # cancelada pelo usuário enquanto ainda esperava/preparava (nunca depois de iniciar: aí vale o "Parar")
+        rec = RUNS.get(mid) if mid else None
+        if rec is not None and rec["state"] in ("received", "queued"):
+            _run_state(key, mid, "cancelled", "cancelled_before_start")
+        raise
+    except _SendStageTimeout as e:
+        log.warning("envio travou na etapa %s (%s)", e.stage, key)
+        _fail_prestart(key, mid, "stage_timeout",
+                       "O envio não saiu: a etapa \"%s\" não respondeu em %d s. Sua mensagem NÃO foi enviada e nada foi executado." % (e.label, SEND_STAGE_TIMEOUT_S), e)
+    except Exception as e:
+        # Qualquer falha ANTES de iniciar não pode deixar a mensagem presa em "Na fila"/"Recebido" para sempre.
+        log.exception("erro run_send (preparo)")
+        _fail_prestart(key, mid, "send_error",
+                       "Não consegui iniciar o envio (%s). Sua mensagem NÃO foi executada; nada foi reenviado sozinho." % (str(e)[:160] or type(e).__name__), e)
 
 
 def _update_frozen_reject(key, extra_emit=None):
@@ -4126,7 +4209,7 @@ async def _run_send_locked(text, key, display_text=None, file_names=None, attach
     path = S.paths.get(key, "")
     client = S.clients.get(key)
     if isinstance(client, SuspendedClaude):
-        client = await _wake_session(key)      # P34: sobe o processo e retoma pela sessao (resume)
+        client = await _send_stage(key, (extra_emit or {}).get("msg_id"), "wake", "retomando a sessão", _wake_session(key))      # P34: sobe o processo e retoma pela sessao (resume)
         if client is None:
             broadcast({"type": "error", "key": key,
                        "text": "Não foi possível retomar a sessão. Tente de novo."})
@@ -4183,7 +4266,7 @@ async def _run_send_locked(text, key, display_text=None, file_names=None, attach
                        "file_names": file_names, "attachments": attachments}
     # Órbita P1.1: CLI incompativel com o modelo -> NAO envia (evita o ciclo de erros 400). O historico
     # e a mensagem ficam preservados; a UI oferece atualizar o runtime e "Recuperar sessao".
-    _pf = await _runtime_preflight(key)
+    _pf = await _send_stage(key, _mid, "preflight", "verificando o Claude Code", _runtime_preflight(key))
     if _pf:
         _LAST_ERROR[key] = {"kind": _pf["kind"], "details": _pf["details"], "ts": time.time()}
         emit(key, {"type": "error", "text": "%s — %s" % (_pf["title"], _pf["message"]), "kind": _pf["kind"],
@@ -6782,6 +6865,27 @@ async def api_contexts_reorder(request):
 
 
 async def api_send(request):
+    """P10.1.26: a mensagem aceita (`received`) NUNCA fica presa se algo falhar no preparo: vira `failed` com o motivo,
+    o navegador recebe o erro (e restaura o texto) e a aba segue livre."""
+    try:
+        return await _api_send_impl(request)
+    except Exception as e:
+        log.exception("erro api_send")
+        mid = getattr(getattr(request, "state", None), "run_msg_id", None)
+        key = ""
+        try:
+            key = ((await request.json()).get("key") or "").strip()
+        except Exception:
+            pass
+        if mid:
+            _fail_prestart(key, mid, "send_error",
+                           "O Órbita não conseguiu preparar o envio (%s). Sua mensagem NÃO foi enviada." % (str(e)[:160] or type(e).__name__), e)
+        return JSONResponse({"ok": False, "code": "send_error", "state": "failed", "msg_id": mid or "", "recoverable": True,
+                             "error": "O Órbita não conseguiu preparar o envio. Sua mensagem NÃO foi enviada (o texto volta ao campo)."},
+                            status_code=500)
+
+
+async def _api_send_impl(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     body = await request.json()
@@ -6829,10 +6933,15 @@ async def api_send(request):
     if _dup:
         return JSONResponse({"ok": True, "duplicate": True, "msg_id": _rec["msg_id"],
                              "run_id": _rec["run_id"], "state": _rec["state"]})
+    try:
+        request.state.run_msg_id = _rec["msg_id"]
+    except Exception:
+        pass
     _lk = S.send_locks.get(key)
     if (_lk is not None and _lk.locked()) or S.busy.get(key):
-        _run_state(key, _rec["msg_id"], "queued")
-    _ack = {"ok": True, "msg_id": _rec["msg_id"], "run_id": _rec["run_id"], "state": _rec["state"]}
+        _run_state(key, _rec["msg_id"], "queued", wait=_wait_reason(key))
+    _ack = {"ok": True, "msg_id": _rec["msg_id"], "run_id": _rec["run_id"], "state": _rec["state"],
+            "wait": _rec.get("wait") or ""}
 
     path = S.paths[key]
     session_id = key.rsplit("::", 1)[-1] if "::" in key else "sessao"
@@ -6941,14 +7050,19 @@ async def api_send(request):
         provider = provider_for_key(key)
         _att = tab_attachments or None
         def _fin(t, _mid=_rec["msg_id"], _k=key):
+            if (RUNS.get(_mid) or {}).get("state") in ("done", "failed", "cancelled", "unknown"):
+                return                      # P10.1.26: já encerrada (ex.: cancelada pelo usuário antes de iniciar)
             _run_state(_k, _mid, "failed" if (t.cancelled() or t.exception()) else "done")
         if provider == "antigravity":
-            asyncio.create_task(run_send_antigravity(agent_text, key, file_names=file_names or None, attachments=_att)).add_done_callback(_fin)
+            _t = asyncio.create_task(run_send_antigravity(agent_text, key, file_names=file_names or None, attachments=_att))
+            _t.add_done_callback(_fin)
         elif provider == "codex":
-            asyncio.create_task(run_send_codex(agent_text, key, file_names=file_names or None, attachments=_att)).add_done_callback(_fin)
+            _t = asyncio.create_task(run_send_codex(agent_text, key, file_names=file_names or None, attachments=_att))
+            _t.add_done_callback(_fin)
         else:
-            asyncio.create_task(run_send(agent_text, key, file_names=file_names or None, attachments=_att,
-                                         extra_emit={"msg_id": _rec["msg_id"], "run_id": _rec["run_id"]}))
+            _t = asyncio.create_task(run_send(agent_text, key, file_names=file_names or None, attachments=_att,
+                                              extra_emit={"msg_id": _rec["msg_id"], "run_id": _rec["run_id"]}))
+        _track_send_task(_t, _rec["msg_id"], text, norm_attachments)
     else:
         RUNS.set_state(_rec["msg_id"], "failed", "empty")
         return JSONResponse({"ok": False, "code": "empty", "state": "rejected", "error": "nada para enviar"},
@@ -7300,6 +7414,22 @@ async def api_queue_send(request):
     text = item.get("text") or ""
     atts = item.get("attachments") or None
     provider = provider_for_key(key)
+    # P10.1.26: identidade persistente por tentativa (`q_<item>_<n>`): clique/aparelho repetido não duplica, e o desfecho REAL
+    # (iniciou ou não) decide se o item volta à fila — antes, um envio que falhava SEM exceção (sem cliente, CLI incompatível) sumia dela.
+    item["attempts"] = int(item.get("attempts") or 0) + 1
+    qmid = "q_%s_%d" % (item.get("id"), item["attempts"]) if provider not in ("antigravity", "codex") else None
+    qrec = None
+    if qmid:
+        qrec, qdup = RUNS.accept(key, qmid)
+        if qdup:
+            return JSONResponse({"ok": True, "sent": None, "duplicate": True, "queue": S.queues.get(key, [])})
+        if S.busy.get(key) or (S.send_locks.get(key) is not None and S.send_locks[key].locked()):
+            _run_state(key, qmid, "queued", wait=_wait_reason(key))
+
+    def _restore(why):
+        S.queues.setdefault(key, []).insert(0, item)
+        _hold_queue(key, why)
+        _queue_persist_and_sync(key)
 
     async def _send_or_restore():
         try:
@@ -7308,14 +7438,20 @@ async def api_queue_send(request):
             elif provider == "codex":
                 await run_send_codex(text, key, attachments=atts)
             else:
-                await run_send(text, key, attachments=atts)
+                await run_send(text, key, attachments=atts, extra_emit={"msg_id": qmid, "run_id": qrec["run_id"]})
+                rec = RUNS.get(qmid) or {}
+                if rec.get("state") == "failed" and not rec.get("started_at"):
+                    # não iniciou: nada foi executado -> o item volta ao topo e a fila fica RETIDA até o usuário decidir
+                    log.warning("envio da fila não iniciou (%s: %s); devolvendo item", key, rec.get("error"))
+                    _restore("o envio não iniciou (%s); o item voltou ao topo da fila" % (rec.get("error") or "falha"))
         except Exception as e:
             log.warning("envio da fila falhou (%s); devolvendo item: %r", key, e)
-            S.queues.setdefault(key, []).insert(0, item)
-            _queue_persist_and_sync(key)
+            _restore("o envio falhou (%s)" % (str(e)[:100] or type(e).__name__))
 
-    asyncio.create_task(_send_or_restore())
-    return JSONResponse({"ok": True, "sent": item, "queue": S.queues.get(key, [])})
+    _tq = asyncio.create_task(_send_or_restore())
+    if qmid:
+        _track_send_task(_tq, qmid, text, atts)
+    return JSONResponse({"ok": True, "sent": item, "queue": S.queues.get(key, []), "msg_id": qmid or ""})
 
 
 def _deny_pending(key=None):
@@ -14659,6 +14795,10 @@ async def _exec_monitor_once():
     """Mantém o estado coerente com a realidade: registra posse de processos, sincroniza tarefas em 2º plano e libera
     abas 'ocupadas' cujo processo já não existe (nunca mata nada)."""
     now = time.time()
+    try:
+        _reap_orphan_runs()
+    except Exception:
+        log.exception("reaper de envios órfãos falhou")
     for key in list(S.paths):
         try:
             alive = _provider_alive(key)
@@ -14710,6 +14850,62 @@ def _runs_payload(key):
     return {"key": key, "known": key in S.paths, "busy": busy, "stuck": why,
             "process_alive": _process_alive(key), "runs": runs,
             "pending": [r for r in runs if r["state"] in ("received", "queued", "running", "waiting_tool", "compacting")]}
+
+
+def _send_state_payload(key):
+    """Diagnóstico LEVE do envio (só memória: nada de sondar processos, disco ou rede): sobrevive a uma recuperação travada."""
+    lk = S.send_locks.get(key)
+    st = SEND_STAGE.get(key)
+    now = time.time()
+    return {"key": key, "known": key in S.paths, "busy": bool(S.busy.get(key)),
+            "lock_held": bool(lk is not None and lk.locked()),
+            "stage": ({"stage": st["stage"], "label": st["label"], "since_s": int(now - st["since"]), "msg_id": st["msg_id"]} if st else None),
+            "queue_len": len(S.queues.get(key) or []), "queue_held": S.queue_hold.get(key),
+            "runs": [dict(r, age_s=int(now - r["created"]), cancellable=r["state"] in ("received", "queued"))
+                     for r in RUNS.for_key(key, 12)],
+            "stage_timeout_s": SEND_STAGE_TIMEOUT_S, "now": now}
+
+
+async def api_send_state(request):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    return JSONResponse(_send_state_payload((request.query_params.get("key") or "").strip()))
+
+
+async def api_run_cancel(request):
+    """Cancela uma mensagem que AINDA NÃO começou (recebida/na fila/preparando). Devolve o texto: nada se perde.
+    Se já começou, recusa e aponta o "Parar" (cancelamento confiável de execução)."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await _json_body(request)
+    key, mid = str(body.get("key") or "").strip(), str(body.get("msg_id") or "").strip()
+    rec = RUNS.get(mid)
+    if rec is None or rec["key"] != key:
+        return JSONResponse({"ok": False, "code": "unknown_run", "error": "Mensagem não encontrada neste Órbita."}, status_code=404)
+    if rec["state"] not in ("received", "queued"):
+        return JSONResponse({"ok": False, "code": "already_started" if rec["state"] not in ("done", "failed", "cancelled", "unknown") else "already_finished",
+                             "state": rec["state"],
+                             "error": "Esta mensagem já começou ou terminou; para interromper use \"Parar\"." }, status_code=409)
+    meta = SEND_META.get(mid) or {}
+    t = SEND_TASKS.get(mid)
+    _run_state(key, mid, "cancelled", "cancelled_by_user")        # antes do cancel: a tarefa não "ressuscita" a execução
+    if t is not None and not t.done():
+        t.cancel()
+    _jr("send_cancel", key, reason="cancelada antes de iniciar", run=mid)
+    return JSONResponse({"ok": True, "state": "cancelled", "text": meta.get("text", ""), "attachments": meta.get("attachments", [])})
+
+
+def _reap_orphan_runs():
+    """Rede de segurança: execução 'recebida/na fila' SEM tarefa viva e sem estar esperando (há > SEND_ORPHAN_AFTER_S) jamais
+    iniciará (estado só vira 'running' dentro da tarefa). Fecha como falha explícita; nada foi executado, nada é repetido."""
+    now, n = time.time(), 0
+    for r in RUNS.pending_unstarted():
+        t = SEND_TASKS.get(r["msg_id"])
+        if (t is None or t.done()) and now - r["updated"] > SEND_ORPHAN_AFTER_S:
+            _fail_prestart(r["key"], r["msg_id"], "orphan_pending",
+                           "Uma mensagem ficou sem executor e não foi iniciada. Nada foi executado; envie de novo se ainda precisar.")
+            n += 1
+    return n
 
 
 async def api_runs(request):
@@ -15085,6 +15281,8 @@ routes = [
     Route("/api/claude-runtime/check", api_claude_runtime_check, methods=["POST"]),
     Route("/api/claude-runtime/update", api_claude_runtime_update, methods=["POST"]),
     Route("/api/runs", api_runs),
+    Route("/api/runs/cancel", api_run_cancel, methods=["POST"]),
+    Route("/api/send/state", api_send_state),
     Route("/api/session/diagnostic", api_session_diagnostic),
     Route("/api/session/recover", api_session_recover, methods=["POST"]),
     Route("/api/send", api_send, methods=["POST"]),

@@ -23,13 +23,16 @@ export function newMsgId() {
   return 'm_' + r.replace(/-/g, '').slice(0, 24)
 }
 
-export function setMsgState(msg_id, key, state, error) {
+export function setMsgState(msg_id, key, state, error, wait) {
   if (!msg_id) return
   const prev = items[msg_id]
   // um estado final confirmado pelo backend não volta a "em andamento" por evento atrasado;
   // 'unknown'/'disconnected' (suposição local) PODEM ser corrigidos por uma confirmação posterior.
   if (prev && FINAL.includes(prev.state) && !FINAL.includes(state)) return
-  items = { ...items, [msg_id]: { msg_id, key: key || prev?.key, state, error: error ?? prev?.error ?? '', ts: Date.now() } }
+  // P10.1.26: `wait` = motivo da espera ("Na fila" nunca fica mudo); `since` = quando entrou neste estado (para mostrar há quanto tempo).
+  const same = prev && prev.state === state
+  items = { ...items, [msg_id]: { msg_id, key: key || prev?.key, state, error: error ?? prev?.error ?? '', wait: wait ?? '',
+    since: same ? prev.since : Date.now(), ts: Date.now() } }
   const k = key || prev?.key
   if (k && !(order[k] || []).includes(msg_id)) order = { ...order, [k]: [...(order[k] || []), msg_id].slice(-30) }
   emit()
@@ -70,7 +73,7 @@ export async function reconcile(fetchRuns) {
     const byId = Object.fromEntries((data.runs || []).map(r => [r.msg_id, r]))
     pend.filter(p => p.key === key).forEach(p => {
       const r = byId[p.msg_id]
-      setMsgState(p.msg_id, key, r ? r.state : 'unknown')
+      setMsgState(p.msg_id, key, r ? r.state : 'unknown', r ? r.error : undefined, r ? r.wait : undefined)
     })
   }
 }

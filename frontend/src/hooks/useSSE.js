@@ -66,7 +66,7 @@ export default function useSSE() {
         }
 
         if (m.type === 'msg_state') {
-          setMsgState(m.msg_id, m.key, m.state)
+          setMsgState(m.msg_id, m.key, m.state, m.error, m.wait)
           return
         }
 

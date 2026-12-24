@@ -431,7 +431,7 @@ export default function InputBar() {
         if (r.ok && j && j.ok) {
           // Só agora o Órbita CONFIRMOU o recebimento.
           try { localStorage.removeItem(`pending_send_${sendKey}`) } catch {}
-          setMsgState(msgId, sendKey, j.state || 'received')
+          setMsgState(msgId, sendKey, j.state || 'received', undefined, j.wait)
           return
         }
         // Recusada pelo backend (sessão inexistente, vazia...): nunca parece enviada; texto volta ao campo.

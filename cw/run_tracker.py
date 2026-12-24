@@ -33,7 +33,8 @@ class RunTracker:
             return rec, True
         now = self._clock()
         rec = {"msg_id": msg_id, "run_id": "run_" + secrets.token_hex(6), "key": key,
-               "state": "received", "created": now, "updated": now, "error": None}
+               "state": "received", "created": now, "updated": now, "error": None,
+               "wait": "", "started_at": None}
         self._items[msg_id] = rec
         self._by_key.setdefault(key, []).append(msg_id)
         while len(self._items) > self._max:
@@ -43,16 +44,26 @@ class RunTracker:
                 lst.remove(old_id)
         return rec, False
 
-    def set_state(self, msg_id, state, error=None):
+    def set_state(self, msg_id, state, error=None, wait=None):
+        """`wait` = motivo legivel da espera (so faz sentido em 'received'/'queued'); some em qualquer outra transicao.
+        `started_at` marca o instante em que a execucao COMECOU de fato (prova de que nada rodou, se ficou None)."""
         rec = self._items.get(msg_id)
         if rec is None or state not in STATES:
             return None
         if rec["state"] in TERMINAL and state not in TERMINAL:
             return rec                      # nunca "ressuscita" uma execucao terminada
-        rec["state"], rec["updated"] = state, self._clock()
+        now = self._clock()
+        rec["state"], rec["updated"] = state, now
+        if state in ("running", "waiting_tool", "compacting") and not rec.get("started_at"):
+            rec["started_at"] = now
+        rec["wait"] = (wait or "") if state in ("received", "queued") else ""
         if error is not None:
             rec["error"] = error
         return rec
+
+    def pending_unstarted(self):
+        """Execucoes aceitas que ainda NAO comecaram ('received'/'queued'), de todas as abas (copias)."""
+        return [dict(r) for r in self._items.values() if r["state"] in ("received", "queued")]
 
     def get(self, msg_id):
         return self._items.get(msg_id)

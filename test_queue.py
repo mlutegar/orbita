@@ -70,7 +70,7 @@ def test_atomic_send_no_duplicate():
     cw.authed = lambda r: True
     cw.provider_for_key = lambda k: "claude"
     sends = []
-    async def fake_run_send(text, key, display_text=None, file_names=None, attachments=None):
+    async def fake_run_send(text, key, display_text=None, file_names=None, attachments=None, extra_emit=None):
         sends.append(text)
     cw.run_send = fake_run_send
     key = "proj::sq2"

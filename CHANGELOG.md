@@ -482,3 +482,12 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Regras operacionais do Brain**: modos de trabalho, aviso de truncamento por nível e instruções revisadas.
 - **Registro de prompts corrigido**: o texto integral do prompt é gravado na base assim que o rascunho é gerado (e atualizado a cada revisão ou mudança de estado), sem duplicar e sem gravar segredos.
 - Sem migração de banco (continua na versão 12).
+
+## 0.2.0-rc36
+
+- **Envio e fila sem espera silenciosa**: mensagem que falhava ao preparar o envio ficava para sempre em "Recebido"/"Na fila", sem erro; agora vira falha explícita, com motivo, e a aba é liberada. Etapas de preparo que travam (retomar sessão, checar o Claude Code) têm limite e erro claro em vez de prender as mensagens seguintes.
+- **"Na fila" mostra o motivo** (aba executando a anterior, preparando o envio anterior) e há quanto tempo, com **Cancelar envio**: o texto volta ao campo, nada se perde. Execução já iniciada continua usando "Parar".
+- **Fila do servidor**: o item que falha antes de iniciar volta ao topo e a fila fica retida para você decidir (antes podia sumir); clique repetido não duplica.
+- **Recuperar sessão** passa a mostrar o estado do envio (etapa, trava, mensagens pendentes) mesmo se a verificação completa não responder, e permite cancelar a mensagem pendente.
+- Sem migração de banco (continua na versão 12).
+

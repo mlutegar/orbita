@@ -20,12 +20,20 @@ export default function RecoverSessionModal({ sessionKey, onClose }) {
   const [draft, setDraft] = useState(null)
   const [confirm, setConfirm] = useState('')       // 'cancel' | 'force' | 'recover_state'
 
+  const [light, setLight] = useState(null)       // P10.1.26: diagnóstico LEVE do envio (só memória): não depende do que travou
+  const loadLight = useCallback(async () => {
+    try {
+      const r = await apiFetch('/api/send/state?key=' + encodeURIComponent(sessionKey))
+      setLight(await r.json())
+    } catch { setLight({ unreachable: true }) }
+  }, [sessionKey])
   const inspect = useCallback(async () => {
+    loadLight()
     try {
       const r = await api('/api/session/recover', { key: sessionKey }, { noRetry: true, timeout: 20000 })
       setData(await r.json())
-    } catch { setMsg('Sem resposta do Órbita.') }
-  }, [sessionKey])
+    } catch { setMsg('A verificação completa não respondeu — veja abaixo o estado do envio, que não depende dela.') }
+  }, [sessionKey, loadLight])
   useEffect(() => { inspect() }, [inspect])
 
   async function act(action, extra) {
@@ -71,6 +79,25 @@ export default function RecoverSessionModal({ sessionKey, onClose }) {
       <div className="confirm-box recover-box" style={{ maxWidth: 560, maxHeight: '85vh', overflow: 'auto' }} onClick={e => e.stopPropagation()}>
         <h3>Recuperar sessão</h3>
         {!data && !msg && <p>Consultando o estado real da execução…</p>}
+        {light && !light.unreachable && (
+          <ul className="recover-facts" data-testid="recover-send-state">
+            <li>Envio: trava da aba <b>{light.lock_held ? 'em uso' : 'livre'}</b>{light.stage ? <> · etapa <b>{light.stage.label}</b> há {light.stage.since_s} s (limite {light.stage_timeout_s} s)</> : ''}</li>
+            <li>Fila da aba: <b>{light.queue_len}</b>{light.queue_held ? ` (retida: ${light.queue_held.reason || 'aguardando sua decisão'})` : ''}</li>
+            {(light.runs || []).filter(r => ['received', 'queued', 'running'].includes(r.state)).map(r => (
+              <li key={r.msg_id}>Mensagem {r.state === 'running' ? 'em execução' : r.state === 'queued' ? 'na fila' : 'recebida'} há {r.age_s} s{r.wait ? ` — ${r.wait}` : ''}
+                {r.cancellable && <> <button className="st-btn st-btn--sm" data-testid="recover-cancel-pending" onClick={async () => {
+                  try {
+                    const rr = await api('/api/runs/cancel', { key: sessionKey, msg_id: r.msg_id }, { noRetry: true, timeout: 15000 })
+                    const j = await rr.json().catch(() => ({}))
+                    setMsg(rr.ok && j.ok ? 'Envio cancelado antes de iniciar. O texto foi preservado: ' + (j.text || '').slice(0, 200) : (j.error || 'Não foi possível cancelar.'))
+                  } catch { setMsg('Sem resposta do Órbita.') }
+                  loadLight()
+                }}>Cancelar este envio</button></>}
+              </li>
+            ))}
+          </ul>
+        )}
+        {light?.unreachable && <p className="recover-warn">O Órbita não respondeu nem ao diagnóstico leve. Verifique se o aplicativo está aberto neste computador.</p>}
         {data && (
           <>
             <ul className="recover-facts">
