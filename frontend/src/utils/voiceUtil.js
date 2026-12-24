@@ -99,3 +99,20 @@ export const VOICE_ERRORS = {
   OverconstrainedError: 'O microfone escolhido não está disponível.',
 }
 export const voiceErrorText = (e) => VOICE_ERRORS[e?.name] || 'Não foi possível usar o microfone.'
+
+/** P10.1.13.5 — categoria do erro de captura: 'denied' (usuário/sistema negou) | 'capture' (sem mic, em uso, falha). Contexto inseguro é 'insecure' (voiceSupport). */
+export const voiceErrorCode = (e) => (e?.name === 'NotAllowedError' || e?.name === 'SecurityError') ? 'denied' : 'capture'
+
+/** Destino do botão "Abrir em HTTPS". Só aceita o que o SERVIDOR validou (state 'ready', https, host == DNS da máquina,
+ *  porta == porta do Serve). Nunca usa o host da página atual; leva só o caminho (sem query/hash: não vaza token). */
+export function httpsTarget(info, loc = globalThis.location) {
+  try {
+    if (!info || info.state !== 'ready' || !info.https_url || !info.dns) return ''
+    const u = new URL(info.https_url)
+    if (u.protocol !== 'https:' || u.username || u.password || u.hostname.toLowerCase() !== String(info.dns).toLowerCase()) return ''
+    if ((Number(u.port) || 443) !== Number(info.https_port || 443)) return ''
+    if (loc && loc.protocol === 'https:' && loc.host.toLowerCase() === u.host.toLowerCase()) return ''   // já está nele
+    const path = loc && typeof loc.pathname === 'string' && loc.pathname.startsWith('/') && !loc.pathname.startsWith('//') ? loc.pathname : '/'
+    return `${u.origin}${path}`
+  } catch { return '' }
+}

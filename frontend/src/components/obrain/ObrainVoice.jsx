@@ -5,7 +5,7 @@ import Icon from '../Icon'
 import { T, api } from '../../api'
 import { oPost } from './obrainApi'
 import './voice.css'
-import { MAX_RECORD_S, AUDIO_EXT, pickMime, voiceSupport, fmtDur, blobToWav16k, insertAtCaret, swapSegment, voiceErrorText } from '../../utils/voiceUtil'
+import { MAX_RECORD_S, AUDIO_EXT, pickMime, voiceSupport, fmtDur, blobToWav16k, insertAtCaret, swapSegment, voiceErrorText, voiceErrorCode, httpsTarget } from '../../utils/voiceUtil'
 
 const MAX_UPLOAD_BYTES = 16 * 1024 * 1024
 const MAX_FILE_BYTES = 60 * 1024 * 1024
@@ -18,6 +18,8 @@ export function useVoiceInput({ convId, textRef, setText, taRef, scope = 'brain'
   const [phase, setPhase] = useState('idle')          // idle | recording | transcribing | error | unsupported
   const [elapsed, setElapsed] = useState(0)
   const [error, setError] = useState('')
+  const [errCode, setErrCode] = useState('')           // insecure | denied | capture | ''
+  const [httpsInfo, setHttpsInfo] = useState(null)    // GET /api/https-access (só quando o contexto é inseguro)
   const [notice, setNotice] = useState(null)          // { adjusted, original, engine, external } após inserir
   const [adjust, setAdjustState] = useState(readAdjust)
   const [info, setInfo] = useState(null)              // motor efetivo (status do servidor) durante a transcrição
@@ -145,7 +147,13 @@ export function useVoiceInput({ convId, textRef, setText, taRef, scope = 'brain'
     if (!convRef.current || phaseRef.current === 'recording' || phaseRef.current === 'transcribing' || R.current.starting) return   // duplo clique
     setNotice(null)
     const sup = voiceSupport()
-    if (!sup.ok) { setError(sup.reason); go('unsupported'); return }
+    if (!sup.ok) {
+      setError(sup.reason); setErrCode(sup.code); go('unsupported')
+      if (sup.code === 'insecure') {
+        fetch('/api/https-access', { credentials: 'same-origin' }).then(r => r.ok ? r.json() : null).then(j => setHttpsInfo(j)).catch(() => setHttpsInfo(null))
+      }
+      return
+    }
     const r = R.current
     r.starting = true
     r.gen++; r.discard = false; r.chunks = []; r.blob = null; r.uid = ''; r.src = null
@@ -160,14 +168,14 @@ export function useVoiceInput({ convId, textRef, setText, taRef, scope = 'brain'
       r.mime = rec.mimeType || mime; r.rec = rec; r.stopping = false
       rec.ondataavailable = (e) => { if (e.data && e.data.size) r.chunks.push(e.data) }
       rec.onstop = finishRecording
-      rec.onerror = () => { reset(false); setError('Erro durante a gravação.'); go('error') }
+      rec.onerror = () => { reset(false); setError('Erro durante a gravação.'); setErrCode('capture'); go('error') }
       stream.getTracks().forEach(t => { t.onended = () => { if (phaseRef.current === 'recording') stop() } })   // microfone desconectado
       rec.start(1000)
       r.t0 = Date.now(); setElapsed(0); setError('')
       r.timer = setInterval(() => { const s = (Date.now() - r.t0) / 1000; setElapsed(s); if (s >= MAX_RECORD_S) stop() }, 250)
       go('recording')
     } catch (e) {
-      release(); setError(voiceErrorText(e)); go('error')
+      release(); setError(voiceErrorText(e)); setErrCode(voiceErrorCode(e)); go('error')
     } finally { r.starting = false }
   }, [finishRecording, release, reset, stop, taRef, textRef])
 
@@ -196,7 +204,7 @@ export function useVoiceInput({ convId, textRef, setText, taRef, scope = 'brain'
   const openFile = useCallback(() => { if (convRef.current) fileRef.current?.click() }, [])
   const toggleSettings = useCallback(() => setSettingsOpen(o => !o), [])
 
-  return { fileRef, openFile, info, settingsOpen, toggleSettings, loadStatus, base, phase, elapsed, error, notice, adjust, setAdjust, start, stop, cancel, retry, dismiss, pickFile, useOriginal, clearNotice: () => setNotice(null) }
+  return { fileRef, openFile, info, settingsOpen, toggleSettings, loadStatus, base, phase, elapsed, error, errCode, httpsInfo, notice, adjust, setAdjust, start, stop, cancel, retry, dismiss, pickFile, useOriginal, clearNotice: () => setNotice(null) }
 }
 
 export function VoiceButton({ v, disabled, className = 'ob-plus ob-mic', style, size = 18 }) {
@@ -262,6 +270,16 @@ function VoiceSettings({ v }) {
   )
 }
 
+/** Botão (link) para abrir o MESMO Órbita pelo HTTPS privado validado. Nova aba: esta página e o rascunho ficam intactos. */
+function HttpsOpen({ info }) {
+  const href = httpsTarget(info)
+  if (href) return <a className="ob-link" href={href} target="_blank" rel="noopener noreferrer" data-testid="ob-voice-https">Abrir em HTTPS (microfone)</a>
+  if (!info) return null
+  const msg = info.state === 'funnel_blocked' ? 'A rota HTTPS existente está pública; por segurança ela não é usada.'
+    : 'O HTTPS privado ainda não está configurado neste computador. O administrador encontra os passos em Configurações › Tailscale (ou em docs/brain/P10_1_13_5_HTTPS_MICROFONE.md).'
+  return <span className="ob-voice-hint" data-testid="ob-voice-https-help" data-state={info.state}>{msg}</span>
+}
+
 export function VoiceStrip({ v }) {
   const { phase, notice } = v
   const fileInput = <input ref={v.fileRef} type="file" accept="audio/*,.m4a,.mp3,.wav,.ogg,.opus,.webm,.aac,.flac" hidden data-testid="ob-voice-file" onChange={e => { v.pickFile(e.target.files?.[0]); e.target.value = '' }} />
@@ -282,12 +300,14 @@ export function VoiceStrip({ v }) {
         <button type="button" className="ob-link" onClick={v.cancel} data-testid="ob-voice-cancel">Cancelar</button>
       </>}
       {phase === 'error' && <>
-        <span data-testid="ob-voice-err">{v.error}</span>
+        <span data-testid="ob-voice-err" data-code={v.errCode}>{v.error}</span>
         <button type="button" className="ob-link" onClick={v.retry} data-testid="ob-voice-retry">Tentar novamente</button>
         <button type="button" className="ob-link" onClick={v.dismiss} data-testid="ob-voice-dismiss">Descartar</button>
       </>}
       {phase === 'unsupported' && <>
-        <span data-testid="ob-voice-err">{v.error}</span>{pickBtn}
+        <span data-testid="ob-voice-err" data-code={v.errCode}>{v.error}</span>
+        {v.errCode === 'insecure' && <HttpsOpen info={v.httpsInfo} />}
+        {pickBtn}
         <button type="button" className="ob-link" onClick={v.dismiss} data-testid="ob-voice-dismiss">Fechar</button>
       </>}
       {phase === 'idle' && notice && <>

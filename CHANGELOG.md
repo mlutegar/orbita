@@ -498,3 +498,11 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - "Sem resposta" agora diz o que se sabe: aplicativo fora do ar, sem resposta a tempo, ou navegador sem conexão livre. "Recuperar sessão" ganhou "Consultar de novo".
 - Tentar abrir de novo uma aba que ficou sem resposta não cria uma aba duplicada.
 - Depois de atualizar, recarregue as janelas do Órbita que já estavam abertas no navegador.
+
+## 0.2.0-rc38
+
+- **Microfone no celular por HTTPS privado**: o navegador só libera o microfone em conexão segura. Quando o ditado é bloqueado por estar em HTTP, o aviso agora mostra o botão **Abrir em HTTPS (microfone)**, que abre em nova aba o endereço HTTPS privado deste computador (Tailscale Serve), sem trocar a página nem perder o rascunho. Funciona no Brain e nas abas normais; o upload de arquivo de áudio continua como alternativa.
+- O Órbita **não** liga o HTTPS sozinho: ele só lê a configuração do Tailscale. Os comandos exatos (com backup e reversão, sem mexer em rotas existentes e sem Funnel) estão em `docs/brain/P10_1_13_5_HTTPS_MICROFONE.md`.
+- Mensagens distintas para permissão de microfone negada, conexão insegura e falha de captura.
+- **Segurança**: pedidos que chegam por proxy ou Tailscale Serve (mesmo vindos pelo endereço local) deixam de ser tratados como "deste computador", protegendo ações exclusivas do desktop.
+- Depois de atualizar, recarregue as janelas do Órbita já abertas no navegador.

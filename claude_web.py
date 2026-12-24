@@ -5017,7 +5017,9 @@ _LOOPBACK_HOSTS = frozenset({"127.0.0.1", "::1"})
 
 
 def _is_local_request(request) -> bool:
-    return _ci.client_ip(request) in _LOOPBACK_HOSTS
+    # P10.1.13.5: Tailscale Serve/proxy chega pelo loopback; com cabeçalho de proxy NÃO é o navegador deste PC.
+    # (cf-connecting-ip legítimo já vira IP público em client_ip; aqui só fecha o caso restante.)
+    return _ci.client_ip(request) in _LOOPBACK_HOSTS and not _ci.has_proxy_headers(request)
 
 
 async def _pair_cookie_valid(request):
@@ -5725,9 +5727,7 @@ def _ts_busy():
 
 
 # Cabeçalhos que só aparecem quando há proxy/túnel/serve na frente: loopback + algum deles ≠ navegador no próprio PC.
-_TS_PROXY_HEADERS = ("x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-port", "forwarded",
-                     "x-real-ip", "via", "cf-connecting-ip", "cf-ray", "cf-visitor", "cf-ipcountry", "true-client-ip",
-                     "x-original-forwarded-for", "tailscale-user-login", "tailscale-user-name", "x-tunnel", "ngrok-skip-browser-warning")
+_TS_PROXY_HEADERS = _ci.PROXY_HEADERS
 
 
 def _peer_proven_local(request) -> bool:
@@ -9477,6 +9477,41 @@ async def api_voice_status(request):
         return bad
     _ov, v = _tab_voice_service()
     return JSONResponse({"ok": True, **v.status()})
+
+
+_HTTPS_CACHE = {"t": 0.0, "v": None}
+_HTTPS_TTL = 20.0
+
+
+def _https_info():
+    """P10.1.13.5: leitura (cacheada) do HTTPS privado deste PC. Nunca executa serve/cert/funnel."""
+    from cw import https_access as _ha
+    now = time.time()
+    if _HTTPS_CACHE["v"] is not None and now - _HTTPS_CACHE["t"] < _HTTPS_TTL:
+        return _HTTPS_CACHE["v"]
+    if is_server_instance():
+        info = {"state": _ha.UNAVAILABLE, "reason": "server_instance", "https_url": "", "dns": "", "https_port": 0, "commands": None}
+    else:
+        exe, _src = _ts.locate()
+        if not exe:
+            info = {"state": _ha.UNAVAILABLE, "reason": "tailscale_missing", "https_url": "", "dns": "", "https_port": 0, "commands": None}
+        else:
+            info = _ha.collect(_RUN_PORT, exe, _ts._real_run)
+    _HTTPS_CACHE.update(t=now, v=info)
+    return info
+
+
+async def api_https_access(request):
+    """Endereço HTTPS privado validado (para o botão do ditado). Comandos de configuração só para o administrador."""
+    bad = _tab_voice_guard(request, mutate=False)
+    if bad:
+        return bad
+    info = await asyncio.to_thread(_https_info)
+    pub = {k: info.get(k, "") for k in ("state", "reason", "https_url", "dns", "https_port")}
+    if _is_admin_req(request):
+        pub["commands"] = info.get("commands")
+        pub["planned_url"] = info.get("planned_url", "")
+    return JSONResponse({"ok": True, **pub}, headers={"Cache-Control": "no-store"})
 
 
 async def api_voice_transcribe(request):
@@ -15315,6 +15350,7 @@ routes = [
     Route("/api/fetch_url", api_fetch_url, methods=["POST"]),
     Route("/api/transcribe", api_transcribe, methods=["POST"]),
     Route("/api/voice/status", api_voice_status, methods=["GET"]),
+    Route("/api/https-access", api_https_access, methods=["GET"]),
     Route("/api/voice/transcribe", api_voice_transcribe, methods=["POST"]),
     Route("/api/voice/cancel", api_voice_cancel, methods=["POST"]),
     Route("/api/voice/config", api_voice_config, methods=["POST"]),

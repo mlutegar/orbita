@@ -55,3 +55,27 @@ test('voiceErrorText traduz permissão negada e cai em mensagem genérica', () =
   assert.match(voiceErrorText({ name: 'NotAllowedError' }), /Permissão/)
   assert.match(voiceErrorText({ name: 'Outra' }), /Não foi possível/)
 })
+
+import { voiceErrorCode, httpsTarget } from './voiceUtil.js'
+
+test('voiceErrorCode: negada vs falha de captura', () => {
+  assert.equal(voiceErrorCode({ name: 'NotAllowedError' }), 'denied')
+  assert.equal(voiceErrorCode({ name: 'SecurityError' }), 'denied')
+  assert.equal(voiceErrorCode({ name: 'NotFoundError' }), 'capture')
+  assert.equal(voiceErrorCode({ name: 'NotReadableError' }), 'capture')
+  assert.equal(voiceErrorCode(null), 'capture')
+})
+
+test('httpsTarget só aceita destino validado pelo servidor e nunca usa o Host da página', () => {
+  const ok = { state: 'ready', https_url: 'https://pc.tail1.ts.net:8443/', dns: 'pc.tail1.ts.net', https_port: 8443 }
+  const loc = { protocol: 'http:', host: '100.1.2.3:8765', pathname: '/brain', search: '?t=SEGREDO', hash: '#x' }
+  assert.equal(httpsTarget(ok, loc), 'https://pc.tail1.ts.net:8443/brain')          // sem token/query/hash
+  assert.equal(httpsTarget({ ...ok, state: 'needs_serve' }, loc), '')
+  assert.equal(httpsTarget({ ...ok, https_url: 'http://pc.tail1.ts.net:8443/' }, loc), '')
+  assert.equal(httpsTarget({ ...ok, https_url: 'https://evil.example/' }, loc), '')        // host != DNS da máquina
+  assert.equal(httpsTarget({ ...ok, https_url: 'https://u:p@pc.tail1.ts.net:8443/' }, loc), '')
+  assert.equal(httpsTarget({ ...ok, https_port: 443 }, loc), '')                           // porta divergente
+  assert.equal(httpsTarget(null, loc), '')
+  assert.equal(httpsTarget(ok, { ...loc, protocol: 'https:', host: 'pc.tail1.ts.net:8443' }), '')   // já está nele
+  assert.equal(httpsTarget(ok, { ...loc, pathname: '//evil.com' }), 'https://pc.tail1.ts.net:8443/')
+})

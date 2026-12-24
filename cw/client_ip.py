@@ -96,3 +96,16 @@ def request_is_https(request) -> bool:
         except Exception:
             return False
     return False
+
+
+# Cabeçalhos que só aparecem com proxy/túnel/Tailscale Serve na frente. Conexão loopback + algum deles NÃO é o
+# navegador do próprio PC (P10.1.13.5: o Serve entrega a requisição do celular ao backend pelo loopback).
+PROXY_HEADERS = ("x-forwarded-for", "x-forwarded-host", "x-forwarded-proto", "x-forwarded-port", "forwarded",
+                 "x-real-ip", "via", "cf-connecting-ip", "cf-ray", "cf-visitor", "cf-ipcountry", "true-client-ip",
+                 "x-original-forwarded-for", "tailscale-user-login", "tailscale-user-name", "x-tunnel",
+                 "ngrok-skip-browser-warning")
+
+
+def has_proxy_headers(request) -> bool:
+    h = request.headers
+    return any(h.get(k) is not None for k in PROXY_HEADERS)
