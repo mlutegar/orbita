@@ -151,7 +151,7 @@ class AccessMixin:
                 "Configurações → Órbita Brain → Acesso a arquivos e entre projetos.")
 
     def access_kb_chunks(self, key, query, target=False) -> list[dict]:
-        _, chunks = self._retrieve(key, query)
+        _, chunks = self._retrieve(key, query, messages=not target)      # P10.1.27.1: mensagens privadas nunca saem em consulta cross-project
         return chunks[:6]
 
     # ── configuração (rotas) ─────────────────────────────────────────────────

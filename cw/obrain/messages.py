@@ -56,8 +56,13 @@ def _norm(s: str) -> str:
     return re.sub(r"\s+", " ", str(s or "")).strip().lower()
 
 
+def _body_norm(s: str) -> str:
+    """Normalização do corpo para deduplicação: só CRLF e espaços no FIM das linhas; indentação e linhas internas contam (código é conteúdo)."""
+    return "\n".join(ln.rstrip() for ln in str(s or "").replace("\r\n", "\n").strip("\n").split("\n")).rstrip()
+
+
 def dedup_key(to, subject, body) -> str:
-    return hashlib.sha256(f"{_norm(to)}|{_norm(subject)}|{_norm(body)}".encode("utf-8")).hexdigest()[:16]
+    return hashlib.sha256(f"{_norm(to)}|{_norm(subject)}|{_body_norm(body)}".encode("utf-8")).hexdigest()[:16]
 
 
 # ── serialização ────────────────────────────────────────────────────────────────────────────────
@@ -322,20 +327,50 @@ def matches(m: dict, q="", status="", to="", subject="", kind="") -> bool:
 
 
 # ── protocolo do Brain (```orbita-mensagem```) ─────────────────────────────────────────────────
-MSG_BLOCK = re.compile(r"```orbita-mensagem[ \t]*\n(.*?)```", re.S)
+_OPEN = re.compile(r"^(`{3,})orbita-mensagem[ \t]*$")
+_BARE = re.compile(r"^(`{3,})[ \t]*$")
+_INFO = re.compile(r"^(`{3,})[ \t]*\S")
 _PROTO_KEYS = {"para": "to", "canal": "channel", "assunto": "subject"}
 
 
-def extract_drafts(text: str, limit=5) -> list[dict]:
-    """Só blocos ESTRITOS: cabeçalho `Para:`/`Assunto:` (+ `Canal:` opcional), linha `---`, corpo. Fora disso é explicação comum e é ignorado."""
-    out = []
-    for mt in MSG_BLOCK.finditer(text or ""):
-        head, sep, body = mt.group(1).partition("\n---")
-        if not sep:
+def _blocks(text: str) -> list[str]:
+    """Corpos dos blocos ```orbita-mensagem```, preservando cercas internas. Cerca externa com N crases fecha só em linha de ≥N crases; com 3 crases,
+    uma cerca interna com linguagem (```py) abre um bloco aninhado que o ``` seguinte fecha, e só então o ``` seguinte fecha o bloco externo."""
+    out, lines, i = [], (text or "").replace("\r\n", "\n").split("\n"), 0
+    while i < len(lines):
+        mo = _OPEN.match(lines[i])
+        i += 1
+        if not mo:
             continue
-        f = {}
-        ok = True
-        for ln in head.splitlines():
+        n, body, inner, closed = len(mo.group(1)), [], 0, False
+        while i < len(lines):
+            ln = lines[i]
+            i += 1
+            mb = _BARE.match(ln)
+            if mb and len(mb.group(1)) >= n and (n > 3 or inner == 0):
+                closed = True
+                break
+            if n == 3 and mb:
+                inner -= 1
+            elif n == 3 and _INFO.match(ln):
+                inner += 1
+            body.append(ln)
+        if closed:
+            out.append("\n".join(body))
+    return out
+
+
+def extract_drafts(text: str, limit=5) -> list[dict]:
+    """Só blocos ESTRITOS: cabeçalho `Para:`/`Assunto:` (+ `Canal:` opcional), linha `---`, corpo. Fora disso é explicação comum e é ignorado.
+    O corpo é preservado integralmente (cercas, código, linhas em branco, indentação)."""
+    out = []
+    for raw in _blocks(text):
+        lines = raw.split("\n")
+        sep = next((k for k, ln in enumerate(lines) if ln.strip() and set(ln.strip()) == {"-"} and len(ln.strip()) >= 3), -1)
+        if sep < 0:
+            continue
+        f, ok = {}, True
+        for ln in lines[:sep]:
             if not ln.strip():
                 continue
             k, c, v = ln.partition(":")
@@ -344,8 +379,8 @@ def extract_drafts(text: str, limit=5) -> list[dict]:
                 ok = False
                 break
             f[key] = v.strip()
-        body = body.lstrip("-").strip("\n").strip()
-        if ok and f.get("to") and f.get("subject") and body and len(body) <= MAX_TEXT:
+        body = "\n".join(lines[sep + 1:]).strip("\n").rstrip()
+        if ok and f.get("to") and f.get("subject") and body.strip() and len(body) <= MAX_TEXT:
             out.append({"to": f["to"][:MAX_FIELD], "channel": f.get("channel", "")[:MAX_FIELD], "subject": f["subject"][:MAX_FIELD], "body": body})
         if len(out) >= limit:
             break
