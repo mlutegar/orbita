@@ -410,3 +410,11 @@ body.kb-open .ob-tabs-select { display: none; }
 .ob-fucard .ob-fu-dest { margin: 6px 0; }
 .ob-fucard .ob-fu-dest dd { overflow-wrap: anywhere; }
 .ob-fucard .ob-actions { flex-wrap: wrap; }
+
+/* P10.1.20.1 — orquestração dentro da central de prompts */
+.ob-orch { border: 1px solid var(--border); border-radius: 10px; margin: 8px 0; padding: 6px 8px; }
+.ob-orch-toggle { width: 100%; text-align: left; }
+.ob-orch-body { display: flex; flex-direction: column; gap: 6px; padding-top: 6px; }
+.ob-orch-cfg { display: flex; flex-direction: column; gap: 4px; }
+.ob-orch-inv { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
+.ob-orch-q .ob-pcard-body { max-height: 160px; overflow: auto; white-space: pre-wrap; }

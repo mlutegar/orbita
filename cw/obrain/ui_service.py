@@ -327,6 +327,7 @@ class UnifiedMixin:
                                {"needs_location": True, "key": key})
         if not path_ok(path):
             raise ServiceError("path_not_allowed", "Esta pasta não está autorizada neste Órbita.", 403)
+        self.check_can_start(key, code)      # P10.1.20.1: dependência CONFIRMADA sem resultado validado bloqueia o início
         body = pr["body"] if text is None else text
         if not isinstance(body, str) or not body.strip():
             raise ServiceError("empty", "Prompt vazio.")
