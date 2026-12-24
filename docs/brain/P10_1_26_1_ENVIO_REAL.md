@@ -53,3 +53,18 @@ Reinstalar a rc36, que continua publicada. Sem migration nem mudança de formato
 1. Atualizar, recarregar as janelas do Órbita abertas no Chrome e abrir 7, uma por área de trabalho.
 2. Alternar entre elas e enviar uma mensagem curta em cada uma: o envio deve ser confirmado na hora.
 3. Digitar sem enviar, trocar de área, voltar e conferir o texto.
+
+## Publicação 0.2.0-rc37 (canal Teste)
+- **Commit:** `22e6b5d`, integrado na `master` por fast-forward, sem force push. **Tag anotada:** `v0.2.0-rc37` (pré-lançamento).
+- **Release:** https://github.com/mlutegar/orbita/releases/tag/v0.2.0-rc37 · pipeline da tag `51669408337` e dry-run no mesmo commit `51664981088`: todos os jobs `success`.
+- **Regressão no commit exato:** 2025 passed, 5 skipped.
+- **App empacotado** (PyInstaller local do mesmo commit, porta e dados isolados, sem instalar): 7 janelas de Chromium, no máximo 4 ao vivo, pedidos em 4 a 6 ms. Varredura de segredos OK.
+- **Artefatos** (tamanho e SHA256 recalculados e iguais ao `latest.json`; assinatura Ed25519 válida, manifesto adulterado rejeitado; rc37 > rc36):
+
+| Arquivo | Tamanho | SHA256 |
+|---|---|---|
+| `Orbita-Setup-0.2.0-rc37.exe` | 28 712 976 | `e5a26c0f5891d3e702d5adf9c34afb50e6c8d1a03fb9e1bbfa3f4c041b403079` |
+| `Orbita-0.2.0-rc37-arm64.dmg` | 32 163 844 | `e4441a57cd99bb270cc14aae9961d0a451cfd62721fae347e32d0c0a6f584f3c` |
+| `Orbita-0.2.0-rc37-intel.dmg` | 33 311 686 | `ee4ec51535d028a58019a0f1823ca1e509e32d6ffeec8bfda719cc8c6ee9f83c` |
+
+- O app instalado do usuário não foi tocado; nenhuma instalação automática.
