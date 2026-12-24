@@ -19,4 +19,5 @@
 | P10.1.15.3 | Consulta visual autorizada de evidências pelo Brain (enviar imagem ao modelo) | **reservado, não iniciado** | — | exige autorização por escopo |
 | P10.1.28 | Backup privado (MENSAGENS.md, evidências); absorve P10.1.27.2 | **reservado, não iniciado** | — | sem sincronizar via Git |
 | P10.1.26 | Estabilidade crítica: fila e envio (sem “Na fila” silencioso) | publicado na 0.2.0-rc36 (Teste) | `6701dd4`, tag `v0.2.0-rc36` | homologação no app instalado (`P10_1_26_ESTABILIDADE_rc36.md`); fila do servidor ainda drena pelo navegador → P10.1.20.2 |
+| P10.1.26.1 | Envio real lento/preso, diagnóstico leve e abrir aba sem resposta (conexões do navegador esgotadas; gravação síncrona no event loop) | implementado e validado com servidor e Chromium reais e executor simulado; publicação Teste (rc37) registrada em `P10_1_26_1_ENVIO_REAL.md` | branch `feat/p10.1.26.1-envio-real` | homologação no app instalado e com Claude real; pico de CPU de 17:11 sem causa fechada |
 | P10.1.25 | Backlog preservado | **registrado, não iniciado** | — | ver `ORBITA_BACKLOG.md` |

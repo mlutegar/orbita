@@ -2,8 +2,11 @@ import { useEffect, useRef, useState } from 'react'
 import { T, apiFetch } from '../api'
 import { setMsgState, reconcile } from '../utils/msgStates'
 import { useApp } from '../context/AppContext'
+import { createSseSlots } from '../utils/sseSlots'
+import { noteEvent, noteStream } from '../utils/connState'
+import { newRequestId } from '../utils/tabOrder'
 
-// connectionStatus: 'connected' | 'reconnecting' | 'disconnected'
+// connectionStatus: 'connected' | 'reconnecting' | 'disconnected' | 'paused' (P10.1.26.1: cedeu a vaga; ver utils/sseSlots.js)
 export default function useSSE() {
   const { dispatch } = useApp()
   const retryDelay = useRef(2000)
@@ -20,9 +23,11 @@ export default function useSSE() {
     // conectada e parava de atualizar. O servidor manda um evento "ping" a cada 25 s; sem NADA por 70 s, reconecta.
     let lastMsgAt = Date.now()
     const SILENCE_MS = 70000
+    let allowed = false        // P10.1.26.1: só conecta com vaga (o navegador limita as conexões somando todas as janelas)
+    let resuming = false
 
     function connect() {
-      if (cancelled) return
+      if (cancelled || !allowed) return
       // Guard: fecha qualquer conexão anterior que ainda possa estar ativa
       // (evita duas conexões SSE simultâneas quando Tailscale reconecta rapidamente)
       if (esRef.current && esRef.current.readyState !== EventSource.CLOSED) {
@@ -34,8 +39,10 @@ export default function useSSE() {
 
       es.onopen = () => {
         retryDelay.current = 2000   // reset backoff ao conectar
-        const wasReconnecting = everConnected
+        const wasReconnecting = everConnected && !resuming
+        resuming = false
         everConnected = true
+        noteStream(true)
         setConnectionStatus('connected')
         dispatch({ type: 'SET_DISCONNECTED', value: false })
         // Órbita P1.1: ao (re)conectar, o estado REAL das execuções vem do backend (nada é reenviado).
@@ -52,6 +59,7 @@ export default function useSSE() {
 
       es.onmessage = (e) => {
         lastMsgAt = Date.now()
+        noteEvent()
         const m = JSON.parse(e.data)
 
         if (m.type === 'hello') {
@@ -95,7 +103,8 @@ export default function useSSE() {
 
       es.onerror = () => {
         es.close()
-        if (cancelled) return
+        noteStream(false)
+        if (cancelled || !allowed) return
         const newStatus = everConnected ? 'reconnecting' : 'disconnected'
         setConnectionStatus(newStatus)
         dispatch({ type: 'SET_DISCONNECTED', value: true })
@@ -135,9 +144,47 @@ export default function useSSE() {
       }
     }, 10000)
 
-    connect()
+    // P10.1.26.1: pausar não é queda de conexão — sem alarme numa janela oculta; ao voltar, o `hello` refaz o estado.
+    function onSlot(live) {
+      allowed = live
+      clearTimeout(retryTimer.current)
+      if (live) {
+        retryDelay.current = 2000
+        connect()
+        return
+      }
+      esRef.current?.close()
+      noteStream(false)
+      resuming = everConnected
+      setConnectionStatus('paused')
+      if (document.visibilityState === 'visible') {
+        dispatch({ type: 'SET_FLASH', flash: { text: 'Há muitas janelas do Órbita abertas neste navegador: as atualizações desta foram pausadas. Clique nela para retomar.', kind: 'warn', duration: 8000 } })
+      }
+    }
+    const channel = typeof BroadcastChannel === 'function' ? new BroadcastChannel('orbita-sse') : null
+    const slots = createSseSlots({ id: newRequestId(), channel, visible: document.visibilityState === 'visible', onChange: onSlot })
+    const onSlotVisibility = () => slots.setVisible(document.visibilityState === 'visible')
+    const onTouch = () => slots.touch()
+    const onLeave = () => slots.leave()
+    document.addEventListener('visibilitychange', onSlotVisibility)
+    document.addEventListener('freeze', onLeave)
+    document.addEventListener('resume', onSlotVisibility)
+    window.addEventListener('pagehide', onLeave)
+    window.addEventListener('pageshow', onSlotVisibility)
+    window.addEventListener('focus', onTouch)
+    window.addEventListener('pointerdown', onTouch)
+    slots.start()
 
     return () => {
+      document.removeEventListener('visibilitychange', onSlotVisibility)
+      document.removeEventListener('freeze', onLeave)
+      document.removeEventListener('resume', onSlotVisibility)
+      window.removeEventListener('pagehide', onLeave)
+      window.removeEventListener('pageshow', onSlotVisibility)
+      window.removeEventListener('focus', onTouch)
+      window.removeEventListener('pointerdown', onTouch)
+      slots.stop()
+      channel?.close()
       document.removeEventListener('visibilitychange', onVisible)
       window.removeEventListener('online', onVisible)
       cancelled = true

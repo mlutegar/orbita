@@ -1,0 +1,17 @@
+ok   6 janelas: no máximo 4 conexões permanentes, a visível ao vivo [[0, 0, 0, 1, 1, 1]]
+ok   janela que volta religa sem passar do limite [[1, 0, 0, 0, 1, 1]]
+ok   janela retomada mantém o texto digitado [rascunho que nao pode sumir]
+ok   envio longo aceito em outra aba [25]
+ok   envio pela interface em aba livre: clique até a resposta [190 ms]
+ok   prompt longo (128 KB) recebe ACK [1140 ms]
+ok   aba ocupada: fila legítima com motivo; repetição não duplica
+ok   servidor congelado: diagnóstico conclui e não afirma que caiu [no_answer]
+ok   servidor de volta: modal mostra o estado real, sem aviso velho
+ok   mensagem do congelamento executada no máximo uma vez [3 execuções; 1 na tela]
+ok   abrir aba sem resposta: motivo distingue servidor ativo
+ok   tentar de novo não cria segunda aba [1]
+ok   servidor encerrado: conexão recusada na hora (não espera timeout) [4 ms]
+ok   reconecta sozinho após reinício isolado [0.5 s]
+ok   reinício não reexecuta mensagens [0]
+ok   sem erros de JavaScript [[]]
+FALHAS: []

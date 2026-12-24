@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { api, apiFetch } from '../../api'
 import { copyToClipboard } from '../../utils/clipboard'
 import { fmtDur, cancelLabel } from '../../utils/execHealth'
+import { diagnoseConnection, VERDICT_TEXT } from '../../utils/connState'
 
 const KIND_TEXT = {
   version_incompatible: 'O Claude Code usado pelo Órbita está desatualizado para o modelo desta aba.',
@@ -25,13 +26,16 @@ export default function RecoverSessionModal({ sessionKey, onClose }) {
     try {
       const r = await apiFetch('/api/send/state?key=' + encodeURIComponent(sessionKey))
       setLight(await r.json())
-    } catch { setLight({ unreachable: true }) }
+      return true
+    } catch { setLight({ unreachable: true, verdict: await diagnoseConnection() }); return false }
   }, [sessionKey])
   const inspect = useCallback(async () => {
-    loadLight()
+    setMsg('')
+    const light1 = loadLight()
     try {
       const r = await api('/api/session/recover', { key: sessionKey }, { noRetry: true, timeout: 20000 })
       setData(await r.json())
+      if (!(await light1)) loadLight()      // o servidor voltou: não deixa o aviso de "sem resposta" velho na tela
     } catch { setMsg('A verificação completa não respondeu — veja abaixo o estado do envio, que não depende dela.') }
   }, [sessionKey, loadLight])
   useEffect(() => { inspect() }, [inspect])
@@ -97,7 +101,8 @@ export default function RecoverSessionModal({ sessionKey, onClose }) {
             ))}
           </ul>
         )}
-        {light?.unreachable && <p className="recover-warn">O Órbita não respondeu nem ao diagnóstico leve. Verifique se o aplicativo está aberto neste computador.</p>}
+        {light?.unreachable && <p className="recover-warn" data-testid="recover-unreachable" data-verdict={light.verdict}>O diagnóstico leve não teve resposta. {VERDICT_TEXT[light.verdict]} O estado da execução é desconhecido por enquanto: nada foi reenviado nem cancelado.</p>}
+        {(light?.unreachable || (!data && msg)) && <button className="st-btn" data-testid="recover-retry" onClick={inspect}>Consultar de novo</button>}
         {data && (
           <>
             <ul className="recover-facts">

@@ -1,5 +1,17 @@
 import { api } from '../api'
 import { newRequestId, singleFlight } from './tabOrder'
+import { diagnoseConnection, VERDICT_TEXT } from './connState'
+
+// P10.1.26.1: sem resposta NÃO quer dizer que a aba não foi criada. A nova tentativa do mesmo pedido repete o request_id (o servidor
+// devolve a aba já criada por 5 min), em vez de abrir uma segunda.
+const unanswered = new Map()
+const UNANSWERED_MS = 240000
+const openId = body => JSON.stringify([body.path, body.label || '', body.provider || '', body.group_id || '', !!body.fork])
+function requestIdFor(body) {
+  if (body.request_id) return body.request_id
+  const prev = unanswered.get(openId(body))
+  return prev && Date.now() - prev.at < UNANSWERED_MS ? prev.id : newRequestId()
+}
 
 /**
  * Devolve a chave da aba aberta (ou true) em caso de sucesso, false se falhou.
@@ -9,8 +21,10 @@ import { newRequestId, singleFlight } from './tabOrder'
  * `open_failed` (ver useSSE) e caem no mesmo diálogo.
  */
 async function openProjectOnce(dispatch, body) {
+  const request_id = requestIdFor(body)
   try {
-    const r = await api('/api/open', { ...body, request_id: body.request_id || newRequestId() }, { noRetry: true, timeout: 15000 })
+    const r = await api('/api/open', { ...body, request_id }, { noRetry: true, timeout: 15000 })
+    unanswered.delete(openId(body))
     if (r.ok) {
       // Modelo padrão salvo deixou de existir: a aba abriu no fallback — avisa.
       const ok = await r.json().catch(() => ({}))
@@ -28,10 +42,12 @@ async function openProjectOnce(dispatch, body) {
       path: body.path,
     } })
   } catch {
+    unanswered.set(openId(body), { id: request_id, at: Date.now() })
+    const verdict = await diagnoseConnection()
     dispatch({ type: 'SET_OPEN_FAILED', value: {
       code: 'no_response', title: 'Sem resposta do Órbita',
-      message: 'Não consegui falar com o Órbita para abrir a aba.',
-      next_step: 'Confira se o Órbita está aberto no computador e tente de novo.', path: body.path,
+      message: 'O pedido para abrir a aba ficou sem resposta. ' + VERDICT_TEXT[verdict],
+      next_step: 'Se tentar de novo em até 4 minutos, a aba não será duplicada.', path: body.path,
     } })
   }
   return false
@@ -41,6 +57,5 @@ async function openProjectOnce(dispatch, body) {
 // o servidor ainda trata o request_id de forma idempotente (reenvio, reconexão).
 const flight = singleFlight(openProjectOnce)
 export function openProject(dispatch, body) {
-  const id = JSON.stringify([body.path, body.label || '', body.provider || '', body.group_id || '', !!body.fork])
-  return flight(id, dispatch, body)
+  return flight(openId(body), dispatch, body)
 }

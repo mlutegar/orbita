@@ -491,3 +491,10 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Recuperar sessão** passa a mostrar o estado do envio (etapa, trava, mensagens pendentes) mesmo se a verificação completa não responder, e permite cancelar a mensagem pendente.
 - Sem migração de banco (continua na versão 12).
 
+## 0.2.0-rc37
+
+- **Envio preso com várias janelas abertas**: com 6 ou mais janelas ou abas do Órbita no mesmo navegador, o envio ficava em "Enviando…", o diagnóstico não respondia e abrir aba falhava, mesmo com o Órbita funcionando. O navegador limita as conexões por endereço, e cada janela segurava uma para sempre. Agora as janelas se coordenam: as que estão em segundo plano pausam e religam sozinhas quando você volta a elas, com o texto digitado preservado.
+- O Órbita não para mais por instantes ao gravar o histórico no fim de respostas automáticas (e do Codex).
+- "Sem resposta" agora diz o que se sabe: aplicativo fora do ar, sem resposta a tempo, ou navegador sem conexão livre. "Recuperar sessão" ganhou "Consultar de novo".
+- Tentar abrir de novo uma aba que ficou sem resposta não cria uma aba duplicada.
+- Depois de atualizar, recarregue as janelas do Órbita que já estavam abertas no navegador.

@@ -394,7 +394,7 @@ export default function InputBar() {
     // Limpa rascunho salvo ao enviar (local + servidor)
     try { localStorage.removeItem(`draft_${activeKey}`) } catch {}
     if (draftSyncTimerRef.current) clearTimeout(draftSyncTimerRef.current)
-    api('/api/draft', { key: activeKey, text: '' })
+    api('/api/draft', { key: activeKey, text: '' }).catch(() => {})   // o rascunho local já está salvo
     lastServerDraftRef.current = ''
     setText('')
     setTimeout(() => autoResize(), 0)
@@ -775,7 +775,7 @@ export default function InputBar() {
                   if (draftSyncTimerRef.current) clearTimeout(draftSyncTimerRef.current)
                   draftSyncTimerRef.current = setTimeout(() => {
                     rememberSent(val)
-                    api('/api/draft', { key: activeKey, text: val })
+                    api('/api/draft', { key: activeKey, text: val }).catch(() => {})   // o rascunho local já está salvo
                   }, 600)
                 }
               }}

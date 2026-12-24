@@ -2953,6 +2953,16 @@ async def flush_transcripts_async(force=False):
         raise
 
 
+async def _flush_turn_end():
+    """P10.1.26.1: fim de turno da escuta ociosa e do Codex gravava os históricos de TODAS as abas dentro do event loop (18 MB no
+    ambiente afetado: ~0,7 s de servidor parado por turno com disco livre; >5 s nos registros loop-stall reais). Grava em thread,
+    depois de avisar a tela; falha não derruba o turno (fica sujo e o laço periódico tenta de novo)."""
+    try:
+        await flush_transcripts_async(force=True)
+    except Exception:
+        log.exception("erro ao gravar o historico no fim do turno")
+
+
 def emit(key, ev):
     """Guarda no historico do projeto E manda pra tela (marcando a aba)."""
     ev.setdefault("key", key)
@@ -3962,11 +3972,11 @@ async def _idle_listen(key):
                     _exec_end(key, "done")
                     S.busy[key] = False
                     S.current_tool.pop(key, None)
-                    flush_transcripts(force=True)
                     broadcast({"type": "busy", "busy": False, "cost": st.cost,
                                "cost_estimated": st.cost_estimated, "key": key})
                     _record_cost(key, st.cost, completed=True, last_text=st.last_text,
                                  notify_label="Claude", estimated=st.cost_estimated)
+                    await _flush_turn_end()
                 broadcast(_bg_state_event(key))
                 if not BG.active(key):
                     return
@@ -4619,9 +4629,9 @@ async def _run_send_codex_impl(text, key, display_text=None, file_names=None, at
             S.codex_turns.pop(key, None)
             S.busy[key] = False
             S.current_tool.pop(key, None)
-            flush_transcripts(force=True)
             broadcast({"type": "busy", "busy": False, "key": key})
             _record_cost(key, None, completed=completed, last_text=last_text, notify_label="Codex")
+            await _flush_turn_end()
 
 
 # ---------------------------------------------------------------------------
@@ -6046,6 +6056,7 @@ async def api_open(request):
     if provider == "claude" and not _claude_cli_available():
         # Sem Claude Code nao ha aba: avisa AGORA, com o motivo e o proximo passo.
         from claude_agent_sdk import CLINotFoundError
+        _OPEN_REQS.pop(rid, None)       # P10.1.26.1: não houve aba; repetir o mesmo pedido não pode devolver uma chave inexistente
         return _fail(409, exc=CLINotFoundError("Claude Code not found"))
     # Modelo da aba nova: o escolhido no modal (se válido) ou o padrão do usuário.
     # Gravado JÁ na criação, para a aba nunca depender de um padrão que mude depois.

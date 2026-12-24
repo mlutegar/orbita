@@ -415,3 +415,8 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Lacunas:** o E2E de navegador usa API simulada (o contrato do backend é coberto por pytest com executor simulado; não foi feito E2E navegador+servidor real); a fila do servidor continua drenando pelo navegador (“Enviar fila inteira”, só na aba ativa com o app aberto): backend independente → P10.1.20.2; anexos de itens da fila seguem sem embutir o arquivo no texto (pré-existente, não tocado); restart durante um envio em andamento deixa o estado `unknown` (nunca reexecuta).
 - **Homologação manual recomendada:** com Claude real (autorização do proprietário): duas abas, uma executando tarefa longa; enviar na outra (deve iniciar na hora); enviar 2 mensagens na ocupada e conferir o motivo; cancelar a pendente e ver o texto voltar; abrir “Recuperar sessão”.
 
+## P10.1.26.1 — Envio real lento ou preso
+- **Data:** 2026-12-24 · **Branch:** `feat/p10.1.26.1-envio-real` (worktree `orbita-wt-p101261`, sobre a master `0da1a9e`) · **Modo:** COMPLETO · Prompt integral (com os 2 complementos): `prompts/P10.1.26.1.prompt.md`. Relatório: `P10_1_26_1_ENVIO_REAL.md`.
+- **Correção da conclusão do P10.1.26:** lá se registrou que não havia limite entre abas. Isso vale para o servidor; o limite existe no NAVEGADOR (6 conexões HTTP/1.1 por endereço, 1 SSE permanente por janela) e não aparecia porque o E2E da rc36 usava API simulada.
+- **Mudança:** `utils/sseSlots.js` (no máximo 4 janelas ao vivo por navegador), `utils/connState.js` (motivo da falta de resposta), `openProject.js` (mesmo `request_id` na nova tentativa), `RecoverSessionModal.jsx`, `_flush_turn_end` em `claude_web.py`. Sem migration.
+- **Pendências:** ver "Lacunas" no relatório.
