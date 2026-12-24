@@ -16,3 +16,17 @@
 - E2E real (Playwright, backend real + executor simulado, `scripts/p1012024_e2e.py`): execução → central (relatório recebido) → continuidade (nada enviado sem clique; clique duplo = 1 envio; mesma aba/sessão) → encerrar com execução ativa (confirmação; registrada como cancelada) → continuidade com aba fechada (reabre a mesma sessão, 1 envio) → encerrar sem confirmação → reabrir (sem reexecutar, aba retomada) → isolamento entre projetos → persistência após reiniciar o servidor → mobile 390 px sem rolagem horizontal. Sem soak de 60 min (não há mudança de concorrência que o justifique).
 - Limite da validação: executor e Brain simulados; nenhuma IA real.
 - Regressão adicional (anexos, zip, acesso, interrupção, persistência, onboarding, voz, TTS, p38): 288 passaram, 2 falharam em `test_p10_1_1_persistent.py` (`test_cancelar_*`: cancelar um `[[SLOW]]` após 1,2 s sem texto parcial) durante a execução longa e concorrente; isoladas e no arquivo inteiro (32/32) passam, e passam na master. Instabilidade de tempo sob carga, não regressão.
+
+## Publicação (2026-12-24) — recuperação do integrador
+- Retomada: master era `fa4a666` (rc33); rc34 não existia. Dry-run oficial no commit exato `ff71681` (run 51508340527, tentativa 2): Windows, Mac ARM e Mac Intel passaram (o timeout do Homebrew foi só da 1ª tentativa); job `release` ignorado, como esperado.
+- Integração: fast-forward `fa4a666..ff71681` na master, sem force push. Tag anotada `v0.2.0-rc34` em `ff71681`. Pipeline `release` (run 51521120714): 4/4 jobs com sucesso.
+- Release (pré-lançamento, canal Teste): https://github.com/mlutegar/orbita/releases/tag/v0.2.0-rc34
+- SHA256 (conferidos contra o `latest.json`; assinatura Ed25519 válida via `cw.updater.verify_signature`; `is_newer(rc34, rc33)` verdadeiro):
+  - `Orbita-Setup-0.2.0-rc34.exe` 28594235 B — `5e5a7d56afcbc81c5512692b98ec1d0fc1daa98f930ae9197c718e6f1e71dcdd`
+  - `Orbita-0.2.0-rc34-arm64.dmg` 32035913 B — `f28af919c12205316393f328bad7a2aca556e8cbe4839e32edf58aaf017eb768`
+  - `Orbita-0.2.0-rc34-intel.dmg` 33180903 B — `3c13763a88ee3ace8202dfce2b620169d3fadc3db88a67a8c9224ebdc891d32d`
+- Reverificação na retomada: `test_p10_1_20_followup.py` + `test_p10_1_8_migration.py` (17 passaram). A base não mudou, então a suíte completa não foi refeita.
+- CI na master: `p14-multi-window` falha desde a rc31 (anterior a esta mudança); `runtime-compat` e `install-scripts` passaram.
+- **Publicado ≠ homologado.** Pendente de homologação no app instalado (não instalado automaticamente; nenhum Claude real executado): (1) Claude real, (2) retorno automático, (3) análise automática.
+- Rollback: ver "Banco e rollback" acima (backup `brain-v10-*` e instalador da rc33). Tags publicadas não se movem; correção = nova rc35.
+- Áudio (P10.1.13.2–4): fora desta publicação; retomada separada.
