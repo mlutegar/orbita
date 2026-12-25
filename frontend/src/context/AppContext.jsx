@@ -3,6 +3,9 @@ import { api, T } from '../api'
 import { mergeDone, doneKind } from '../utils/bgTasks'
 import { pruneTabOrder, canCreateTabFromEvent } from '../utils/tabOrder'
 import { PIPELINE_ENABLED } from '../config/flags'
+import { IS_SECONDARY } from '../utils/windowScope'
+import { useAuthContext } from './AuthContext'
+import { resolveStartScreen, readStartPref, readLastMode, writeLastMode, modeOfScreen } from '../utils/startScreen'
 
 // ── Enum de tipos de mensagem (use em vez de strings literais) ────────────────
 export const MSG_TYPE = {
@@ -117,6 +120,8 @@ export const getPathFromKey = key => (key || '').split('::')[0]
 
 const initialState = {
   screen: 'picker',
+  bootHold: false,        // P10.1.25: true enquanto a tela inicial da abertura (Home/Brain) não foi deixada pelo usuário
+  lastAbasScreen: null,   // P10.1.25: última tela do modo Abas (para o alternador Abas | Brain)
   tabs: {},
   recentlyClosed: initRecentlyClosed(),  // [{ key, name, path }, ...] — legado (local); a fonte da verdade agora é closedTabs
   closedTabs: [],  // P08: abas fechadas recuperáveis (do servidor; últimas 50) — [{ key, name, project_name, path, group_*, model, closed_at, ... }]
@@ -188,7 +193,11 @@ const GROUP_MUTATIONS = new Set([
 ])
 
 function reducer(state, action) {
-  const next = _reducer(state, action)
+  let next = _reducer(state, action)
+  // P10.1.25: lembra a última tela do modo Abas (a troca Brain → Abas volta exatamente para ela)
+  if (next !== state && next.screen !== state.screen && modeOfScreen(next.screen) === 'abas') {
+    next = { ...next, lastAbasScreen: next.screen }
+  }
   // Marca a origem da última alteração para o efeito de sincronização saber se
   // deve empurrar ao servidor ('local') ou não ('server').
   if (next !== state && GROUP_MUTATIONS.has(action.type)) {
@@ -200,7 +209,7 @@ function reducer(state, action) {
 function _reducer(state, action) {
   switch (action.type) {
     case 'SET_SCREEN':
-      return { ...state, screen: action.screen === 'pipeline_manager' && !PIPELINE_ENABLED ? 'picker' : action.screen, menuOpen: false }
+      return { ...state, screen: action.screen === 'pipeline_manager' && !PIPELINE_ENABLED ? 'picker' : action.screen, menuOpen: false, bootHold: false }
 
     case 'SET_MENU':
       return { ...state, menuOpen: action.open }
@@ -1161,7 +1170,9 @@ function _reducer(state, action) {
             activeKey = key
             const updatedTab2 = { ...updated, unread: false }
             newTabs[key] = updatedTab2
-            if (!(state.holdScreen && state.screen === 'obrain')) screen = 'chat'
+            // P10.1.25: a tela inicial escolhida na abertura (Home/Brain) não é trocada pelo chat quando as abas chegam
+            const bootKeep = state.bootHold && !state.openingNew && (state.screen === 'home' || state.screen === 'obrain')
+            if (!(state.holdScreen && state.screen === 'obrain') && !bootKeep) screen = 'chat'
             openingNew = false
           }
           let pendingNewGroupId = state.pendingNewGroupId || null
@@ -1387,8 +1398,25 @@ function _reducer(state, action) {
 
 export const AppContext = createContext(null)
 
+// P10.1.25: estado inicial com a tela de abertura conforme a preferência do usuário (links diretos e janelas secundárias ignoram a Home)
+function initState(userId) {
+  try {
+    const screen = resolveStartScreen({
+      pref: readStartPref(localStorage, userId), lastMode: readLastMode(localStorage, userId),
+      search: location.search, hash: location.hash, secondary: IS_SECONDARY,
+    })
+    if (screen !== 'picker') return { ...initialState, screen, bootHold: true }
+  } catch { /* sem localStorage/location */ }
+  return initialState
+}
+
 export function AppProvider({ children }) {
-  const [state, dispatch] = useReducer(reducer, initialState)
+  const userId = useAuthContext()?.user?.id
+  const [state, dispatch] = useReducer(reducer, userId, initState)
+  useEffect(() => {   // "Retomar onde parei": guarda o último modo usado (Home não conta)
+    const m = modeOfScreen(state.screen)
+    if (m !== 'home') writeLastMode(localStorage, userId, m)
+  }, [state.screen, userId])
 
   // Persiste activeKey, tabOrder e grupos no localStorage
   // Limpeza única dos keys legados 'tab_auto_named_*' que foram criados pelo

@@ -5,7 +5,7 @@ import useNav from '../hooks/useNav'
 import useTabActions from '../hooks/useTabActions'
 import useNativeWindows from '../hooks/useNativeWindows'
 import { withShortcut } from '../hooks/shortcuts'
-import { MessageSquare, LayoutGrid, Plus, Terminal, Settings, Sun, Moon, Menu, Search, X, ChevronDown, ChevronRight, ChevronLeft, GripVertical, Pencil, Trash2, CheckSquare, Square, AlignLeft, User, Bot, MoreHorizontal, PanelLeft, Smartphone } from 'lucide-react'
+import { MessageSquare, LayoutGrid, Plus, Terminal, Settings, Sun, Moon, Menu, Search, X, ChevronDown, ChevronRight, ChevronLeft, GripVertical, Pencil, Trash2, CheckSquare, Square, AlignLeft, User, Bot, MoreHorizontal, PanelLeft, Smartphone, House } from 'lucide-react'
 import { formatCost, api } from '../api'
 import useMediaQuery from '../hooks/useMediaQuery'
 import useAutoHideScrollbar from '../hooks/useAutoHideScrollbar'
@@ -22,6 +22,7 @@ import Icon from './Icon'
 import TabTag, { tagRest } from './TabTag'
 import ProjectGroupHeader from './ProjectGroupHeader'
 import SidebarBrains from './obrain/SidebarBrains'
+import ModeSwitch from './ModeSwitch'   // P10.1.25
 import './obrain/obrain.css'
 import useHideEmptyGroups from '../hooks/useHideEmptyGroups'
 import { visibleGroupIds } from '../utils/emptyGroups'
@@ -1064,6 +1065,7 @@ export default function Sidebar() {
           />
         )}
       </div>
+      {!collapsed && <ModeSwitch className="mode-switch--sidebar" onNavigate={closeMobile} />}
 
       {/* ── Navegação ───────────────────────────────────────────────── */}
       <nav style={{ display: 'flex', flexDirection: 'column', gap: 2, padding: '8px 6px', flexShrink: 0 }}>
@@ -1726,6 +1728,7 @@ export default function Sidebar() {
       {/* Navegação principal */}
       <div className="rail-section">
         {[
+          { k: 'home', icon: <House size={20} />, tip: 'Início', onClick: () => dispatch({ type: 'SET_SCREEN', screen: 'home' }), active: screen === 'home' },
           { k: 'chat', icon: <MessageSquare size={20} />, tip: 'Chat', onClick: goChat, active: screen === 'chat', disabled: !activeKey },
           { k: 'abas', icon: <LayoutGrid size={20} />, tip: 'Abas', onClick: goOverview, active: screen === 'overview', dot: badge },
           { k: 'nova', icon: <Plus size={20} />, tip: withShortcut('Nova aba', 'newTab'), onClick: newTab, active: false },
