@@ -249,3 +249,8 @@ Implementado na branch `p10.1.10-brain-experience`; candidata **rc26** (rc24 pub
 
 ## rc31 — P10.1.12.2 + P10.1.13/13.1
 Desempenho/paginação do Brain e ditado por voz (Brain + abas) com Whisper local; no app instalado exige Python com Whisper configurado. Homologação física pendente. P10.1.13.2 (instalador do Whisper) futuro. Ver `P10_1_12_2_13_INTEGRACAO_rc31.md`.
+
+## P10.1.27.3 (v2) — Captura e acompanhamento de mensagens (2026-12-25)
+- Branch `feat/p10.1.27.3-mensagens-v2` sobre a master `8038101` (rc38). Candidata **0.2.0-rc39**, não publicada. A funcionalidade **não** está na rc38 instalada (a branch antiga nunca foi integrada).
+- Entregue: estados enviada/aguardando/respondida/encerrada/cancelada com histórico, papel do destinatário, versões do texto, exclusão confirmada, “Analisar com o Brain”, resumo de pendências no contexto, `MENSAGENS.md` no backup criptografado. Ver `P10_1_27_3_MENSAGENS.md`.
+- Validação: 22 testes de mensagens, suíte completa sem falhas (2051 aprovados, 5 skips), E2E desktop/mobile, build. Não homologado com Claude real nem no app instalado.

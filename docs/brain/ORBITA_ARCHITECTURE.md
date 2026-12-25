@@ -194,3 +194,9 @@ Novos módulos `cw/obrain/access.py` (motor puro: validação de caminhos, reda�
 
 ## Voz (rc31)
 `cw/obrain/voice.py`: `VoiceService` único (Brain `/api/obrain/voice/*`, abas `/api/voice/*`), motores `local_whisper` (em processo ou, no app empacotado/com `whisper_python`, subprocesso do Python configurado), `openai` (consentimento explícito, nunca fallback) e `fake`. Áudio temporário em `voice_tmp`, apagado sempre.
+
+## Mensagens do Brain — ciclo de estados e acompanhamento (P10.1.27.3)
+- `cw/obrain/messages.py`: formato de `MENSAGENS.md` (campos `Papel`, `Conversa`; seções `### Versões` e `### Histórico`), `TRANSITIONS`, `check_transition`, `push_version`, `log_transition`, `waiting_days`.
+- `cw/obrain/messages_service.py`: `msg_action` (ações `sent`, `waiting`, `answered`, `close`, `cancel`, `restore`, `pending`, `copied`), `msg_delete` (`POST /mensagens/delete`, exige `confirm`), `msg_waiting_chunk` (resumo compacto injetado em `_retrieve`), `msg_backup_files`, `_msg_migrate` (idempotente, com cópia prévia).
+- `cw/obrain/att_backup.py`: o backup v2 inclui `mensagens/<base>/<pasta>/MENSAGENS.md`; na restauração vão para `backups/restored-mensagens/<data>/` (nunca sobrescrevem o arquivo vivo; caminhos com `..` abortam).
+- Frontend: `ObrainMensagens.jsx` (central), `MensagemCard.jsx` (cartão do chat e `SaveAsMessage`, com trecho selecionado), `obrainStore.prefill` + `ObrainChat.jsx` (“Analisar com o Brain” só preenche o campo).

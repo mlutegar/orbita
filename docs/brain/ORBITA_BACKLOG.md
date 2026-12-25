@@ -281,3 +281,9 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 - **P10.1.28** — backup privado de `MENSAGENS.md` e `orbita_brain/evidence/` (fora do Git); absorve a P10.1.27.2. Reservado, não iniciado.
 - **P10.1.26** — estabilidade crítica. Registrado, escopo a definir. **P10.1.25** — backlog preservado (itens acima). Não iniciado.
 - **Homologação real pendente:** Groq real, áudio M4A/ffmpeg no app instalado, Claude Code real (continuidade, orquestração, mensagens, evidências).
+
+## Registrado na P10.1.27.3 (v2)
+- **Restauração guiada das mensagens** a partir do backup criptografado para a base (hoje a restauração as grava em `backups/restored-mensagens/` para cópia manual, por segurança). Candidato a P10.1.27.4 ou à P10.1.28.
+- **P10.1.28** passa a cobrir só `orbita_brain/evidence/` (as mensagens já entram no backup criptografado).
+- Lembrete ativo (notificação) de mensagens aguardando há muitos dias; paginação da central para centenas de mensagens; comparação lado a lado de versões do texto.
+- Homologação com Claude real e no app instalado (captura automática, “Analisar com o Brain”) segue pendente.
