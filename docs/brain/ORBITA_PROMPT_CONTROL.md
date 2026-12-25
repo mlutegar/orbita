@@ -392,6 +392,7 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Persistência:** `MENSAGENS.md` com campos novos retrocompatíveis; migração idempotente (`arquivada`→`encerrada`) com cópia prévia em `backups/mensagens/`. Mensagens agora entram no **backup criptografado** existente; a restauração as grava em `backups/restored-mensagens/` sem sobrescrever o arquivo vivo.
 - **P10.1.27.4:** não criado (4.3/4.4 couberam); itens residuais (restauração guiada, lembrete ativo, paginação) no `ORBITA_BACKLOG.md`.
 - **Testes:** 13 novos + 9 do P27 (22 aprovados); suíte completa por arquivo: 82 arquivos, 2051 aprovados, 5 skips, 0 falhas; E2E Chromium real (motor simulado) desktop claro e mobile escuro, 17/17 cada, e o E2E da branch antiga fases 1 e 2 verdes; `npm run build` (lint + vite) verde.
+- **Dry-run oficial** (`gh workflow run release.yml --ref feat/p10.1.27.3-mensagens-v2`, run `51845903403`, commit `b50ced1`): jobs `windows`, `mac (arm64)` e `mac (x86_64)` concluídos com sucesso (build, varredura, selftest do .dmg); job `release` pulado (sem `release_tag`). Executado de fato no GitHub Actions; nenhum instalador foi instalado ou aberto localmente.
 - **Pendente (manual):** homologação com Claude real e no app instalado; revisão visual do usuário (capturas em `p10-1-27-3-evidencias/`).
 
 ## P10.1.20.1 — Orquestração inteligente dos agentes

@@ -69,3 +69,8 @@ Transição fora da tabela → erro `bad_transition` (409). Mensagem recebida n�
 
 ## 11. Fora desta etapa (candidato a P10.1.27.4)
 Restauração guiada das mensagens do backup para a base (hoje manual, por segurança); lembrete ativo (notificação) de mensagens paradas; paginação da central para centenas de mensagens; comparação lado a lado entre versões. Não foi criado P10.1.27.4 formal porque 4.3 e 4.4 foram entregues; estes itens estão no backlog.
+
+## 12. Dry-run e publicação (preparados, não executados)
+- Dry-run oficial no commit `b50ced1`: run `51845903403` — Windows, macOS ARM e macOS Intel verdes; `release` pulado.
+- Próxima tag livre: `v0.2.0-rc39` (última existente: rc38; nenhuma rc39 local nem no remoto). `VERSION` e `CHANGELOG.md` já preparados.
+- Para publicar (outra etapa, conforme `docs/PUBLICAR_VERSAO.md`): integrar na master sem force push → `git tag -a v0.2.0-rc39 <commit da master>` → `git push origin v0.2.0-rc39` → conferir SHA256/assinatura do manifesto. Rollback: manter a rc38 como canal Teste anterior (nunca mover/apagar tags); o app atualiza por versão maior, então a correção é uma rc40 que reverta o commit.
