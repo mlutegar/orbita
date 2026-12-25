@@ -1,0 +1,49 @@
+/* P10.1.25 — tela inicial e alternador de modo. Usa só as variáveis de tema existentes (claro/escuro). */
+#home-scr { overflow-y: auto; }
+.home-wrap { width: 100%; max-width: 760px; margin: 0 auto; box-sizing: border-box; padding: 20px 20px calc(24px + var(--sab, 0px)); display: flex; flex-direction: column; gap: 22px; }
+.home-top { display: flex; align-items: center; gap: 8px; color: var(--muted); min-height: 40px; }
+.home-brand { font-weight: 700; letter-spacing: .03em; color: var(--fg); }
+.home-iconbtn { background: none; border: 0; color: var(--fg); min-width: 44px; min-height: 44px; margin-left: -10px; display: inline-flex; align-items: center; justify-content: center; }
+.home-h1 { margin: 4px 0 0; font-size: 26px; font-weight: 700; color: var(--fg); letter-spacing: -.01em; }
+.home-choices { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.home-choice { display: flex; align-items: flex-start; gap: 14px; text-align: left; padding: 22px 20px; min-height: 120px; border-radius: 16px; border: 1px solid var(--border); background: var(--card); color: var(--fg); font-weight: 400; }
+.home-choice:hover { border-color: var(--purple); }
+.home-choice:focus-visible, .home-link:focus-visible, .mode-switch button:focus-visible, .home-textbtn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.home-choice-ic { color: var(--purple); flex-shrink: 0; display: inline-flex; padding-top: 2px; }
+.home-choice-txt { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.home-choice-title { font-size: 22px; font-weight: 700; }
+.home-choice-sub { font-size: 14px; color: var(--muted); }
+.home-choice-info { font-size: 13px; color: var(--muted); margin-top: 6px; }
+.home-choice-info.attn { color: var(--amber); }
+.home-recents { display: grid; grid-template-columns: 1fr 1fr; gap: 24px; padding-top: 6px; }
+.home-col ul { list-style: none; margin: 4px 0 0; padding: 0; }
+.home-h2 { margin: 0; font-size: 12px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); }
+.home-link { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 44px; padding: 0 4px; background: none; border: 0; border-radius: 8px; color: var(--fg); font-weight: 500; font-size: 14px; text-align: left; }
+.home-link:hover { background: var(--card2); }
+.home-link-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.home-link-sub { color: var(--muted); font-size: 12px; font-weight: 400; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 1; }
+.home-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--gray2); flex-shrink: 0; }
+.home-dot.busy { background: var(--green); }
+.home-dot.wait { background: var(--amber); }
+.home-notice { margin: 0; font-size: 13px; color: var(--muted); }
+.home-textbtn { background: none; border: 0; padding: 0 2px; min-height: 32px; color: var(--blue); font-weight: 600; font-size: 13px; text-decoration: underline; }
+
+/* alternador Início | Abas | Brain */
+.mode-switch { display: inline-flex; align-items: center; gap: 2px; padding: 2px; border-radius: 10px; background: var(--card2); border: 1px solid var(--border); }
+.mode-switch button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 30px; min-width: 32px; padding: 0 9px; border-radius: 8px; border: 0; background: transparent; color: var(--muted); font-size: 12px; font-weight: 600; }
+.mode-switch button.on { background: var(--card); color: var(--fg); box-shadow: 0 0 0 1px var(--border); }
+.mode-switch--sidebar { margin: 8px 10px 0; display: flex; }
+.mode-switch--sidebar button { flex: 1; }
+/* celular: faixa fina no topo de todas as telas (segmentada, alvos de 40px); some com o teclado aberto */
+.mode-switch--bar { display: flex; width: 100%; box-sizing: border-box; border-radius: 0; border-width: 0 0 1px 0; padding: 0 8px; gap: 6px; background: var(--card); flex-shrink: 0; }
+.mode-switch--bar button { flex: 1; min-height: 40px; border-radius: 0; font-size: 13px; background: transparent; box-shadow: none; border-bottom: 2px solid transparent; }
+.mode-switch--bar button.on { background: transparent; box-shadow: none; color: var(--fg); border-bottom-color: var(--purple); }
+body.kbd-open .mode-switch--bar { display: none; }
+
+@media (max-width: 899px) {
+  .home-wrap { padding: 12px 16px calc(24px + var(--sab, 0px)); gap: 18px; }
+  .home-choices, .home-recents { grid-template-columns: 1fr; }
+  .home-choice { min-height: 96px; padding: 18px 16px; }
+  .home-h1 { font-size: 22px; }
+  .mode-switch--sidebar { display: none; }
+}

@@ -515,3 +515,7 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - Central de Mensagens com filtros por estado e papel, destaque de “aguardando há N dias”, histórico de versões do texto e exclusão com confirmação.
 - O Brain recebe um resumo curto do que aguarda resposta (sem o texto das mensagens) e pode lembrar você.
 - As mensagens agora entram no backup criptografado do Brain. O Órbita continua sem enviar nada a terceiros.
+- **Tela inicial do Órbita:** ao abrir, você escolhe entre **Abas** (sessões do Claude Code) e **Brain** (gestão de projetos), com a contagem de abas abertas, em execução e aguardando autorização, execuções do Brain e relatórios aguardando análise, além dos itens recentes.
+- **Troca rápida de modo:** alternador Início | Abas | Brain na barra lateral (e numa faixa no topo no celular). Trocar de modo não interrompe nada: rascunhos, rolagem e a aba ou o projeto selecionado continuam como estavam.
+- **Configurações › Geral › Ao abrir o Órbita:** mostrar tela inicial (padrão), abrir Abas, abrir Brain ou retomar onde parou. Links diretos (aba, arquivo, pareamento, atualizações) continuam abrindo direto no destino.
+- Atenção: backups do Brain criados nesta versão (com as mensagens) não abrem em versões anteriores do Órbita.

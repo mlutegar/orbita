@@ -13,6 +13,7 @@ import TabNameHost from './components/TabNameHost'
 import BgTasksHost from './components/BgTasksHost'
 import SettingsScreen from './components/screens/SettingsScreen'
 import ChatScreen from './components/screens/ChatScreen'
+import HomeScreen from './components/screens/HomeScreen'
 import TerminalScreen from './components/screens/TerminalScreen'
 import FilesScreen from './components/screens/FilesScreen'
 import LoginScreen from './components/screens/LoginScreen'
@@ -33,6 +34,9 @@ import useTabBarHidden from './hooks/useTabBarHidden'
 import useBrowserBack from './hooks/useBrowserBack'
 import { useUiActions } from './context/UiActionsContext'
 import Icon from './components/Icon'
+import ModeSwitch from './components/ModeSwitch'
+import useIsMobile from './hooks/useIsMobile'
+import './components/home.css'
 
 // Telas menos usadas carregadas sob demanda (reduz bundle inicial)
 const PortsScreen            = lazy(() => import('./components/screens/PortsScreen'))
@@ -50,8 +54,21 @@ function SSEListener() {
   return null
 }
 
+// P10.1.25: no celular o alternador Início | Abas | Brain fica numa faixa fina no topo de todas as telas; some enquanto o teclado está aberto.
+function MobileModeBar() {
+  useEffect(() => {
+    const field = (el) => !!el && (el.tagName === 'TEXTAREA' || el.tagName === 'INPUT' || el.isContentEditable)
+    const on = (e) => { if (field(e.target)) document.body.classList.add('kbd-open') }
+    const off = () => setTimeout(() => { if (!field(document.activeElement)) document.body.classList.remove('kbd-open') }, 120)
+    document.addEventListener('focusin', on); document.addEventListener('focusout', off)
+    return () => { document.removeEventListener('focusin', on); document.removeEventListener('focusout', off); document.body.classList.remove('kbd-open') }
+  }, [])
+  return <ModeSwitch className="mode-switch--bar" />
+}
+
 function AppInner() {
   const { state, dispatch } = useApp()
+  const isMobileUi = useIsMobile()
   const { invoke } = useUiActions()
 
   useViewportHeight()
@@ -205,6 +222,7 @@ function AppInner() {
       <SSEListener />
       {!state.focusMode && <Sidebar />}
       <div className="main-col">
+      {!state.focusMode && isMobileUi && <MobileModeBar />}
       {!state.focusMode && !tabBarHidden && <TabBar />}
       <Toast />
       {state.sseDisconnected && (
@@ -230,6 +248,7 @@ function AppInner() {
       )}
       <div className="screens-split">
       <div id="screens" style={state.sseDisconnected ? { paddingTop: '37px' } : {}}>
+        <HomeScreen active={state.screen === 'home'} />
         <PickerScreen active={state.screen === 'picker'} />
         <SettingsScreen active={state.screen === 'settings'} />
         <ChatScreen active={state.screen === 'chat'} />

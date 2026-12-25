@@ -28,6 +28,7 @@ import useIsMobile from '../../hooks/useIsMobile'
 import { useUiActions } from '../../context/UiActionsContext'
 import { useAuthContext } from '../../context/AuthContext'
 import { Card, Row, Toggle, Select, Field } from '../settings/ui'
+import StartPrefCard from '../settings/StartPrefCard'
 import useUpdate from '../../hooks/useUpdate'
 import { getWrapNames, setWrapNames } from '../../utils/names'
 import Icon from '../Icon'
@@ -215,6 +216,7 @@ export default function SettingsScreen({ active }) {
     switch (current) {
       case 'geral': return (
         <>
+          <StartPrefCard />
           <Card icon="brain" title="Inteligência Artificial" desc="Qual motor responde nas abas novas.">
             <Select testId="cfg-backend" label="Backend" value={cfg.backend} onChange={v => set('backend', v)} options={[
               { value: 'claude', label: 'Claude SDK (Claude Code local)' },
