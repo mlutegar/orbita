@@ -307,17 +307,26 @@ def read_lock(data_dir: str) -> dict:
 _my_lock_dir = None
 
 
-def write_lock(data_dir: str, port: int) -> None:
+def write_lock(data_dir: str, port: int, public: int = None) -> None:
     global _my_lock_dir
     try:
         tmp = _lock_path(data_dir) + ".tmp"
         with open(tmp, "w", encoding="utf-8") as f:
-            json.dump({"pid": os.getpid(), "port": port, "started": time.time(),
+            json.dump({"pid": os.getpid(), "port": port, "public": public or port, "started": time.time(),
                        "exe": os.path.basename(sys.executable).lower()}, f)
         os.replace(tmp, _lock_path(data_dir))
         _my_lock_dir = data_dir
     except Exception:
         log.exception("lifecycle: nao gravou a trava de instancia")
+
+
+def locked_port(data_dir: str, public: int) -> int:
+    """Porta local do Orbita que atende a porta publica `public` (diferem quando
+    outro programa ocupava o 127.0.0.1 - ver cw/porta.py)."""
+    lk = read_lock(data_dir)
+    if lk.get("public") == public and isinstance(lk.get("port"), int):
+        return lk["port"]
+    return public
 
 
 def release_lock() -> None:
