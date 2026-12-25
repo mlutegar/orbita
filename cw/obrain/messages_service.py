@@ -4,10 +4,18 @@ existentes (rotas só do administrador, mesma origem nas mutações). Nada é en
 from __future__ import annotations
 
 import os
+import re
+import shutil
+import time
 
 from . import context as ctx
 from . import kb
 from . import messages as M
+
+
+# ação explícita do usuário → estado de destino (P10.1.27.3)
+ACTION_TARGET = {"pending": "pendente", "draft": "rascunho", "waiting": "aguardando", "answered": "respondida", "close": "encerrada", "archive": "encerrada",
+                 "cancel": "cancelada"}
 
 
 class MessagesMixin:
@@ -27,7 +35,34 @@ class MessagesMixin:
         except kb.KBError as e:
             raise ServiceError(e.code, e.message)
         self._msg_ignore_remote(b["path"], rel)
+        self._msg_migrate(fp, b["id"])
         return fp
+
+    _MIGRATED: set = set()
+
+    def _msg_migrate(self, fp, base_id=""):
+        """P10.1.27.3: migração idempotente do MENSAGENS.md legado ('arquivada' → 'encerrada'). ANTES de reescrever, copia o arquivo para a pasta de
+        backups do Brain (fora do Git). Sem mensagens legadas não toca no arquivo; rodar de novo não faz nada."""
+        key = os.path.normcase(os.path.realpath(fp))
+        if key in self._MIGRATED:
+            return
+        try:
+            if not os.path.isfile(fp) or not re.search(r"^- Status: arquivada\s*$", open(fp, "r", encoding="utf-8", errors="replace").read(), re.M):
+                self._MIGRATED.add(key)
+                return
+            d = os.path.join(self.backup_dir, "mensagens")
+            os.makedirs(d, exist_ok=True)
+            shutil.copyfile(fp, os.path.join(d, time.strftime("MENSAGENS-pre-p1012703-%Y%m%d-%H%M%S-") + (re.sub(r"\W", "_", base_id) or "base") + ".md"))
+
+            def go(segs):
+                for m in M.messages_of(segs):
+                    if m["status"] in M.LEGACY_STATUS:
+                        M.log_transition(m, M.LEGACY_STATUS[m["status"]], "migração P10.1.27.3")
+                        m["status"] = M.LEGACY_STATUS[m["status"]]
+            M.mutate(fp, go)
+            self._MIGRATED.add(key)
+        except (OSError, M.MsgError):
+            pass        # falha de migração nunca derruba a tela; o legado continua legível (statuses aceitos)
 
     @staticmethod
     def _msg_ignore_remote(root, rel):
@@ -53,15 +88,16 @@ class MessagesMixin:
             raise ServiceError("io_error", "Não foi possível ler/gravar o arquivo de mensagens.", 500)
 
     # ── leitura ─────────────────────────────────────────────────────────────
-    def msg_list(self, project_key, q="", status="", to="", subject="", kind="") -> dict:
+    def msg_list(self, project_key, q="", status="", to="", subject="", kind="", role="") -> dict:
         fp = self._msg_file(project_key)
-        msgs = [m for m in M.messages_of(self._wrapm(M.read_segments, fp)) if M.matches(m, q, status, to, subject, kind)]
+        msgs = [m for m in M.messages_of(self._wrapm(M.read_segments, fp)) if M.matches(m, q, status, to, subject, kind, role)]
         msgs.sort(key=lambda m: (m.get("updated") or m.get("created") or ""), reverse=True)
         allm = M.messages_of(self._wrapm(M.read_segments, fp))
         counts = {s: sum(1 for m in allm if m["status"] == s) for s in M.STATUSES}
         return {"messages": [M.public(m) for m in msgs], "total": len(allm), "counts": counts,
                 "recipients": sorted({m.get("to", "") for m in allm if m.get("to")}, key=str.lower),
-                "statuses": list(M.STATUSES), "file": M.FILE_NAME}
+                "statuses": [x for x in M.STATUSES if x != "arquivada"], "roles": list(M.ROLES), "file": M.FILE_NAME,
+                "waiting": sum(1 for m in allm if m["status"] == "aguardando")}
 
     # ── criação ─────────────────────────────────────────────────────────────
     def _msg_new(self, segs, d, *, origin, status, kind="saida", source="") -> tuple[dict, bool]:
@@ -80,7 +116,8 @@ class MessagesMixin:
             if m.get("dedup") == dk and m["kind"] == kind and (origin in ("brain", "antiga") or d.get("dedupe")):
                 return m, False
         ts = M.now_iso()
-        m = {"id": M.next_id(segs), "kind": kind, "status": status, "to": to, "channel": M.check_line("Canal", d.get("channel")), "origin": origin,
+        m = {"id": M.next_id(segs), "kind": kind, "status": status, "to": to, "channel": M.check_line("Canal", d.get("channel")), "origin": origin, "role": M.check_role(d.get("role")),
+             "conversation": M.check_ref(d.get("conversation")), "versions": [], "history": [{"at": ts, "from": "", "to": status}],
              "subject": subject, "created": ts, "updated": ts, "source": M._line(source), "dedup": dk, "rev": 1, "suggested": body, "sent": "", "replies": []}
         segs.append(("msg", m))
         return m, True
@@ -100,6 +137,7 @@ class MessagesMixin:
             untouched = m.get("dedup") == M.dedup_key(m.get("to"), m.get("subject"), m.get("suggested", ""))     # o usuário não editou o texto
             if (m["kind"] == "saida" and m["origin"] == "brain" and m["status"] == "pendente" and not m.get("sent_at") and not m.get("replies") and untouched
                     and M._norm(m.get("to")) == to and M._norm(m.get("subject")) == subject):
+                M.push_version(m, m.get("suggested", ""))
                 m["suggested"], m["dedup"], m["source"] = body, dk, M._line(source)
                 m["rev"], m["updated"] = int(m.get("rev") or 1) + 1, M.now_iso()
                 return m
@@ -128,7 +166,7 @@ class MessagesMixin:
         fp = self._msg_file(project_key)
 
         def go(segs):
-            m, new = self._msg_new(segs, d, origin=origin, status=status, kind=kind)
+            m, new = self._msg_new(segs, d, origin=origin, status=status, kind=kind, source=M.check_ref(d.get("source")))
             return M.public(m) | {"existing": not new}
         return self._wrapm(M.mutate, fp, go)
 
@@ -151,6 +189,7 @@ class MessagesMixin:
                     if rev:
                         out.append({"id": rev["id"], "subject": rev["subject"], "to": rev["to"], "status": rev["status"], "action": "updated"})
                         continue
+                    d = {**d, "conversation": msg.get("conversation_id") or msg.get("conv_id") or ""}
                     m, new = self._msg_new(segs, d, origin="brain", status="pendente", source=f"msg:{msg.get('id', '')}")
                     out.append({"id": m["id"], "subject": m["subject"], "to": m["to"], "status": m["status"], "action": "created" if new else "existing"})
                 except M.MsgError as e:
@@ -175,7 +214,10 @@ class MessagesMixin:
             m = self._msg_find(segs, mid)
             if expected_rev is not None and int(m["rev"]) != int(expected_rev):
                 raise M.MsgError("conflict", "A mensagem foi alterada em outro lugar. Recarregue e tente de novo.", 409)
+            before = m["status"]
             fn(m)
+            if m["status"] != before:
+                M.log_transition(m, m["status"], "", before)
             m["rev"] = int(m["rev"]) + 1
             m["updated"] = M.now_iso()
             return M.public(m)
@@ -192,11 +234,17 @@ class MessagesMixin:
                     m[k] = M.check_line(label, d[k])
             if not m.get("subject"):
                 raise M.MsgError("bad_input", "Informe o assunto.")
+            if "role" in d:
+                m["role"] = M.check_role(d["role"])
             if "body" in d:        # edita a versão sugerida/rascunho; a versão efetivamente enviada tem campo próprio
-                m["suggested"] = M.check_text("Mensagem", d["body"])
+                new = M.check_text("Mensagem", d["body"])
+                if new != m.get("suggested", ""):
+                    M.push_version(m, m.get("suggested", ""))        # histórico de versões do texto
+                    m["suggested"] = new
             if "sent" in d:
                 m["sent"] = M.check_text("Texto enviado", d["sent"])
-            if d.get("status") in M.STATUSES:
+            if d.get("status") in M.STATUSES and d["status"] != m["status"]:
+                M.check_transition(m, d["status"])
                 m["status"] = d["status"]
         return self._msg_edit(project_key, mid, expected_rev, fn)
 
@@ -216,15 +264,21 @@ class MessagesMixin:
                     m["channel"] = M.check_line("Canal", d["channel"])
                 if d.get("to"):
                     m["to"] = M.check_line("Destinatário", d["to"])
-                m["status"] = "respondida" if m.get("replies") else "enviada"
-            elif action == "pending":
-                m["status"] = "pendente"
-            elif action == "archive":
-                m["status"] = "arquivada"
-            elif action == "restore":
+                tgt = "aguardando" if d.get("await") else ("respondida" if m.get("replies") else "enviada")
+                if m["status"] != tgt:
+                    M.check_transition(m, tgt, allow_same_family=True)
+                m["status"] = tgt
+            elif action in ACTION_TARGET:
+                tgt = ACTION_TARGET[action]
+                if m["kind"] == "recebida" and tgt in ("enviada", "aguardando"):
+                    raise M.MsgError("bad_input", "Mensagem recebida não é enviada nem aguarda resposta.")
+                if m["status"] != tgt:
+                    M.check_transition(m, tgt)
+                m["status"] = tgt
+            elif action == "restore":      # reabre encerrada/cancelada/arquivada: volta ao estado coerente com o que já aconteceu
+                if m["status"] not in M.CLOSED:
+                    raise M.MsgError("bad_transition", "Só mensagens encerradas ou canceladas podem ser reabertas.")
                 m["status"] = ("respondida" if m.get("replies") else "enviada") if m.get("sent_at") else "rascunho"
-            elif action == "answered":
-                m["status"] = "respondida"
             else:
                 raise M.MsgError("bad_action", "Ação desconhecida.")
         return self._msg_edit(project_key, mid, expected_rev, fn)
@@ -239,9 +293,60 @@ class MessagesMixin:
             n = 1 + max([int(r["id"][2:]) for r in m["replies"] if r["id"][2:].isdigit()] + [0])
             m["replies"].append({"id": f"R-{n}", "at": M.check_line("Data", d.get("at")) or M.now_iso(), "from": M.check_line("De", d.get("from") or m.get("to")),
                                  "channel": M.check_line("Canal", d.get("channel") or m.get("channel")), "text": text})
-            if m["kind"] == "saida" and m.get("sent_at") and m["status"] in ("enviada", "respondida"):
+            if m["kind"] == "saida" and m.get("sent_at") and m["status"] in ("enviada", "aguardando", "respondida"):
                 m["status"] = "respondida"
         return self._msg_edit(project_key, mid, expected_rev, fn)
+
+    def msg_delete(self, project_key, mid, confirm, expected_rev=None) -> dict:
+        """Exclusão definitiva (a cópia pré-migração/backup criptografado continuam existindo). Exige confirmação explícita."""
+        from .service import ServiceError
+        if confirm is not True:
+            raise ServiceError("needs_confirmation", "Excluir apaga a mensagem, as respostas e o histórico; confirme.")
+        fp = self._msg_file(project_key)
+
+        def go(segs):
+            m = self._msg_find(segs, mid)
+            if expected_rev is not None and int(m["rev"]) != int(expected_rev):
+                raise M.MsgError("conflict", "A mensagem foi alterada em outro lugar. Recarregue e tente de novo.", 409)
+            segs.remove(next(x for x in segs if x[0] == "msg" and x[1] is m))
+            return {"deleted": mid}
+        return self._wrapm(M.mutate, fp, go)
+
+    def msg_waiting_chunk(self, project_key, base_id="", max_items=8, max_chars=900) -> list[dict]:
+        """Resumo COMPACTO das mensagens aguardando resposta (ID, destinatário, assunto, dias) para o Brain lembrar o usuário. Nunca inclui texto."""
+        try:
+            msgs = M.messages_of(M.read_segments(self._msg_file(project_key)))
+        except Exception:
+            return []
+        w = sorted((m for m in msgs if m["status"] == "aguardando"), key=lambda m: -(M.waiting_days(m) or 0))
+        if not w:
+            return []
+        lines = ["Mensagens enviadas pelo usuário e AGUARDANDO RESPOSTA (resumo; use para lembrá-lo, sem inventar respostas; os textos não estão aqui):"]
+        for m in w[:max_items]:
+            lines.append(f"- {m['id']} · {M._line(m.get('to'), 40) or '?'} · {M._line(m.get('subject'), 60)} · {M.waiting_days(m)} dia(s) aguardando")
+        if len(w) > max_items:
+            lines.append(f"- … e mais {len(w) - max_items}")
+        txt = "\n".join(lines)[:max_chars]
+        return [{"type": "kb", "base": base_id, "path": f"{M.FILE_NAME}#aguardando", "heading": "Mensagens aguardando resposta", "scope": "project",
+                 "score": 1.0, "text": txt}]
+
+    def msg_backup_files(self) -> list[tuple[str, str]]:
+        """(nome no backup, caminho) de cada MENSAGENS.md existente nas bases associadas — para o backup criptografado do Brain."""
+        out = []
+        try:
+            for b in self.load_cfg().get("bases", []):
+                try:
+                    reg = kb.load_registry(b["path"])
+                    dirs = [reg["layout"]["global_dir"]] + [kb.project_dir(reg, p["id"]) for p in reg["projects"]]
+                    for rel in dirs:
+                        fp = kb.safe_join(b["path"], f"{rel}/{M.FILE_NAME}")
+                        if os.path.isfile(fp):
+                            out.append((f"mensagens/{re.sub(r'[^A-Za-z0-9_.-]', '_', b['id'])}/{re.sub(r'[^A-Za-z0-9_.-]', '_', rel)}/{M.FILE_NAME}", fp))
+                except (kb.KBError, OSError, KeyError):
+                    continue
+        except Exception:
+            pass
+        return out
 
     # ── consulta pelo Brain (mecanismo existente: _retrieve → chunks) ────────
     def msg_chunks(self, project_key, query, base_id="", max_chunks=4, max_chars=2500) -> list[dict]:
@@ -253,7 +358,7 @@ class MessagesMixin:
         q = ctx.tokens(query)
         scored = []
         for m in msgs:
-            if m["status"] == "arquivada":
+            if m["status"] in M.CLOSED:
                 continue
             c = {"tok": ctx.tokens(" ".join([m.get("subject", ""), m.get("to", ""), m.get("suggested", ""), m.get("sent", "")]
                                              + [r.get("text", "") for r in m.get("replies", [])])), "heading": m.get("subject", "")}

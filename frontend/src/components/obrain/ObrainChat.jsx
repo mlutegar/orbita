@@ -7,6 +7,7 @@ import { SaveAsMessage } from './MensagemCard'
 import { BrainPromptCtx, PendingResults } from './PromptCard'
 import { KIND_LABEL } from './obrainApi'
 import ObrainSetup from './ObrainSetup'
+import { obrainSet, useObrain } from './obrainStore'
 import TtsButton from '../TtsButton'
 import { useVoiceInput, VoiceButton, VoiceStrip } from './ObrainVoice'
 import { isAudioDrop } from '../../utils/voiceUtil'
@@ -94,6 +95,9 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
 
   // rascunho protegido: sobrevive a recarga/reconexão/troca de janela (por conversa; nunca sobrescreve o que está sendo digitado)
   useEffect(() => { if (draftKey && !textRef.current) { try { setText(localStorage.getItem(draftKey) || '') } catch { /* sem storage */ } } }, [draftKey])
+  // P10.1.27.3: "Analisar com o Brain" só PREENCHE o campo de texto; o envio ao modelo continua sendo uma ação explícita do usuário
+  const { prefill } = useObrain()
+  useEffect(() => { if (prefill && conv?.id) { setText(prefill); obrainSet({ prefill: '' }); setTimeout(() => taRef.current?.focus(), 50) } }, [prefill, conv?.id])
   useEffect(() => { if (!draftKey) return; try { text ? localStorage.setItem(draftKey, text) : localStorage.removeItem(draftKey) } catch { /* sem storage */ } }, [text, draftKey])
 
   // sincroniza com o servidor (execução, mensagens novas feitas por outra janela)
@@ -241,7 +245,7 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
             <div className={'ob-body' + (m.role === 'assistant' ? '' : ' ob-plain')} data-testid="ob-body">{m.role === 'assistant' ? <BrainMarkdown text={m.content} streaming={m.status === 'streaming'} refs={m.prompt_refs} attachments={attMap} msgId={m.id} /> : (m.attachments?.length && m.content === '(somente anexos)' ? <i className="st-row-desc">{m.attachments.length} anexo(s) enviado(s) sem texto</i> : m.content)}{m.status === 'streaming' && <span className="ob-caret" aria-hidden>▍</span>}</div>
             <MessageAttachments items={m.attachments} onOpen={setViewer} />
             {STATUS_NOTE[m.status] && <div className="st-row-desc" data-testid="ob-status-note">{STATUS_NOTE[m.status]}</div>}
-            {m.role === 'assistant' && <div className="ob-actions"><button className="ob-link" onClick={() => copyText(m.content)}><Icon name="copy" size={12} /> copiar</button>{m.content && m.status !== 'streaming' && project !== GLOBAL && <SaveAsMessage text={m.content} project={project} />}{m.content && m.status !== 'error' && <TtsButton id={'ob:' + m.id} text={m.content} streaming={m.status === 'streaming'} />}</div>}
+            {m.role === 'assistant' && <div className="ob-actions"><button className="ob-link" onClick={() => copyText(m.content)}><Icon name="copy" size={12} /> copiar</button>{m.content && m.status !== 'streaming' && project !== GLOBAL && <SaveAsMessage text={m.content} project={project} msgId={m.id} convId={conv?.id || ''} />}{m.content && m.status !== 'error' && <TtsButton id={'ob:' + m.id} text={m.content} streaming={m.status === 'streaming'} />}</div>}
             <MemoryNote items={m.memory_refs} onConfirm={confirmMem} />
             <SourceList sources={m.sources} />
           </div>

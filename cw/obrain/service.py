@@ -376,7 +376,9 @@ class BrainService(OrchestrationMixin, MessagesMixin, EvidenceMixin, Attachments
                 reg = kb.load_registry(b["path"])
                 chunks += ctx.retrieve_kb(b["path"], reg, None, True, query, base_id=b["id"], max_chars=2500, max_chunks=4)
             if messages:
-                chunks += self.msg_chunks(project_key, query, base_id=(res["project"][0]["id"] if res["project"] else ""))      # P10.1.27
+                bid = res["project"][0]["id"] if res["project"] else ""
+                chunks += self.msg_waiting_chunk(project_key, base_id=bid)      # P10.1.27.3: resumo compacto (sem texto) do que aguarda resposta
+                chunks += self.msg_chunks(project_key, query, base_id=bid)      # P10.1.27
         mem = ctx.select_memory(self.store.list_memory(project_key), query)
         return self._ev_augment(project_key, query, mem, chunks)      # P10.1.15.2: evidências liberadas (só metadados)
 
@@ -1044,7 +1046,7 @@ class BrainService(OrchestrationMixin, MessagesMixin, EvidenceMixin, Attachments
         dest = os.path.join(self.backup_dir, name)
         os.makedirs(self.backup_dir, exist_ok=True)
         st = att_backup.pack(self, password, dest)        # v2: banco + anexos + manifesto SHA-256, em fluxo
-        return {"name": name, "bytes": st["bytes"], "encrypted": True, "version": 2, "attachments": st["attachments"], "missing": st["missing"]}
+        return {"name": name, "bytes": st["bytes"], "encrypted": True, "version": 2, "attachments": st["attachments"], "missing": st["missing"], "messages_files": st.get("messages", 0)}
 
     def restore_encrypted(self, name, password, confirm):
         if confirm is not True:
@@ -1061,10 +1063,10 @@ class BrainService(OrchestrationMixin, MessagesMixin, EvidenceMixin, Attachments
         try:
             if att_backup.is_v2(src):
                 try:
-                    st = att_backup.unpack_to_staging(self, src, password, staging, tmp)
+                    st = att_backup.unpack_to_staging(self, src, password, staging, tmp, msg_dir=os.path.join(self.backup_dir, "restored-mensagens", time.strftime("%Y%m%d-%H%M%S")))
                 except att_backup.BackupError as e:
                     raise ServiceError(e.code, e.message, 400)
-                info.update(attachments_restored=True, files=st["files"], missing=st["missing"])
+                info.update(attachments_restored=True, files=st["files"], missing=st["missing"], messages_restored_to=st.get("messages_dir") or "")
             else:       # v1 (rc ≤ 23): só o banco; os anexos atuais permanecem como estão
                 with open(src, "rb") as f:
                     raw = f.read()

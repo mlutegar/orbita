@@ -14,7 +14,8 @@ export function parseMensagem(code) {
   return { to: f.para || '', channel: f.canal || '', subject: f.assunto || '', body: rest.join('\n---').replace(/^-*\n?/, '').trim() }
 }
 
-const ST = { rascunho: 'rascunho', pendente: 'pendente de envio', enviada: 'enviada', respondida: 'respondida', arquivada: 'arquivada' }
+const ST = { rascunho: 'rascunho', pendente: 'pendente de envio', enviada: 'enviada', aguardando: 'aguardando resposta', respondida: 'respondida', encerrada: 'encerrada', cancelada: 'cancelada', arquivada: 'encerrada' }
+export const ROLES = [['', 'Papel (opcional)'], ['cliente', 'Cliente'], ['sócio', 'Sócio'], ['colaborador', 'Colaborador'], ['outro', 'Outro']]
 
 function EditForm({ init, busy, onSave, onCancel, saveLabel = 'Salvar' }) {
   const [f, setF] = useState(init)
@@ -24,6 +25,7 @@ function EditForm({ init, busy, onSave, onCancel, saveLabel = 'Salvar' }) {
       <div className="ob-mgrid">
         <input className="txt" placeholder="Destinatário" value={f.to} onChange={set('to')} aria-label="Destinatário" data-testid="ob-mc-to" />
         <input className="txt" placeholder="Canal (WhatsApp, e-mail…)" value={f.channel} onChange={set('channel')} aria-label="Canal" data-testid="ob-mc-channel" />
+        <select className="txt" value={f.role || ''} onChange={set('role')} aria-label="Papel do destinatário" data-testid="ob-mc-role">{ROLES.map(([k, v]) => <option key={k} value={k}>{v}</option>)}</select>
         <input className="txt ob-mwide" placeholder="Assunto" value={f.subject} onChange={set('subject')} aria-label="Assunto" data-testid="ob-mc-subject" />
       </div>
       <textarea className="txt" rows={6} value={f.body} onChange={set('body')} aria-label="Texto" data-testid="ob-mc-body" />
@@ -78,8 +80,8 @@ export function MensagemBlock({ code }) {
         <span className="ob-pcard-title ob-grow">{title}</span>
         <span className="ob-badge ob-muted" data-testid="ob-mcard-status">{phase === 'ok' ? `${reg.id} · ${ST[reg.status] || reg.status}` : phase === 'missing' ? 'não registrada' : 'sugestão'}</span>
       </div>
-      {mode === 'edit' ? <EditForm init={{ to: reg.to, channel: reg.channel, subject: reg.subject, body: reg.suggested }} busy={busy} onCancel={() => setMode('')}
-        onSave={(f) => act('update', { to: f.to, channel: f.channel, subject: f.subject, body: f.body })} />
+      {mode === 'edit' ? <EditForm init={{ to: reg.to, channel: reg.channel, role: reg.role || '', subject: reg.subject, body: reg.suggested }} busy={busy} onCancel={() => setMode('')}
+        onSave={(f) => act('update', { to: f.to, channel: f.channel, role: f.role || '', subject: f.subject, body: f.body })} />
         : <pre className="ob-pcard-body">{text}</pre>}
       {phase === 'ok' && <div className="st-row-desc" data-testid="ob-mcard-reg">{exact ? 'Registrada na central de Mensagens' : 'Existe uma versão mais recente desta mensagem na central'}{sentDone ? ' · marcada como enviada' : ' · ainda não enviada'}{reg.copied_at && !sentDone ? ' · copiada (não enviada)' : ''}</div>}
       {phase === 'missing' && !streaming && <div className="st-msg err" data-testid="ob-mcard-miss">Não consegui registrar esta sugestão na central. <button className="ob-link" onClick={retry} disabled={busy} data-testid="ob-mcard-retry">Tentar salvar de novo</button></div>}
@@ -89,8 +91,8 @@ export function MensagemBlock({ code }) {
         <button className="confirm-btn" onClick={() => setMode('')}>Cancelar</button></div>}
       <div className="ob-actions">
         <button className="ob-ico" onClick={async () => { await copyText(text); setCopied(true); setTimeout(() => setCopied(false), 1500); if (reg && !sentDone) act('action', { action: 'copied' }) }} title="Copiar (não marca como enviada)" aria-label="Copiar mensagem" data-testid="ob-mcard-copy"><Icon name="copy" size={14} />{copied && <span className="ob-ico-t">Copiado</span>}</button>
-        {phase === 'ok' && !sentDone && reg.status !== 'arquivada' && <button className="ob-link" onClick={() => setMode('edit')} data-testid="ob-mcard-edit">editar</button>}
-        {phase === 'ok' && !sentDone && reg.status !== 'arquivada' && <button className="ob-link" onClick={() => setMode('sent')} data-testid="ob-mcard-sent">marcar como enviada</button>}
+        {phase === 'ok' && !sentDone && !['encerrada', 'cancelada', 'arquivada'].includes(reg.status) && <button className="ob-link" onClick={() => setMode('edit')} data-testid="ob-mcard-edit">editar</button>}
+        {phase === 'ok' && !sentDone && !['encerrada', 'cancelada', 'arquivada'].includes(reg.status) && <button className="ob-link" onClick={() => setMode('sent')} data-testid="ob-mcard-sent">marcar como enviada</button>}
         <button className="ob-link" onClick={() => obrainSet({ tab: 'mensagens' })} data-testid="ob-mcard-open">abrir em Mensagens</button>
       </div>
     </div>
@@ -98,25 +100,27 @@ export function MensagemBlock({ code }) {
 }
 
 // Ação manual para texto comum (blocos ```text``` e respostas inteiras, inclusive antigas): prévia editável, projeto atual, sem classificar nada sozinha.
-export function SaveAsMessage({ text, project: projectProp, label = 'Salvar como mensagem' }) {
+export function SaveAsMessage({ text, project: projectProp, label = 'Salvar como mensagem', msgId = '', convId = '' }) {
   const ctx = useContext(BrainPromptCtx)
   const project = projectProp || ctx?.project
   const [open, setOpen] = useState(false)
   const [done, setDone] = useState(null)
   const [busy, setBusy] = useState(false)
   const [err, setErr] = useState('')
+  const [sel, setSel] = useState('')
   if (!project || !String(text || '').trim()) return null
   const save = async (f) => {
     setBusy(true); setErr('')
-    const r = await oPost('mensagens/create', { project, to: f.to, channel: f.channel, subject: f.subject, body: f.body, origin: 'manual', status: 'pendente', dedupe: true })
+    const r = await oPost('mensagens/create', { project, to: f.to, channel: f.channel, subject: f.subject, body: f.body, origin: 'manual', status: 'pendente', dedupe: true, role: f.role || '', source: msgId ? `msg:${msgId}` : '', conversation: convId || '' })
     setBusy(false)
     if (r.ok && r.message) { setDone(r.message); setOpen(false) } else setErr(r.error || 'Não foi possível salvar. Tente de novo.')
   }
   return (
     <span className="ob-savemsg" data-testid="ob-savemsg">
       {done ? <span className="st-row-desc" data-testid="ob-savemsg-ok">Salva como {done.id} · <button className="ob-link" onClick={() => obrainSet({ tab: 'mensagens' })}>abrir em Mensagens</button></span>
-        : <button className="ob-link" onClick={() => setOpen(o => !o)} data-testid="ob-savemsg-btn">{label}</button>}
-      {open && <EditForm init={{ to: '', channel: '', subject: '', body: String(text).trim().slice(0, 20000) }} busy={busy} onCancel={() => setOpen(false)} onSave={save} />}
+        : <button className="ob-link" onMouseDown={() => { try { setSel(String(window.getSelection?.()?.toString() || '').trim()) } catch { setSel('') } }}
+          onClick={() => setOpen(o => !o)} title="Registra esta resposta (ou o trecho que você selecionou) como mensagem para acompanhar" data-testid="ob-savemsg-btn">{label}</button>}
+      {open && <EditForm init={{ to: '', channel: '', role: '', subject: '', body: String(sel && String(text).includes(sel) ? sel : text).trim().slice(0, 20000) }} busy={busy} onCancel={() => setOpen(false)} onSave={save} />}
       {err && <div className="st-msg err" role="alert">{err}</div>}
     </span>
   )
