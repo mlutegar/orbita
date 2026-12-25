@@ -141,7 +141,7 @@ def test_take_over_so_mata_se_for_o_orbita(tmp_path, monkeypatch):
 def test_main_usa_a_trava_e_o_encerramento():
     src = _read("claude_web.py")
     assert "lifecycle.evaluate_lock(DATA_DIR)" in src and "lifecycle.take_over_orphan" in src
-    assert "lifecycle.write_lock(DATA_DIR, _port)" in src and "lifecycle.shutdown_all(_stop_server)" in src
+    assert "lifecycle.write_lock(DATA_DIR, _LOCAL_PORT, public=_port)" in src and "lifecycle.shutdown_all(_stop_server)" in src
     assert "lifecycle.free_port_posix(_port)" in src
 
 
