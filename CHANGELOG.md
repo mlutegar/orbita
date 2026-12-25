@@ -506,3 +506,12 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - Mensagens distintas para permissão de microfone negada, conexão insegura e falha de captura.
 - **Segurança**: pedidos que chegam por proxy ou Tailscale Serve (mesmo vindos pelo endereço local) deixam de ser tratados como "deste computador", protegendo ações exclusivas do desktop.
 - Depois de atualizar, recarregue as janelas do Órbita já abertas no navegador.
+
+## 0.2.0-rc39
+
+- Mensagens do Brain: acompanhe o que você enviou. Estados enviada, aguardando resposta, respondida, encerrada e cancelada, com data e hora de cada passo.
+- Registre a resposta recebida (várias idas e voltas) e use “Analisar com o Brain” para levá-la à conversa; nada vai ao Brain sem você enviar.
+- Salve qualquer resposta (ou só o trecho selecionado) como mensagem; informe o papel do destinatário (cliente, sócio, colaborador, outro).
+- Central de Mensagens com filtros por estado e papel, destaque de “aguardando há N dias”, histórico de versões do texto e exclusão com confirmação.
+- O Brain recebe um resumo curto do que aguarda resposta (sem o texto das mensagens) e pode lembrar você.
+- As mensagens agora entram no backup criptografado do Brain. O Órbita continua sem enviar nada a terceiros.

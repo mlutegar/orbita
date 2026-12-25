@@ -64,8 +64,17 @@ def pack(svc, password, dest) -> dict:
                     files["attachments/" + rel] = {"sha256": sha, "size": n}
                 except (OSError, att.AttachError):
                     missing.append(rel)
+            msgs = []
+            try:
+                for arc, p in svc.msg_backup_files():          # P10.1.27.3: MENSAGENS.md privados (ficam fora do Git) entram no backup criptografado
+                    with open(p, "rb") as s, zf.open(arc, "w", force_zip64=True) as d:
+                        sha, n = _sha_copy(s, d)
+                    files[arc] = {"sha256": sha, "size": n}
+                    msgs.append(arc)
+            except OSError:
+                missing.append("mensagens")
             zf.writestr(MANIFEST, json.dumps({"format": "orbita-brain-backup", "version": 2, "created": time.time(), "files": files,
-                                              "missing": missing}, ensure_ascii=False))
+                                              "missing": missing, "messages": msgs}, ensure_ascii=False))
         salt = os.urandom(16)
         f = _fernet(password, salt)
         with open(dest + ".part", "wb") as out, open(tmp_zip, "rb") as src:
@@ -81,7 +90,7 @@ def pack(svc, password, dest) -> dict:
                 os.unlink(p)
             except OSError:
                 pass
-    return {"attachments": sum(1 for k in files if k.startswith("attachments/") and k.endswith(".dat")), "files": len(files), "missing": missing,
+    return {"attachments": sum(1 for k in files if k.startswith("attachments/") and k.endswith(".dat")), "files": len(files), "missing": missing, "messages": len(msgs),
             "bytes": os.path.getsize(dest)}
 
 
@@ -119,7 +128,7 @@ def is_v2(path) -> bool:
         return False
 
 
-def unpack_to_staging(svc, src_path, password, staging_dir, db_out) -> dict:
+def unpack_to_staging(svc, src_path, password, staging_dir, db_out, msg_dir=None) -> dict:
     """Decifra, VALIDA o manifesto/hashes e extrai para `staging_dir` (anexos) e `db_out` (banco). Nada do app é tocado."""
     tmp_zip = os.path.join(svc.backup_dir, "restore-tmp.zip")
     try:
@@ -140,6 +149,15 @@ def unpack_to_staging(svc, src_path, password, staging_dir, db_out) -> dict:
             for name, meta in files.items():
                 if name == DB_NAME:
                     target = db_out
+                elif name.startswith("mensagens/"):
+                    # Mensagens NUNCA sobrescrevem o arquivo vivo da base: vão para uma pasta de recuperação, para o usuário conferir e copiar.
+                    if not msg_dir:
+                        continue
+                    parts = name.split("/")
+                    if ".." in parts or any(x in ("", ".") for x in parts) or "\\" in name or ":" in name:
+                        raise BackupError("bad_backup", "Caminho inválido dentro do backup.")
+                    target = os.path.join(msg_dir, *parts[1:])
+                    os.makedirs(os.path.dirname(target), exist_ok=True)
                 else:
                     if not name.startswith("attachments/"):
                         raise BackupError("bad_backup", "Entrada inesperada no backup.")
@@ -161,7 +179,8 @@ def unpack_to_staging(svc, src_path, password, staging_dir, db_out) -> dict:
                         n += len(b)
                 if h.hexdigest() != meta.get("sha256") or n != meta.get("size"):
                     raise BackupError("integrity", f"Falha de integridade (SHA-256) em {name}.")
-            return {"files": len(files) - 1, "missing": man.get("missing") or []}
+            nmsg = sum(1 for k in files if k.startswith("mensagens/"))
+            return {"files": len(files) - 1 - nmsg, "missing": man.get("missing") or [], "messages": nmsg, "messages_dir": msg_dir if nmsg and msg_dir else ""}
     except BaseException:
         shutil.rmtree(staging_dir, ignore_errors=True)
         raise

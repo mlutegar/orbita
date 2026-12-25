@@ -507,11 +507,19 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
     @guard()
     async def msgs_list(request, _):
         key = pkey(q(request, "project"))
-        return JSONResponse({"ok": True, **await t(svc.msg_list, key, q(request, "q"), q(request, "status"), q(request, "to"), q(request, "subject"), q(request, "kind"))})
+        return JSONResponse({"ok": True, **await t(svc.msg_list, key, q(request, "q"), q(request, "status"), q(request, "to"), q(request, "subject"), q(request, "kind"), q(request, "role"))})
 
     @guard(True)
     async def msgs_create(request, b):
         return JSONResponse({"ok": True, "message": await t(svc.msg_create, pkey(b.get("project")), b)})
+
+    @guard(True)
+    async def msgs_delete(request, b):
+        return JSONResponse({"ok": True, **await t(svc.msg_delete, pkey(b.get("project")), str(b.get("id") or ""), b.get("confirm"), b.get("rev"))})
+
+    @guard(True)
+    async def msgs_lookup(request, b):
+        return JSONResponse({"ok": True, **await t(svc.msg_lookup, pkey(b.get("project")), b)})
 
     @guard(True)
     async def msgs_update(request, b):
@@ -968,7 +976,7 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         Route(f"{P}/conflicts/apply", conflicts_apply, methods=["POST"]), Route(f"{P}/conflicts/abort", conflicts_abort, methods=["POST"]),
         Route(f"{P}/kb/tree", kb_tree), Route(f"{P}/kb/doc", kb_doc_get), Route(f"{P}/kb/doc", kb_doc_put, methods=["POST"]),
         Route(f"{P}/kb/import", kb_import, methods=["POST"]),
-        Route(f"{P}/mensagens", msgs_list), Route(f"{P}/mensagens/create", msgs_create, methods=["POST"]),
+        Route(f"{P}/mensagens", msgs_list), Route(f"{P}/mensagens/create", msgs_create, methods=["POST"]), Route(f"{P}/mensagens/lookup", msgs_lookup, methods=["POST"]), Route(f"{P}/mensagens/delete", msgs_delete, methods=["POST"]),
         Route(f"{P}/mensagens/update", msgs_update, methods=["POST"]), Route(f"{P}/mensagens/action", msgs_action, methods=["POST"]),
         Route(f"{P}/mensagens/reply", msgs_reply, methods=["POST"]),
         Route(f"{P}/promotions", promo_list), Route(f"{P}/promotions/request", promo_request, methods=["POST"]),

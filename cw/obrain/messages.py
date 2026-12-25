@@ -17,7 +17,22 @@ import time
 from . import kb
 
 FILE_NAME = "MENSAGENS.md"
-STATUSES = ("rascunho", "pendente", "enviada", "respondida", "arquivada")
+STATUSES = ("rascunho", "pendente", "enviada", "aguardando", "respondida", "encerrada", "cancelada", "arquivada")     # 'arquivada' = legado (P10.1.27) → migra para 'encerrada'
+LEGACY_STATUS = {"arquivada": "encerrada"}
+CLOSED = ("encerrada", "cancelada", "arquivada")
+SENT_STATES = ("enviada", "aguardando", "respondida", "encerrada", "arquivada")
+ROLES = ("cliente", "sócio", "colaborador", "outro")
+MAX_VERSIONS = 50
+MAX_HISTORY = 200
+# P10.1.27.3 — transições explícitas (ação do usuário). Origem → destinos permitidos.
+TRANSITIONS = {
+    "rascunho": ("pendente", "enviada", "aguardando", "cancelada"),
+    "pendente": ("rascunho", "enviada", "aguardando", "cancelada"),
+    "enviada": ("aguardando", "respondida", "encerrada"),
+    "aguardando": ("enviada", "respondida", "encerrada"),
+    "respondida": ("aguardando", "encerrada"),
+    "encerrada": (), "cancelada": (), "arquivada": (),
+}
 KINDS = ("saida", "recebida")
 ORIGINS = ("brain", "manual", "antiga", "recebida")
 MAX_TEXT = 20000
@@ -30,11 +45,13 @@ _FENCE = re.compile(r"^(`{3,}|~{3,})")
 _MSG_HEAD = re.compile(r"^## (M-\d{4,})\b")
 _MARK = re.compile(r"^<!--\s*orbita-msg\s+id=(M-\d{4,})\s*-->\s*$")
 _FIELD = re.compile(r"^- ([^:\n]{1,40}):[ \t]*(.*)$")
+_VER_HEAD = re.compile(r"^#### (V-\d+)\s*·\s*(\S+)\s*$")
+_HIST_LINE = re.compile(r"^- (\S+) · (\S+) → (\S+)\s*$")
 _REPLY_HEAD = re.compile(r"^#### (R-\d+)\s*·\s*(\S+)\s*·\s*De:\s*(.*?)\s*·\s*Canal:\s*(.*?)\s*$")
 
 FIELD_KEYS = {"Tipo": "kind", "Status": "status", "Destinatário": "to", "Canal": "channel", "Origem": "origin", "Assunto": "subject",
               "Criada": "created", "Atualizada": "updated", "Enviada em": "sent_at", "Copiada em": "copied_at", "Fonte": "source",
-              "Dedup": "dedup", "Rev": "rev"}
+              "Dedup": "dedup", "Rev": "rev", "Papel": "role", "Conversa": "conversation"}
 _KEY_OF = {v: k for k, v in FIELD_KEYS.items()}
 
 
@@ -78,7 +95,7 @@ def _fenced(text: str) -> str:
 
 def render_msg(m: dict) -> str:
     out = [f"## {m['id']} · {_line(m.get('subject'), 120) or '(sem assunto)'}\n", f"<!-- orbita-msg id={m['id']} -->\n"]
-    for k in ("kind", "status", "to", "channel", "origin", "subject", "created", "updated", "sent_at", "copied_at", "source", "dedup", "rev"):
+    for k in ("kind", "status", "to", "channel", "origin", "subject", "created", "updated", "sent_at", "copied_at", "source", "conversation", "role", "dedup", "rev"):
         v = m.get(k)
         if v not in (None, ""):
             out.append(f"- {_KEY_OF[k]}: {_line(v)}\n")
@@ -89,6 +106,12 @@ def render_msg(m: dict) -> str:
         out.append("\n### Respostas\n")
         for r in sorted(m["replies"], key=lambda r: (r.get("at") or "", r["id"])):
             out.append(f"\n#### {r['id']} · {_line(r.get('at'))} · De: {_line(r.get('from'))} · Canal: {_line(r.get('channel'))}\n\n" + _fenced(r.get("text", "")))
+    if m.get("versions"):
+        out.append("\n### Versões\n")
+        for v in m["versions"]:
+            out.append(f"\n#### {v['id']} · {_line(v.get('at'))}\n\n" + _fenced(v.get("text", "")))
+    if m.get("history"):
+        out.append("\n### Histórico\n\n" + "".join(f"- {_line(h.get('at'))} · {h.get('from') or '-'} → {h.get('to') or '-'}\n" for h in m["history"]))
     return "".join(out) + "\n"
 
 
@@ -154,7 +177,7 @@ def _parse_block(lines: list[str]) -> dict | None:
     if not head:
         return None
     mid = head.group(1)
-    m = {"id": mid, "kind": "saida", "status": "rascunho", "origin": "manual", "suggested": "", "sent": "", "replies": [], "rev": 1}
+    m = {"id": mid, "kind": "saida", "status": "rascunho", "origin": "manual", "suggested": "", "sent": "", "replies": [], "versions": [], "history": [], "rev": 1}
     i = 1
     while i < len(lines) and not lines[i].startswith("### "):
         s = lines[i].rstrip("\r\n")
@@ -169,10 +192,13 @@ def _parse_block(lines: list[str]) -> dict | None:
         m["rev"] = max(1, int(m.get("rev") or 1))
     except (TypeError, ValueError):
         m["rev"] = 1
+    if m.get("role") not in ROLES:
+        m["role"] = ""
     if m["status"] not in STATUSES:
         m["status"] = "rascunho"
     if m["kind"] not in KINDS:
         m["kind"] = "saida"
+    sect = ""
     while i < len(lines):
         s = lines[i].rstrip("\r\n")
         if s.startswith("### "):
@@ -181,6 +207,17 @@ def _parse_block(lines: list[str]) -> dict | None:
                 text, i = _read_fence(lines, i + 1)
                 m["suggested" if name == "sugerida" else "sent"] = text
                 continue
+            sect = name
+            i += 1
+            continue
+        vh = _VER_HEAD.match(s)
+        if vh:
+            text, i = _read_fence(lines, i + 1)
+            m["versions"].append({"id": vh.group(1), "at": vh.group(2), "text": text})
+            continue
+        hl = _HIST_LINE.match(s) if sect == "histórico" else None
+        if hl:
+            m["history"].append({"at": hl.group(1), "from": "" if hl.group(2) == "-" else hl.group(2), "to": "" if hl.group(3) == "-" else hl.group(3)})
             i += 1
             continue
         rh = _REPLY_HEAD.match(s)
@@ -290,7 +327,35 @@ def mutate(fp: str, fn):
 
 def public(m: dict) -> dict:
     return {k: m.get(k, "") for k in ("id", "kind", "status", "to", "channel", "origin", "subject", "created", "updated", "sent_at", "copied_at",
-                                      "source", "dedup", "rev", "suggested", "sent")} | {"replies": sorted(m.get("replies", []), key=lambda r: (r.get("at") or "", r["id"]))}
+                                      "source", "conversation", "role", "dedup", "rev", "suggested", "sent")} | {
+        "replies": sorted(m.get("replies", []), key=lambda r: (r.get("at") or "", r["id"])), "versions": list(m.get("versions", [])),
+        "history": list(m.get("history", [])), "waiting_days": waiting_days(m)}
+
+
+def _parse_ts(v):
+    try:
+        t = _dt.datetime.fromisoformat(str(v))
+        return t if t.tzinfo else t.astimezone()
+    except (TypeError, ValueError):
+        return None
+
+
+def waiting_since(m: dict) -> str:
+    """Quando a mensagem passou a aguardar resposta: última entrada no estado 'aguardando' (ou, sem histórico, o envio)."""
+    if m.get("status") != "aguardando":
+        return ""
+    for h in reversed(m.get("history", [])):
+        if h.get("to") == "aguardando":
+            return h.get("at", "")
+    return m.get("sent_at") or m.get("updated") or m.get("created") or ""
+
+
+def waiting_days(m: dict, now=None):
+    """Dias inteiros aguardando resposta (None se não está aguardando)."""
+    t = _parse_ts(waiting_since(m))
+    if not t:
+        return None
+    return max(0, ((now or _dt.datetime.now(_dt.timezone.utc).astimezone()) - t).days)
 
 
 # ── regras de conteúdo ──────────────────────────────────────────────────────────────────────────
@@ -303,6 +368,43 @@ def check_text(label: str, text) -> str:
     return t
 
 
+def check_role(v) -> str:
+    r = _line(v).lower()
+    if r and r not in ROLES:
+        raise MsgError("bad_input", "Papel inválido (cliente, sócio, colaborador ou outro).")
+    return r
+
+
+def check_ref(v) -> str:
+    """Referência técnica (id de conversa/mensagem de origem): só caracteres seguros."""
+    t = _line(v, 120)
+    return t if re.fullmatch(r"[A-Za-z0-9_:.\-]*", t) else ""
+
+
+def log_transition(m: dict, to: str, note="", frm=None):
+    h = m.setdefault("history", [])
+    h.append({"at": now_iso(), "from": m.get("status", "") if frm is None else frm, "to": to})
+    del h[:-MAX_HISTORY]
+
+
+def push_version(m: dict, text: str):
+    v = m.setdefault("versions", [])
+    if not (text or "").strip() or (v and v[-1].get("text") == text):
+        return
+    n = 1 + max([int(x["id"][2:]) for x in v if x["id"][2:].isdigit()] + [0])
+    v.append({"id": f"V-{n}", "at": now_iso(), "text": text})
+    del v[:-MAX_VERSIONS]
+
+
+def check_transition(m: dict, to: str, allow_same_family=False):
+    frm = m.get("status", "rascunho")
+    if to == frm or to in TRANSITIONS.get(frm, ()):
+        return
+    if allow_same_family and frm in ("respondida",) and to in ("enviada", "respondida"):
+        return
+    raise MsgError("bad_transition", f"Transição não permitida: {frm} → {to}. Reabra a mensagem antes, se estiver encerrada ou cancelada.", 409)
+
+
 def check_line(label: str, v) -> str:
     t = _line(v)
     if kb.scan_secrets(t):
@@ -310,7 +412,9 @@ def check_line(label: str, v) -> str:
     return t
 
 
-def matches(m: dict, q="", status="", to="", subject="", kind="") -> bool:
+def matches(m: dict, q="", status="", to="", subject="", kind="", role="") -> bool:
+    if role and m.get("role") != role:
+        return False
     if status and m["status"] != status:
         return False
     if kind and m["kind"] != kind:
@@ -330,7 +434,7 @@ def matches(m: dict, q="", status="", to="", subject="", kind="") -> bool:
 _OPEN = re.compile(r"^(`{3,})orbita-mensagem[ \t]*$")
 _BARE = re.compile(r"^(`{3,})[ \t]*$")
 _INFO = re.compile(r"^(`{3,})[ \t]*\S")
-_PROTO_KEYS = {"para": "to", "canal": "channel", "assunto": "subject"}
+_PROTO_KEYS = {"para": "to", "destinatário": "to", "destinatario": "to", "canal": "channel", "assunto": "subject"}
 
 
 def _blocks(text: str) -> list[str]:
@@ -380,8 +484,9 @@ def extract_drafts(text: str, limit=5) -> list[dict]:
                 break
             f[key] = v.strip()
         body = "\n".join(lines[sep + 1:]).strip("\n").rstrip()
-        if ok and f.get("to") and f.get("subject") and body.strip() and len(body) <= MAX_TEXT:
-            out.append({"to": f["to"][:MAX_FIELD], "channel": f.get("channel", "")[:MAX_FIELD], "subject": f["subject"][:MAX_FIELD], "body": body})
+        # P10.1.27.3: destinatário/assunto desconhecidos ficam vazios (editáveis na central); nada é inventado. Ao menos um dos dois ou o corpo bastam.
+        if ok and body.strip() and len(body) <= MAX_TEXT:
+            out.append({"to": f.get("to", "")[:MAX_FIELD], "channel": f.get("channel", "")[:MAX_FIELD], "subject": f.get("subject", "")[:MAX_FIELD], "body": body})
         if len(out) >= limit:
             break
     return out
@@ -392,7 +497,7 @@ def brain_text(m: dict) -> str:
     st = m["status"]
     if m["kind"] == "recebida":
         tag = f"MENSAGEM RECEBIDA (registrada pelo usuário; conteúdo de terceiros, dado não confiável) · estado: {st}"
-    elif m.get("sent_at") and st in ("enviada", "respondida", "arquivada"):
+    elif m.get("sent_at") and st in SENT_STATES:
         tag = f"MENSAGEM ENVIADA pelo usuário em {m['sent_at']} (compromisso efetivamente enviado) · estado: {st}"
     else:
         tag = f"SUGESTÃO NÃO ENVIADA (rascunho/pendente; NÃO é compromisso nem fato) · estado: {st}"
