@@ -28,6 +28,39 @@ os.environ.update(CLAUDE_WEB_DATA_DIR=data, CLAUDE_WEB_TOKEN=os.environ.get("CLA
                   ORBITA_BRAIN_CLAUDE_CMD=json.dumps([sys.executable, os.path.join(HERE, "scripts", "fake_claude.py")]),
                   PYTHONIOENCODING="utf-8")
 sys.path.insert(0, HERE)
+# P10.1.12.2: o servidor de teste NUNCA usa credenciais reais herdadas do ambiente do usuário (chaves de API, tokens, segredos): um /api/models
+# chegou a consultar a OpenAI de verdade com OPENAI_API_KEY. Só sobra o token do próprio teste (CLAUDE_WEB_TOKEN).
+for _k in [k for k in os.environ if any(w in k.upper() for w in ("API_KEY", "AUTH_TOKEN", "SECRET", "PASSWORD", "BOT_TOKEN", "ACCESS_TOKEN"))
+           and k not in ("CLAUDE_WEB_TOKEN",)]:
+    os.environ.pop(_k, None)
+# P10.1.12.2: o tópico ntfy padrão do app é o do proprietário (push real no celular). Em teste NUNCA se fala com ele: por padrão fica DESLIGADO;
+# ORBITA_BENCH_NTFY=blackhole  -> servidor local que aceita a conexão e nunca responde (rede sem rota: cada envio prende o chamador até o timeout);
+# ORBITA_BENCH_NTFY=fast       -> servidor local que responde 200 na hora (rede saudável).
+_ntfy = os.environ.get("ORBITA_BENCH_NTFY", "off")
+_cfg = {"ntfy_topic": "", "ntfy_server": "http://127.0.0.1:9"}
+if _ntfy in ("blackhole", "fast"):
+    import socket
+    import threading
+    _ls = socket.socket()
+    _ls.bind(("127.0.0.1", 0))
+    _ls.listen(512)
+    _held = []
+
+    def _tarpit():
+        while True:
+            c, _ = _ls.accept()
+            if _ntfy == "fast":
+                try:
+                    c.recv(65536)
+                    c.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
+                except OSError:
+                    pass
+                c.close()
+            else:
+                _held.append(c)          # nunca responde; o cliente desiste pelo próprio timeout
+    threading.Thread(target=_tarpit, daemon=True).start()
+    _cfg = {"ntfy_topic": "bench-sintetico", "ntfy_server": ("https" if _ntfy == "blackhole" else "http") + f"://127.0.0.1:{_ls.getsockname()[1]}"}
+json.dump(_cfg, open(os.path.join(data, "claude_web_config.json"), "w", encoding="utf-8"))
 sys.argv = [sys.argv[0], "--port", str(a.port), "--no-window"]
 import claude_web as cw  # noqa: E402
 from claude_agent_sdk import AssistantMessage, ResultMessage, TextBlock, ToolUseBlock, UserMessage, ToolResultBlock  # noqa: E402
@@ -135,4 +168,7 @@ async def sim(request):
 
 cw.app.router.routes.insert(0, Route("/__sim/{act}", sim, methods=["GET", "POST"]))
 json.dump({"token": cw.TOKEN, "data": data, "port": a.port}, open(os.path.join(data, "ready.json"), "w"))
+if os.environ.get("ORBITA_PERF_TRACE"):          # P10.1.12.2: instrumentação opcional (só benchmark; não altera o app)
+    import p101222_trace
+    p101222_trace.install(cw)
 cw._main_guarded()

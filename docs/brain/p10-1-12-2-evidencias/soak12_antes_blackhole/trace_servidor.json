@@ -1,0 +1,2761 @@
+{
+ "elapsed_s": 722.4,
+ "ops": {
+  "GET /": {
+   "n": 1,
+   "total": {
+    "n": 1,
+    "p50": 24.66,
+    "p95": 24.66,
+    "p99": 24.66,
+    "max": 24.66
+   },
+   "pool": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "lock_wait": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "GET /api/obrain/config": {
+   "n": 2811,
+   "total": {
+    "n": 2811,
+    "p50": 50.99,
+    "p95": 365.37,
+    "p99": 4883.79,
+    "max": 9886.98
+   },
+   "pool": {
+    "n": 2811,
+    "p50": 3.36,
+    "p95": 321.79,
+    "p99": 4818.48,
+    "max": 9875.88
+   },
+   "lock_wait": {
+    "n": 2811,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.02
+   },
+   "hold": {
+    "n": 2811,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.81
+   },
+   "commit": {
+    "n": 2811,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.04
+   },
+   "ntx": 2.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 62
+  },
+  "GET /api/health/loop": {
+   "n": 48,
+   "total": {
+    "n": 48,
+    "p50": 2.39,
+    "p95": 39.17,
+    "p99": 48.28,
+    "max": 48.28
+   },
+   "pool": {
+    "n": 48,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "lock_wait": {
+    "n": 48,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 48,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 48,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "GET /api/obrain/prompts": {
+   "n": 1075,
+   "total": {
+    "n": 1075,
+    "p50": 81.54,
+    "p95": 4636.02,
+    "p99": 8004.86,
+    "max": 13493.78
+   },
+   "pool": {
+    "n": 1075,
+    "p50": 5.61,
+    "p95": 3847.05,
+    "p99": 7120.13,
+    "max": 11057.94
+   },
+   "lock_wait": {
+    "n": 1075,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 1075,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 1075,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 2.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 128
+  },
+  "POST /api/obrain/prompts": {
+   "n": 440,
+   "total": {
+    "n": 440,
+    "p50": 61.54,
+    "p95": 1886.86,
+    "p99": 2562.06,
+    "max": 4221.08
+   },
+   "pool": {
+    "n": 440,
+    "p50": 2.24,
+    "p95": 1865.42,
+    "p99": 2498.84,
+    "max": 4211.36
+   },
+   "lock_wait": {
+    "n": 440,
+    "p50": 0.0,
+    "p95": 18.89,
+    "p99": 118.16,
+    "max": 664.06
+   },
+   "hold": {
+    "n": 440,
+    "p50": 4.9,
+    "p95": 15.26,
+    "p99": 38.65,
+    "max": 1087.56
+   },
+   "commit": {
+    "n": 440,
+    "p50": 2.91,
+    "p95": 10.12,
+    "p99": 35.85,
+    "max": 1086.52
+   },
+   "ntx": 1.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 18
+  },
+  "GET /api/obrain/prompts/runs": {
+   "n": 1095,
+   "total": {
+    "n": 1095,
+    "p50": 82.27,
+    "p95": 2362.59,
+    "p99": 6012.62,
+    "max": 11632.93
+   },
+   "pool": {
+    "n": 1095,
+    "p50": 6.79,
+    "p95": 2536.7,
+    "p99": 7098.93,
+    "max": 18382.41
+   },
+   "lock_wait": {
+    "n": 1095,
+    "p50": 0.0,
+    "p95": 3.91,
+    "p99": 99.01,
+    "max": 543.78
+   },
+   "hold": {
+    "n": 1095,
+    "p50": 0.0,
+    "p95": 13.91,
+    "p99": 90.95,
+    "max": 340.27
+   },
+   "commit": {
+    "n": 1095,
+    "p50": 0.0,
+    "p95": 10.09,
+    "p99": 62.43,
+    "max": 327.56
+   },
+   "ntx": 3.49,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 58
+  },
+  "POST /api/obrain/prompts/exec": {
+   "n": 581,
+   "total": {
+    "n": 581,
+    "p50": 72.36,
+    "p95": 1605.13,
+    "p99": 3566.32,
+    "max": 3919.43
+   },
+   "pool": {
+    "n": 581,
+    "p50": 3.07,
+    "p95": 1578.03,
+    "p99": 3545.41,
+    "max": 3898.08
+   },
+   "lock_wait": {
+    "n": 581,
+    "p50": 0.01,
+    "p95": 40.36,
+    "p99": 98.6,
+    "max": 402.39
+   },
+   "hold": {
+    "n": 581,
+    "p50": 4.97,
+    "p95": 15.5,
+    "p99": 23.16,
+    "max": 199.76
+   },
+   "commit": {
+    "n": 581,
+    "p50": 2.71,
+    "p95": 8.32,
+    "p99": 19.6,
+    "max": 197.45
+   },
+   "ntx": 3.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 19
+  },
+  "POST /api/open": {
+   "n": 440,
+   "total": {
+    "n": 440,
+    "p50": 21.07,
+    "p95": 111.56,
+    "p99": 171.74,
+    "max": 433.7
+   },
+   "pool": {
+    "n": 440,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "lock_wait": {
+    "n": 440,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 440,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 440,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "POST /api/obrain/prompts/exec/opened": {
+   "n": 440,
+   "total": {
+    "n": 440,
+    "p50": 92.12,
+    "p95": 2392.04,
+    "p99": 4982.82,
+    "max": 7763.67
+   },
+   "pool": {
+    "n": 440,
+    "p50": 6.97,
+    "p95": 2373.87,
+    "p99": 4965.04,
+    "max": 7741.71
+   },
+   "lock_wait": {
+    "n": 440,
+    "p50": 0.01,
+    "p95": 23.91,
+    "p99": 41.15,
+    "max": 107.04
+   },
+   "hold": {
+    "n": 440,
+    "p50": 4.06,
+    "p95": 11.11,
+    "p99": 22.09,
+    "max": 195.45
+   },
+   "commit": {
+    "n": 440,
+    "p50": 2.62,
+    "p95": 8.47,
+    "p99": 16.85,
+    "max": 194.19
+   },
+   "ntx": 3.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 26
+  },
+  "POST /api/send": {
+   "n": 440,
+   "total": {
+    "n": 440,
+    "p50": 25.36,
+    "p95": 101.2,
+    "p99": 163.33,
+    "max": 319.82
+   },
+   "pool": {
+    "n": 440,
+    "p50": 2273.3,
+    "p95": 6262.35,
+    "p99": 8065.63,
+    "max": 8803.67
+   },
+   "lock_wait": {
+    "n": 440,
+    "p50": 0.0,
+    "p95": 2.76,
+    "p99": 42.72,
+    "max": 77.65
+   },
+   "hold": {
+    "n": 440,
+    "p50": 5.49,
+    "p95": 17.75,
+    "p99": 31.93,
+    "max": 115.9
+   },
+   "commit": {
+    "n": 440,
+    "p50": 3.45,
+    "p95": 11.65,
+    "p99": 27.1,
+    "max": 73.58
+   },
+   "ntx": 2.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "GET /api/auth/me": {
+   "n": 1,
+   "total": {
+    "n": 1,
+    "p50": 29.62,
+    "p95": 29.62,
+    "p99": 29.62,
+    "max": 29.62
+   },
+   "pool": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "lock_wait": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "POST /api/obrain/prompts/exec/sent": {
+   "n": 440,
+   "total": {
+    "n": 440,
+    "p50": 106.58,
+    "p95": 876.75,
+    "p99": 2330.92,
+    "max": 4248.32
+   },
+   "pool": {
+    "n": 440,
+    "p50": 3.14,
+    "p95": 802.25,
+    "p99": 2294.63,
+    "max": 4204.48
+   },
+   "lock_wait": {
+    "n": 440,
+    "p50": 0.01,
+    "p95": 45.99,
+    "p99": 87.91,
+    "max": 252.25
+   },
+   "hold": {
+    "n": 440,
+    "p50": 9.91,
+    "p95": 23.76,
+    "p99": 44.34,
+    "max": 101.92
+   },
+   "commit": {
+    "n": 440,
+    "p50": 6.13,
+    "p95": 15.84,
+    "p99": 40.45,
+    "max": 98.92
+   },
+   "ntx": 4.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 6
+  },
+  "POST /__sim/text": {
+   "n": 1715,
+   "total": {
+    "n": 1715,
+    "p50": 14.68,
+    "p95": 86.8,
+    "p99": 143.85,
+    "max": 468.73
+   },
+   "pool": {
+    "n": 1715,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "lock_wait": {
+    "n": 1715,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 1715,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 1715,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "POST /__sim/tool": {
+   "n": 846,
+   "total": {
+    "n": 846,
+    "p50": 17.3,
+    "p95": 85.85,
+    "p99": 155.53,
+    "max": 388.81
+   },
+   "pool": {
+    "n": 846,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "lock_wait": {
+    "n": 846,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 846,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 846,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "POST /__sim/toolend": {
+   "n": 846,
+   "total": {
+    "n": 846,
+    "p50": 16.53,
+    "p95": 89.96,
+    "p99": 137.36,
+    "max": 332.7
+   },
+   "pool": {
+    "n": 846,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "lock_wait": {
+    "n": 846,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 846,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 846,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "POST /__sim/finish": {
+   "n": 384,
+   "total": {
+    "n": 384,
+    "p50": 89.45,
+    "p95": 231.51,
+    "p99": 359.32,
+    "max": 462.51
+   },
+   "pool": {
+    "n": 384,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "lock_wait": {
+    "n": 384,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 384,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 384,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "GET /api/app/windows": {
+   "n": 1,
+   "total": {
+    "n": 1,
+    "p50": 350.85,
+    "p95": 350.85,
+    "p99": 350.85,
+    "max": 350.85
+   },
+   "pool": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "lock_wait": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "GET /api/update/status": {
+   "n": 39,
+   "total": {
+    "n": 39,
+    "p50": 4.85,
+    "p95": 82.8,
+    "p99": 384.15,
+    "max": 384.15
+   },
+   "pool": {
+    "n": 39,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "lock_wait": {
+    "n": 39,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 39,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 39,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "GET /api/obrain/prompts/runs?code": {
+   "n": 1537,
+   "total": {
+    "n": 1537,
+    "p50": 68.68,
+    "p95": 3560.61,
+    "p99": 6845.87,
+    "max": 13779.03
+   },
+   "pool": {
+    "n": 1537,
+    "p50": 20.58,
+    "p95": 3286.61,
+    "p99": 6298.48,
+    "max": 19523.87
+   },
+   "lock_wait": {
+    "n": 1537,
+    "p50": 0.0,
+    "p95": 24.19,
+    "p99": 143.82,
+    "max": 1357.64
+   },
+   "hold": {
+    "n": 1537,
+    "p50": 0.0,
+    "p95": 24.09,
+    "p99": 114.64,
+    "max": 770.98
+   },
+   "commit": {
+    "n": 1537,
+    "p50": 0.0,
+    "p95": 17.35,
+    "p99": 74.38,
+    "max": 681.29
+   },
+   "ntx": 3.37,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 163
+  },
+  "GET /api/default_model": {
+   "n": 1,
+   "total": {
+    "n": 1,
+    "p50": 367.19,
+    "p95": 367.19,
+    "p99": 367.19,
+    "max": 367.19
+   },
+   "pool": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "lock_wait": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "GET /api/models": {
+   "n": 1,
+   "total": {
+    "n": 1,
+    "p50": 343.24,
+    "p95": 343.24,
+    "p99": 343.24,
+    "max": 343.24
+   },
+   "pool": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "lock_wait": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "GET /api/mobile-link": {
+   "n": 1,
+   "total": {
+    "n": 1,
+    "p50": 395.44,
+    "p95": 395.44,
+    "p99": 395.44,
+    "max": 395.44
+   },
+   "pool": {
+    "n": 1,
+    "p50": 0.72,
+    "p95": 0.72,
+    "p99": 0.72,
+    "max": 0.72
+   },
+   "lock_wait": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "GET /api/last_saved": {
+   "n": 1,
+   "total": {
+    "n": 1,
+    "p50": 85.42,
+    "p95": 85.42,
+    "p99": 85.42,
+    "max": 85.42
+   },
+   "pool": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "lock_wait": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "GET /api/projects": {
+   "n": 1,
+   "total": {
+    "n": 1,
+    "p50": 97.56,
+    "p95": 97.56,
+    "p99": 97.56,
+    "max": 97.56
+   },
+   "pool": {
+    "n": 1,
+    "p50": 0.89,
+    "p95": 0.89,
+    "p99": 0.89,
+    "max": 0.89
+   },
+   "lock_wait": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "GET /api/ping": {
+   "n": 72,
+   "total": {
+    "n": 72,
+    "p50": 6.46,
+    "p95": 65.55,
+    "p99": 100.81,
+    "max": 100.81
+   },
+   "pool": {
+    "n": 72,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "lock_wait": {
+    "n": 72,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 72,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 72,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "GET /api/bg_tasks": {
+   "n": 1,
+   "total": {
+    "n": 1,
+    "p50": 41.76,
+    "p95": 41.76,
+    "p99": 41.76,
+    "max": 41.76
+   },
+   "pool": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "lock_wait": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "GET /api/term/history": {
+   "n": 1,
+   "total": {
+    "n": 1,
+    "p50": 36.93,
+    "p95": 36.93,
+    "p99": 36.93,
+    "max": 36.93
+   },
+   "pool": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "lock_wait": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "GET /api/bg_tasks/all": {
+   "n": 5,
+   "total": {
+    "n": 5,
+    "p50": 1.25,
+    "p95": 37.38,
+    "p99": 37.38,
+    "max": 37.38
+   },
+   "pool": {
+    "n": 5,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "lock_wait": {
+    "n": 5,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 5,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 5,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "GET /api/quick_prompts": {
+   "n": 1,
+   "total": {
+    "n": 1,
+    "p50": 42.44,
+    "p95": 42.44,
+    "p99": 42.44,
+    "max": 42.44
+   },
+   "pool": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "lock_wait": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "GET /api/history/migration": {
+   "n": 1,
+   "total": {
+    "n": 1,
+    "p50": 44.6,
+    "p95": 44.6,
+    "p99": 44.6,
+    "max": 44.6
+   },
+   "pool": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "lock_wait": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "GET /api/claude-login/check": {
+   "n": 1,
+   "total": {
+    "n": 1,
+    "p50": 140.07,
+    "p95": 140.07,
+    "p99": 140.07,
+    "max": 140.07
+   },
+   "pool": {
+    "n": 1,
+    "p50": 0.26,
+    "p95": 0.26,
+    "p99": 0.26,
+    "max": 0.26
+   },
+   "lock_wait": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "GET /icon-144.png": {
+   "n": 1,
+   "total": {
+    "n": 1,
+    "p50": 40.63,
+    "p95": 40.63,
+    "p99": 40.63,
+    "max": 40.63
+   },
+   "pool": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "lock_wait": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "POST /api/obrain/prompts/runs/report/forward": {
+   "n": 930,
+   "total": {
+    "n": 930,
+    "p50": 280.93,
+    "p95": 5733.74,
+    "p99": 10923.1,
+    "max": 14043.72
+   },
+   "pool": {
+    "n": 930,
+    "p50": 137.98,
+    "p95": 7702.37,
+    "p99": 15279.74,
+    "max": 21003.71
+   },
+   "lock_wait": {
+    "n": 930,
+    "p50": 1.31,
+    "p95": 110.4,
+    "p99": 373.92,
+    "max": 1532.24
+   },
+   "hold": {
+    "n": 930,
+    "p50": 1.0,
+    "p95": 106.77,
+    "p99": 210.49,
+    "max": 569.61
+   },
+   "commit": {
+    "n": 930,
+    "p50": 0.03,
+    "p95": 76.31,
+    "p99": 181.38,
+    "max": 555.24
+   },
+   "ntx": 12.15,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 124
+  },
+  "GET /api/codex-login/check": {
+   "n": 1,
+   "total": {
+    "n": 1,
+    "p50": 220.19,
+    "p95": 220.19,
+    "p99": 220.19,
+    "max": 220.19
+   },
+   "pool": {
+    "n": 1,
+    "p50": 0.76,
+    "p95": 0.76,
+    "p99": 0.76,
+    "max": 0.76
+   },
+   "lock_wait": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "GET /sw.js": {
+   "n": 1,
+   "total": {
+    "n": 1,
+    "p50": 7.65,
+    "p95": 7.65,
+    "p99": 7.65,
+    "max": 7.65
+   },
+   "pool": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "lock_wait": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 1,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "POST /api/obrain/prompts/runs/report/retry": {
+   "n": 132,
+   "total": {
+    "n": 132,
+    "p50": 371.49,
+    "p95": 5959.16,
+    "p99": 9431.44,
+    "max": 11615.53
+   },
+   "pool": {
+    "n": 132,
+    "p50": 340.7,
+    "p95": 6361.34,
+    "p99": 9394.55,
+    "max": 11547.77
+   },
+   "lock_wait": {
+    "n": 132,
+    "p50": 0.02,
+    "p95": 27.23,
+    "p99": 237.0,
+    "max": 275.31
+   },
+   "hold": {
+    "n": 132,
+    "p50": 0.81,
+    "p95": 79.97,
+    "p99": 115.84,
+    "max": 129.92
+   },
+   "commit": {
+    "n": 132,
+    "p50": 0.02,
+    "p95": 56.59,
+    "p99": 94.12,
+    "max": 112.96
+   },
+   "ntx": 11.92,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 39
+  },
+  "GET /api/obrain/prompts/runs/report": {
+   "n": 435,
+   "total": {
+    "n": 435,
+    "p50": 54.98,
+    "p95": 1062.15,
+    "p99": 4509.13,
+    "max": 8030.62
+   },
+   "pool": {
+    "n": 435,
+    "p50": 6.19,
+    "p95": 1047.48,
+    "p99": 4482.39,
+    "max": 8022.14
+   },
+   "lock_wait": {
+    "n": 435,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 435,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 435,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 2.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 15
+  },
+  "POST /api/close": {
+   "n": 435,
+   "total": {
+    "n": 435,
+    "p50": 52.43,
+    "p95": 164.44,
+    "p99": 239.58,
+    "max": 695.47
+   },
+   "pool": {
+    "n": 435,
+    "p50": 0.0,
+    "p95": 1.54,
+    "p99": 33.91,
+    "max": 644.83
+   },
+   "lock_wait": {
+    "n": 435,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 435,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 435,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "POST /api/exec/cancel": {
+   "n": 56,
+   "total": {
+    "n": 56,
+    "p50": 95.31,
+    "p95": 144.68,
+    "p99": 235.56,
+    "max": 235.56
+   },
+   "pool": {
+    "n": 56,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "lock_wait": {
+    "n": 56,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "hold": {
+    "n": 56,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "commit": {
+    "n": 56,
+    "p50": 0.0,
+    "p95": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+   },
+   "ntx": 0.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 0
+  },
+  "POST /api/obrain/prompts/runs/report/dismiss": {
+   "n": 126,
+   "total": {
+    "n": 126,
+    "p50": 121.52,
+    "p95": 3931.37,
+    "p99": 5966.12,
+    "max": 6345.46
+   },
+   "pool": {
+    "n": 126,
+    "p50": 41.72,
+    "p95": 3907.76,
+    "p99": 5946.57,
+    "max": 6308.68
+   },
+   "lock_wait": {
+    "n": 126,
+    "p50": 0.0,
+    "p95": 15.49,
+    "p99": 61.29,
+    "max": 62.41
+   },
+   "hold": {
+    "n": 126,
+    "p50": 4.53,
+    "p95": 14.43,
+    "p99": 21.6,
+    "max": 129.63
+   },
+   "commit": {
+    "n": 126,
+    "p50": 2.74,
+    "p95": 9.49,
+    "p99": 15.14,
+    "max": 128.89
+   },
+   "ntx": 2.0,
+   "locked": 0,
+   "status5xx": 0,
+   "slow_gt_2s": 12
+  }
+ },
+ "pool_wait_ms": {
+  "n": 40880,
+  "p50": 2.18,
+  "p95": 980.01,
+  "p99": 2527.66,
+  "max": 5770.63
+ },
+ "loop_lag_ms": {
+  "n": 13345,
+  "p50": 1.47,
+  "p95": 23.26,
+  "p99": 61.89,
+  "max": 1234.52,
+  "stalls_gt_250": 4
+ },
+ "tx": {
+  "n": 36911,
+  "locked": 0
+ },
+ "samples": [
+  {
+   "t": 5.0,
+   "db_mb": 0.3,
+   "wal_mb": 0.0,
+   "inflight": 0,
+   "inflight_max_age_s": 0,
+   "pool_q": null
+  },
+  {
+   "t": 10.0,
+   "db_mb": 0.3,
+   "inflight": 0,
+   "inflight_max_age_s": 0,
+   "pool_q": null
+  },
+  {
+   "t": 15.0,
+   "db_mb": 0.3,
+   "inflight": 0,
+   "inflight_max_age_s": 0,
+   "pool_q": null
+  },
+  {
+   "t": 20.0,
+   "db_mb": 0.3,
+   "wal_mb": 0.0,
+   "inflight": 0,
+   "inflight_max_age_s": 0,
+   "pool_q": null
+  },
+  {
+   "t": 25.0,
+   "db_mb": 0.4,
+   "inflight": 3,
+   "inflight_max_age_s": 0.0,
+   "pool_q": null
+  },
+  {
+   "t": 30.0,
+   "db_mb": 0.4
+  },
+  {
+   "t": 35.1,
+   "db_mb": 0.5,
+   "inflight": 10,
+   "inflight_max_age_s": 0.2,
+   "pool_q": null
+  },
+  {
+   "t": 40.1,
+   "db_mb": 0.5,
+   "wal_mb": 0.02,
+   "inflight": 11,
+   "inflight_max_age_s": 4.0,
+   "pool_q": null
+  },
+  {
+   "t": 45.2,
+   "db_mb": 0.5,
+   "wal_mb": 0.0,
+   "inflight": 3,
+   "inflight_max_age_s": 0.1,
+   "pool_q": null
+  },
+  {
+   "t": 50.2,
+   "db_mb": 0.5,
+   "inflight": 7,
+   "inflight_max_age_s": 1.0,
+   "pool_q": null
+  },
+  {
+   "t": 55.2,
+   "db_mb": 0.6,
+   "inflight": 4,
+   "inflight_max_age_s": 0.2,
+   "pool_q": null
+  },
+  {
+   "t": 60.2,
+   "db_mb": 0.6,
+   "inflight": 9,
+   "inflight_max_age_s": 1.0,
+   "pool_q": null
+  },
+  {
+   "t": 65.3,
+   "db_mb": 0.6,
+   "inflight": 11,
+   "inflight_max_age_s": 1.9,
+   "pool_q": null
+  },
+  {
+   "t": 70.3,
+   "db_mb": 0.6,
+   "inflight": 14,
+   "inflight_max_age_s": 5.9,
+   "pool_q": null
+  },
+  {
+   "t": 75.3,
+   "db_mb": 0.6,
+   "inflight": 8,
+   "inflight_max_age_s": 10.9,
+   "pool_q": null
+  },
+  {
+   "t": 80.4,
+   "db_mb": 0.7,
+   "wal_mb": 0.02,
+   "inflight": 3,
+   "inflight_max_age_s": 0.3,
+   "pool_q": null
+  },
+  {
+   "t": 85.4,
+   "db_mb": 0.7,
+   "wal_mb": 0.02,
+   "inflight": 6,
+   "inflight_max_age_s": 0.2,
+   "pool_q": null
+  },
+  {
+   "t": 90.4,
+   "db_mb": 0.8,
+   "wal_mb": 0.01,
+   "inflight": 4,
+   "inflight_max_age_s": 0.1,
+   "pool_q": null
+  },
+  {
+   "t": 95.4,
+   "db_mb": 0.8,
+   "inflight": 6,
+   "inflight_max_age_s": 0.7,
+   "pool_q": null
+  },
+  {
+   "t": 100.4,
+   "db_mb": 0.8,
+   "inflight": 10,
+   "inflight_max_age_s": 4.7,
+   "pool_q": null
+  },
+  {
+   "t": 105.4,
+   "db_mb": 0.8,
+   "inflight": 10,
+   "inflight_max_age_s": 9.7,
+   "pool_q": null
+  },
+  {
+   "t": 110.4,
+   "db_mb": 0.8,
+   "wal_mb": 0.01,
+   "inflight": 10,
+   "inflight_max_age_s": 0.2,
+   "pool_q": null
+  },
+  {
+   "t": 115.4,
+   "db_mb": 0.9,
+   "inflight": 0,
+   "inflight_max_age_s": 0,
+   "pool_q": null
+  },
+  {
+   "t": 120.4,
+   "db_mb": 0.9,
+   "inflight": 10,
+   "inflight_max_age_s": 0.9,
+   "pool_q": null
+  },
+  {
+   "t": 125.5,
+   "db_mb": 1.0,
+   "wal_mb": 0.0,
+   "inflight": 5,
+   "inflight_max_age_s": 0.7,
+   "pool_q": null
+  },
+  {
+   "t": 130.5,
+   "db_mb": 1.0,
+   "inflight": 7,
+   "inflight_max_age_s": 2.8,
+   "pool_q": null
+  },
+  {
+   "t": 135.5,
+   "db_mb": 1.0,
+   "inflight": 17,
+   "inflight_max_age_s": 7.6,
+   "pool_q": null
+  },
+  {
+   "t": 140.5,
+   "db_mb": 1.0,
+   "inflight": 9,
+   "inflight_max_age_s": 3.2,
+   "pool_q": null
+  },
+  {
+   "t": 145.5,
+   "db_mb": 1.1,
+   "wal_mb": 0.0,
+   "inflight": 3,
+   "inflight_max_age_s": 0.0,
+   "pool_q": null
+  },
+  {
+   "t": 150.5,
+   "db_mb": 1.1,
+   "wal_mb": 0.0,
+   "inflight": 7,
+   "inflight_max_age_s": 0.5,
+   "pool_q": null
+  },
+  {
+   "t": 155.6,
+   "db_mb": 1.2,
+   "inflight": 2,
+   "inflight_max_age_s": 0.2,
+   "pool_q": null
+  },
+  {
+   "t": 160.6,
+   "db_mb": 1.2,
+   "inflight": 9,
+   "inflight_max_age_s": 5.0,
+   "pool_q": null
+  },
+  {
+   "t": 165.6,
+   "db_mb": 1.2,
+   "inflight": 12,
+   "inflight_max_age_s": 9.0,
+   "pool_q": null
+  },
+  {
+   "t": 170.6,
+   "db_mb": 1.2,
+   "inflight": 11,
+   "inflight_max_age_s": 1.8,
+   "pool_q": null
+  },
+  {
+   "t": 175.6,
+   "db_mb": 1.3,
+   "inflight": 8,
+   "inflight_max_age_s": 0.1,
+   "pool_q": null
+  },
+  {
+   "t": 180.6,
+   "db_mb": 1.3,
+   "inflight": 4,
+   "inflight_max_age_s": 1.1,
+   "pool_q": null
+  },
+  {
+   "t": 185.7,
+   "db_mb": 1.3,
+   "inflight": 12,
+   "inflight_max_age_s": 3.8,
+   "pool_q": null
+  },
+  {
+   "t": 190.7,
+   "db_mb": 1.3,
+   "wal_mb": 0.0,
+   "inflight": 10,
+   "inflight_max_age_s": 8.8,
+   "pool_q": null
+  },
+  {
+   "t": 195.7,
+   "db_mb": 1.3,
+   "inflight": 11,
+   "inflight_max_age_s": 12.2,
+   "pool_q": null
+  },
+  {
+   "t": 200.7,
+   "db_mb": 1.3
+  },
+  {
+   "t": 205.7,
+   "db_mb": 1.4,
+   "inflight": 1,
+   "inflight_max_age_s": 0.0,
+   "pool_q": null
+  },
+  {
+   "t": 210.7,
+   "db_mb": 1.4,
+   "inflight": 9,
+   "inflight_max_age_s": 1.0,
+   "pool_q": null
+  },
+  {
+   "t": 215.8,
+   "db_mb": 1.4,
+   "inflight": 9,
+   "inflight_max_age_s": 0.4,
+   "pool_q": null
+  },
+  {
+   "t": 220.8,
+   "db_mb": 1.5,
+   "inflight": 13,
+   "inflight_max_age_s": 3.3,
+   "pool_q": null
+  },
+  {
+   "t": 225.8,
+   "db_mb": 1.5,
+   "wal_mb": 0.0,
+   "inflight": 13,
+   "inflight_max_age_s": 8.1,
+   "pool_q": null
+  },
+  {
+   "t": 230.8,
+   "db_mb": 1.5,
+   "inflight": 3,
+   "inflight_max_age_s": 0.2,
+   "pool_q": null
+  },
+  {
+   "t": 235.8,
+   "db_mb": 1.6,
+   "wal_mb": 0.0,
+   "inflight": 4,
+   "inflight_max_age_s": 0.1,
+   "pool_q": null
+  },
+  {
+   "t": 240.8,
+   "db_mb": 1.6,
+   "inflight": 9,
+   "inflight_max_age_s": 0.9,
+   "pool_q": null
+  },
+  {
+   "t": 245.8,
+   "db_mb": 1.7,
+   "inflight": 10,
+   "inflight_max_age_s": 3.7,
+   "pool_q": null
+  },
+  {
+   "t": 250.8,
+   "db_mb": 1.7,
+   "inflight": 10,
+   "inflight_max_age_s": 8.1,
+   "pool_q": null
+  },
+  {
+   "t": 255.8,
+   "db_mb": 1.7,
+   "inflight": 12,
+   "inflight_max_age_s": 12.5,
+   "pool_q": null
+  },
+  {
+   "t": 260.8,
+   "db_mb": 1.7,
+   "inflight": 3,
+   "inflight_max_age_s": 0.1,
+   "pool_q": null
+  },
+  {
+   "t": 265.9,
+   "db_mb": 1.7,
+   "inflight": 8,
+   "inflight_max_age_s": 0.2,
+   "pool_q": null
+  },
+  {
+   "t": 270.9,
+   "db_mb": 1.8,
+   "inflight": 8,
+   "inflight_max_age_s": 1.3,
+   "pool_q": null
+  },
+  {
+   "t": 275.9,
+   "db_mb": 1.8,
+   "inflight": 10,
+   "inflight_max_age_s": 1.6,
+   "pool_q": null
+  },
+  {
+   "t": 280.9,
+   "db_mb": 1.8,
+   "inflight": 14,
+   "inflight_max_age_s": 5.0,
+   "pool_q": null
+  },
+  {
+   "t": 285.9,
+   "db_mb": 1.8,
+   "inflight": 6,
+   "inflight_max_age_s": 10.0,
+   "pool_q": null
+  },
+  {
+   "t": 290.9,
+   "db_mb": 1.9,
+   "inflight": 0,
+   "inflight_max_age_s": 0,
+   "pool_q": null
+  },
+  {
+   "t": 295.9,
+   "db_mb": 2.0,
+   "wal_mb": 0.0,
+   "inflight": 4,
+   "inflight_max_age_s": 0.1,
+   "pool_q": null
+  },
+  {
+   "t": 300.9,
+   "db_mb": 2.0,
+   "wal_mb": 0.02,
+   "inflight": 3,
+   "inflight_max_age_s": 0.4,
+   "pool_q": null
+  },
+  {
+   "t": 306.0,
+   "db_mb": 2.0,
+   "inflight": 10,
+   "inflight_max_age_s": 2.8,
+   "pool_q": null
+  },
+  {
+   "t": 311.0,
+   "db_mb": 2.1,
+   "inflight": 10,
+   "inflight_max_age_s": 7.5,
+   "pool_q": null
+  },
+  {
+   "t": 316.0,
+   "db_mb": 2.1,
+   "inflight": 12,
+   "inflight_max_age_s": 7.6,
+   "pool_q": null
+  },
+  {
+   "t": 321.0,
+   "db_mb": 2.1,
+   "inflight": 9,
+   "inflight_max_age_s": 1.3,
+   "pool_q": null
+  },
+  {
+   "t": 326.0,
+   "db_mb": 2.1,
+   "wal_mb": 0.01,
+   "inflight": 1,
+   "inflight_max_age_s": 0.1,
+   "pool_q": null
+  },
+  {
+   "t": 331.0,
+   "db_mb": 2.2,
+   "inflight": 1,
+   "inflight_max_age_s": 0.0,
+   "pool_q": null
+  },
+  {
+   "t": 336.1,
+   "db_mb": 2.2,
+   "inflight": 11,
+   "inflight_max_age_s": 4.6,
+   "pool_q": null
+  },
+  {
+   "t": 341.1,
+   "db_mb": 2.2,
+   "inflight": 9,
+   "inflight_max_age_s": 1.9,
+   "pool_q": null
+  },
+  {
+   "t": 346.1,
+   "db_mb": 2.2,
+   "inflight": 9,
+   "inflight_max_age_s": 6.7,
+   "pool_q": null
+  },
+  {
+   "t": 351.1,
+   "db_mb": 2.3,
+   "inflight": 7,
+   "inflight_max_age_s": 0.2,
+   "pool_q": null
+  },
+  {
+   "t": 356.1,
+   "db_mb": 2.3,
+   "wal_mb": 0.0,
+   "inflight": 0,
+   "inflight_max_age_s": 0,
+   "pool_q": null
+  },
+  {
+   "t": 361.1,
+   "db_mb": 2.4,
+   "inflight": 3,
+   "inflight_max_age_s": 0.5,
+   "pool_q": null
+  },
+  {
+   "t": 366.1,
+   "db_mb": 2.4,
+   "inflight": 13,
+   "inflight_max_age_s": 3.8,
+   "pool_q": null
+  },
+  {
+   "t": 371.1,
+   "db_mb": 2.4,
+   "inflight": 8,
+   "inflight_max_age_s": 1.9,
+   "pool_q": null
+  },
+  {
+   "t": 376.1,
+   "db_mb": 2.4,
+   "inflight": 11,
+   "inflight_max_age_s": 5.9,
+   "pool_q": null
+  },
+  {
+   "t": 381.1,
+   "db_mb": 2.4,
+   "inflight": 4,
+   "inflight_max_age_s": 0.0,
+   "pool_q": null
+  },
+  {
+   "t": 386.1,
+   "db_mb": 2.5,
+   "inflight": 0,
+   "inflight_max_age_s": 0,
+   "pool_q": null
+  },
+  {
+   "t": 391.1,
+   "db_mb": 2.6,
+   "inflight": 12,
+   "inflight_max_age_s": 3.0,
+   "pool_q": null
+  },
+  {
+   "t": 396.2,
+   "db_mb": 2.6,
+   "inflight": 10,
+   "inflight_max_age_s": 5.5,
+   "pool_q": null
+  },
+  {
+   "t": 401.2,
+   "db_mb": 2.6,
+   "inflight": 12,
+   "inflight_max_age_s": 10.5,
+   "pool_q": null
+  },
+  {
+   "t": 406.2,
+   "db_mb": 2.6,
+   "inflight": 1,
+   "inflight_max_age_s": 0.0,
+   "pool_q": null
+  },
+  {
+   "t": 411.2,
+   "db_mb": 2.7,
+   "inflight": 4,
+   "inflight_max_age_s": 0.1,
+   "pool_q": null
+  },
+  {
+   "t": 416.2,
+   "db_mb": 2.7,
+   "wal_mb": 0.0,
+   "inflight": 8,
+   "inflight_max_age_s": 0.4,
+   "pool_q": null
+  },
+  {
+   "t": 421.2,
+   "db_mb": 2.7,
+   "inflight": 11,
+   "inflight_max_age_s": 1.9,
+   "pool_q": null
+  },
+  {
+   "t": 426.3,
+   "db_mb": 2.7,
+   "inflight": 12,
+   "inflight_max_age_s": 6.9,
+   "pool_q": null
+  },
+  {
+   "t": 431.3,
+   "db_mb": 2.7,
+   "inflight": 13,
+   "inflight_max_age_s": 7.1,
+   "pool_q": null
+  },
+  {
+   "t": 436.3,
+   "db_mb": 2.7,
+   "inflight": 11,
+   "inflight_max_age_s": 12.1,
+   "pool_q": null
+  },
+  {
+   "t": 441.3,
+   "db_mb": 2.8,
+   "inflight": 3,
+   "inflight_max_age_s": 0.1,
+   "pool_q": null
+  },
+  {
+   "t": 446.3,
+   "db_mb": 2.9,
+   "inflight": 6,
+   "inflight_max_age_s": 0.4,
+   "pool_q": null
+  },
+  {
+   "t": 451.3,
+   "db_mb": 2.9,
+   "inflight": 13,
+   "inflight_max_age_s": 5.4,
+   "pool_q": null
+  },
+  {
+   "t": 456.5,
+   "db_mb": 2.9,
+   "inflight": 10,
+   "inflight_max_age_s": 1.7,
+   "pool_q": null
+  },
+  {
+   "t": 461.5,
+   "db_mb": 2.9,
+   "inflight": 10,
+   "inflight_max_age_s": 6.4,
+   "pool_q": null
+  },
+  {
+   "t": 466.5,
+   "db_mb": 2.9,
+   "wal_mb": 0.0,
+   "inflight": 1,
+   "inflight_max_age_s": 0.0,
+   "pool_q": null
+  },
+  {
+   "t": 471.5,
+   "db_mb": 3.0,
+   "wal_mb": 0.0,
+   "inflight": 7,
+   "inflight_max_age_s": 0.2,
+   "pool_q": null
+  },
+  {
+   "t": 476.5,
+   "db_mb": 3.0,
+   "wal_mb": 0.05,
+   "inflight": 5,
+   "inflight_max_age_s": 0.2,
+   "pool_q": null
+  },
+  {
+   "t": 481.5,
+   "db_mb": 3.0,
+   "inflight": 10,
+   "inflight_max_age_s": 3.4,
+   "pool_q": null
+  },
+  {
+   "t": 486.6,
+   "db_mb": 3.1,
+   "inflight": 10,
+   "inflight_max_age_s": 1.5,
+   "pool_q": null
+  },
+  {
+   "t": 491.6,
+   "db_mb": 3.1,
+   "inflight": 10,
+   "inflight_max_age_s": 5.4,
+   "pool_q": null
+  },
+  {
+   "t": 496.6,
+   "db_mb": 3.1,
+   "inflight": 0,
+   "inflight_max_age_s": 0,
+   "pool_q": null
+  },
+  {
+   "t": 501.6,
+   "db_mb": 3.1,
+   "inflight": 1,
+   "inflight_max_age_s": 0.0,
+   "pool_q": null
+  },
+  {
+   "t": 506.6,
+   "db_mb": 3.2,
+   "inflight": 1,
+   "inflight_max_age_s": 0.0,
+   "pool_q": null
+  },
+  {
+   "t": 511.6,
+   "db_mb": 3.2,
+   "inflight": 7,
+   "inflight_max_age_s": 1.3,
+   "pool_q": null
+  },
+  {
+   "t": 516.6,
+   "db_mb": 3.2,
+   "inflight": 16,
+   "inflight_max_age_s": 2.9,
+   "pool_q": null
+  },
+  {
+   "t": 521.6,
+   "db_mb": 3.2,
+   "wal_mb": 0.0,
+   "inflight": 1,
+   "inflight_max_age_s": 0.1,
+   "pool_q": null
+  },
+  {
+   "t": 526.6,
+   "db_mb": 3.3,
+   "inflight": 2,
+   "inflight_max_age_s": 0.0,
+   "pool_q": null
+  },
+  {
+   "t": 531.7,
+   "db_mb": 3.3,
+   "inflight": 4,
+   "inflight_max_age_s": 0.4,
+   "pool_q": null
+  },
+  {
+   "t": 536.7,
+   "db_mb": 3.4,
+   "inflight": 1,
+   "inflight_max_age_s": 0.0,
+   "pool_q": null
+  },
+  {
+   "t": 541.7,
+   "db_mb": 3.4,
+   "inflight": 10,
+   "inflight_max_age_s": 4.3,
+   "pool_q": null
+  },
+  {
+   "t": 546.7,
+   "db_mb": 3.4,
+   "wal_mb": 0.0,
+   "inflight": 8,
+   "inflight_max_age_s": 3.8,
+   "pool_q": null
+  },
+  {
+   "t": 551.7,
+   "db_mb": 3.4
+  },
+  {
+   "t": 556.8,
+   "db_mb": 3.4,
+   "inflight": 0,
+   "inflight_max_age_s": 0,
+   "pool_q": null
+  },
+  {
+   "t": 561.8,
+   "db_mb": 3.4,
+   "inflight": 0,
+   "inflight_max_age_s": 0,
+   "pool_q": null
+  },
+  {
+   "t": 566.8,
+   "db_mb": 3.5,
+   "inflight": 8,
+   "inflight_max_age_s": 2.3,
+   "pool_q": null
+  },
+  {
+   "t": 571.8,
+   "db_mb": 3.5,
+   "wal_mb": 0.0,
+   "inflight": 8,
+   "inflight_max_age_s": 0.9,
+   "pool_q": null
+  },
+  {
+   "t": 576.8,
+   "db_mb": 3.5,
+   "inflight": 10,
+   "inflight_max_age_s": 2.6,
+   "pool_q": null
+  },
+  {
+   "t": 581.8,
+   "db_mb": 3.5,
+   "wal_mb": 0.0,
+   "inflight": 3,
+   "inflight_max_age_s": 0.0,
+   "pool_q": null
+  },
+  {
+   "t": 586.8,
+   "db_mb": 3.6,
+   "inflight": 0,
+   "inflight_max_age_s": 0,
+   "pool_q": null
+  },
+  {
+   "t": 591.8,
+   "db_mb": 3.7,
+   "wal_mb": 0.0,
+   "inflight": 13,
+   "inflight_max_age_s": 2.9,
+   "pool_q": null
+  },
+  {
+   "t": 596.8,
+   "db_mb": 3.7,
+   "inflight": 12,
+   "inflight_max_age_s": 1.2,
+   "pool_q": null
+  },
+  {
+   "t": 601.9,
+   "db_mb": 3.7,
+   "inflight": 11,
+   "inflight_max_age_s": 6.2,
+   "pool_q": null
+  },
+  {
+   "t": 606.9,
+   "db_mb": 3.7,
+   "inflight": 2,
+   "inflight_max_age_s": 0.0,
+   "pool_q": null
+  },
+  {
+   "t": 611.9,
+   "db_mb": 3.7,
+   "inflight": 0,
+   "inflight_max_age_s": 0,
+   "pool_q": null
+  },
+  {
+   "t": 616.9,
+   "db_mb": 3.7,
+   "inflight": 0,
+   "inflight_max_age_s": 0,
+   "pool_q": null
+  },
+  {
+   "t": 621.9,
+   "db_mb": 3.7,
+   "inflight": 0,
+   "inflight_max_age_s": 0,
+   "pool_q": null
+  },
+  {
+   "t": 626.9,
+   "db_mb": 3.8,
+   "inflight": 10,
+   "inflight_max_age_s": 1.3,
+   "pool_q": null
+  },
+  {
+   "t": 631.9,
+   "db_mb": 3.8,
+   "inflight": 3,
+   "inflight_max_age_s": 0.1,
+   "pool_q": null
+  },
+  {
+   "t": 637.1,
+   "db_mb": 3.9,
+   "inflight": 5,
+   "inflight_max_age_s": 0.1,
+   "pool_q": null
+  },
+  {
+   "t": 642.1,
+   "db_mb": 3.9,
+   "inflight": 10,
+   "inflight_max_age_s": 1.3,
+   "pool_q": null
+  },
+  {
+   "t": 647.1,
+   "db_mb": 4.0,
+   "inflight": 12,
+   "inflight_max_age_s": 1.9,
+   "pool_q": null
+  },
+  {
+   "t": 652.1,
+   "db_mb": 4.0,
+   "inflight": 9,
+   "inflight_max_age_s": 1.7,
+   "pool_q": null
+  },
+  {
+   "t": 657.1,
+   "db_mb": 4.0,
+   "inflight": 5,
+   "inflight_max_age_s": 1.5,
+   "pool_q": null
+  },
+  {
+   "t": 662.1,
+   "db_mb": 4.0,
+   "inflight": 13,
+   "inflight_max_age_s": 4.6,
+   "pool_q": null
+  },
+  {
+   "t": 667.2,
+   "db_mb": 4.0,
+   "inflight": 0,
+   "inflight_max_age_s": 0,
+   "pool_q": null
+  },
+  {
+   "t": 672.2,
+   "db_mb": 4.1,
+   "inflight": 1,
+   "inflight_max_age_s": 0.1,
+   "pool_q": null
+  },
+  {
+   "t": 677.2,
+   "db_mb": 4.1,
+   "inflight": 12,
+   "inflight_max_age_s": 2.2,
+   "pool_q": null
+  },
+  {
+   "t": 682.2,
+   "db_mb": 4.1,
+   "wal_mb": 0.0,
+   "inflight": 4,
+   "inflight_max_age_s": 0.1,
+   "pool_q": null
+  },
+  {
+   "t": 687.2,
+   "db_mb": 4.2,
+   "wal_mb": 0.0,
+   "inflight": 4,
+   "inflight_max_age_s": 0.3,
+   "pool_q": null
+  },
+  {
+   "t": 692.2,
+   "db_mb": 4.2,
+   "inflight": 7,
+   "inflight_max_age_s": 0.3,
+   "pool_q": null
+  },
+  {
+   "t": 697.4,
+   "db_mb": 4.3,
+   "inflight": 11,
+   "inflight_max_age_s": 1.6,
+   "pool_q": null
+  },
+  {
+   "t": 702.4,
+   "db_mb": 4.3,
+   "wal_mb": 0.0,
+   "inflight": 9,
+   "inflight_max_age_s": 0.2,
+   "pool_q": null
+  },
+  {
+   "t": 707.4,
+   "db_mb": 4.3,
+   "inflight": 5,
+   "inflight_max_age_s": 0.5,
+   "pool_q": null
+  },
+  {
+   "t": 712.4,
+   "db_mb": 4.4,
+   "inflight": 8,
+   "inflight_max_age_s": 3.8,
+   "pool_q": null
+  },
+  {
+   "t": 717.4,
+   "db_mb": 4.4,
+   "inflight": 0,
+   "inflight_max_age_s": 0,
+   "pool_q": null
+  },
+  {
+   "t": 722.4,
+   "db_mb": 4.4,
+   "inflight": 6,
+   "inflight_max_age_s": 1.7,
+   "pool_q": null
+  }
+ ],
+ "inflight": [
+  [
+   "GET /api/obrain/prompts/runs?code",
+   1.8
+  ],
+  [
+   "GET /api/obrain/prompts/runs?code",
+   1.8
+  ],
+  [
+   "GET /api/obrain/config",
+   1.7
+  ],
+  [
+   "GET /api/obrain/prompts/runs?code",
+   1.7
+  ],
+  [
+   "GET /api/obrain/prompts/runs?code",
+   1.7
+  ],
+  [
+   "GET /api/obrain/prompts/runs?code",
+   1.0
+  ]
+ ]
+}

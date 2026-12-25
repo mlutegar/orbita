@@ -470,6 +470,16 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         if one:                                                      # P10.1.12.1: detalhe de UM prompt (antes: lista inteira só para achar um)
             p = await t(svc.store.get_prompt, key, one)
             return JSONResponse({"prompts": [p] if p else [], "conflicts": [], "next": None, "single": True})
+        if any(q(request, k) for k in ("limit", "cursor", "q", "status")):
+            # P10.1.12.2: lista PAGINADA (cursor opaco, ordem natural dos códigos, busca/filtro no projeto inteiro). Contrato aditivo:
+            # `prompts` (= `items`) continua existindo; sem nenhum destes parâmetros a resposta é a de sempre (lista completa).
+            from .service import _wrap
+            pg = await svc.read_heavy(_wrap, svc.store.list_prompts_page, key, limit=q(request, "limit") or None, cursor=q(request, "cursor") or None,
+                                      q=q(request, "q") or None, status=q(request, "status") or None)
+            first = not q(request, "cursor")
+            return JSONResponse({"ok": True, **pg, "prompts": pg["items"], "light": True, "paged": True,
+                                 "conflicts": (await t(svc.prompt_conflicts, key)) if first else [],      # leitura da base: só na 1ª página
+                                 "next": await t(svc.store.next_prompt_code, key)})
         return JSONResponse({"prompts": await svc.read_heavy(svc.store.list_prompts, key, q(request, "light") == "1"), "light": q(request, "light") == "1", "conflicts": await t(svc.prompt_conflicts, key),
                              "next": await t(svc.store.next_prompt_code, key)})
 
@@ -568,6 +578,12 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
     async def exec_list(request, _):
         from .exec_loop import public_run
         await t(svc.reconcile_exec_runs)                                  # 1x por processo: execução órfã vira 'desconhecido', nunca reexecuta
+        if not q(request, "code") and (q(request, "limit") or q(request, "cursor")):        # P10.1.12.2: histórico paginado (aditivo)
+            from .service import _wrap
+            pg = await svc.read_heavy(_wrap, svc.store.list_prompt_runs_page, pkey(q(request, "project")), limit=q(request, "limit") or None,
+                                      cursor=q(request, "cursor") or None, report_state=q(request, "report_state") or None)
+            pub = [public_run(r) for r in pg["items"]]
+            return JSONResponse({"ok": True, **pg, "items": pub, "runs": pub, "paged": True, "pref": svc.report_pref_get()})
         def load():                         # UMA ida à thread (antes: 1 por execução → fila no pool sob carga)
             rs = svc.store.list_prompt_runs_light(pkey(q(request, "project")), q(request, "code") or None, limit=None if q(request, "code") else RUNS_LIMIT)
             return [_fill_sid(r) if (r["state"] in ("sent", "completed") and r.get("tab_key") and not r.get("claude_session_id")) else r for r in rs]
