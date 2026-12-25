@@ -281,3 +281,7 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 - **P10.1.28** — backup privado de `MENSAGENS.md` e `orbita_brain/evidence/` (fora do Git); absorve a P10.1.27.2. Reservado, não iniciado.
 - **P10.1.26** — estabilidade crítica. Registrado, escopo a definir. **P10.1.25** — backlog preservado (itens acima). Não iniciado.
 - **Homologação real pendente:** Groq real, áudio M4A/ffmpeg no app instalado, Claude Code real (continuidade, orquestração, mensagens, evidências).
+
+## Registrado na P10.1.25 (parte A)
+- **Feito (parte A):** Home, alternador de modo, preferência de abertura, links diretos (`P10_1_25_HOME_MODOS.md`).
+- **P10.1.25 parte B — pendente:** comandos naturais e voz (sub-IDs P10.1.25.x preservados, sem renumerar); preferência de abertura sincronizada pelo servidor (hoje por usuário/aparelho); aviso "Claude Code desatualizado" na Home; contagens do Brain sem depender de histórico já carregado; decidir se `?t=` sozinho deve pular a Home. Fora: P10.1.21 (reorganização de projetos), P10.1.16 (perfis).

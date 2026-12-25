@@ -249,3 +249,7 @@ Implementado na branch `p10.1.10-brain-experience`; candidata **rc26** (rc24 pub
 
 ## rc31 — P10.1.12.2 + P10.1.13/13.1
 Desempenho/paginação do Brain e ditado por voz (Brain + abas) com Whisper local; no app instalado exige Python com Whisper configurado. Homologação física pendente. P10.1.13.2 (instalador do Whisper) futuro. Ver `P10_1_12_2_13_INTEGRACAO_rc31.md`.
+
+## Atualização P10.1.25 (parte A) — Tela inicial e modos (2026-12-25) [C]
+- Branch `feat/p10.1.25-home-modos` (não integrada). Tela inicial **Home** (padrão) com Abas/Brain, alternador de modo em todas as telas, preferência "Ao abrir o Órbita" e links diretos que pulam a Home. Só frontend; sem migração. Última release publicada continua a **v0.2.0-rc38**. Candidata prevista: **rc40** (rc39 já reservada pela branch da P10.1.27.3).
+- [C] testes Node 65/65, E2E de navegador com API simulada 64/64, lint+build OK. [?] não validado em iPhone/PWA reais nem com servidor real. Ver `P10_1_25_HOME_MODOS.md`.

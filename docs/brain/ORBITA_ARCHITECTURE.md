@@ -194,3 +194,6 @@ Novos módulos `cw/obrain/access.py` (motor puro: validação de caminhos, reda�
 
 ## Voz (rc31)
 `cw/obrain/voice.py`: `VoiceService` único (Brain `/api/obrain/voice/*`, abas `/api/voice/*`), motores `local_whisper` (em processo ou, no app empacotado/com `whisper_python`, subprocesso do Python configurado), `openai` (consentimento explícito, nunca fallback) e `fake`. Áudio temporário em `voice_tmp`, apagado sempre.
+
+## Atualização P10.1.25 (parte A) — Home e modos
+Navegação do frontend: `state.screen` (sem roteador). Novo valor `'home'`; **modo** é derivado (`utils/startScreen.js::modeOfScreen`: `home` | `obrain`→Brain | demais→Abas). Todas as telas continuam montadas (`.scr`/`.on`), então a troca de modo não perde estado. Tela de abertura = `resolveStartScreen({pref, lastMode, search, hash, secondary})` aplicada no estado inicial do `AppProvider` (links diretos e janelas `?w=` mantêm o comportamento anterior); `state.bootHold` impede que a chegada das abas (SSE) troque Home/Brain pelo chat. `state.lastAbasScreen` guarda a última tela de Abas. Preferência: `localStorage` `orbita_start_pref:<usuário>` / `orbita_last_mode:<usuário>`, compartilhada entre janelas pelo evento `storage`. Sem mudanças no backend.

@@ -506,3 +506,9 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - Mensagens distintas para permissão de microfone negada, conexão insegura e falha de captura.
 - **Segurança**: pedidos que chegam por proxy ou Tailscale Serve (mesmo vindos pelo endereço local) deixam de ser tratados como "deste computador", protegendo ações exclusivas do desktop.
 - Depois de atualizar, recarregue as janelas do Órbita já abertas no navegador.
+
+## 0.2.0-rc40
+
+- **Tela inicial do Órbita:** ao abrir, você escolhe entre **Abas** (sessões do Claude Code) e **Brain** (gestão de projetos), com a contagem de abas abertas, em execução e aguardando autorização, execuções do Brain e relatórios aguardando análise, além dos itens recentes.
+- **Troca rápida de modo:** alternador Início | Abas | Brain na barra lateral (e numa faixa no topo no celular). Trocar de modo não interrompe nada: rascunhos, rolagem e a aba ou o projeto selecionado continuam como estavam.
+- **Configurações › Geral › Ao abrir o Órbita:** mostrar tela inicial (padrão), abrir Abas, abrir Brain ou retomar onde parou. Links diretos (aba, arquivo, pareamento, atualizações) continuam abrindo direto no destino.

@@ -420,3 +420,10 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Correção da conclusão do P10.1.26:** lá se registrou que não havia limite entre abas. Isso vale para o servidor; o limite existe no NAVEGADOR (6 conexões HTTP/1.1 por endereço, 1 SSE permanente por janela) e não aparecia porque o E2E da rc36 usava API simulada.
 - **Mudança:** `utils/sseSlots.js` (no máximo 4 janelas ao vivo por navegador), `utils/connState.js` (motivo da falta de resposta), `openProject.js` (mesmo `request_id` na nova tentativa), `RecoverSessionModal.jsx`, `_flush_turn_end` em `claude_web.py`. Sem migration.
 - **Pendências:** ver "Lacunas" no relatório.
+
+## P10.1.25 (parte A) — Tela inicial e modos Abas/Brain
+- **Data:** 2026-12-25 · **Branch:** `feat/p10.1.25-home-modos` (worktree `orbita-wt-p10125`, sobre a master `8038101`, rc38) · **Status:** implementado e validado; **sem merge, tag, release ou deploy**.
+- **Escopo entregue:** Home (`screen: 'home'`) com escolha Abas/Brain, contagens e recentes; alternador Início | Abas | Brain (barra lateral no desktop, faixa fina no topo no celular); preferência "Ao abrir o Órbita" (4 opções, por usuário no aparelho); links diretos ignoram a Home; sem refatorar `ObrainScreen`, barra lateral ou composer.
+- **Pendente (parte B, registrado):** comandos naturais e voz do P10.1.25, preservando os sub-IDs P10.1.25.x; preferência sincronizada pelo servidor. Fora: P10.1.21, P10.1.16.
+- **Testes:** `startScreen.test.mjs` (11), 65 testes Node no total, E2E `frontend/e2e/p10-1-25/check.py` (64 verificações, desktop+iPhone, claro+escuro), lint+build. Evidências em `docs/brain/p10-1-25-evidencias/`.
+- **Detalhes, decisões, limitações e rollback:** `docs/brain/P10_1_25_HOME_MODOS.md`.
