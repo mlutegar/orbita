@@ -249,3 +249,8 @@ Implementado na branch `p10.1.10-brain-experience`; candidata **rc26** (rc24 pub
 
 ## rc31 — P10.1.12.2 + P10.1.13/13.1
 Desempenho/paginação do Brain e ditado por voz (Brain + abas) com Whisper local; no app instalado exige Python com Whisper configurado. Homologação física pendente. P10.1.13.2 (instalador do Whisper) futuro. Ver `P10_1_12_2_13_INTEGRACAO_rc31.md`.
+
+## P10.1.30 — Catálogo dinâmico de modelos (2026-12-25)
+- Branch `feat/p10.1.30-modelos-dinamicos` sobre a master `8038101` (rc38); **não integrada**. Candidata **0.2.0-rc41**, não publicada (rc39/rc40 reservadas às branches P10.1.27.3/P10.1.25). A rc38 instalada continua sem o 5.6 no seletor.
+- Claude Code instalado: 2.1.358; o `initialize` lista `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-fable-5-2`. Mínimo do 5.6: 2.1.354 (doc oficial). Acesso da conta ao 5.6: **não verificado** (exige inferência).
+- Ver `P10_1_30_MODELOS_DINAMICOS.md`.

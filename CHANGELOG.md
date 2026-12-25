@@ -506,3 +506,10 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - Mensagens distintas para permissão de microfone negada, conexão insegura e falha de captura.
 - **Segurança**: pedidos que chegam por proxy ou Tailscale Serve (mesmo vindos pelo endereço local) deixam de ser tratados como "deste computador", protegendo ações exclusivas do desktop.
 - Depois de atualizar, recarregue as janelas do Órbita já abertas no navegador.
+
+## 0.2.0-rc41
+
+- O seletor de modelos agora consulta o próprio Claude Code instalado e mostra os modelos que ele oferece (inclusive os novos, como Opus 5.6 e Sonnet 5.6), sem precisar de uma nova versão do Órbita.
+- Novo botão "Atualizar modelos", horário da última consulta e selo "novo" para modelos recém-descobertos. O seu modelo padrão e o das abas antigas não mudam sozinhos.
+- Novo campo "ID de modelo personalizado" (nas abas e em Configurações → Modelos), com validação.
+- Aviso quando a versão do Claude Code instalada é menor que a exigida pelo modelo e erro claro, com atalho para Diagnóstico → Motor Claude, quando o modelo não é suportado.

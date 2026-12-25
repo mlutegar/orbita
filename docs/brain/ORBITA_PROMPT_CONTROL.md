@@ -420,3 +420,9 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Correção da conclusão do P10.1.26:** lá se registrou que não havia limite entre abas. Isso vale para o servidor; o limite existe no NAVEGADOR (6 conexões HTTP/1.1 por endereço, 1 SSE permanente por janela) e não aparecia porque o E2E da rc36 usava API simulada.
 - **Mudança:** `utils/sseSlots.js` (no máximo 4 janelas ao vivo por navegador), `utils/connState.js` (motivo da falta de resposta), `openProject.js` (mesmo `request_id` na nova tentativa), `RecoverSessionModal.jsx`, `_flush_turn_end` em `claude_web.py`. Sem migration.
 - **Pendências:** ver "Lacunas" no relatório.
+
+## P10.1.30 — Catálogo dinâmico de modelos Claude
+- **Data:** 2026-12-25 · **Branch:** `feat/p10.1.30-modelos-dinamicos` (worktree `orbita-wt-p10130`, sobre a master `8038101`) · Prompt integral: `prompts/P10.1.30.prompt.md`. Relatório: `P10_1_30_MODELOS_DINAMICOS.md`
+- **Causa:** o seletor lia lista fixa no código; a consulta dinâmica só existia para chave de API (o Órbita usa assinatura). Opus/Sonnet 5.6 e Fable 5.2 não estavam na lista.
+- **Mudança:** `cw/model_catalog.py` + `_probe_cli_models` (pedido `initialize` do próprio Claude Code, sem inferência), cache persistente, backoff, `POST /api/models/refresh`, ID personalizado validado, erro acionável "não suportado… Motor Claude", aviso de versão mínima (5.6 ≥ 2.1.354, doc oficial). Padrão e abas antigas intactos.
+- **Pendências:** acesso real da conta ao 5.6 só se prova com uso (roteiro de 3 passos no relatório). Candidata **rc41** (rc39 = P10.1.27.3, rc40 = P10.1.25).

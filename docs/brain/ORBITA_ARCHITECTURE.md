@@ -194,3 +194,6 @@ Novos módulos `cw/obrain/access.py` (motor puro: validação de caminhos, reda�
 
 ## Voz (rc31)
 `cw/obrain/voice.py`: `VoiceService` único (Brain `/api/obrain/voice/*`, abas `/api/voice/*`), motores `local_whisper` (em processo ou, no app empacotado/com `whisper_python`, subprocesso do Python configurado), `openai` (consentimento explícito, nunca fallback) e `fake`. Áudio temporário em `voice_tmp`, apagado sempre.
+
+## Atualização P10.1.30 — Catálogo dinâmico de modelos
+- Fonte única da lista de modelos Claude: `cw/model_catalog.py` + `claude_web._merged_claude_models`. Descoberta pelo pedido de controle `initialize` do Claude Code instalado (campo `models`), em segundo plano (`_model_catalog_loop`), cache em `claude_web_model_catalog.json`, backoff, sem inferência. `GET /api/models` entrega a lista mesclada (embutida/API + CLI + IDs personalizados) com `verified`/`is_new`/`cli_warning`; `POST /api/models/refresh` força a consulta. Front: `ModelCatalogBar` (atualizar, horário, ID personalizado) no menu Modelo e em Configurações → Modelos. Requisitos de versão: `cw/claude_runtime.MODEL_REQUIREMENTS`.

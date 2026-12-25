@@ -281,3 +281,4 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 - **P10.1.28** — backup privado de `MENSAGENS.md` e `orbita_brain/evidence/` (fora do Git); absorve a P10.1.27.2. Reservado, não iniciado.
 - **P10.1.26** — estabilidade crítica. Registrado, escopo a definir. **P10.1.25** — backlog preservado (itens acima). Não iniciado.
 - **Homologação real pendente:** Groq real, áudio M4A/ffmpeg no app instalado, Claude Code real (continuidade, orquestração, mensagens, evidências).
+- **P10.1.30 (evolução)** — manifesto de modelos assinado junto ao `latest.json` como segunda fonte (hoje a fonte é o `initialize` do CLI instalado); seletor próprio de modelo no Brain; traduzir descrições vindas do CLI. Registrado, não iniciado.
