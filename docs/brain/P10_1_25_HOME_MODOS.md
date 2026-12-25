@@ -61,3 +61,8 @@ A tela escolhida na abertura (Home/Brain) é protegida da regra "chegou aba → 
 
 ## 6. Rollback
 Reverter os commits do P10.1.25 (só frontend, sem migração, sem dados): `git revert <hashes>` e rebuild. Sem a feature o app volta a abrir em `picker` → chat. As chaves `orbita_start_pref:*`/`orbita_last_mode:*` ficam inertes no `localStorage`. Para desligar sem reverter: preferência "Abrir Abas" restaura o comportamento anterior.
+
+## 7. Dry-run oficial e candidata
+- **Executado:** `gh workflow run release.yml --ref feat/p10.1.25-home-modos` no commit `11b4145` (run `51847267083`): jobs **windows**, **mac arm64** e **mac x86_64** = `success` (build + varredura do pacote + selftest do .dmg nos Macs; artefatos `orbita-windows` 28,2 MB, `orbita-mac-arm64` 32,1 MB, `orbita-mac-x86_64` 33,2 MB); job `release` **ignorado** (nada publicado). O runner Intel levou ~55 min (Homebrew ~26 min), sem relação com o código.
+- **Não executado:** instalação dos pacotes numa máquina real, abertura do instalador em Mac, atualização automática a partir da rc38.
+- **Tags:** última publicada `v0.2.0-rc38`. A branch da P10.1.27.3 (`origin/feat/p10.1.27.3-mensagens-v2`) já traz `VERSION` = `0.2.0-rc39`; esta branch está preparada como **rc40**. Se esta sair antes, renomear VERSION/CHANGELOG para rc39 (e a outra vira rc40). Nenhuma tag foi criada.
