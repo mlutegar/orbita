@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useCallback } from 'react'
 import { apiFetch } from '../../api'
-import useDefaultModel, { saveDefaultModel } from '../../hooks/useDefaultModel'
+import useDefaultModel, { saveDefaultModel, refreshModelCatalog } from '../../hooks/useDefaultModel'
+import ModelCatalogBar from './ModelCatalogBar'
 import Icon from '../Icon'
 
 /**
@@ -13,11 +14,11 @@ export default function ModelsPanel() {
   const [open, setOpen]       = useState(false)
   const [tab, setTab]         = useState('claude') // 'claude' | 'openai'
   const [copied, setCopied]   = useState(null)
-  const { defaultModel, warning, models: claudeList } = useDefaultModel()
+  const { defaultModel, warning, models: claudeList, catalog, refreshing } = useDefaultModel()
   const [saveMsg, setSaveMsg] = useState(null)
 
-  async function chooseDefault(id) {
-    const r = await saveDefaultModel(id)
+  async function chooseDefault(id, opts) {
+    const r = await saveDefaultModel(id, opts)
     setSaveMsg(r.ok ? { ok: true, text: 'Modelo padrão salvo — vale no PC e no celular.' } : { ok: false, text: r.error })
     setTimeout(() => setSaveMsg(null), 4000)
   }
@@ -54,12 +55,19 @@ export default function ModelsPanel() {
           style={{ width: '100%', padding: '10px 12px', borderRadius: 8, border: '1px solid var(--card2)', background: 'var(--card2)', color: 'var(--fg)', fontSize: 14 }}
         >
           {claudeList.length === 0 && <option value={defaultModel}>{defaultModel}</option>}
-          {claudeList.map(m => <option key={m.id} value={m.id} disabled={m.available === false && m.id !== defaultModel}>{m.name}{m.available === false ? ' — Indisponível na sua conta' : ''}</option>)}
+          {claudeList.map(m => <option key={m.id} value={m.id} disabled={m.available === false && m.id !== defaultModel}>{m.name}{m.is_new ? ' — novo' : ''}{m.verified === false ? ' (não verificado)' : ''}{m.available === false ? ' — Indisponível na sua conta' : ''}</option>)}
         </select>
         <div style={{ fontSize: 11, color: 'var(--muted)', marginTop: 6 }}>
           Vale para toda aba nova (inclusive duplicada, a menos que você troque no modal). Abas já abertas mantêm o modelo que têm.
         </div>
         {warning && <div role="alert" style={{ fontSize: 12, color: 'var(--t-amber)', marginTop: 6 }}><Icon name="warn" /> {warning}</div>}
+        <ModelCatalogBar
+          catalog={catalog}
+          refreshing={refreshing}
+          onRefresh={async () => { await refreshModelCatalog(); load() }}
+          useLabel="Definir como padrão"
+          onUseCustom={id => chooseDefault(id, { custom: true })}
+        />
         {saveMsg && <div role="status" style={{ fontSize: 12, marginTop: 6, color: saveMsg.ok ? '#4ade80' : '#f87171' }}>{saveMsg.text}</div>}
       </div>
       <button

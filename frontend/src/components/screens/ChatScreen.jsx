@@ -1,5 +1,6 @@
 import ExecTabBanner from '../obrain/ExecTabBanner'
-import useDefaultModel, { saveDefaultModel } from '../../hooks/useDefaultModel'
+import useDefaultModel, { saveDefaultModel, refreshModelCatalog } from '../../hooks/useDefaultModel'
+import ModelCatalogBar from '../chat/ModelCatalogBar'
 import React, { useEffect, useState, useRef } from 'react'
 import { createPortal } from 'react-dom'
 import { headerLevel } from '../../utils/headerLevel'
@@ -108,6 +109,7 @@ export default function ChatScreen({ active }) {
   const moreSwipe = useSwipeClose(() => { setMoreOpen(false); setMoreView('main') })
   const [claudeModels, setClaudeModels] = useState(null)
   const [loadingModels, setLoadingModels] = useState(false)
+  const [refreshingModels, setRefreshingModels] = useState(false)
   const [switchingTabModel, setSwitchingTabModel] = useState(false)
   const [modelPickerOpen, setModelPickerOpen] = useState(false)
   const [switchingModel, setSwitchingModel] = useState(false)
@@ -497,8 +499,21 @@ export default function ChatScreen({ active }) {
     }
   }
 
+  // P10.1.30: "Atualizar modelos" — o servidor consulta o Claude Code agora (sem gastar inferência).
+  async function refreshCatalog() {
+    if (refreshingModels) return
+    setRefreshingModels(true)
+    const r = await refreshModelCatalog()
+    if (r.ok && r.data) setClaudeModels(r.data)
+    setRefreshingModels(false)
+    const err = r.data?.claude?.catalog?.error
+    dispatch({ type: 'SET_FLASH', flash: !r.ok || err
+      ? { text: 'Não foi possível consultar o Claude Code agora; mantida a última lista.', kind: 'warn', duration: 4500 }
+      : { text: 'Lista de modelos atualizada', kind: 'ok', duration: 2500 } })
+  }
+
   function loadClaudeModels() {
-    if (claudeModels || loadingModels) return
+    if (loadingModels) return        // sempre rebusca ao abrir: traz o que a última consulta descobriu
     setLoadingModels(true)
     apiFetch('/api/models')
       .then(r => r.json())
@@ -512,7 +527,7 @@ export default function ChatScreen({ active }) {
     const niceName = (claudeModelList.find(m => m.id === model)?.name) || model
     setSwitchingTabModel(true)
     try {
-      const res = await api('/api/tab_model', { model, key: activeKey, resend }, { timeout: 30000, noRetry: true })
+      const res = await api('/api/tab_model', opts.custom ? { model, key: activeKey, resend, custom: true } : { model, key: activeKey, resend }, { timeout: 30000, noRetry: true })
       const data = await res.json().catch(() => ({}))
       if (!res.ok) throw new Error(data.error || 'Não foi possível trocar o modelo')
       dispatch({ type: 'SET_TAB_MODEL', key: activeKey, model })
@@ -522,6 +537,7 @@ export default function ChatScreen({ active }) {
       } else {
         dispatch({ type: 'SET_FLASH', flash: { text: `Modelo alterado para ${niceName}${extra}`, kind: 'ok', duration: data.deferred ? 4500 : 3000 } })
       }
+      if (opts.custom) { setClaudeModels(null); loadClaudeModels() }
       setMoreOpen(false); setMoreView('main')
     } catch (e) {
       dispatch({ type: 'SET_FLASH', flash: { text: `${e.message || 'Erro ao trocar o modelo'}`, kind: 'err', duration: 5000 } })
@@ -1045,11 +1061,14 @@ export default function ChatScreen({ active }) {
                                 {isSelected && !inUse && <span className="model-badge model-badge--sel">selecionado</span>}
                                 {inUse && !isSelected && <span className="model-badge">{isAutoModel ? 'Auto' : 'sessão'}</span>}
                                 {unavailable && <span data-testid="unavailable-badge" className="model-badge model-badge--err">indisponível na sua conta</span>}
+                                {m.is_new && <span data-testid="new-badge" className="model-badge model-badge--new">novo</span>}
+                                {m.verified === false && !unavailable && <span data-testid="unverified-badge" className="model-badge model-badge--unv" title="O Claude Code instalado não listou este modelo; o acesso só se confirma ao usar">não verificado</span>}
                               </span>
                               {info.desc && <span className="model-row-desc">{info.desc}</span>}
                               {(info.ctx || info.price) && (
                                 <span className="model-row-meta">{[info.ctx, info.price].filter(Boolean).join(' · ')}</span>
                               )}
+                              {m.cli_warning && <span className="model-row-warn" data-testid="cli-warning"><Icon name="warn" /> {m.cli_warning}</span>}
                             </button>
                             {inUse && <Check size={16} className="model-row-check" aria-hidden="true" />}
                             {!isDefault && !unavailable && (
@@ -1066,6 +1085,17 @@ export default function ChatScreen({ active }) {
                         )
                       })}
                     </div>
+                  )}
+
+                  {!loadingModels && (
+                    <ModelCatalogBar
+                      catalog={claudeModels?.claude?.catalog}
+                      refreshing={refreshingModels}
+                      onRefresh={refreshCatalog}
+                      busy={switchingTabModel}
+                      useLabel="Usar nesta aba"
+                      onUseCustom={id => pickClaudeModel(id, { custom: true })}
+                    />
                   )}
 
                   {!loadingModels && claudeModelList.length === 0 && (
@@ -1406,6 +1436,7 @@ export default function ChatScreen({ active }) {
         busy={switchingTabModel}
         onSwitchDefault={ev => pickClaudeModel(ev.default_model, { resend: !!ev.can_resend })}
         onChoose={() => { setMoreOpen(true); setMoreView('model'); loadClaudeModels() }}
+        onOpenRuntime={() => { dispatch({ type: 'SET_SCREEN', screen: 'settings' }); setTimeout(() => window.dispatchEvent(new CustomEvent('orbita-settings-section', { detail: 'diagnostico' })), 0) }}
         onDismiss={() => activeKey && dispatch({ type: 'DISMISS_MODEL_UNAVAILABLE', key: activeKey })}
       />
       {activeTab?.missing && (
