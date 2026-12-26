@@ -4,6 +4,8 @@
   python scripts/p1019_e2e.py --out docs/brain/p10-1-9-prints --port 8819
 """
 import argparse
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _orbita_nav import click_brain, ensure_brain_mode
 import io
 import json
 import os
@@ -80,7 +82,7 @@ def open_brain(pg, label):
         if not pg.locator("[data-testid=sb-brain]:visible").count() and pg.locator(sel).count():
             pg.locator(sel).first.click(timeout=3000)
             pg.wait_for_timeout(600)
-    pg.locator("[data-testid=sb-brain]:visible", has_text=label + " Brain").first.click()
+    click_brain(pg, label + " Brain")
     pg.wait_for_selector("[data-testid=ob-input]:not([disabled])", timeout=10000)
 
 

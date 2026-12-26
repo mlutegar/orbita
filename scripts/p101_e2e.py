@@ -9,6 +9,8 @@ persistência após recarregar, motor indisponível + retry, propostas (memória
 mobile e tema claro. Dados sintéticos; nenhuma chamada de IA real.
 """
 import argparse
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _orbita_nav import click_brain, ensure_brain_mode
 import os
 import subprocess
 import sys
@@ -128,7 +130,7 @@ with sync_playwright() as p:
     page.wait_for_selector("[data-testid=obrain-screen].on", timeout=10000)
     page.wait_for_timeout(600)
     # escolhe Charlote no seletor
-    page.locator("[data-testid=sb-brain]:visible", has_text="Charlote").first.click()
+    click_brain(page, "Charlote")
     page.wait_for_selector("[data-testid=ob-input]:not([disabled])", timeout=10000)
     check("brain: título da aba especial", "Charlote Brain" in page.inner_text("[data-testid=ob-title]"))
     check("brain: badge permanente", "permanente" in page.inner_text(".ob-head"))
@@ -252,7 +254,7 @@ with sync_playwright() as p:
     check("retry: respondeu sem duplicar a pergunta", page.locator("[data-testid=ob-msg-user]").count() == 2)
 
     # Brain global e isolamento
-    page.locator("[data-testid=sb-brain]:visible", has_text="Brain global").first.click()
+    click_brain(page, "Brain global")
     page.wait_for_selector("[data-testid=ob-input]:not([disabled])")
     check("global: título", "global" in page.inner_text("[data-testid=ob-title]").lower())
     page.fill("[data-testid=ob-input]", "Zebrafish no global")
@@ -270,9 +272,9 @@ with sync_playwright() as p:
     pageB.wait_for_selector("#screens", timeout=30000)
     pageB.wait_for_timeout(1200)
     open_brain(pageB)
-    pageB.locator("[data-testid=sb-brain]:visible", has_text="Charlote").first.click()
+    click_brain(pageB, "Charlote")
     pageB.wait_for_selector("[data-testid=ob-input]:not([disabled])")
-    page.locator("[data-testid=sb-brain]:visible", has_text="Charlote").first.click()
+    click_brain(page, "Charlote")
     page.wait_for_selector("[data-testid=ob-input]:not([disabled])")
     page.fill("[data-testid=ob-input]", "mensagem da janela A")
     pageB.fill("[data-testid=ob-input]", "mensagem da janela B")
@@ -292,7 +294,7 @@ with sync_playwright() as p:
     page.wait_for_selector("#screens", timeout=30000)
     page.wait_for_timeout(1200)
     open_brain(page)
-    page.locator("[data-testid=sb-brain]:visible", has_text="Charlote").first.click()
+    click_brain(page, "Charlote")
     page.click("[data-testid=ob-tab-chat]")
     page.wait_for_selector("[data-testid=ob-msg-user]")
     txt = page.inner_text(".ob-msgs")

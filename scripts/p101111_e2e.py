@@ -5,6 +5,8 @@
 Nenhuma chamada de IA real. Dados sintéticos.
 """
 import argparse
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _orbita_nav import click_brain, ensure_brain_mode
 import json
 import os
 import sys
@@ -78,11 +80,11 @@ with sync_playwright() as p:
     ctx, page = boot(b, 1280, 820)
     page.evaluate("localStorage.removeItem('obrain_ui_v1')")
     page.reload()
-    page.wait_for_selector("[data-testid=nav-brain]", timeout=30000)
-    check("sidebar: item principal Brain presente", page.locator("[data-testid=nav-brain]").count() == 1 and "Brain" in page.inner_text("[data-testid=nav-brain]"))
+    page.wait_for_selector("[data-testid=mode-brain]", timeout=30000)
+    check("sidebar: item principal Brain presente", page.locator("[data-testid=mode-brain]").count() == 1 and "Brain" in page.inner_text("[data-testid=mode-brain]"))
     nav_labels = page.evaluate("[...document.querySelectorAll('[data-testid=sidebar] nav > button')].map(b => b.innerText.trim().split('\\n')[0])")
     check("sidebar: Brain junto a Chat, Abas, Nova e Terminal", all(x in nav_labels for x in ("Chat", "Abas", "Nova", "Terminal", "Brain")), str(nav_labels))
-    page.click("[data-testid=nav-brain]")
+    page.click("[data-testid=mode-brain]")
     page.wait_for_selector("[data-testid=ob-picker]", timeout=10000)
     check("sem Brain usado: mostra a seleção com o global e os projetos", page.locator("[data-testid=ob-picker-item]").count() >= 4)
     check("seção BRAINS preservada (todos os projetos)", page.locator("[data-testid=sb-brain]").count() >= 4 and page.locator("[data-testid=sidebar]").count() == 1)
@@ -90,15 +92,15 @@ with sync_playwright() as p:
     page.locator("[data-testid=ob-picker-item]", has_text="Charlote").click()
     page.wait_for_selector("[data-testid=ob-input]:not([disabled])", timeout=10000)
     check("seleção abre a conversa do projeto", "Charlote" in page.inner_text("[data-testid=ob-title]"))
-    check("item Brain destacado como ativo", page.get_attribute("[data-testid=nav-brain]", "aria-current") == "page")
+    check("item Brain destacado como ativo", page.get_attribute("[data-testid=mode-brain]", "aria-selected") == "true")
     page.locator("[data-testid=sidebar] nav button", has_text="Abas").first.click()
     page.wait_for_timeout(500)
-    page.click("[data-testid=nav-brain]")
+    page.click("[data-testid=mode-brain]")
     page.wait_for_selector("[data-testid=ob-input]:not([disabled])", timeout=10000)
     check("item Brain reabre o último Brain usado (sem seleção)", "Charlote" in page.inner_text("[data-testid=ob-title]") and page.locator("[data-testid=ob-picker]").count() == 0)
     page.reload()
-    page.wait_for_selector("[data-testid=nav-brain]", timeout=30000)
-    page.click("[data-testid=nav-brain]")
+    page.wait_for_selector("[data-testid=mode-brain]", timeout=30000)
+    page.click("[data-testid=mode-brain]")
     page.wait_for_selector("[data-testid=ob-input]:not([disabled])", timeout=10000)
     check("último Brain lembrado após recarregar", "Charlote" in page.inner_text("[data-testid=ob-title]"))
 
@@ -156,8 +158,8 @@ with sync_playwright() as p:
     check("anexo adicionado aparece como chip", page.locator("[data-testid=ob-attchip]").count() == 1)
     check("composer visível com anexo pendente", composer_visible(page))
     page.reload()
-    page.wait_for_selector("[data-testid=nav-brain]", timeout=30000)
-    page.click("[data-testid=nav-brain]")
+    page.wait_for_selector("[data-testid=mode-brain]", timeout=30000)
+    page.click("[data-testid=mode-brain]")
     page.wait_for_selector("[data-testid=ob-attchip]", timeout=15000)
     check("anexo pendente preservado após recarregar", page.locator("[data-testid=ob-attchip]").count() == 1)
     page.click("[data-testid=ob-att-remove]")
@@ -167,15 +169,15 @@ with sync_playwright() as p:
     # rascunho
     page.fill("[data-testid=ob-input]", "rascunho que não pode se perder")
     page.wait_for_timeout(300)
-    page.locator("[data-testid=sb-brain]", has_text="MAIA").first.click()
+    click_brain(page, "MAIA")
     page.wait_for_selector("[data-testid=ob-input]:not([disabled])", timeout=10000)
-    page.locator("[data-testid=sb-brain]", has_text="Charlote").first.click()
+    click_brain(page, "Charlote")
     page.wait_for_selector("[data-testid=ob-input]:not([disabled])", timeout=10000)
     page.wait_for_timeout(500)
     check("rascunho preservado na troca de projeto", page.input_value("[data-testid=ob-input]") == "rascunho que não pode se perder")
     page.reload()
-    page.wait_for_selector("[data-testid=nav-brain]", timeout=30000)
-    page.click("[data-testid=nav-brain]")
+    page.wait_for_selector("[data-testid=mode-brain]", timeout=30000)
+    page.click("[data-testid=mode-brain]")
     page.wait_for_selector("[data-testid=ob-input]:not([disabled])", timeout=10000)
     page.wait_for_timeout(500)
     check("rascunho preservado após recarregar", page.input_value("[data-testid=ob-input]") == "rascunho que não pode se perder")
@@ -195,8 +197,8 @@ with sync_playwright() as p:
     check("lendo mensagens antigas: a resposta não força a rolagem", top_now < 5, str(top_now))
     w2 = ctx.new_page()
     w2.goto(URL)
-    w2.wait_for_selector("[data-testid=nav-brain]", timeout=30000)
-    w2.click("[data-testid=nav-brain]")
+    w2.wait_for_selector("[data-testid=mode-brain]", timeout=30000)
+    w2.click("[data-testid=mode-brain]")
     w2.wait_for_selector("[data-testid=ob-cancel]", timeout=10000)
     check("2 janelas: a segunda vê a execução e o cancelar", True)
     w2.close()
@@ -225,7 +227,7 @@ with sync_playwright() as p:
         mp.reload()
         mp.wait_for_selector("#screens", timeout=30000)
         mp.wait_for_timeout(1000)
-        NB = "[data-testid=nav-brain]:visible"
+        NB = "[data-testid=mode-brain]:visible"
         if mp.locator(NB).count() == 0:
             mp.evaluate("[...document.querySelectorAll('button')].find(b => /Abrir menu/i.test(b.getAttribute('aria-label') || ''))?.click()")
             mp.wait_for_timeout(600)
@@ -237,7 +239,7 @@ with sync_playwright() as p:
         mp.wait_for_timeout(500)
         tag = f"{w}px"
         if w < 700:
-            check(f"{tag}: menu fecha após abrir o Brain", mp.locator("[data-testid=nav-brain]:visible").count() == 0)
+            check(f"{tag}: menu fecha após abrir o Brain", mp.locator("[data-testid=mode-brain]:visible").count() == 0)
         check(f"{tag}: composer visível e sem rolagem horizontal", composer_visible(mp) and hscroll_free(mp))
         check(f"{tag}: sem rolagem dupla", mp.evaluate("document.documentElement.scrollHeight <= window.innerHeight + 1"))
         pb = rect(mp, "[data-testid=ob-plus]")

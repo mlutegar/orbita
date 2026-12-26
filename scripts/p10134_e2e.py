@@ -23,7 +23,7 @@ def check(n, c, extra=""):
 def open_brain(pg, mobile):
     pg.evaluate("localStorage.setItem('obrain_ui_v1', JSON.stringify({project: 'Charlote', tab: 'chat', sbOpen: true, chosen: false}))")
     pg.reload(); pg.wait_for_selector("#screens", timeout=30000); pg.wait_for_timeout(1000)
-    NB = "[data-testid=nav-brain]:visible"
+    NB = "[data-testid=mode-brain]:visible"
     if pg.locator(NB).count() == 0:
         pg.evaluate("[...document.querySelectorAll('button')].find(b => /Abrir menu/i.test(b.getAttribute('aria-label') || ''))?.click()")
         pg.wait_for_timeout(600)

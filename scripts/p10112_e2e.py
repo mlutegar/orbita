@@ -5,6 +5,8 @@
   python scripts/p10112_e2e.py --out <pasta> --port 8821 --data C:\\tmp\\p10112data
 """
 import argparse
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _orbita_nav import click_brain, ensure_brain_mode
 import json
 import os
 import sys
@@ -61,7 +63,7 @@ def goto_app(pg):
 
 
 def brain(pg, label):
-    pg.locator("[data-testid=sb-brain]", has_text=label).first.click()
+    click_brain(pg, label)
     pg.wait_for_selector("[data-testid=obrain-screen].on", timeout=10000)
     pg.wait_for_selector("[data-testid=ob-input]:not([disabled])", timeout=15000)
 
@@ -295,7 +297,7 @@ with sync_playwright() as p:
         if mp.locator(sel).count() and not mp.locator("[data-testid=sb-brain]:visible").count():
             mp.locator(sel).first.click(timeout=3000)
             mp.wait_for_timeout(600)
-    mp.locator("[data-testid=sb-brain]:visible", has_text="Ginasio Brain").first.click()
+    click_brain(mp, "Ginasio Brain")
     mp.wait_for_selector("[data-testid=obrain-screen].on", timeout=10000)
     mp.wait_for_selector("[data-testid=ob-xrun]", timeout=15000)
     ov = mp.evaluate("[document.documentElement.scrollWidth, window.innerWidth]")

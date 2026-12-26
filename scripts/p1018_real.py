@@ -1,6 +1,8 @@
 """P10.1.8 - UMA validação real sintética: Brain -> aba Claude Code (REAL) -> resposta -> relatório ao Brain (REAL).
 Servidor: scripts/p1018_real_server.py (porta 8818). Prompt inofensivo, só texto. Não repete nada automaticamente."""
 import json, os, sys, time
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _orbita_nav import click_brain, ensure_brain_mode
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 from playwright.sync_api import sync_playwright
 OUT = sys.argv[1]; os.makedirs(OUT, exist_ok=True)
@@ -16,7 +18,7 @@ with sync_playwright() as pw:
     key = proj["key"]; res["project"] = {"key": key, "path": proj.get("path")}
     r = pg.evaluate("([k,b])=>fetch('/api/obrain/prompts',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({project:k,objective:'Teste sintético P10.1.8',body:b,status:'ready'})}).then(r=>r.json())", [key, BODY])
     code = r["prompt"]["code"]; res["code"] = code
-    pg.locator("[data-testid=sb-brain]", has_text="SinteticoP1018").first.click()
+    click_brain(pg, "SinteticoP1018")
     pg.wait_for_selector("[data-testid=obrain-screen].on"); pg.click("[data-testid=ob-tab-prompts]")
     pg.wait_for_selector("[data-testid=ob-prompt-item]"); pg.locator("[data-testid=ob-prompt-item]").first.click()
     pg.click("[data-testid=ob-pcard-exec]"); pg.wait_for_selector("[data-testid=ob-exec-dialog]")
@@ -34,7 +36,7 @@ with sync_playwright() as pw:
     runs = pg.evaluate("([k,c])=>fetch('/api/obrain/prompts/runs?project='+encodeURIComponent(k)+'&code='+c).then(r=>r.json())", [key, code])
     res["runs"] = [{k: v for k, v in x.items() if k not in ("text",)} for x in runs.get("runs", [])]
     # retorno ao Brain
-    pg.locator("[data-testid=sb-brain]", has_text="SinteticoP1018").first.click()
+    click_brain(pg, "SinteticoP1018")
     pg.wait_for_selector("[data-testid=obrain-screen].on"); pg.click("[data-testid=ob-tab-prompts]")
     pg.locator("[data-testid=ob-prompt-item]").first.click(); pg.wait_for_selector("[data-testid=ob-run]")
     pg.click("[data-testid=ob-run-report]"); pg.wait_for_selector("[data-testid=ob-report-text]"); pg.wait_for_timeout(2500)

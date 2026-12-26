@@ -7,6 +7,8 @@ Backend REAL (scripts/p10112_server.py) + dados SINTÉTICOS. Nenhuma IA real, ne
   python scripts/p101222_e2e.py --out <pasta_prints> --port 18731 --data <pasta> --token p1012token [--n 3000] [--shots]
 """
 import argparse
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _orbita_nav import click_brain, ensure_brain_mode
 import json
 import os
 import sys
@@ -53,7 +55,7 @@ def goto_app(pg):
 
 
 def brain(pg, label):
-    pg.locator("[data-testid=sb-brain]:visible", has_text=label).first.click()
+    click_brain(pg, label)
     pg.wait_for_selector("[data-testid=obrain-screen].on", timeout=10000)
 
 

@@ -6,6 +6,8 @@
 Nunca usa Documentos reais nem repositorios reais: a base e criada dentro de --data.
 """
 import argparse
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _orbita_nav import click_brain, ensure_brain_mode
 import json
 import os
 import sys
@@ -46,7 +48,7 @@ def _mobile_brain(pg, label):
                 pg.locator(sel).first.click(timeout=3000); pg.wait_for_timeout(600)
             except Exception:  # noqa: BLE001
                 pass
-    pg.locator("[data-testid=sb-brain]:visible", has_text=label).first.click(timeout=8000)
+    click_brain(pg, label)
 
 
 def goto_app(pg):

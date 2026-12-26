@@ -5,6 +5,8 @@
 Nenhuma IA real, nenhuma captura de tela do usuário: as imagens são geradas aqui (Pillow).
 """
 import argparse
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _orbita_nav import click_brain, ensure_brain_mode
 import io
 import json
 import os
@@ -65,7 +67,7 @@ def open_brain(pg):
 
 
 def go_tab(page, project="Charlote"):
-    page.locator("[data-testid=sb-brain]:visible", has_text=project).first.click()
+    click_brain(page, project)
     page.wait_for_selector("[data-testid=ob-tab-evidencias]", timeout=10000)
     page.click("[data-testid=ob-tab-evidencias]")
     page.wait_for_selector("[data-testid=ob-evidencias]", timeout=10000)
@@ -164,7 +166,7 @@ with sync_playwright() as p:
     os.remove(bad)
 
     # isolamento: outro projeto não vê
-    page.locator("[data-testid=sb-brain]:visible", has_text="MAIA").first.click()
+    click_brain(page, "MAIA")
     page.wait_for_selector("[data-testid=ob-tab-evidencias]"); page.click("[data-testid=ob-tab-evidencias]")
     page.wait_for_selector("[data-testid=ob-evidencias]"); page.wait_for_timeout(600)
     check("isolamento: projeto MAIA sem as evidências da Charlote", page.locator("[data-testid=ob-ev-item]").count() == 0)

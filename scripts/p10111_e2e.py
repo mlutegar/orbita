@@ -4,6 +4,8 @@
   2) python scripts/p10111_e2e.py --out docs/brain/p10-1-11-prints [--port 8821] [--data C:\\tmp\\p10111data]
 """
 import argparse
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _orbita_nav import click_brain, ensure_brain_mode
 import json
 import os
 import sys
@@ -54,7 +56,7 @@ def pick(pg, mobile=False):
     if mobile:
         pg.click("[data-testid=ob-sbtoggle]")
         pg.wait_for_timeout(500)
-    pg.locator("[data-testid=sb-brain]:visible", has_text="Charlote").first.click()
+    click_brain(pg, "Charlote")
     pg.wait_for_selector("[data-testid=ob-input]:not([disabled])", timeout=10000)
 
 

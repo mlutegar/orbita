@@ -6,6 +6,8 @@
 fase 1: fluxo completo; fase 2 (após reiniciar o servidor com a MESMA pasta de dados): persistência.
 """
 import argparse
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _orbita_nav import click_brain, ensure_brain_mode
 import json
 import os
 import sys
@@ -54,7 +56,7 @@ def goto_app(pg):
 
 
 def brain(pg, label="Ginasio Brain"):
-    pg.locator("[data-testid=sb-brain]", has_text=label).first.click()
+    click_brain(pg, label)
     pg.wait_for_selector("[data-testid=obrain-screen].on", timeout=10000)
     pg.wait_for_selector("[data-testid=ob-input]:not([disabled])", timeout=15000)
 
@@ -220,7 +222,7 @@ with sync_playwright() as p:
     mp.on("pageerror", lambda e: errors.append(str(e)))
     goto_app(mp)
     mp.wait_for_timeout(500)
-    NB = "[data-testid=nav-brain]:visible"
+    NB = "[data-testid=mode-brain]:visible"
     if mp.locator(NB).count() == 0:
         mp.evaluate("[...document.querySelectorAll('button')].find(b => /Abrir menu/i.test(b.getAttribute('aria-label') || ''))?.click()")
         mp.wait_for_timeout(600)

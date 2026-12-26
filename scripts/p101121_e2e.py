@@ -5,6 +5,8 @@ histórico longo e composer fixo. Backend REAL + executor SIMULADO + Brain com C
   python scripts/p101121_e2e.py --out <pasta> --port 8821 --data C:\\tmp\\p101121data
 """
 import argparse
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _orbita_nav import click_brain, ensure_brain_mode
 import json
 import os
 import sys
@@ -65,7 +67,7 @@ def goto_app(pg):
 
 
 def brain(pg, label):
-    pg.locator("[data-testid=sb-brain]:visible", has_text=label).first.click()
+    click_brain(pg, label)
     pg.wait_for_selector("[data-testid=obrain-screen].on", timeout=10000)
     pg.wait_for_selector("[data-testid=ob-input]:not([disabled])", timeout=15000)
 

@@ -5,6 +5,8 @@ falha SIMULADA de limite de uso e de transporte (invólucro, sem chamar o motor)
   python scripts/p101121_real.py --out C:\\tmp\\p101121real_out --data C:\\tmp\\p101121real --port 8841
 Nenhuma repetição automática: cada etapa roda UMA vez."""
 import argparse
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _orbita_nav import click_brain, ensure_brain_mode
 import json
 import os
 import sys
@@ -72,7 +74,7 @@ with sync_playwright() as p:
     pg.goto(f"{BASE}/?t=p101121token")
     pg.wait_for_selector("#screens", timeout=30000)
     pg.wait_for_timeout(1500)
-    pg.locator("[data-testid=sb-brain]:visible", has_text="SinteticoP101121").first.click()
+    click_brain(pg, "SinteticoP101121")
     pg.wait_for_selector("[data-testid=obrain-screen].on")
     pg.wait_for_selector("[data-testid=ob-input]:not([disabled])", timeout=20000)
 
@@ -170,7 +172,7 @@ with sync_playwright() as p:
     pg.reload()
     pg.wait_for_selector("#screens")
     pg.wait_for_timeout(1500)
-    pg.locator("[data-testid=sb-brain]:visible", has_text="SinteticoP101121").first.click()
+    click_brain(pg, "SinteticoP101121")
     pg.wait_for_selector("[data-testid=ob-xrun]", timeout=20000)
     check("após recarregar, tudo persiste (analisado)", pg.locator("[data-testid=ob-xrun]").first.get_attribute("data-report") == "analyzed")
     users = [m for m in pg.locator("[data-testid=ob-msg-user]").all_inner_texts() if "RELATÓRIO DE EXECUÇÃO" in m]

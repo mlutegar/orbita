@@ -8,6 +8,8 @@ sozinho (ID/título/estado/copiar/editar/expandir/executar sem executar), memór
 instruções em 4 níveis (editar, efetivas, exportar, aviso de sobreposição), duas janelas, desktop/mobile, tema claro/escuro, sem rolagem horizontal.
 """
 import argparse
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _orbita_nav import click_brain, ensure_brain_mode
 import os
 import sys
 
@@ -77,7 +79,7 @@ with sync_playwright() as p:
     page.wait_for_selector("#screens", timeout=30000)
     page.wait_for_timeout(1000)
     open_brain(page)
-    page.locator("[data-testid=sb-brain]:visible", has_text="Charlote").first.click()
+    click_brain(page, "Charlote")
     page.wait_for_selector("[data-testid=ob-input]:not([disabled])", timeout=10000)
     shot(page, "01-desktop-vazio")
     converse(page, "Analise o anexo e proponha um plano")
@@ -145,7 +147,7 @@ with sync_playwright() as p:
     w2.wait_for_selector("#screens", timeout=30000)
     w2.wait_for_timeout(1000)
     open_brain(w2)
-    w2.locator("[data-testid=sb-brain]:visible", has_text="Charlote").first.click()
+    click_brain(w2, "Charlote")
     w2.wait_for_selector("[data-testid=ob-pdraft]", timeout=15000)
     check("2 janelas: mesmo prompt P0 sem duplicar", w2.locator("[data-testid=ob-pdraft]").count() == 1 and w2.inner_text("[data-testid=ob-pcard-id]").strip() == "P0")
     w2.close()
@@ -153,14 +155,14 @@ with sync_playwright() as p:
     page.click("[data-testid=ob-tab-chat]")
     theme(page, "light")
     open_brain(page)
-    page.locator("[data-testid=sb-brain]:visible", has_text="Charlote").first.click()
+    click_brain(page, "Charlote")
     page.wait_for_selector("[data-testid=ob-msg-assistant]", timeout=15000)
     page.wait_for_function("document.querySelector('[data-testid=ob-pdraft-body]')?.innerText.includes('editado v2')", timeout=8000)
     check("prompt: após recarregar mostra a versão ATUAL (a que será executada)", "v2" in page.inner_text("[data-testid=ob-pdraft] .ob-badge"))
     shot(page, "07-desktop-claro")
     theme(page, "dark")
     open_brain(page)
-    page.locator("[data-testid=sb-brain]:visible", has_text="Charlote").first.click()
+    click_brain(page, "Charlote")
     page.wait_for_selector("[data-testid=ob-msg-assistant]", timeout=15000)
     shot(page, "08-desktop-escuro")
     # mobile
@@ -173,7 +175,7 @@ with sync_playwright() as p:
         open_brain(mp)
         mp.click("[data-testid=ob-sbtoggle]")          # no celular a lista de Brains fica na gaveta lateral
         mp.wait_for_timeout(500)
-        mp.locator("[data-testid=sb-brain]:visible", has_text="Charlote").first.click()
+        click_brain(mp, "Charlote")
     except Exception as e:  # menu pode diferir no mobile
         shot(mp, "_debug-mobile")
         print("aviso mobile:", str(e)[:200])

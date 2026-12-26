@@ -5,6 +5,8 @@
   python scripts/p101129_e2e.py --out <pasta> [--port 8771]
 """
 import argparse
+import os as _os, sys as _sys; _sys.path.insert(0, _os.path.dirname(_os.path.abspath(__file__)))
+from _orbita_nav import click_brain, ensure_brain_mode
 import os
 import sys
 
@@ -57,7 +59,7 @@ def run(tag, w, h, mobile):
         if mobile:
             pg.locator("button:visible", has_text="Charlote Brain").first.click()      # mobile: lista de Brains (sem barra lateral)
         else:
-            pg.locator("[data-testid=sb-brain]:visible", has_text="Charlote").first.click()
+            click_brain(pg, "Charlote")
         pg.wait_for_selector("[data-testid=ob-tabs-select]" if mobile else "[data-testid=ob-tab-prompts]", timeout=10000)
         opts = pg.evaluate("[...document.querySelectorAll('[data-testid=ob-tabs-select] option')].map(o => o.value)") if mobile else \
             pg.evaluate("[...document.querySelectorAll('[role=tab]')].map(t => t.getAttribute('data-testid').replace('ob-tab-', ''))")

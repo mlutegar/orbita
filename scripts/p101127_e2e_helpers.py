@@ -6,7 +6,7 @@ def open_brain(pg, project, tab="chat"):
     pg.reload()
     pg.wait_for_selector("#screens", timeout=30000)
     pg.wait_for_timeout(800)
-    NB = "[data-testid=nav-brain]:visible"
+    NB = "[data-testid=mode-brain]:visible"
     if pg.locator(NB).count() == 0:
         pg.evaluate("[...document.querySelectorAll('button')].find(b => /Abrir menu/i.test(b.getAttribute('aria-label') || ''))?.click()")
         pg.wait_for_timeout(600)
