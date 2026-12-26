@@ -78,3 +78,15 @@ Reverter os commits da P10.1.30 (backend e front são aditivos). Dados: o arquiv
 1. Abra uma aba → **⋯ → Modelo**. Confira se **Opus 5.6** e **Sonnet 5.6** aparecem (com "novo" e sem "não verificado" se o CLI os listou) e o horário em "Atualizado hoje às…". Toque em **Atualizar modelos**.
 2. Escolha **Sonnet 5.6** na aba (ou digite `claude-sonnet-5-6` em "ID de modelo personalizado") e envie uma mensagem curta ("diga oi"). O cabeçalho deve passar a mostrar o modelo real; se vier erro, deve dizer "não suportado por esta versão… Diagnóstico → Motor Claude".
 3. Em **Configurações → Modelos**, defina o 5.6 como padrão, abra uma aba nova e confirme que ela nasce com ele; abas antigas devem manter o modelo que tinham.
+
+## 8. Validação (2026-12-25)
+
+**Executado:**
+- `pytest` completo: **2099 passed, 5 skipped** (9 min 35 s); inclui 62 testes novos (`test_p10_1_30_modelos_dinamicos.py`: descoberta, falha, timeout, cache, backoff, dedup, injeção, abas antigas, preferência, aviso de versão, erro de modelo não suportado com CLI simulado, sondador sem `query`).
+- `node --test`: 57 passed (3 novos, `modelId.test.mjs`). `npm run lint` + `vite build`: ok.
+- E2E Chromium (`frontend/e2e/p10-1-30/check.py`, backend simulado): **48 verificações ok** em desktop 1280/mobile 390 × escuro/claro; prints em `p10-1-30-evidencias/`.
+- Sondagem real do `initialize` do CLI 2.1.358 (sem prompt): 15 modelos em 0,8 s.
+- Regressão achada e corrigida: `test_p1_1_runtime` assumia CLI embutido 2.1.337 compatível com todos os modelos; com o mínimo 2.1.354 do 5.6, 2.1.337 agora reprova (teste atualizado). `test_turno_automatico_com_disco_lento` falhou uma vez sob carga concorrente e passa isolado e na suíte completa (flaky de tempo, também passa na master).
+- **Dry-run oficial** `release.yml` (sem tag), run 51866061552 no commit `ceb1a07`: Windows, macOS ARM e macOS Intel **success**; job `release` pulado (esperado).
+
+**Só validado estaticamente / não feito:** instalação dos instaladores gerados, o seletor com Brain real, e qualquer envio real ao Claude (proibido: sem inferência). Acesso da conta ao 5.6: não verificado.

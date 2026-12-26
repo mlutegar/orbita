@@ -166,6 +166,8 @@ def test_script_de_ci_falha_com_pacote_incompativel(tmp_path, monkeypatch):
     monkeypatch.setattr(crp, "run_version", lambda p: "2.1.251 (Claude Code)")
     assert crp.main([root]) == 1
     monkeypatch.setattr(crp, "run_version", lambda p: "2.1.337 (Claude Code)")
+    assert crp.main([root]) == 1                       # P10.1.30: Opus/Sonnet 5.6 exigem >= 2.1.354 (doc oficial)
+    monkeypatch.setattr(crp, "run_version", lambda p: "2.1.358 (Claude Code)")
     assert crp.main([root]) == 0                       # CLI embutido compativel com todos os modelos
     monkeypatch.setattr(crp, "run_version", lambda p: "2.1.282 (Claude Code)")
     assert crp.main([root]) == 1                       # embutido abaixo de um minimo so "reportado" tambem reprova
