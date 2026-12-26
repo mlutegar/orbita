@@ -322,3 +322,7 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 - **Script antigo:** `scripts/p10112_e2e.py` etapa 6 falha também na master pura `c7f0000`; atualizar o roteiro ou aposentá-lo em favor de `p1012024_e2e.py`.
 - **Porta/loopback:** homologar no app instalado (janela WebView/bandeja com porta local diferente da pública).
 - **Dados sintéticos dos E2E:** o tempo "499523h" nos cartões é do carimbo fictício do harness; considerar fixar o relógio nos scripts.
+
+## Registrado na P10.1.36
+- **Feito (branch):** barra lateral por modo; «N sessões concluídas podem ser fechadas» levado ao Início (pendência do item "Aviso na Home" da rc40 resolvida na branch, ainda não integrada).
+- **Pendente:** (a) endpoint agregado de leitura para as pendências do Início (hoje 3 leituras por Brain); (b) múltiplas conversas por Brain, se for desejado ("Nova conversa" real exige backend); (c) evento SSE de mensagens para atualizar a contagem sem depender de entrar no Início; (d) atualizar `scripts/p10*_e2e.py` (usam `nav-brain`/`sb-brain` na barra unificada); (e) homologar no app instalado, iPhone/PWA e com teclado virtual real; (f) o Tailwind lê `frontend/e2e/**` e emite avisos de CSS no build (excluir com `@source not`).

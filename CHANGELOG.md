@@ -532,3 +532,8 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Reiniciar sessão do Brain** (aba Sessão): encerra só a sessão Claude daquela conversa e abre outra, reconstruindo o contexto pelo que o Órbita guarda. Nada é apagado. Se a sessão falhar 2 vezes seguidas, o Órbita sugere o reinício; nunca reinicia sozinho. Isso não altera as execuções de prompts.
 - **Porta local protegida (Windows):** o Órbita reserva 127.0.0.1 e 0.0.0.0 na sua porta, para que outro programa não sequestre a página aberta na janela do Órbita. Se outro programa já usa o endereço local, a janela usa outra porta local; o acesso pelo celular segue na porta de sempre.
 - Atenção: **o banco do Brain é atualizado (versão 14); versões anteriores não abrem o banco novo.** O Órbita faz uma cópia automática antes da atualização (em `orbita_brain/backups/pre-migracao/`).
+
+## Próxima versão (ainda sem número — não publicada)
+
+- **Barra lateral própria em cada modo:** o Início, as Abas e o Brain agora têm cada um a sua barra. As Abas mostram só abas; o Brain mostra só os Brains (com indicadores de execuções ativas e relatórios aguardando); o Início mostra atalhos, pendências e recentes. Configurações, Menu, tema e o alternador Início | Abas | Brain ficam sempre à mão. Nada foi removido: tudo da barra antiga continua acessível.
+- **Pendências no Início:** execuções aguardando você, relatórios aguardando análise, execuções interrompidas, mensagens aguardando resposta e **«N sessões concluídas podem ser fechadas»** (com escolha e confirmação; nada é apagado e as sessões podem ser reabertas). Sem pendências, aparece «Nada pendente».

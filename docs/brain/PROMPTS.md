@@ -43,6 +43,6 @@ Prompt de origem: pedido do proprietário (caso real: PC desligou durante a exec
 | Porta/loopback | `cw/porta.py`: reserva 127.0.0.1 e 0.0.0.0 no Windows (outro programa não sequestra a página da janela) | **publicado na 0.2.0-rc40 (Teste)** | merge `6476053` (ponta `3e976f7`) | homologar a janela/bandeja com porta local diferente no app instalado |
 | P10.1.32.1 | Fechamento automático (opcional, com desfazer) | **pendente, não iniciado** | — | exige decisão do proprietário |
 | P10.1.35 | Enviar ao Brain | **pendente, não iniciado** | — | — |
-| P10.1.36 | Barra lateral por modo | **pendente, não iniciado** | — | — |
+| P10.1.36 | Barra lateral por modo (Início \| Abas \| Brain), pendências gerais no Início, lote de sessões concluídas no Início | **implementado e validado na branch `feat/p10.1.36-sidebar-por-modo`; não integrado na master, sem tag/release** | código `570fe06` na branch (ver `P10_1_36_SIDEBAR_POR_MODO.md`) | só front; homologar no app instalado e no iPhone; teclado virtual real; ver desvios (sem "Nova conversa": o Brain tem uma conversa permanente) |
 | P10.1.25 (parte B) | Comandos naturais e voz; preferência de abertura sincronizada pelo servidor | **pendente, não iniciado** | — | ver `ORBITA_BACKLOG.md` |
 | P10.1.20.2 | Fila com dependências / orquestração em backend independente do painel | **pendente (reservado)** | — | definir escopo |

@@ -1,0 +1,64 @@
+{
+ "desktop": {
+  "home_visible_ms_median": 178,
+  "home_visible_ms_p90": 194,
+  "fcp_ms_median": 80,
+  "api_requests_home_median": 21.0,
+  "mode_switch_ms_median": {
+   "brain": 25.4,
+   "abas": 26.1,
+   "home": 23.9
+  },
+  "mode_switch_ms_p90_all": 31.9,
+  "n": 20
+ },
+ "mobile": {
+  "home_visible_ms_median": 171,
+  "home_visible_ms_p90": 198,
+  "fcp_ms_median": 80,
+  "api_requests_home_median": 19.0,
+  "mode_switch_ms_median": {
+   "brain": 16.4,
+   "abas": 30.6,
+   "home": 16.8
+  },
+  "mode_switch_ms_p90_all": 31.4,
+  "n": 20
+ },
+ "api_paths_desktop_first_run": {
+  "auth/me": 1,
+  "obrain/config": 2,
+  "app/windows": 1,
+  "update/status": 4,
+  "mobile-link": 1,
+  "default_model": 1,
+  "models": 1,
+  "claude-login/check": 1,
+  "codex-login/check": 1,
+  "ping": 1,
+  "bg_tasks/all": 1,
+  "quick_prompts": 1,
+  "history/migration": 1,
+  "bg_tasks": 1,
+  "exec/health": 1,
+  "term/history": 1,
+  "tab/activate": 1
+ },
+ "api_paths_mobile_first_run": {
+  "auth/me": 1,
+  "obrain/config": 2,
+  "app/windows": 1,
+  "update/status": 4,
+  "mobile-link": 1,
+  "default_model": 1,
+  "models": 1,
+  "ping": 1,
+  "bg_tasks/all": 1,
+  "quick_prompts": 1,
+  "history/migration": 1,
+  "bg_tasks": 1,
+  "exec/health": 1,
+  "term/history": 1,
+  "tab/activate": 1
+ }
+}

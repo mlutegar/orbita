@@ -286,3 +286,7 @@ Implementado e validado com executor/motor simulados (sem Claude real): fonte ú
 - Banco do Brain na **versão 14** (13 = P10.1.33, 14 = P10.1.34); versões anteriores não abrem o banco novo (cópia automática em `orbita_brain/backups/pre-migracao/`).
 - `session_service.py` (P10.1.33, vínculo/estado das execuções) e `session_restart.py` (P10.1.34, sessão da conversa do Brain) coexistem; são independentes (teste `test_rc40_sessoes_independentes.py`).
 - Pendentes: P10.1.32.1, P10.1.35, P10.1.36, P10.1.25-B, P10.1.20.2. Detalhes: `RC40_INTEGRACAO.md`.
+
+## P10.1.36 — Barra lateral por modo (branch, não integrada) [C]
+- Barra própria para Início, Abas e Brain; cabeçalho e rodapé comuns; pendências gerais no Início (inclui o lote «N sessões concluídas podem ser fechadas» do P10.1.32). Só front; nenhuma alteração de backend, autenticação, execução ou relatórios.
+- Branch `feat/p10.1.36-sidebar-por-modo` a partir da rc40 (`51228b5`). Sem merge, tag ou release. Detalhes: `P10_1_36_SIDEBAR_POR_MODO.md`.
