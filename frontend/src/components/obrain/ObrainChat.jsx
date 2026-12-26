@@ -5,6 +5,7 @@ import { oGet, oPost, copyText, fmtDate, GLOBAL } from './obrainApi'
 import BrainMarkdown, { AttachRefCtx } from './BrainMarkdown'
 import { SaveAsMessage } from './MensagemCard'
 import { BrainPromptCtx, PendingResults } from './PromptCard'
+import ReceivedResults from './ReceivedResults'
 import { KIND_LABEL } from './obrainApi'
 import ObrainSetup from './ObrainSetup'
 import { RestartSuggestion, DiagnosticButton } from './SessionRestart'
@@ -254,6 +255,7 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
           </div>
         ))}
         {project !== GLOBAL && <PendingResults project={project} />}
+        {project !== GLOBAL && <ReceivedResults project={project} />}
         {busy && consulta && <div className="ob-consulta" role="status" data-testid="ob-consulta"><Icon name="search" size={11} /> {consulta}…</div>}
         {busy && !consulta && !msgs.some(m => m.status === 'streaming') && <div className="ob-msg ob-assistant ob-thinking" data-testid="ob-thinking">Brain pensando…</div>}
       </div>

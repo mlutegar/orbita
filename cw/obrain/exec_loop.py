@@ -164,6 +164,10 @@ class ExecLoopMixin:
         # análise enviada cujo fim não foi registrado (queda/reinício entre o fim da resposta e a marcação)
         for r in self.store.forwarded_runs():
             self._settle_forwarded(r)
+        try:
+            self.reconcile_received()                 # P10.1.35
+        except Exception:
+            pass
         return n
 
     # ── relatório ──────────────────────────────────────────────────────────
@@ -338,6 +342,7 @@ class ExecLoopMixin:
                     await t(self._mark_analysis, r, "analysis_uncertain", code, "A análise foi interrompida; a resposta parcial foi preservada.")
                 else:
                     await t(self._mark_analysis, r, "analysis_failed", code or "error", _ANALYSIS_ERR.get(code or "", "A análise falhou."))
+            await t(self._received_after_brain, brain_run_id, ok, code)      # P10.1.35: resultado recebido sem vínculo (aba → Brain)
             q = await t(self.store.next_queued_report, conv_id)
             if q:
                 await self.report_forward(q["id"], source="queue")

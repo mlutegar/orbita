@@ -36,7 +36,7 @@ def _count(db, t):
 
 
 def test_schema_version_14_e_migracoes_sem_buraco():
-    assert storemod.SCHEMA_VERSION == 14 and sorted(storemod.MIGRATIONS) == list(range(1, 15))
+    assert storemod.SCHEMA_VERSION == 15 and sorted(storemod.MIGRATIONS) == list(range(1, 16))      # P10.1.35 acrescentou a v15 (received_results)
     assert "brain_diagnostics" in storemod.MIGRATIONS[14] and "prompt_runs" in storemod.MIGRATIONS[13]
 
 
@@ -45,7 +45,7 @@ def test_v12_para_v14_uma_passada_preserva_dados_backup_e_idempotencia(tmp_path)
     _make_v(db, 12)
     s = storemod.Store(db)
     with s.tx(write=False) as c:
-        assert c.execute("PRAGMA user_version").fetchone()[0] == 14
+        assert c.execute("PRAGMA user_version").fetchone()[0] == storemod.SCHEMA_VERSION
         assert c.execute("SELECT name FROM sqlite_master WHERE name='brain_diagnostics'").fetchone()
         assert "stop_reason" in {r[1] for r in c.execute("PRAGMA table_info(prompt_runs)")}
         assert c.execute("SELECT state, claude_session_id FROM prompt_runs").fetchone()[:] == ("completed", "sess-1")
@@ -61,9 +61,9 @@ def test_v13_para_v14_e_codigo_antigo_recusa_banco_v14(tmp_path, monkeypatch):
     db = str(tmp_path / "brain.sqlite3")
     _make_v(db, 13)
     storemod.Store(db)
-    assert sqlite3.connect(db).execute("PRAGMA user_version").fetchone()[0] == 14
+    assert sqlite3.connect(db).execute("PRAGMA user_version").fetchone()[0] == 15
     monkeypatch.setattr(storemod, "SCHEMA_VERSION", 12)  # "código da rc39"
     with pytest.raises(storemod.StoreError) as e:
         storemod.Store(db)
     assert e.value.code == "db_too_new"
-    assert sqlite3.connect(db).execute("PRAGMA user_version").fetchone()[0] == 14 and _count(db, "messages") == 3
+    assert sqlite3.connect(db).execute("PRAGMA user_version").fetchone()[0] == 15 and _count(db, "messages") == 3

@@ -33,6 +33,7 @@ export default function SessionRecovery({ run, project, view }) {
         {real.can_resume && <button className="confirm-btn ob-primary ob-xbtn" disabled={!!busy} onClick={() => act('resume')} data-testid="ob-xresume">{busy === 'resume' ? 'Retomando…' : 'Retomar sessão'}</button>}
         {real.can_recover && <button className="confirm-btn ob-xbtn" disabled={!!busy} onClick={() => act('recover')} data-testid="ob-xrecover">{busy === 'recover' ? 'Recuperando…' : 'Recuperar relatório'}</button>}
       </div>
+      {real.can_recover && <div className="st-row-desc" data-testid="ob-xrecover-help">“Recuperar relatório” anexa a esta execução o relatório lido da transcrição local. Se a transcrição mostra uma resposta final do agente, a execução passa a “Concluído com relatório (recuperado)”. Nada é marcado sozinho, e você também pode usar “Enviar ao Brain” na aba.</div>}
       {note && <div className={'st-row-desc' + (note.err ? ' ob-err' : '')} role={note.err ? 'alert' : 'status'} data-testid="ob-xrecovery-note">{note.text}</div>}
     </div>
   )

@@ -16,7 +16,7 @@ from contextlib import contextmanager
 
 from . import prompt_ids
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 GLOBAL_KEY = "__global__"
 MEMORY_KINDS = ("fact", "hypothesis", "decision", "plan", "result", "pending", "context", "preference", "goal", "activity")
 MEMORY_STATUS = ("proposed", "active", "done", "rejected", "superseded")
@@ -177,6 +177,14 @@ MIGRATIONS = {
     CREATE TABLE brain_diagnostics(id TEXT PRIMARY KEY, conv_id TEXT NOT NULL, run_id TEXT, msg_id TEXT, code TEXT NOT NULL,
         text TEXT NOT NULL, created_at REAL NOT NULL);
     CREATE INDEX idx_diag_conv ON brain_diagnostics(conv_id, created_at)
+    """,
+    15: """
+    CREATE TABLE received_results(id TEXT PRIMARY KEY, project_key TEXT NOT NULL, tab_key TEXT, tab_name TEXT, cwd TEXT, scope TEXT NOT NULL,
+        source_msg_id TEXT, text TEXT NOT NULL, text_sha TEXT NOT NULL, complete INTEGER NOT NULL DEFAULT 0, redacted INTEGER NOT NULL DEFAULT 0,
+        edited INTEGER NOT NULL DEFAULT 0, state TEXT NOT NULL, conv_id TEXT, forward_run_id TEXT, analysis_code TEXT, analysis_error TEXT,
+        created_at REAL NOT NULL, updated_at REAL NOT NULL, forwarded_at REAL, analyzed_at REAL, UNIQUE(project_key, tab_key, text_sha));
+    CREATE INDEX idx_rr_proj ON received_results(project_key, created_at);
+    CREATE INDEX idx_rr_fwd ON received_results(forward_run_id) WHERE forward_run_id IS NOT NULL
     """,
 
     2: """
@@ -590,6 +598,86 @@ class Store:
             c.execute("UPDATE prompt_runs SET " + ", ".join(f"{k}=?" for k in f) + " WHERE id=?", [*f.values(), rid])
             self._log(c, "prompt_run", rid, "recover_report", None, source)
             return dict(c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone()), True
+
+    # ── P10.1.35: "Enviar ao Brain" a partir da aba técnica ─────────────────────────────────────────────────────────────────────
+    def runs_for_tab(self, tab_key, sid=None) -> list[dict]:
+        """Execuções (exec/continuação) ligadas a esta aba OU à sessão do Claude dela (retomada em outra aba); a mais recente primeiro. Só IDs persistentes."""
+        if not tab_key and not sid:
+            return []
+        with self.tx(write=False) as c:
+            rows = c.execute("SELECT * FROM prompt_runs WHERE ((tab_key=? AND ? IS NOT NULL) OR (claude_session_id=? AND ? IS NOT NULL))"
+                             " AND kind IN ('exec','followup') ORDER BY created_at DESC LIMIT 8", (tab_key, tab_key, sid, sid)).fetchall()
+            return [dict(r) for r in rows]
+
+    def attach_tab_report(self, rid, text, *, edited=None, complete=False, source="tab_send") -> tuple[dict | None, bool]:
+        """Vincula à execução o texto enviado da aba (comparação-e-troca: só se a execução ainda NÃO tem relatório; repetir não muda nada).
+        `complete` = o texto vem da resposta final do agente (aba ociosa, última resposta). Só então, e só se a execução não tem desfecho
+        concreto, o desfecho vira 'done' ("Concluído com relatório"). Trecho parcial NUNCA conclui. Desfecho já concreto (done/failed/cancelled) não muda."""
+        from .kb import sha256
+        with self.tx() as c:
+            r = c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone()
+            if not r:
+                return None, False
+            r = dict(r)
+            if (r.get("report_text") or "").strip():
+                return r, False
+            now = _now()
+            done_now = bool(complete) and r["outcome"] in (None, "unknown")
+            will_done = done_now or (bool(complete) and r["outcome"] == "done")
+            f = {"report_text": text, "report_sha": sha256(text), "report_source": source, "report_complete": 1 if will_done else 0, "updated_at": now,
+                 "report_state": "pending_review" if (will_done and r["return_mode"] == "review") else "available"}
+            if edited and edited != text:
+                f["report_edited"] = edited
+            if done_now:
+                f.update(outcome="done", state="completed", finished_at=r["finished_at"] or now, started_at=r["started_at"] or r["created_at"], stop_reason="report_from_tab")
+                f["duration_s"] = max(0.0, f["finished_at"] - f["started_at"])
+            c.execute("UPDATE prompt_runs SET " + ", ".join(f"{k}=?" for k in f) + " WHERE id=?", [*f.values(), rid])
+            self._log(c, "prompt_run", rid, "attach_tab_report", None, f"{source}:{'final' if complete else 'partial'}")
+            return dict(c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone()), True
+
+    RECEIVED_STATES = ("received", "forwarding", "forwarded", "analyzed", "analysis_failed", "analysis_cancelled", "analysis_uncertain", "dismissed")
+
+    def received_create(self, *, project_key, tab_key, tab_name, cwd, scope, source_msg_id, text, text_sha, complete, redacted, edited) -> tuple[dict, bool]:
+        """Resultado recebido SEM vínculo com execução. Idempotente por (projeto, aba, conteúdo): repetir devolve o existente (created=False)."""
+        with self.tx() as c:
+            r = c.execute("SELECT * FROM received_results WHERE project_key=? AND tab_key IS ? AND text_sha=?", (project_key, tab_key, text_sha)).fetchone()
+            if r:
+                return dict(r), False
+            now, rid = _now(), _id("rr")
+            c.execute("INSERT INTO received_results(id,project_key,tab_key,tab_name,cwd,scope,source_msg_id,text,text_sha,complete,redacted,edited,state,created_at,updated_at)"
+                      " VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)", (rid, project_key, tab_key, (tab_name or "")[:120], cwd or "", scope, source_msg_id, text, text_sha,
+                                                                   1 if complete else 0, 1 if redacted else 0, 1 if edited else 0, "received", now, now))
+            self._log(c, "received_result", rid, "create", None, scope)
+            return dict(c.execute("SELECT * FROM received_results WHERE id=?", (rid,)).fetchone()), True
+
+    def received_get(self, rid):
+        with self.tx(write=False) as c:
+            r = c.execute("SELECT * FROM received_results WHERE id=?", (rid,)).fetchone()
+            return dict(r) if r else None
+
+    def received_list(self, project_key, limit=40) -> list[dict]:
+        with self.tx(write=False) as c:
+            rows = c.execute("SELECT * FROM received_results WHERE project_key=? AND state!='dismissed' ORDER BY created_at DESC LIMIT ?", (project_key, limit)).fetchall()
+            return [dict(r) for r in rows][::-1]
+
+    def received_cas(self, rid, from_states, to_state, **fields):
+        if to_state not in self.RECEIVED_STATES:
+            raise StoreError("bad_state", "Estado inválido.")
+        ok = {"conv_id", "forward_run_id", "analysis_code", "analysis_error", "forwarded_at", "analyzed_at"}
+        if set(fields) - ok:
+            raise StoreError("bad_field", "Campo não editável.")
+        with self.tx() as c:
+            r = c.execute("SELECT state FROM received_results WHERE id=?", (rid,)).fetchone()
+            if not r or r["state"] not in from_states:
+                return None
+            fields = {**fields, "state": to_state, "updated_at": _now()}
+            c.execute("UPDATE received_results SET " + ", ".join(f"{k}=?" for k in fields) + " WHERE id=?", [*fields.values(), rid])
+            return dict(c.execute("SELECT * FROM received_results WHERE id=?", (rid,)).fetchone())
+
+    def received_by_forward(self, forward_run_id):
+        with self.tx(write=False) as c:
+            r = c.execute("SELECT * FROM received_results WHERE forward_run_id=?", (forward_run_id,)).fetchone()
+            return dict(r) if r else None
 
     # ── exclusão segura de prompt (marca; nunca apaga versões, execuções, relatórios nem transcrições) ──
     def delete_prompt(self, project_key, code, *, session="keep") -> dict:

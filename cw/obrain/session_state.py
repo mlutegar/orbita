@@ -72,6 +72,10 @@ def derive(run: dict, sig: dict | None = None, now: float | None = None) -> dict
     can_rec = bool(tr.get("exists") and tr.get("final_text"))
 
     if oc == "done":
+        if _has_report(run) and run.get("report_source") == "tab_send_partial" and not run.get("report_complete"):
+            # P10.1.35: só um TRECHO foi enviado da aba; o relatório final continua faltando (nunca "concluído" sem evidência)
+            return fin("stopped", "Um trecho foi enviado da aba como relatório parcial; a resposta final ainda não foi capturada — não conta como concluído.", "partial_report",
+                       resume=session_known, recover=can_rec)
         if _has_report(run):
             variant = "recovered" if out["recovered"] else ("session_closed" if tab == "closed" else "")
             return fin("completed", "Evento terminal de conclusão e relatório final capturados.", "done_with_report", variant)
