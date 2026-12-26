@@ -7797,6 +7797,8 @@ def _snapshot_closed_tab(key, force=False):
 
 async def _close_tab_state(key, force_snapshot=False):
     """Fecha a aba (estado em memória) gravando o snapshot reabrível. Devolve o snapshot ou None."""
+    if key not in S.paths and key in S.closed_tabs:
+        return S.closed_tabs.get(key)       # P10.1.32: já fechada (outra janela chegou primeiro) — idempotente; não apaga o transcript
     # Snapshot ANTES de limpar o estado (precisa de S.paths/groups/tags/meta).
     snapshot = _snapshot_closed_tab(key, force=force_snapshot)
     # Nega permissoes pendentes e encerra a sessao desta aba.
@@ -15175,6 +15177,26 @@ def _obrain_tab_state(key):
     return {"state": "missing", "busy": False}
 
 
+def _obrain_tab_signals(key):
+    """P10.1.32: sinais LOCAIS da aba para decidir se a sessão cumpriu a função (sem modelo, sem polling): aberta, ocupada,
+    tarefa em segundo plano, autorização/pergunta pendente e última atividade (mensagem enviada na aba)."""
+    if key not in S.paths:
+        return {"open": False}
+    last = (S.session_meta.get(key) or {}).get("last_active") or 0
+    try:
+        last = max([last] + [r.get("created") or 0 for r in RUNS.for_key(key, 200)])
+    except Exception:
+        pass
+    return {"open": True, "path": S.paths.get(key) or "", "busy": bool(S.busy.get(key)),
+            "bg": bool(BG.active(key)), "pending": any(i.get("key") == key for i in S.pending_info.values()),
+            "last_activity": last}
+
+
+async def _obrain_close_tab(key):
+    """P10.1.32: fecha a aba pelo MESMO mecanismo do botão de fechar (só o processo desta aba; reabrível com resume)."""
+    return await _close_tab_state(key, force_snapshot=True)
+
+
 def _obrain_claude_available():
     try:
         return (True, "") if get_claude_cmd() else (False, "Claude CLI não encontrado.")
@@ -15243,7 +15265,8 @@ def _obrain_routes():
     # build_routes só usa atributos do serviço dentro dos handlers: o proxy preserva a resolução tardia.
     return _obroutes.build_routes(_Lazy(), authed=authed, is_admin=_is_admin_req, same_origin=_same_origin,
                                   projects=_obrain_projects, project_ok=_brain_project_ok, norm=norm, log=log,
-                                  tab_info=_obrain_tab_info, extra=_obrain_history_projects, tab_state=_obrain_tab_state)
+                                  tab_info=_obrain_tab_info, extra=_obrain_history_projects, tab_state=_obrain_tab_state,
+                                  tab_signals=_obrain_tab_signals, close_tab=_obrain_close_tab)
 
 
 routes = [

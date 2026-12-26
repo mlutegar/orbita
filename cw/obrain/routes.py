@@ -19,7 +19,7 @@ from .store import GLOBAL_KEY
 RUNS_LIMIT = 300      # P10.1.12.1: a lista traz as mais recentes + tudo que exige ação (vivas, pendentes, em análise, com falha de análise)
 
 
-def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, project_ok, norm, log=None, tab_info=lambda key: None, extra=None, tab_state=lambda key: {"state": "missing"}):
+def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, project_ok, norm, log=None, tab_info=lambda key: None, extra=None, tab_state=lambda key: {"state": "missing"}, tab_signals=None, close_tab=None):
     """projects() -> [{path, name}] conhecidos; project_ok(path) -> bool (pertence ao Órbita/pastas permitidas)."""
 
     def guard(mutate=False, raw=False):
@@ -642,6 +642,35 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
                                                  source_msg=str(b.get("source_msg") or "")[:64] or None, tab_state=tab_state))
         return JSONResponse({"ok": True, **r})
 
+    # ── P10.1.32: sugestão de encerramento de sessões concluídas (nunca fecha sozinho; fechar = clique do usuário) ──
+    sigs = tab_signals or (lambda k: {"open": False})
+
+    @guard()
+    async def wrap_list(request, _):
+        return JSONResponse({"ok": True, **await t(svc.wrap_list, pkey(q(request, "project")), sigs, tab_state)})
+
+    @guard(True)
+    async def wrap_dismiss(request, b):
+        return JSONResponse({"ok": True, **await t(svc.wrap_dismiss, pkey(b.get("project")), str(b.get("run_id") or "")[:40])})
+
+    @guard(True)
+    async def wrap_recheck(request, b):
+        return JSONResponse({"ok": True, **await t(svc.wrap_recheck, pkey(b.get("project")), str(b.get("run_id") or "")[:40], sigs, tab_state)})
+
+    @guard(True)
+    async def wrap_close(request, b):
+        if not close_tab:
+            raise ServiceError("unavailable", "Fechamento de aba indisponível.", 501)
+        return JSONResponse({"ok": True, **await svc.wrap_close(pkey(b.get("project")), b.get("run_ids") if isinstance(b.get("run_ids"), list) else [b.get("run_id")], close_tab, sigs, tab_state)})
+
+    @guard()
+    async def wrap_pref_get(request, _):
+        return JSONResponse({"ok": True, "pref": svc.wrap_pref_get()})
+
+    @guard(True)
+    async def wrap_pref_set(request, b):
+        return JSONResponse({"ok": True, "pref": await t(svc.wrap_pref_set, b.get("mode"))})
+
     # ── P10.1.20.1: orquestração (inventário, perguntas, decisões, dependências). Alvo SEMPRE revalidado no backend. ──
     svc.tab_state_fn = tab_state
 
@@ -1003,6 +1032,9 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         Route(f"{P}/prompts/runs/report/edit", report_edit, methods=["POST"]),
         Route(f"{P}/prompts/runs/report/retry", report_retry, methods=["POST"]), Route(f"{P}/prompts/runs/report/attempts", report_attempts), Route(f"{P}/prompts/runs/report/dismiss", report_dismiss, methods=["POST"]),
         Route(f"{P}/prompts/runs/close", exec_close, methods=["POST"]), Route(f"{P}/prompts/runs/reopen", exec_reopen, methods=["POST"]),
+        Route(f"{P}/session-wrap", wrap_list), Route(f"{P}/session-wrap/dismiss", wrap_dismiss, methods=["POST"]),
+        Route(f"{P}/session-wrap/recheck", wrap_recheck, methods=["POST"]), Route(f"{P}/session-wrap/close", wrap_close, methods=["POST"]),
+        Route(f"{P}/session-wrap/pref", wrap_pref_get), Route(f"{P}/session-wrap/pref", wrap_pref_set, methods=["POST"]),
         Route(f"{P}/report-pref", report_pref_get), Route(f"{P}/report-pref", report_pref_set, methods=["POST"]),
         Route(f"{P}/instructions", instr_get), Route(f"{P}/instructions", instr_set, methods=["POST"]),
         Route(f"{P}/kb/inspect", kb_inspect, methods=["POST"]), Route(f"{P}/kb/upgrade", kb_upgrade, methods=["POST"]),

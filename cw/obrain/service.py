@@ -29,6 +29,7 @@ from .evidence_service import EvidenceMixin
 from .exec_loop import ExecLoopMixin
 from .followup import FollowupMixin
 from .orchestration import OrchestrationMixin
+from .session_wrap import SessionWrapMixin
 from . import access as acc_mod
 from .access_service import AccessMixin
 from .messages_service import MessagesMixin
@@ -118,7 +119,7 @@ def _partial(acc) -> str:
     return acc.get("prefix", "") + (cur[:cut].rstrip() if cut >= 0 else cur)
 
 
-class BrainService(OrchestrationMixin, MessagesMixin, EvidenceMixin, AttachmentsMixin, OnboardingMixin, ExecLoopMixin, FollowupMixin, UnifiedMixin, AccessMixin):
+class BrainService(SessionWrapMixin, OrchestrationMixin, MessagesMixin, EvidenceMixin, AttachmentsMixin, OnboardingMixin, ExecLoopMixin, FollowupMixin, UnifiedMixin, AccessMixin):
     def __init__(self, data_dir: str, engines: eng.Registry, *, norm=lambda p: p, allow_local_clone=False):
         self.dir = os.path.join(data_dir, "orbita_brain")
         os.makedirs(self.dir, exist_ok=True)
