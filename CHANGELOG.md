@@ -507,8 +507,6 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Segurança**: pedidos que chegam por proxy ou Tailscale Serve (mesmo vindos pelo endereço local) deixam de ser tratados como "deste computador", protegendo ações exclusivas do desktop.
 - Depois de atualizar, recarregue as janelas do Órbita já abertas no navegador.
 
-<<<<<<< HEAD
-<<<<<<< HEAD
 ## 0.2.0-rc39
 
 - Mensagens do Brain: acompanhe o que você enviou. Estados enviada, aguardando resposta, respondida, encerrada e cancelada, com data e hora de cada passo.
@@ -521,15 +519,12 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Troca rápida de modo:** alternador Início | Abas | Brain na barra lateral (e numa faixa no topo no celular). Trocar de modo não interrompe nada: rascunhos, rolagem e a aba ou o projeto selecionado continuam como estavam.
 - **Configurações › Geral › Ao abrir o Órbita:** mostrar tela inicial (padrão), abrir Abas, abrir Brain ou retomar onde parou. Links diretos (aba, arquivo, pareamento, atualizações) continuam abrindo direto no destino.
 - Atenção: backups do Brain criados nesta versão (com as mensagens) não abrem em versões anteriores do Órbita.
-=======
 ## 0.2.0-rc41
 
 - O seletor de modelos agora consulta o próprio Claude Code instalado e mostra os modelos que ele oferece (inclusive os novos, como Opus 5.6 e Sonnet 5.6), sem precisar de uma nova versão do Órbita.
 - Novo botão "Atualizar modelos", horário da última consulta e selo "novo" para modelos recém-descobertos. O seu modelo padrão e o das abas antigas não mudam sozinhos.
 - Novo campo "ID de modelo personalizado" (nas abas e em Configurações → Modelos), com validação.
 - Aviso quando a versão do Claude Code instalada é menor que a exigida pelo modelo e erro claro, com atalho para Diagnóstico → Motor Claude, quando o modelo não é suportado.
->>>>>>> origin/feat/p10.1.30-modelos-dinamicos
-=======
 ## Não lançado (P10.1.32)
 
 - **Sugestão de encerramento de sessões concluídas**: quando a execução de um prompt termina com sucesso, o relatório foi capturado e não há tarefa em segundo plano, autorização ou pergunta pendente, nem alterações não commitadas, o Órbita mostra «Função concluída — fechar sessão?» com **Fechar** e **Manter aberta** (no bloco do prompt e na aba técnica), e «N sessões concluídas podem ser fechadas» para fechar várias com confirmação. O Órbita nunca fecha sozinho.
@@ -543,4 +538,10 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - Se você retomar a sessão por conta própria, ela volta para a mesma execução, sem criar outra.
 - **Excluir prompt** com sessão vinculada pergunta se mantém a sessão (padrão) ou a encerra também; as transcrições do Claude Code nunca são apagadas.
 - O banco do Brain é migrado automaticamente, com cópia de segurança antes.
->>>>>>> origin/feat/p10.1.33-estado-sessoes
+
+## 0.2.0-rc40
+
+- **Erro interno no Brain com explicação e diagnóstico:** em vez de só "Erro interno (ValueError)", o Brain mostra uma mensagem clara com um código curto (BRN-…), garante que nada foi perdido e oferece **Copiar diagnóstico** (sem conversa, caminhos pessoais nem segredos). O traceback agora fica no log do Órbita.
+- A análise de um relatório deixa de falhar por problemas em contexto opcional (arquivos citados, memória/base, anexos antigos e registros automáticos): o Brain segue sem aquela parte e avisa. **Tentar analisar novamente** continua sem duplicar o relatório nem a análise.
+- **Reiniciar sessão do Brain** (aba Sessão): encerra só a sessão Claude daquela conversa e abre outra, reconstruindo o contexto pelo que o Órbita guarda (instruções, memória, base, mensagens recentes e relatórios pendentes). Nada é apagado; o id da sessão antiga fica registrado e o reinício aparece na conversa. Se a sessão falhar 2 vezes seguidas, o Órbita sugere o reinício com um clique; nunca reinicia sozinho.
+- Atenção: o banco do Brain passa à versão 13 (tabela de diagnósticos); bancos desta versão não abrem em versões anteriores.

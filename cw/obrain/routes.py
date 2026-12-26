@@ -417,6 +417,18 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
                              "messages": await t(svc.store.messages_since, cid, after),
                              "last_seq": await t(svc.store.last_seq, cid)})
 
+    @guard(True)
+    async def session_restart(request, b):      # P10.1.34
+        return JSONResponse(await svc.restart_brain_session(b.get("conv_id"), expected_session_id=b.get("expected_session_id") or None, force=bool(b.get("force"))))
+
+    @guard()
+    async def diagnostic(request, _):      # P10.1.34: texto do diagnóstico (já redigido, sem conteúdo de conversa) para "Copiar diagnóstico"
+        cid, code = q(request, "conv"), q(request, "code")
+        d = await t(svc.store.get_diagnostic_by_code, cid, code) if code else await t(svc.store.get_diagnostic, cid, q(request, "id"))
+        if not d:
+            raise ServiceError("not_found", "Diagnóstico não encontrado.", 404)
+        return JSONResponse({"ok": True, "code": d["code"], "text": d["text"], "created_at": d["created_at"]})
+
     @guard()
     async def ck_list(request, _):
         return JSONResponse({"checkpoints": await t(svc.list_checkpoints, q(request, "conv")), "session": await t(svc.session_info, q(request, "conv"))})
@@ -1052,6 +1064,7 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         Route(f"{P}/conversation", conv_open), Route(f"{P}/messages", messages), Route(f"{P}/send", send, methods=["POST"]),
         Route(f"{P}/conversation/engine", conv_engine, methods=["POST"]), Route(f"{P}/context", ctx_preview),
         Route(f"{P}/search", search), Route(f"{P}/cancel", cancel, methods=["POST"]), Route(f"{P}/run", run_state),
+        Route(f"{P}/session/restart", session_restart, methods=["POST"]), Route(f"{P}/diagnostic", diagnostic),
         Route(f"{P}/checkpoints", ck_list), Route(f"{P}/checkpoints", ck_create, methods=["POST"]),
         Route(f"{P}/checkpoints/update", ck_update, methods=["POST"]), Route(f"{P}/checkpoints/publish", ck_publish, methods=["POST"]),
         Route(f"{P}/instr", instr2_get), Route(f"{P}/instr", instr2_save, methods=["POST"]),

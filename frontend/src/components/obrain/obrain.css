@@ -468,3 +468,14 @@ body.kb-open .ob-tabs-select { display: none; }
 .ob-closedsess { font-size: 13px; color: var(--text-dim, inherit); }
 @media (max-width: 700px) { .ob-wrap-a { width: 100%; } .ob-wrap-a .ob-wrap-b { flex: 1 1 calc(50% - 6px); min-height: 40px; } }
 .ob-wrap-host .ob-wrap { margin: 0; border-radius: 0; border-width: 0 0 1px 0; padding-left: max(12px, env(safe-area-inset-left)); }
+/* P10.1.34 — reinício de sessão e diagnóstico */
+.ob-restart { display: flex; flex-direction: column; gap: 6px; }
+.ob-restart-confirm { border: 1px solid var(--border, var(--z700)); border-radius: 8px; padding: 10px 12px; background: var(--card, transparent); display: flex; flex-direction: column; gap: 6px; }
+.ob-restartbar .ob-restart { width: 100%; max-width: 640px; }
+.ob-restart-confirm .ob-list { max-width: none; width: 100%; margin: 0; padding-left: 18px; font-size: 13px; }
+.ob-restartbar { flex-shrink: 0; display: flex; flex-direction: column; align-items: flex-start; gap: 6px; padding: 6px 14px; border-bottom: 1px solid var(--border, var(--z700)); background: color-mix(in srgb, var(--warn, #d9a21b) 12%, transparent); }
+.ob-restartbar .ob-actions { margin: 0; }
+.ob-h4 { margin: 12px 0 2px; font-size: 14px; }
+.ob-msg.ob-sysevent { opacity: .75; font-size: 12px; }
+.ob-msg.ob-sysevent .ob-meta { display: none; }
+@media (max-width: 720px) { .ob-restartbar { padding: 6px 10px; } .ob-restart-confirm { padding: 8px 10px; } .ob-restart-confirm .ob-actions .confirm-btn { flex: 1; min-height: 40px; } }

@@ -2,6 +2,7 @@
 import React, { useCallback, useEffect, useState } from 'react'
 import Icon from '../Icon'
 import { oGet, oPost, fmtDate } from './obrainApi'
+import { RestartSessionBox } from './SessionRestart'
 
 const CK_STATUS = { proposed: 'proposto (não validado)', validated: 'validado', rejected: 'rejeitado' }
 const CK_KIND = { summary: 'resumo do Brain', claude_compact: 'compactação do Claude' }
@@ -53,6 +54,13 @@ export default function ObrainSession({ project, onSaved }) {
           <li>Sessão ativa: {a ? <><code>{a.claude_session_id.slice(0, 8)}…</code> · {a.turns} turno(s) · contexto ≈ {a.ctx_tokens} tokens</> : 'nenhuma (será criada no próximo envio)'}</li>
           <li>Sessões anteriores nesta conversa: {info.sessions}{info.lost ? ` (${info.lost} perdida(s) e recuperada(s))` : ''}</li>
           <li>Checkpoints: {info.checkpoints}{info.needs_checkpoint ? ' — recomendado criar um agora' : ''}</li></ul> : <div className="st-row-desc">Carregando…</div>}
+        {conv && <>
+          <h4 className="ob-h4">Reiniciar sessão do Brain</h4>
+          <p className="st-row-desc">Use se o Brain começar a falhar com erro interno. Nada é apagado: o histórico, os relatórios, os anexos e a memória ficam como estão e o contexto é reconstruído a partir deles.</p>
+          <RestartSessionBox conv={conv} session={info} onDone={load} />
+          {info?.previous?.length > 0 && <ul className="ob-list" data-testid="ob-session-previous">
+            {info.previous.map(p => <li key={p.id}>Sessão anterior <code>{(p.claude_session_id || '').slice(0, 8)}…</code> · {{ restarted: 'reiniciada por você', lost: 'perdida e recuperada', retired: 'substituída' }[p.status] || p.status} · {p.turns} turno(s){p.ended_at ? ' · ' + fmtDate(p.ended_at) : ''}</li>)}
+          </ul>}</>}
       </section>
 
       <section className="ob-card">

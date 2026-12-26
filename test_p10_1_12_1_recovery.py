@@ -313,7 +313,7 @@ def test_migracao_v9_para_v10_indices_preserva_dados_backup_e_rollback(tmp_path,
     bk = os.path.join(os.path.dirname(db), "backups", "pre-migracao")
     old = [f for f in os.listdir(bk) if f.startswith("brain-v9-")]
     assert old and sqlite3.connect(os.path.join(bk, old[0])).execute("PRAGMA user_version").fetchone()[0] == 9
-    monkeypatch.setattr(storemod, "SCHEMA_VERSION", 13)       # a listagem leve já lê colunas das v11 (kind/parent_run_id), v12 e v13 (P10.1.33)
+    monkeypatch.setattr(storemod, "SCHEMA_VERSION", 14)       # a listagem leve já lê colunas das v11 (kind/parent_run_id), v12, v13 (P10.1.33) e v14 (P10.1.34)
     st10 = storemod.Store(db)
     light = st10.list_prompt_runs_light("k")
     assert light and "text" not in light[0] and light[0]["_has_report"] == 1

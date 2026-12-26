@@ -11,11 +11,14 @@ Restrições EFETIVAS (não só texto): `--tools ""`, `--strict-mcp-config` (sem
 from __future__ import annotations
 
 import asyncio
+import logging
 import json
 import os
 import re
 import uuid
 from dataclasses import dataclass, field
+
+from .diagnostics import diagnose_exception
 
 NOWIN = {"creationflags": 0x08000000} if os.name == "nt" else {}
 SESSION_MISSING_RE = re.compile(r"no conversation found|session.{0,30}(not found|does not exist)|could not find session", re.I)
@@ -208,7 +211,10 @@ class ClaudeCliSessionEngine:
             res.text = "".join(text_parts)
             return res
         except Exception as e:
-            res.code, res.message = "config_error" if isinstance(e, (FileNotFoundError, PermissionError)) else "internal_error", type(e).__name__
+            res.code = "config_error" if isinstance(e, (FileNotFoundError, PermissionError)) else "internal_error"
+            d = diagnose_exception(e, stage="processo do Claude", run_id="")      # P10.1.34: antes só o nome do tipo, sem rastro no log
+            logging.getLogger("orbita.brain").error("Brain: falha ao conversar com o CLI (%s)\n%s", d["code"], d["traceback"])
+            res.message = f"erro interno {d['code']}"
             return res
         finally:
             if proc is not None:

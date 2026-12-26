@@ -281,8 +281,6 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 - **P10.1.28** — backup privado de `MENSAGENS.md` e `orbita_brain/evidence/` (fora do Git); absorve a P10.1.27.2. Reservado, não iniciado.
 - **P10.1.26** — estabilidade crítica. Registrado, escopo a definir. **P10.1.25** — backlog preservado (itens acima). Não iniciado.
 - **Homologação real pendente:** Groq real, áudio M4A/ffmpeg no app instalado, Claude Code real (continuidade, orquestração, mensagens, evidências).
-<<<<<<< HEAD
-<<<<<<< HEAD
 
 ## Registrado na P10.1.27.3 (v2)
 - **Restauração guiada das mensagens** a partir do backup criptografado para a base (hoje a restauração as grava em `backups/restored-mensagens/` para cópia manual, por segurança). Candidato a P10.1.27.4 ou à P10.1.28.
@@ -300,10 +298,7 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 - Testes: `test_p10_1_4_onboarding.py` leva ~200 s (lento também na master); `scripts/p10112_e2e.py` etapa 6 defasada em relação à central de prompts (usar `p1012024_e2e.py`); instabilidade ocasional em `test_p1_2_1::test_force_kill...` e `test_p3_4::test_falha_local_descongela`.
 - CI: o job macOS Intel travou no passo Homebrew na tag rc39 (sem relação com o código); considerar timeout no passo.
 
-=======
 - **P10.1.30 (evolução)** — manifesto de modelos assinado junto ao `latest.json` como segunda fonte (hoje a fonte é o `initialize` do CLI instalado); seletor próprio de modelo no Brain; traduzir descrições vindas do CLI. Registrado, não iniciado.
->>>>>>> origin/feat/p10.1.30-modelos-dinamicos
-=======
 
 
 ## Pendências P10.1.32 (sugestão de encerramento de sessões)
@@ -316,4 +311,6 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 - Teste com Claude real do cenário de aceite (roteiro de 6 passos em `P10_1_33_ESTADO_SESSOES.md`).
 - Observar retomada por fora do Órbita (terminal) com mais sinais além do `mtime` da transcrição.
 - Reaproveitar a consulta `exec` na Home (P10.1.25-A).
->>>>>>> origin/feat/p10.1.33-estado-sessoes
+## Registrado na P10.1.34
+- **Feito:** diagnóstico seguro de erro interno, "Copiar diagnóstico", degradação de contexto opcional, reinício de sessão do Brain com sugestão (`P10_1_34_BRAIN_ERRO_SESSAO.md`).
+- **Pendente:** achar a causa exata do `ValueError` da ocorrência de 25/12 quando ele se repetir (agora o log e o diagnóstico trazem arquivo:linha); homologação com Claude real e no app instalado; opção de reiniciar também a partir do menu da conversa (hoje: aba Sessão e sugestão no topo).

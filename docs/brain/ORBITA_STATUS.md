@@ -250,8 +250,6 @@ Implementado na branch `p10.1.10-brain-experience`; candidata **rc26** (rc24 pub
 ## rc31 — P10.1.12.2 + P10.1.13/13.1
 Desempenho/paginação do Brain e ditado por voz (Brain + abas) com Whisper local; no app instalado exige Python com Whisper configurado. Homologação física pendente. P10.1.13.2 (instalador do Whisper) futuro. Ver `P10_1_12_2_13_INTEGRACAO_rc31.md`.
 
-<<<<<<< HEAD
-<<<<<<< HEAD
 ## P10.1.27.3 (v2) — Captura e acompanhamento de mensagens (2026-12-25)
 - Branch `feat/p10.1.27.3-mensagens-v2` sobre a master `8038101` (rc38). Candidata **0.2.0-rc39**, não publicada. A funcionalidade **não** está na rc38 instalada (a branch antiga nunca foi integrada).
 - Entregue: estados enviada/aguardando/respondida/encerrada/cancelada com histórico, papel do destinatário, versões do texto, exclusão confirmada, “Analisar com o Brain”, resumo de pendências no contexto, `MENSAGENS.md` no backup criptografado. Ver `P10_1_27_3_MENSAGENS.md`.
@@ -266,13 +264,10 @@ Desempenho/paginação do Brain e ditado por voz (Brain + abas) com Whisper loca
 - Suíte integrada: 2057 aprovados, 0 falhas, 5 skips; Node 65/65; E2E das duas entregas e da execução integrada verdes; concorrência do `MENSAGENS.md` sem perda (6 testes novos). Ver `RC39_INTEGRACAO.md`.
 - Backups criados na rc39 não abrem em versões anteriores. Em andamento fora da rc39: P10.1.30.
 
-=======
 ## P10.1.30 — Catálogo dinâmico de modelos (2026-12-25)
 - Branch `feat/p10.1.30-modelos-dinamicos` sobre a master `8038101` (rc38); **não integrada**. Candidata **0.2.0-rc41**, não publicada (rc39/rc40 reservadas às branches P10.1.27.3/P10.1.25). A rc38 instalada continua sem o 5.6 no seletor.
 - Claude Code instalado: 2.1.358; o `initialize` lista `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-fable-5-2`. Mínimo do 5.6: 2.1.354 (doc oficial). Acesso da conta ao 5.6: **não verificado** (exige inferência).
 - Ver `P10_1_30_MODELOS_DINAMICOS.md`.
->>>>>>> origin/feat/p10.1.30-modelos-dinamicos
-=======
 
 ## P10.1.32 — Sugestão de encerramento de sessões concluídas (2026-12-25)
 - Branch `feat/p10.1.32-encerrar-sessoes` (worktree `orbita-wt-p10132`) sobre a master `8038101` (rc38). **Não integrada, sem tag/release.** A rc39 (`integration/rc39`) e a P10.1.30 (`feat/p10.1.30-modelos-dinamicos`) **não** estão na master.
@@ -280,4 +275,8 @@ Desempenho/paginação do Brain e ditado por voz (Brain + abas) com Whisper loca
 
 ## Atualização Órbita P10.1.33 (estado real e recuperação de sessões)
 Implementado e validado com executor/motor simulados (sem Claude real): fonte única de estado, vínculo persistente, reconciliação, Retomar sessão, Recuperar relatório, consulta `exec` do Brain, exclusão segura, migração 13. Ver `P10_1_33_ESTADO_SESSOES.md`. Não integrado (aguarda integrador com P10.1.30, P10.1.32 e porta/loopback).
->>>>>>> origin/feat/p10.1.33-estado-sessoes
+## P10.1.34 — Erro interno no Brain e reinício de sessão sem perda (2026-12-25) [C]
+- Branch `fix/p10.1.34-brain-erro-sessao` sobre a master `e55992c` (rc39). Candidata **0.2.0-rc40**, não publicada. Sem merge/tag/release/deploy.
+- [C] defeito comprovado: o erro interno do Brain era engolido sem registro no log e a mensagem só trazia o nome do tipo. Reproduzido na master com dados sintéticos. [?] a linha exata do `ValueError` da ocorrência real **não** foi provada (o log não tem traceback).
+- Entregue: diagnóstico redigido com código `BRN-…` + "Copiar diagnóstico"; contexto opcional que degrada sem derrubar a análise; **Reiniciar sessão do Brain** (atômico, idempotente, isolado por conversa, sem apagar nada, com contexto reconstruído e relatórios pendentes) e sugestão automática após falhas repetidas. Banco v13.
+- Detalhes, testes, limitações e rollback: `P10_1_34_BRAIN_ERRO_SESSAO.md`.

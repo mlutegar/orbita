@@ -609,7 +609,7 @@ def test_migration_from_v12_copy_with_backup_idempotent_and_no_default_completed
     _make_v12_db(db)
     s = storemod.Store(db)
     with s.tx(write=False) as c:
-        assert c.execute("PRAGMA user_version").fetchone()[0] == storemod.SCHEMA_VERSION == 13
+        assert c.execute("PRAGMA user_version").fetchone()[0] == storemod.SCHEMA_VERSION == 14
         cols = {r[1] for r in c.execute("PRAGMA table_info(prompt_runs)")}
         assert {"stop_reason", "last_activity_at", "link_source", "resumed_at", "resume_count", "recovered_at"} <= cols
         assert "deleted_at" in {r[1] for r in c.execute("PRAGMA table_info(prompts)")}

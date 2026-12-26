@@ -16,7 +16,7 @@ from contextlib import contextmanager
 
 from . import prompt_ids
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 GLOBAL_KEY = "__global__"
 MEMORY_KINDS = ("fact", "hypothesis", "decision", "plan", "result", "pending", "context", "preference", "goal", "activity")
 MEMORY_STATUS = ("proposed", "active", "done", "rejected", "superseded")
@@ -173,6 +173,12 @@ MIGRATIONS = {
     CREATE INDEX idx_pr_sid ON prompt_runs(claude_session_id) WHERE claude_session_id IS NOT NULL;
     CREATE INDEX idx_pr_tab ON prompt_runs(tab_key) WHERE tab_key IS NOT NULL
     """,
+    14: """
+    CREATE TABLE brain_diagnostics(id TEXT PRIMARY KEY, conv_id TEXT NOT NULL, run_id TEXT, msg_id TEXT, code TEXT NOT NULL,
+        text TEXT NOT NULL, created_at REAL NOT NULL);
+    CREATE INDEX idx_diag_conv ON brain_diagnostics(conv_id, created_at)
+    """,
+
     2: """
     CREATE TABLE promotions(id TEXT PRIMARY KEY, project_key TEXT NOT NULL, base_id TEXT, source_rel TEXT,
         title TEXT NOT NULL, text TEXT NOT NULL, status TEXT NOT NULL, created_at REAL NOT NULL,
@@ -766,6 +772,56 @@ class Store:
         with self.tx() as c:
             c.execute("UPDATE sessions SET status=?, reason=?, ended_at=? WHERE id=?", (status, reason, _now(), sid))
             self._log(c, "session", sid, status, None, reason)
+
+    # ── P10.1.34: diagnósticos de erro interno (texto já redigido, sem conteúdo de conversa) ──────────────────────
+    def add_diagnostic(self, cid, run_id, msg_id, code, text) -> dict:
+        with self.tx() as c:
+            did = _id("dg")
+            t = _now()
+            c.execute("INSERT INTO brain_diagnostics VALUES(?,?,?,?,?,?,?)", (did, cid, run_id, msg_id, code, text[:6000], t))
+            return {"id": did, "conv_id": cid, "run_id": run_id, "msg_id": msg_id, "code": code, "text": text[:6000], "created_at": t}
+
+    def get_diagnostic(self, cid, did):
+        with self.tx(write=False) as c:
+            r = c.execute("SELECT * FROM brain_diagnostics WHERE conv_id=? AND id=?", (cid, did)).fetchone()
+            return dict(r) if r else None
+
+    def get_diagnostic_by_code(self, cid, code):
+        with self.tx(write=False) as c:
+            r = c.execute("SELECT * FROM brain_diagnostics WHERE conv_id=? AND code=? ORDER BY created_at DESC LIMIT 1", (cid, code)).fetchone()
+            return dict(r) if r else None
+
+    def recent_internal_failures(self, cid, n=2) -> list[dict]:
+        """Os últimos `n` desfechos de execução (mais recente primeiro), para detectar falhas repetidas."""
+        with self.tx(write=False) as c:
+            return [dict(r) for r in c.execute("SELECT id,status,error_code,ended_at FROM runs WHERE conv_id=? AND status!='running' ORDER BY started_at DESC LIMIT ?", (cid, int(n)))]
+
+    def restart_session(self, cid, claude_sid, cwd, *, expected_id=None, reason="user_restart") -> tuple[dict, dict | None, bool]:
+        """P10.1.34 — troca ATÔMICA da sessão ativa por uma nova (nunca toca em mensagens, relatórios, anexos, memórias ou prompts).
+        Devolve (sessão_ativa, sessão_anterior, criou). Se `expected_id` não é mais a ativa (outra janela já reiniciou), não cria outra."""
+        with self.tx() as c:
+            cur = c.execute("SELECT * FROM sessions WHERE conv_id=? AND status='active' ORDER BY created_at DESC LIMIT 1", (cid,)).fetchone()
+            if expected_id is not None and (cur is None or cur["id"] != expected_id):
+                return (dict(cur) if cur else None), None, False
+            if cur is not None and cur["turns"] == 0 and cur["reason"] == reason:      # já reiniciada e ainda sem uso: idempotente
+                return dict(cur), None, False
+            now = _now()
+            if cur is not None:
+                c.execute("UPDATE sessions SET status='restarted', reason=?, ended_at=? WHERE id=?", (reason, now, cur["id"]))
+                self._log(c, "session", cur["id"], "restarted", None, reason)
+            sid = _id("ss")
+            c.execute("INSERT INTO sessions(id,conv_id,claude_session_id,status,reason,cwd,created_at) VALUES(?,?,?,?,?,?,?)",
+                      (sid, cid, claude_sid, "active", reason, cwd, now))
+            self._log(c, "session", sid, "create", None, reason)
+            return dict(c.execute("SELECT * FROM sessions WHERE id=?", (sid,)).fetchone()), (dict(cur) if cur else None), True
+
+    def pending_reports(self, project_key, limit=10) -> list[dict]:
+        """Relatórios do projeto que ainda aguardam análise (para reconstruir o contexto de uma sessão nova). Só metadados, sem texto."""
+        with self.tx(write=False) as c:
+            q = c.execute("SELECT id,code,report_state,analysis_attempts,analysis_error FROM prompt_runs WHERE project_key=? AND report_state IN "
+                          "('available','pending_review','queued','analysis_failed','analysis_cancelled','analysis_uncertain') ORDER BY updated_at DESC LIMIT ?",
+                          (project_key, int(limit)))
+            return [dict(r) for r in q]
 
     def list_sessions(self, cid):
         with self.tx(write=False) as c:

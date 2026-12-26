@@ -60,7 +60,7 @@ def public_run(r: dict, *, full=False) -> dict:
 _ANALYSIS_ERR = {"usage_limit": "Limite de uso do plano atingido; tente novamente mais tarde.", "timeout": "A análise demorou demais e foi interrompida.",
                  "auth": "O motor do Brain não está autenticado.", "unavailable": "O motor do Brain está indisponível.", "network_error": "Falha de conexão com o provedor; tente novamente.",
                  "rate_limited": "Muitas requisições; aguarde um pouco e tente de novo.", "provider_overloaded": "O provedor está sobrecarregado; tente mais tarde.",
-                 "internal_error": "Erro interno ao analisar.", "error": "A análise falhou."}
+                 "internal_error": "Erro interno do Órbita ao analisar. O relatório está guardado; veja o aviso na conversa (Copiar diagnóstico).", "error": "A análise falhou."}
 
 
 class ExecLoopMixin:
