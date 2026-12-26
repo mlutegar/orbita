@@ -322,3 +322,7 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 - **Script antigo:** `scripts/p10112_e2e.py` etapa 6 falha também na master pura `c7f0000`; atualizar o roteiro ou aposentá-lo em favor de `p1012024_e2e.py`.
 - **Porta/loopback:** homologar no app instalado (janela WebView/bandeja com porta local diferente da pública).
 - **Dados sintéticos dos E2E:** o tempo "499523h" nos cartões é do carimbo fictício do harness; considerar fixar o relógio nos scripts.
+
+## Registrado na P10.1.35
+- **Feito:** «Enviar ao Brain» na aba (resposta final, mensagem ou trecho), vínculo com a execução, «Resultado recebido» sem vínculo, ajuda de «Recuperar relatório» (`P10_1_35_ENVIAR_AO_BRAIN.md`).
+- **Pendente:** teste com Claude real do envio (aba de prompt e aba avulsa); homologar no app instalado e no iPhone/PWA; gravar o histórico da aba com flush mais curto no fim de turno para reduzir a janela perdida numa queda (hoje ~5 s); permitir escolher, no envio sem vínculo, um prompt existente para vincular depois («Vincular a uma execução»); Home: contador de «Resultados recebidos» aguardando confirmação.
