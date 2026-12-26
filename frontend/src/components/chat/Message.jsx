@@ -4,6 +4,8 @@ import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import { useApp, MSG_TYPE } from '../../context/AppContext'
 import { T, apiFetch, api } from '../../api'
+import { BrainSendButton } from '../obrain/BrainSend'
+import { openBrainSend } from '../obrain/brainSendStore'
 import { copyToClipboard } from '../../utils/clipboard'
 import { Sparkles, Copy, Check, FileText, Paperclip, User } from 'lucide-react'
 import Icon, { IconText } from '../Icon'
@@ -848,6 +850,11 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
               <Icon name="edit" /> Editar mensagem
             </button>
           )}
+          {item.type === MSG_TYPE.ASSISTANT && item.id && tabKey && item.text && (
+            <button className="lp-item" data-testid="lp-brainsend" onClick={() => { setLongPressMenu(false); openBrainSend({ tabKey, scope: 'message', msgId: item.id }) }}>
+              <Icon name="send" /> Enviar ao Brain
+            </button>
+          )}
           {item.type !== MSG_TYPE.USER && item.text && (
             <button className="lp-item" onClick={() => { editAndResend(); setLongPressMenu(false) }}>
               <Icon name="undo" /> Usar como prompt
@@ -1124,6 +1131,7 @@ const Message = forwardRef(function Message({ item, tabKey, isGrouped, isStreami
 
           {/* Rodapé: copiar (aparece no hover) */}
           <div className="mt-2 flex items-center justify-end gap-3 text-xs" style={{ color: 'var(--z600)' }}>
+            {item.id && tabKey && !isStreaming && <BrainSendButton tabKey={tabKey} scope="message" msgId={item.id} className="bs-msg-btn" testid="msg-brainsend" label="Enviar ao Brain" />}
             <button
               className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity hover:text-zinc-300 focus:outline-none"
               onClick={copyText}

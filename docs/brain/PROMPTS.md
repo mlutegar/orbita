@@ -46,3 +46,7 @@ Prompt de origem: pedido do proprietário (caso real: PC desligou durante a exec
 | P10.1.36 | Barra lateral por modo | **pendente, não iniciado** | — | — |
 | P10.1.25 (parte B) | Comandos naturais e voz; preferência de abertura sincronizada pelo servidor | **pendente, não iniciado** | — | ver `ORBITA_BACKLOG.md` |
 | P10.1.20.2 | Fila com dependências / orquestração em backend independente do painel | **pendente (reservado)** | — | definir escopo |
+
+## P10.1.35 — Enviar ao Brain a partir da aba técnica
+Prompt de origem: pedido do proprietário (o usuário copiava e colava relatórios na conversa do Brain, e as execuções ficavam «Interrompido · recuperável» porque o relatório não ficava vinculado à execução). Relatório: `P10_1_35_ENVIAR_AO_BRAIN.md`. Branch `feat/p10.1.35-enviar-ao-brain` (base: master `51228b5`, rc40). Próxima candidata livre: P10.1.37 (a P10.1.36, barra lateral por modo, corre em paralelo).
+| P10.1.35 | Enviar ao Brain a partir da aba (resposta/trecho; vínculo com a execução; «Resultado recebido» sem vínculo; redação de segredos; idempotente; migração **15**) | **implementado e validado (não integrado)** | branch `feat/p10.1.35-enviar-ao-brain` | teste com Claude real; homologação no app instalado e no iPhone |

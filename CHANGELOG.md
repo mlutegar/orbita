@@ -532,4 +532,11 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Reiniciar sessão do Brain** (aba Sessão): encerra só a sessão Claude daquela conversa e abre outra, reconstruindo o contexto pelo que o Órbita guarda. Nada é apagado. Se a sessão falhar 2 vezes seguidas, o Órbita sugere o reinício; nunca reinicia sozinho. Isso não altera as execuções de prompts.
 - **Porta local protegida (Windows):** o Órbita reserva 127.0.0.1 e 0.0.0.0 na sua porta, para que outro programa não sequestre a página aberta na janela do Órbita. Se outro programa já usa o endereço local, a janela usa outra porta local; o acesso pelo celular segue na porta de sempre.
 - Atenção: **o banco do Brain é atualizado (versão 14); versões anteriores não abrem o banco novo.** O Órbita faz uma cópia automática antes da atualização (em `orbita_brain/backups/pre-migracao/`).
+
+## 0.2.0-rc41
+
+- **Enviar ao Brain direto da aba:** novo botão «Enviar ao Brain» no cabeçalho/menu ⋯ da aba, em cada resposta do Claude e no texto selecionado (também no celular). Mostra uma prévia editável com origem e destino, e já troca por [REDIGIDO] tokens, chaves, senhas e cabeçalhos. Por padrão envia a última resposta final; também dá para enviar uma mensagem específica ou só um trecho.
+- Se a aba pertence a um prompt, o relatório fica **vinculado à execução** certa; a execução só vira «Concluído com relatório» quando o texto enviado é a resposta final. Um trecho é marcado como parcial e não conclui nada. Se a aba não tem vínculo, o texto chega ao Brain da pasta (você pode trocar) como «Resultado recebido», com a origem; o Brain só analisa quando você confirma («Enviar e analisar» ou «Analisar com o Brain»).
+- Enviar nunca executa nada: não repete o prompt, não dispara o próximo e não aprova a entrega. Enviar duas vezes o mesmo conteúdo não duplica e pede confirmação. Para execuções «Interrompido · recuperável», «Recuperar relatório» agora explica o que faz.
+- Atenção: **o banco do Brain é atualizado (versão 15); versões anteriores não abrem o banco novo.** O Órbita faz uma cópia automática antes da atualização (em `orbita_brain/backups/pre-migracao/`).
 - **Brain: campo de mensagem fixo e conversa abre na última mensagem** (P10.1.37): corrigido conflito de estilo que fazia a tela do Brain crescer com o histórico.

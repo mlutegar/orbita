@@ -1,0 +1,42 @@
+/* P10.1.35 — Enviar ao Brain (janela, botões e chip de seleção). Variáveis do tema (claro/escuro); sem cores fixas além do fundo do véu. */
+.bs-overlay { position: fixed; inset: 0; background: rgba(0,0,0,.5); z-index: 21000; display: flex; align-items: center; justify-content: center; padding: 12px; }
+.bs-modal { background: var(--card); color: var(--fg); border: 1px solid var(--border); border-radius: 14px; width: 100%; max-width: 640px; max-height: calc(100dvh - 24px); display: flex; flex-direction: column; min-width: 0; box-shadow: 0 12px 40px rgba(0,0,0,.35); }
+.bs-head { display: flex; align-items: center; justify-content: space-between; padding: 12px 14px 4px; }
+.bs-head h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.bs-x { background: none; border: none; color: var(--muted); cursor: pointer; min-width: 44px; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; }
+.bs-body { padding: 4px 14px 8px; overflow-y: auto; overscroll-behavior: contain; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.bs-meta { margin: 0; display: grid; gap: 4px; font-size: 13px; }
+.bs-meta > div { display: grid; grid-template-columns: 64px 1fr; gap: 8px; min-width: 0; }
+.bs-meta dt { color: var(--muted); }
+.bs-meta dd { margin: 0; overflow-wrap: anywhere; }
+.bs-warn { color: var(--amber); }
+.bs-check { display: flex; align-items: center; gap: 8px; font-size: 13px; min-height: 36px; cursor: pointer; }
+.bs-check input { width: 18px; height: 18px; flex: none; }
+.bs-field { display: flex; flex-direction: column; gap: 4px; font-size: 12.5px; color: var(--muted); }
+.bs-field select { min-height: 40px; }
+.bs-scope { display: flex; flex-wrap: wrap; gap: 6px; }
+.bs-seg { min-height: 40px; padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--card2); color: var(--fg); font-size: 13px; cursor: pointer; }
+.bs-seg.on { background: var(--blue); border-color: var(--blue); color: #fff; }
+.bs-seg:disabled { opacity: .55; cursor: default; }
+.bs-badges { display: flex; flex-wrap: wrap; gap: 6px; }
+.bs-ta { width: 100%; min-height: 160px; max-height: 38dvh; resize: vertical; font: 13px/1.5 ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; box-sizing: border-box; }
+.bs-note { font-size: 12px; color: var(--muted); overflow-wrap: anywhere; }
+.bs-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; padding: 8px 14px max(12px, env(safe-area-inset-bottom, 0px)); border-top: 1px solid var(--border); }
+.bs-btn { min-height: 44px; padding: 8px 14px; }
+/* botões de entrada */
+.bs-trigger { display: inline-flex; align-items: center; gap: 6px; background: transparent; border: 1px solid var(--border); color: var(--muted); border-radius: 8px; cursor: pointer; font-size: 12px; padding: 4px 10px; min-height: 32px; }
+.bs-trigger:hover { color: var(--fg); border-color: var(--muted); }
+.bs-msg-btn { border: none; padding: 2px 4px; min-height: 28px; color: inherit; }
+.bs-selchip { position: fixed; left: 50%; transform: translateX(-50%); bottom: calc(max(84px, env(safe-area-inset-bottom, 0px) + 84px)); z-index: 20500; display: inline-flex; align-items: center; gap: 8px; min-height: 44px; padding: 8px 16px; border-radius: 999px; background: var(--blue); color: #fff; border: none; font-size: 14px; font-weight: 600; box-shadow: 0 6px 20px rgba(0,0,0,.35); cursor: pointer; }
+@media (pointer: coarse) { .bs-trigger { min-height: 44px; padding: 8px 12px; } .bs-msg-btn { min-height: 44px; min-width: 44px; justify-content: center; } }
+@media (max-width: 899px) {
+  .bs-overlay { align-items: flex-end; padding: 0; }
+  .bs-modal { max-width: none; border-radius: 16px 16px 0 0; max-height: 92dvh; }
+  .bs-actions .bs-btn { flex: 1 1 100%; }
+  .bs-meta > div { grid-template-columns: 1fr; gap: 0; }
+}
+/* resultado recebido (Brain) */
+.ob-rr { border: 1px solid var(--border); border-radius: 10px; background: var(--card2, var(--card)); padding: 8px 10px; display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.ob-rr-list { display: flex; flex-direction: column; gap: 8px; margin: 8px 0; }
+.ob-rr-meta { font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.ob-rr-md { max-height: 380px; overflow-y: auto; overflow-wrap: anywhere; overscroll-behavior: contain; }

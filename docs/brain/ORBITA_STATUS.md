@@ -286,3 +286,8 @@ Implementado e validado com executor/motor simulados (sem Claude real): fonte ú
 - Banco do Brain na **versão 14** (13 = P10.1.33, 14 = P10.1.34); versões anteriores não abrem o banco novo (cópia automática em `orbita_brain/backups/pre-migracao/`).
 - `session_service.py` (P10.1.33, vínculo/estado das execuções) e `session_restart.py` (P10.1.34, sessão da conversa do Brain) coexistem; são independentes (teste `test_rc40_sessoes_independentes.py`).
 - Pendentes: P10.1.32.1, P10.1.35, P10.1.36, P10.1.25-B, P10.1.20.2. Detalhes: `RC40_INTEGRACAO.md`.
+
+## P10.1.35 — Enviar ao Brain a partir da aba técnica [C]
+- Branch `feat/p10.1.35-enviar-ao-brain` sobre a master `51228b5` (rc40). **Não integrada; sem merge/tag/release/deploy.** Candidata para a próxima rc (número não fixado aqui).
+- Diagnóstico: não havia envio na aba (só na tela do Brain, e só com relatório capturado); o texto colado à mão não vinculava a execução. Agora: ação na aba (cabeçalho/menu ⋯, cada resposta, trecho selecionado) com prévia editável, destino por IDs persistentes, redação de segredos, vínculo à execução pelo fluxo de relatório existente («Concluído com relatório» só com resposta final; parcial não conclui) e «Resultado recebido» sem vínculo (análise só por confirmação). Migração do banco do Brain para a **versão 15**.
+- Validado com agente/Brain simulados (suíte, E2E desktop/mobile claro/escuro, aceite em instância isolada). Pendente: Claude real, app instalado, iPhone/PWA. Ver `P10_1_35_ENVIAR_AO_BRAIN.md`.

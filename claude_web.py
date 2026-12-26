@@ -15401,8 +15401,23 @@ async def _obrain_resume_session(run):
     return {"ok": True, "key": tk, "already_open": bool(payload.get("already_open"))}
 
 
+def _obrain_tab_messages(key):
+    """P10.1.35: respostas do Claude desta aba (só texto de resposta; nada de ferramentas/raciocínio), da mais antiga p/ a mais nova, lidas do
+    histórico DURÁVEL (JSONL; cai na memória em abas legadas). Roda numa thread. `busy` = a aba está trabalhando agora."""
+    try:
+        raw = _history_tail(key, 400) if os.path.exists(_history_path(key)) else list(S.transcripts.get(key) or [])
+    except Exception:
+        raw = list(S.transcripts.get(key) or [])
+    items = [{"id": it.get("id"), "text": it.get("text") or "", "ts": it.get("ts"), "seq": it.get("seq")} for it in raw
+             if isinstance(it, dict) and it.get("type") == "assistant" and (it.get("text") or "").strip()]
+    meta = S.session_meta.get(key) or {}
+    path = S.paths.get(key) or meta.get("path") or (S.closed_tabs.get(key) or {}).get("path") or ""
+    return {"items": items, "busy": bool(S.busy.get(key)), "open": key in S.paths, "path": path,
+            "name": meta.get("name") or (S.closed_tabs.get(key) or {}).get("name") or ""}
+
+
 def _obrain_session_env():
-    return dict(tab_state=_obrain_tab_state, tab_signals=_obrain_tab_signals, tab_info=_obrain_tab_info_any, close_tab=_obrain_close_tab,
+    return dict(tab_messages=_obrain_tab_messages, tab_state=_obrain_tab_state, tab_signals=_obrain_tab_signals, tab_info=_obrain_tab_info_any, close_tab=_obrain_close_tab,
                 projects_dir=lambda: CLAUDE_PROJECTS_DIR, open_tab_for_sid=_obrain_open_tab_for_sid, open_session=_obrain_resume_session)
 
 

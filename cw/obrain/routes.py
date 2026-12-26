@@ -863,6 +863,59 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         await _run_checked(b.get("run_id"))
         return JSONResponse({"ok": True, "run": await t(svc.report_dismiss, b.get("run_id"))})
 
+    # ── P10.1.35: Enviar ao Brain a partir da aba técnica ──
+    def _tsauth(key, path):
+        return bool(svc.registry_has(key) or svc.registry_has(path) or project_ok(path))
+
+    def _tsargs(b):
+        proj = b.get("project")
+        if proj:
+            proj = pkey(proj)
+        return dict(scope=b.get("scope") or "last", msg_id=b.get("msg_id") if isinstance(b.get("msg_id"), str) else None,
+                    text=b.get("text") if isinstance(b.get("text"), str) else None, link=b.get("link") is not False, project=proj, authorize=_tsauth)
+
+    @guard(True)
+    async def tab_send_preview(request, b):
+        tk = b.get("tab_key")
+        if not isinstance(tk, str) or not tk:
+            raise ServiceError("bad_tab", "Aba inválida.")
+        return JSONResponse(await t(lambda: svc.tab_send_preview(tk, **_tsargs(b))))
+
+    @guard(True)
+    async def tab_send(request, b):
+        tk = b.get("tab_key")
+        if not isinstance(tk, str) or not tk:
+            raise ServiceError("bad_tab", "Aba inválida.")
+        return JSONResponse(await svc.tab_send(tk, analyze=b.get("analyze") is True, confirm_resend=b.get("confirm_resend") is True,
+                                               confirm_uncertain=b.get("confirm_uncertain") is True, **_tsargs(b)))
+
+    async def _received_checked(rid):
+        r = await t(svc.store.received_get, rid or "")
+        if not r:
+            raise ServiceError("not_found", "Resultado recebido inexistente.", 404)
+        if not _tsauth(r["project_key"], r.get("cwd") or ""):
+            raise ServiceError("bad_project", "Projeto não permitido.", 403)
+        return r
+
+    @guard()
+    async def received_list(request, _):
+        return JSONResponse({"ok": True, "items": await t(svc.received_list_view, pkey(q(request, "project")))})
+
+    @guard()
+    async def received_get(request, _):
+        await _received_checked(q(request, "id"))
+        return JSONResponse({"ok": True, "item": await t(svc.received_view, q(request, "id"))})
+
+    @guard(True)
+    async def received_analyze(request, b):
+        await _received_checked(b.get("id"))
+        return JSONResponse({"ok": True, **await svc.received_analyze(b.get("id"), confirm_resend=b.get("confirm") is True)})
+
+    @guard(True)
+    async def received_dismiss(request, b):
+        await _received_checked(b.get("id"))
+        return JSONResponse({"ok": True, "item": await t(svc.received_dismiss, b.get("id"))})
+
     @guard()
     async def report_pref_get(request, _):
         return JSONResponse({"ok": True, "pref": svc.report_pref_get()})
@@ -1084,6 +1137,9 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         Route(f"{P}/prompts/runs/report/retry", report_retry, methods=["POST"]), Route(f"{P}/prompts/runs/report/attempts", report_attempts), Route(f"{P}/prompts/runs/report/dismiss", report_dismiss, methods=["POST"]),
         Route(f"{P}/prompts/runs/state", exec_state), Route(f"{P}/prompts/runs/resume", exec_resume, methods=["POST"]),
         Route(f"{P}/prompts/runs/recover-report", exec_recover, methods=["POST"]),
+        Route(f"{P}/tab-send/preview", tab_send_preview, methods=["POST"]), Route(f"{P}/tab-send", tab_send, methods=["POST"]),
+        Route(f"{P}/received", received_list), Route(f"{P}/received/get", received_get),
+        Route(f"{P}/received/analyze", received_analyze, methods=["POST"]), Route(f"{P}/received/dismiss", received_dismiss, methods=["POST"]),
         Route(f"{P}/prompts/delete-preview", prompt_delete_preview), Route(f"{P}/prompts/delete", prompt_delete, methods=["POST"]),
         Route(f"{P}/prompts/runs/close", exec_close, methods=["POST"]), Route(f"{P}/prompts/runs/reopen", exec_reopen, methods=["POST"]),
         Route(f"{P}/session-wrap", wrap_list), Route(f"{P}/session-wrap/dismiss", wrap_dismiss, methods=["POST"]),

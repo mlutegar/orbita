@@ -6,6 +6,7 @@ import { deriveExecState, viewText, REPORT_TEXT } from './execState'
 import { useMsgStates } from '../../utils/msgStates'
 import { obrainSet } from './obrainStore'
 import { WrapStrip } from './SessionWrap'
+import { BrainSendButton } from './BrainSend'
 
 export default function ExecTabBanner({ tabKey }) {
   const { state, dispatch } = useApp()
@@ -20,6 +21,7 @@ export default function ExecTabBanner({ tabKey }) {
   return (<>
     <div className="ob-xbanner" data-testid="ob-xbanner" role="status">
       <span className="ob-xb-t">Execução do Brain · <b>{run.code}</b>{run.attempt > 1 ? ` (tentativa ${run.attempt})` : ''} · {viewText(run, view)}{run.outcome && run.has_report ? ` · ${REPORT_TEXT[rs]}` : ''}</span>
+      <BrainSendButton tabKey={tabKey} testid="ob-xsend" className="ob-xbtn" />
       <button className="confirm-btn ob-xbtn" onClick={back} data-testid="ob-xback">Voltar ao Brain</button>
     </div>
     <div className="ob-wrap-host"><WrapStrip project={run.project_key} tabKey={tabKey} tabs={state.tabs} trigger={tabsSig} /></div>
