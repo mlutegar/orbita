@@ -445,3 +445,22 @@ body.kb-open .ob-tabs-select { display: none; }
 .ob-orch-cfg { display: flex; flex-direction: column; gap: 4px; }
 .ob-orch-inv { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; overflow-wrap: anywhere; }
 .ob-orch-q .ob-pcard-body { max-height: 160px; overflow: auto; white-space: pre-wrap; }
+
+/* P10.1.32 — sugestão de encerramento de sessões concluídas (faixa compacta, sem cartões grandes) */
+.ob-wrap { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; margin-top: 6px; padding: 5px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--card2, var(--card)); font-size: 13px; color: var(--text); }
+.ob-wrap.blocked { opacity: .85; }
+.ob-xbanner + .ob-wrap, .ob-wrap.intab { margin-top: 0; border-radius: 0; border-width: 0 0 1px 0; padding-left: max(12px, env(safe-area-inset-left)); }
+.ob-wrap-t { min-width: 0; overflow-wrap: anywhere; }
+.ob-wrap-warn { color: var(--warn, #b45309); }
+.ob-wrap-a { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.ob-wrap-b { min-height: 32px; padding: 3px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--card); color: var(--text); font: inherit; cursor: pointer; }
+.ob-wrap-b.primary { border-color: var(--accent, #4f46e5); }
+.ob-wrap-b:disabled { opacity: .55; cursor: default; }
+.ob-wrap-link { background: none; border: 0; padding: 0; font: inherit; color: var(--text); text-decoration: underline; cursor: pointer; min-height: 28px; }
+.ob-wrap-link:disabled { opacity: .55; cursor: default; }
+.ob-wrapbatch { margin: 6px 0; font-size: 13px; }
+.ob-wrap-list { margin-top: 6px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; background: var(--card2, var(--card)); display: flex; flex-direction: column; gap: 6px; }
+.ob-wrap-row { display: flex; align-items: center; gap: 8px; min-height: 28px; }
+.ob-closedsess { font-size: 13px; color: var(--text-dim, inherit); }
+@media (max-width: 700px) { .ob-wrap-a { width: 100%; } .ob-wrap-a .ob-wrap-b { flex: 1 1 calc(50% - 6px); min-height: 40px; } }
+.ob-wrap-host .ob-wrap { margin: 0; border-radius: 0; border-width: 0 0 1px 0; padding-left: max(12px, env(safe-area-inset-left)); }

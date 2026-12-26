@@ -6,6 +6,7 @@ import useTabActions from '../../hooks/useTabActions'
 import { useMsgStates, setMsgState } from '../../utils/msgStates'
 import { apiFetch } from '../../api'
 import BrainMarkdown from './BrainMarkdown'
+import { WrapStrip, ClosedSessionNote } from './SessionWrap'
 import { copyText, oGet, oPost, fmtDate } from './obrainApi'
 import { putRun, loadRuns } from './execStore'
 import { deriveExecState, isActiveState, STATE_TEXT, REPORT_TEXT, RETRY_STATES, fmtElapsed, elapsedOf, itemsOfRun, visibleEvents, lastActivity } from './execState'
@@ -121,6 +122,7 @@ export default function ExecRunPanel({ run, project, compact = false, reportOnly
   const openTab = () => { if (run.tab_key && state.tabs?.[run.tab_key]) { dispatch({ type: 'SWITCH_TAB', key: run.tab_key }) } }
   const model = run.model || tab?.actualModel || tab?.model || ''
   const terminal = !!run.outcome
+  const wrapSig = Object.keys(state.tabs || {}).length + ':' + (run.outcome || '') + ':' + (tab?.busy ? 1 : 0)
   const partial = terminal && run.outcome !== 'done'
   const rs = run.report_state || 'none'
   const showReportBox = !noReport && terminal && (run.has_report || rs !== 'none')
@@ -147,6 +149,8 @@ export default function ExecRunPanel({ run, project, compact = false, reportOnly
         {active && view !== 'interrupting' && run.tab_key && <button className="confirm-btn ob-xbtn" onClick={() => tabs.interrupt(run.tab_key, run.id)} data-testid="ob-xcancel">Cancelar execução</button>}
         {!active && !showReportBox && !noReport && run.tab_key && <button className="confirm-btn ob-xbtn" onClick={() => setRep(r => !r)} data-testid="ob-xmanual">Enviar relatório ao Brain</button>}
       </div>
+      {terminal && <ClosedSessionNote tabKey={run.tab_key} />}
+      {terminal && <WrapStrip project={project} runId={run.id} tabs={state.tabs} trigger={wrapSig} />}
       </>}
       {open && !reportOnly && <div className="ob-xstream" data-testid="ob-xstream" aria-label="Saída visível do agente">
         {events.length === 0 && <div className="ob-empty">{active ? 'Aguardando a primeira saída do agente…' : 'Sem saída visível nesta tela (veja a aba técnica ou o relatório).'}</div>}
