@@ -90,7 +90,7 @@ export default function ObrainScreen({ active }) {
   return (
     <div className={'scr' + (active ? ' on' : '')} id="obrain" data-testid="obrain-screen">
       {denied ? <div className="pad"><div className="st-msg err" role="status">{denied}</div></div> : !cfg ? <div className="pad st-row-desc">Carregando…</div> : needPick ? <BrainPicker cfg={cfg} /> : (
-        <div className="ob-wrap">
+        <div className="ob-layout">
           <main className="ob-main">
             <header className="ob-head">
               <div className="ob-title">
