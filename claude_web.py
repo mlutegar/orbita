@@ -5191,7 +5191,7 @@ async def api_pair_code(request):
     links = _pairing.build_pair_links(port=_RUN_PORT, code=code, ts_ip=ts, lan=lan,
                                       public_url=PUBLIC_URL, server_mode=is_server_instance())
     if local_ok:
-        links["local"] = _pairing.pair_url(f"http://127.0.0.1:{_RUN_PORT}", code)
+        links["local"] = _pairing.pair_url(f"http://127.0.0.1:{_LOCAL_PORT}", code)
     return JSONResponse({
         "expires_in": _pairing.CODE_TTL_SECONDS,
         "expires_at": expires_at.isoformat(),
@@ -5731,6 +5731,7 @@ async def pwa_file(request):
 
 
 _RUN_PORT = PORT   # porta efetiva (--port); atualizada no main
+_LOCAL_PORT = PORT   # porta no 127.0.0.1; so difere se outro programa a ocupava (cw/porta.py)
 
 
 async def api_mobile_link(request):
@@ -13908,7 +13909,7 @@ from cw import orbita_gateway as _og   # P46: também instala o mascaramento de 
 
 def _self_http(method, path, body=None, files=None, timeout=30):
     """Chama o PRÓPRIO backend por loopback com o token do servidor (a mesma API que a interface usa)."""
-    url = f"http://127.0.0.1:{_RUN_PORT}{path}"
+    url = f"http://127.0.0.1:{_LOCAL_PORT}{path}"
     headers = {"Cookie": f"sid={TOKEN}", "X-Orbita-Internal": "agent"}   # P1.2.1: cliente interno não executa ações destrutivas
     data = None
     if files:
@@ -16237,8 +16238,8 @@ def main():
         except (ValueError, IndexError):
             pass
 
-    global _RUN_PORT
-    _RUN_PORT = _port
+    global _RUN_PORT, _LOCAL_PORT
+    _RUN_PORT = _LOCAL_PORT = _port
     # App instalado: instancia unica. Se ja ha um Orbita (janela/bandeja) nesta
     # porta, ele traz a janela para frente e este processo sai SEM derrubar o
     # outro (o _free_port abaixo mataria a instancia em uso).
@@ -16268,7 +16269,7 @@ def main():
         if _lk in ("orphan_dead", "orphan_hung"):
             log.warning("instancia anterior orfa (%s) - assumindo", _lk)
             lifecycle.take_over_orphan(DATA_DIR, _lk)
-        elif appwindow.activate_existing(_port):
+        elif appwindow.activate_existing(lifecycle.locked_port(DATA_DIR, _port)):
             print("[claude_web] Orbita ja esta aberto - janela trazida para frente.")
             lifecycle.release_instance_mutex()
             return
@@ -16276,6 +16277,14 @@ def main():
     if want_tray:
         lifecycle.free_port_posix(_port)
     _maybe_build_frontend()
+    reload = ("--reload" in sys.argv) or bool(os.environ.get("CLAUDE_WEB_RELOAD"))
+    if _FROZEN:
+        reload = False  # congelado não tem o .py para observar/reimportar
+    # Reserva 127.0.0.1 + 0.0.0.0 antes de montar os enderecos (o --reload abre a propria porta).
+    from cw import porta
+    socks = None
+    if not reload:
+        socks, _LOCAL_PORT = porta.reservar(_port)
     # CLAUDE_WEB_HIDE_TOKEN=true: o token nunca vai para stdout/log nem para o
     # claude_web_url.txt (servidor/Docker). Local continua igual.
     # O token so aparece no stdout se for um terminal interativo (nunca em log/
@@ -16284,7 +16293,7 @@ def main():
     _tok = "<oculto>" if HIDE_TOKEN else TOKEN
     _tok_print = _tok if (not HIDE_TOKEN and sys.stdout.isatty()) else "<oculto>"
     lan = f"http://{LAN_IP}:{_port}/?t={_tok}"
-    local = f"http://127.0.0.1:{_port}/?t={_tok}"
+    local = f"http://127.0.0.1:{_LOCAL_PORT}/?t={_tok}"
     ts = f"http://{TS_IP}:{_port}/?t={_tok}" if TS_IP else None
 
     lines = []
@@ -16322,9 +16331,6 @@ def main():
             pass
     # Modo dev: `python claude_web.py --reload` (ou env CLAUDE_WEB_RELOAD=1)
     # recarrega o servidor sozinho ao salvar o .py — sem fechar/reabrir o .bat.
-    reload = ("--reload" in sys.argv) or bool(os.environ.get("CLAUDE_WEB_RELOAD"))
-    if _FROZEN:
-        reload = False  # congelado não tem o .py para observar/reimportar
     if reload:
         print(" [modo dev: --reload ligado — o servidor reinicia ao salvar]\n")
         uvicorn.run("claude_web:app", host="0.0.0.0", port=_port,
@@ -16339,14 +16345,15 @@ def main():
         import threading
         server = uvicorn.Server(uvicorn.Config(
             app, host="0.0.0.0", port=_port, log_level="warning"))
-        th = threading.Thread(target=server.run, name="orbita-server", daemon=True)
+        th = threading.Thread(target=server.run, kwargs={"sockets": socks},
+                              name="orbita-server", daemon=True)
         th.start()
         try:
             _upd().start_auto_check()
         except Exception:
             log.exception("updater: auto-check nao iniciou")
 
-        lifecycle.write_lock(DATA_DIR, _port)
+        lifecycle.write_lock(DATA_DIR, _LOCAL_PORT, public=_port)
         lifecycle.register_pre_exit(_final_flush)
         lifecycle.bind_children_to_job()
 
@@ -16359,7 +16366,7 @@ def main():
             lifecycle.shutdown_all(_stop_server)
 
         debug = os.environ.get("ORBITA_DEBUG", "").strip() == "1"
-        if appwindow.run_app(local, _HERE, DATA_DIR, _port, _stop,
+        if appwindow.run_app(local, _HERE, DATA_DIR, _LOCAL_PORT, _stop,
                              want_window=want_window, debug=debug, stop_server=_stop_server):
             _stop()
             time.sleep(lifecycle.QUIT_DEADLINE + 2)   # o shutdown_all sai do processo antes disso
@@ -16367,7 +16374,8 @@ def main():
         # sem lib de bandeja: segue com o servidor em primeiro plano
         th.join()
         return
-    uvicorn.run(app, host="0.0.0.0", port=_port, log_level="warning")
+    uvicorn.Server(uvicorn.Config(
+        app, host="0.0.0.0", port=_port, log_level="warning")).run(sockets=socks)
 
 
 def _main_guarded():
