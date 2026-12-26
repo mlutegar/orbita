@@ -10,6 +10,8 @@ ap = argparse.ArgumentParser()
 ap.add_argument("--out", required=True)
 ap.add_argument("--root", default=os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..")))
 ap.add_argument("--port", type=int, default=5337)
+ap.add_argument("--theme", default="dark")
+ap.add_argument("--small", action="store_true", help="inclui o viewport 320x640")
 A = ap.parse_args()
 os.makedirs(A.out, exist_ok=True)
 BASE = f"http://127.0.0.1:{A.port}/?t=tok"
@@ -146,9 +148,9 @@ def geom(pg):
 
 with sync_playwright() as p:
     b = p.chromium.launch()
-    for tag, vp, mobile in (("desktop", {"width": 1280, "height": 900}, False), ("mobile", {"width": 390, "height": 844}, True)):
+    for tag, vp, mobile in (("desktop", {"width": 1280, "height": 900}, False), ("mobile", {"width": 390, "height": 844}, True)) + ((("mobile320", {"width": 320, "height": 640}, True),) if A.small else ()):
         ctx = b.new_context(viewport=vp, is_mobile=mobile, has_touch=mobile)
-        ctx.add_init_script("try{ if(!localStorage.getItem('_i')){ localStorage.clear(); localStorage.setItem('_i','1'); localStorage.setItem('theme','dark') } }catch(e){}")
+        ctx.add_init_script("try{ if(!localStorage.getItem('_i')){ localStorage.clear(); localStorage.setItem('_i','1'); localStorage.setItem('theme','" + A.theme + "') } }catch(e){}")
         pg = open_page(ctx)
         pg.locator("[data-testid=mode-brain]:visible").first.click() if pg.locator("[data-testid=mode-brain]:visible").count() else pg.locator("[data-testid=home-brain]").click()
         pg.wait_for_selector("[data-testid=ob-picker-item]", timeout=10000); pg.locator("[data-testid=ob-picker-item]").first.click()
