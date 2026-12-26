@@ -1,5 +1,5 @@
 /* P10.1 — Órbita Brain. Usa só as variáveis do tema (claro/escuro). Mobile-first: lista vira <select>. */
-#obrain .ob-wrap { flex: 1; min-height: 0; display: flex; }
+#obrain .ob-layout { flex: 1; min-height: 0; display: flex; }
 .ob-brain { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; padding: 8px 10px; border-radius: 10px; border: 1px solid transparent; background: transparent; color: var(--fg); cursor: pointer; font: inherit; }
 .ob-brain:hover { background: var(--card); }
 .ob-brain.on { background: var(--blue-dim); border-color: var(--blue); }
@@ -175,7 +175,7 @@
 @media (prefers-reduced-motion: reduce) { .sb-brain-dot { animation: none; } }
 
 /* área principal em largura total */
-#obrain .ob-wrap { flex: 1; min-height: 0; display: flex; }
+#obrain .ob-layout { flex: 1; min-height: 0; display: flex; }
 .ob-iconbtn { background: transparent; border: 1px solid var(--border); border-radius: 8px; color: var(--fg); cursor: pointer; padding: 3px 8px; font: inherit; }
 .ob-iconbtn:hover { background: var(--card); }
 .ob-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
@@ -333,7 +333,7 @@ body.kb-open .ob-dock { padding-bottom: 6px; }  /* teclado aberto: sem espaço d
 /* teclado virtual / viewport baixa: sobra espaço só para a conversa e o composer */
 @media (max-height: 560px) {
   .ob-chat > .ob-sessionbar, .ob-chat > .ob-linkbar, .ob-chat > .ob-searchrow, .ob-chat > .ob-hint { display: none; }
-  .ob-tabs-select, .ob-wrap .ob-head .ob-badge { display: none; }
+  .ob-tabs-select, .ob-layout .ob-head .ob-badge { display: none; }
   .ob-composer textarea.ob-ta { max-height: 30vh; }
   .ob-composer .ob-attlist { max-height: 18vh; }
 }
