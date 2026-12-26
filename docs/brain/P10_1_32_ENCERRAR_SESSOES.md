@@ -57,3 +57,6 @@ Conflitos prováveis: `frontend/src/components/obrain/obrain.css` (bloco no fim;
 
 ## Rollback
 `git revert` dos commits do P10.1.32 (sem migration). Resíduos inofensivos: `session_wrap` no `config.json` e linhas `scope='wrap'` em `user_instructions`. O fechamento só usa o fluxo existente: abas fechadas continuam reabríveis por "Abas fechadas".
+
+## Dry-run oficial dos instaladores
+`gh workflow run release.yml --ref feat/p10.1.32-encerrar-sessoes` no commit `a7e4e76`: run **51877622649**, conclusão **success** — Windows, macOS ARM64 e macOS Intel (3 jobs executados no CI, só geram artefatos; nada publicado). Não houve instalação nem execução dos instaladores em máquina real.
