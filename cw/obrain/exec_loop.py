@@ -92,11 +92,16 @@ class ExecLoopMixin:
         return {"mode": mode, "auto_analyze": aa}
 
     # ── fim da execução ────────────────────────────────────────────────────
-    def exec_finalize(self, run_id, *, outcome, report=None, source=None, complete=False, started_at=None, model=None, tool_count=0):
+    def exec_finalize(self, run_id, *, outcome, report=None, source=None, complete=False, started_at=None, model=None, tool_count=0, stop_reason=None):
         """Chamado quando o executor termina (qualquer desfecho). Síncrono (SQLite). Devolve (run_público, mudou)."""
         rep, redacted = clean_report(report) if report else ("", False)
         run, changed = self.store.finalize_prompt_run(run_id, outcome=outcome, report=rep or None, source=source, complete=complete,
                                                       started_at=started_at, model=model, tool_count=tool_count)
+        if run and changed and outcome == "unknown" and stop_reason:
+            try:
+                self.store.mark_stop(run_id, stop_reason)
+            except Exception:
+                pass
         if run and changed:
             try:
                 p = self.store.get_prompt(run["project_key"], run["code"])
@@ -128,7 +133,7 @@ class ExecLoopMixin:
 
     def _exec_emit(self, run):
         try:
-            self.emit({"type": "obrain", "event": "exec_update", "project": run["project_key"], "run": public_run(run)})
+            self.emit({"type": "obrain", "event": "exec_update", "project": run["project_key"], "run": self.run_view(run)})
         except Exception:
             pass
 
@@ -142,6 +147,8 @@ class ExecLoopMixin:
         for r in self.store.orphan_runs(self._boot_ts):
             run, ch = self.store.finalize_prompt_run(r["id"], outcome="unknown")
             n += 1 if ch else 0
+            if ch:
+                self.store.mark_stop(r["id"], "orbita_restart")
         for r in self.store.stale_forwarding(time.time() - 120):
             cv = r.get("conv_id")
             cmid = self._report_cmid(r, self._report_text_of(r), r.get("analysis_attempts") or 1)
@@ -345,6 +352,8 @@ class ExecLoopMixin:
             att += f" — nova análise do mesmo relatório (análise nº {attempt}; o prompt técnico não foi reexecutado)"
         done = {"done": "concluída pelo executor", "failed": "FALHOU", "cancelled": "CANCELADA", "unknown": "desfecho DESCONHECIDO"}.get(run.get("outcome") or "", "desfecho não registrado")
         comp = "completo (resposta final do agente)" if run.get("report_complete") else "INCOMPLETO/parcial"
+        if run.get("report_source") == "transcript_recovered":
+            comp = "RECUPERADO da transcrição local do Claude Code após uma interrupção (pode estar incompleto)"
         edited = " Editado pelo usuário antes do envio; o original foi preservado no Órbita." if run.get("report_edited") else ""
         head = (self.FOLLOWUP_HEAD.format(code=run["code"]) if run.get("kind") == "followup" else self.REPORT_HEAD.format(code=run["code"], att=att))
         return (head

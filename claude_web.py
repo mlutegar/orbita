@@ -3021,6 +3021,7 @@ def set_claude_session_id(key, uuid):
         meta["claude_session_id"] = uuid
         # ID de retomada é crítico: persiste imediatamente para sobreviver a crash.
         save_session_meta(S.session_meta)
+    _obrain_link_session(key, uuid)       # P10.1.33: grava o vínculo execução↔sessão assim que o Claude emite o ID (uma vez por aba/sessão)
 
 
 def set_codex_thread_id(key, thread_id):
@@ -3679,7 +3680,8 @@ def _obrain_exec_done(key, msg_id, end_state, st):
     """P10.1.12: o executor terminou. Se a mensagem era uma execução de prompt do Brain (msg_id = id da execução), grava o desfecho REAL
     e o relatório final (idempotente; fora do event loop). Nunca levanta: falha aqui não pode afetar a aba nem a próxima execução."""
     try:
-        if not (msg_id and re.fullmatch(r"run_[0-9a-f]{16}", msg_id)):
+        is_run = bool(msg_id and re.fullmatch(r"run_[0-9a-f]{16}", msg_id))
+        if not is_run and not _OB_SVC_READY():
             return
         fin = getattr(st, "final_result", None)
         ok_final = bool(fin) and not getattr(st, "result_is_error", False)
@@ -3694,9 +3696,18 @@ def _obrain_exec_done(key, msg_id, end_state, st):
         except Exception:
             pass
         svc = _obrain_service()
-        asyncio.get_running_loop().create_task(svc.exec_finalize_async(
-            msg_id, outcome=outcome, report=text or None, source=source, complete=complete,
-            started_at=getattr(st, "started_at", None), model=model, tool_count=getattr(st, "tool_count", 0)))
+
+        async def _fin():
+            rid = msg_id if is_run else None
+            if rid is None:       # P10.1.33: sessão RETOMADA de uma execução interrompida — o desfecho/relatório vão para a MESMA execução
+                r = await asyncio.to_thread(svc.run_for_resumed_tab, key)
+                rid = r["id"] if r else None
+            if rid:
+                await svc.exec_finalize_async(
+                    rid, outcome=outcome, report=text or None, source=source, complete=complete,
+                    started_at=getattr(st, "started_at", None) if is_run else None, model=model, tool_count=getattr(st, "tool_count", 0),
+                    stop_reason="process_died" if outcome == "unknown" else None)
+        asyncio.get_running_loop().create_task(_fin())
     except Exception:
         log.exception("P10.1.12: falha ao registrar o desfecho da execução (nao afeta a aba)")
 
@@ -12617,29 +12628,20 @@ async def api_closed_list(request):
     return JSONResponse({"items": items, "total": len(items)})
 
 
-async def api_closed_reopen(request):
-    """Reabre uma aba fechada (ou a última, se `key` omitido) retomando a MESMA sessão do
-    Claude (resume pelo session_id) e restaurando nome, modelo, tag e grupo."""
-    if not authed(request):
-        return JSONResponse({"error": "forbidden"}, status_code=403)
-    body = await request.json()
-    key = (body.get("key") or "").strip()
-    if not key:
-        latest = _closed_list_sorted()
-        if not latest:
-            return JSONResponse({"error": "nenhuma aba fechada"}, status_code=404)
-        key = latest[0]["key"]
+async def _closed_reopen_core(key):
+    """Reabre a aba fechada `key` retomando a MESMA sessão (resume). Devolve (payload, status). P10.1.33: extraído do endpoint
+    para o "Retomar sessão" das execuções reutilizar exatamente o mesmo mecanismo."""
     rec = S.closed_tabs.get(key)
     if not rec:
-        return JSONResponse({"error": "aba fechada nao encontrada"}, status_code=404)
+        return {"error": "aba fechada nao encontrada"}, 404
     if key in S.clients:
         S.closed_tabs.pop(key, None)
         save_closed_tabs(S.closed_tabs)
         _broadcast_closed_tabs()
-        return JSONResponse({"ok": True, "key": key, "already_open": True})
+        return {"ok": True, "key": key, "already_open": True}, 200
     path = rec.get("path") or ""
     if not path or not os.path.isdir(path):
-        return JSONResponse({"error": f"A pasta nao existe mais: {path}"}, status_code=400)
+        return {"error": f"A pasta nao existe mais: {path}"}, 400
     provider = rec.get("provider") or "claude"
     session_id = key.rsplit("::", 1)[-1]
     # Restaura metadados (mesmo que tenham sido limpos): sessão do SDK, modelo, provedor, nome, tag.
@@ -12664,7 +12666,7 @@ async def api_closed_reopen(request):
         broadcast({"type": "tag", "key": key, "tag": rec["tag"]})
     await open_provider_session(path, session_id=session_id, provider=provider)
     if key not in S.clients:
-        return JSONResponse({"error": "nao foi possivel reabrir a sessao"}, status_code=500)
+        return {"error": "nao foi possivel reabrir a sessao"}, 500
     # Grupo: só depois que a aba existe no front (evita o SYNC_GROUPS descartar o vínculo).
     gid = rec.get("group_id")
     group_restored = bool(gid) and assign_tab_to_group(key, gid)
@@ -12675,9 +12677,25 @@ async def api_closed_reopen(request):
     S.closed_tabs.pop(key, None)
     save_closed_tabs(S.closed_tabs)
     _broadcast_closed_tabs()
-    return JSONResponse({"ok": True, "key": key, "name": rec.get("name"),
-                         "group_restored": group_restored,
-                         "group_fallback": bool(gid) and not group_restored})
+    return {"ok": True, "key": key, "name": rec.get("name"),
+            "group_restored": group_restored,
+            "group_fallback": bool(gid) and not group_restored}, 200
+
+
+async def api_closed_reopen(request):
+    """Reabre uma aba fechada (ou a última, se `key` omitido) retomando a MESMA sessão do
+    Claude (resume pelo session_id) e restaurando nome, modelo, tag e grupo."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    if not key:
+        latest = _closed_list_sorted()
+        if not latest:
+            return JSONResponse({"error": "nenhuma aba fechada"}, status_code=404)
+        key = latest[0]["key"]
+    payload, status = await _closed_reopen_core(key)
+    return JSONResponse(payload, status_code=status)
 
 
 async def api_closed_delete(request):
@@ -15168,6 +15186,99 @@ def _obrain_tab_info(key):
     return {"path": p, "claude_session_id": (S.session_meta.get(key) or {}).get("claude_session_id"), "model": model}
 
 
+def _obrain_tab_info_any(key):
+    """P10.1.33 (reconciliação): como `_obrain_tab_info`, mas também para aba NÃO aberta (queda/reinício/fechada): o registro de sessões
+    (`session_meta`, gravado na hora em que o Claude emite o ID) e o de abas fechadas ainda conhecem pasta e sessão."""
+    i = _obrain_tab_info(key)
+    if i:
+        return i
+    meta = S.session_meta.get(key) or {}
+    rec = S.closed_tabs.get(key) or {}
+    p = meta.get("path") or rec.get("path")
+    sid = meta.get("claude_session_id") or rec.get("session_id")
+    return {"path": p, "claude_session_id": sid, "model": None, "open": False} if (p and sid) else None
+
+
+_OB_LINKED = set()
+
+
+def _OB_SVC_READY():
+    return _OB_SVC is not None and _OB_SVC.dir == os.path.join(DATA_DIR, "orbita_brain")
+
+
+def _obrain_link_session(key, sid):
+    """P10.1.33: o Claude Code emitiu o ID da sessão desta aba. Completa o vínculo da execução (gravado em disco na hora) e, se o ID pertence
+    a uma execução conhecida ligada a OUTRA aba (retomada manual), refaz o vínculo na MESMA execução. Uma vez por (aba, sessão); fora do loop."""
+    try:
+        if not sid or (key, sid) in _OB_LINKED or not _OB_SVC_READY():
+            return
+        if len(_OB_LINKED) > 2000:
+            _OB_LINKED.clear()
+        _OB_LINKED.add((key, sid))
+        svc = _OB_SVC
+        try:
+            asyncio.get_running_loop().run_in_executor(None, svc.session_link_event, key, sid)
+        except RuntimeError:
+            svc.session_link_event(key, sid)
+    except Exception:
+        log.exception("P10.1.33: falha ao vincular a sessão (não afeta a aba)")
+
+
+def _obrain_open_tab_for_sid(sid):
+    for k, m in list(S.session_meta.items()):
+        if sid and m.get("claude_session_id") == sid and k in S.paths:
+            return k
+    return None
+
+
+async def _obrain_resume_session(run):
+    """P10.1.33 "Retomar sessão": reabre a aba na MESMA sessão do Claude (resume), pelo mecanismo existente de reabrir aba fechada.
+    Não envia nada ao Claude, não cria execução. {ok, key, already_open} ou {ok:False, error}."""
+    sid, tk, path = run.get("claude_session_id"), run.get("tab_key"), run.get("cwd") or ""
+    live = _obrain_open_tab_for_sid(sid) or (tk if tk in S.paths else None)
+    if live:
+        return {"ok": True, "key": live, "already_open": True}
+    if not path or not os.path.isdir(path):
+        return {"ok": False, "error": f"A pasta do projeto não existe mais: {path}"}
+    if not (_brain_project_ok(path) or _path_allowed(path)):
+        return {"ok": False, "error": "Pasta fora dos projetos permitidos."}
+    synthesized = False
+    if not (tk and tk in S.closed_tabs):
+        if not (S.session_meta.get(tk or "") or _find_external_file(sid)):
+            return {"ok": False, "error": "A sessão do Claude não foi encontrada neste computador."}
+        meta = S.session_meta.get(tk or "") or {}
+        tk = tk or f"{norm(path)}::{secrets.token_hex(6)}"
+        S.closed_tabs[tk] = {"key": tk, "session_id": sid, "name": meta.get("name") or ("Sessão " + str(run.get("code") or "")), "path": meta.get("path") or path,
+                             "model": meta.get("claude_model"), "icon": meta.get("icon"), "provider": meta.get("provider") or "claude", "closed_at": time.time(),
+                             "msg_count": 0, "last_msg": ""}
+        synthesized = True
+    payload, status = await _closed_reopen_core(tk)
+    if status != 200:
+        if synthesized:
+            S.closed_tabs.pop(tk, None)
+        return {"ok": False, "error": payload.get("error") or "Não foi possível reabrir a sessão."}
+    return {"ok": True, "key": tk, "already_open": bool(payload.get("already_open"))}
+
+
+def _obrain_session_env():
+    return dict(tab_state=_obrain_tab_state, tab_signals=_obrain_tab_signals, tab_info=_obrain_tab_info_any, close_tab=_obrain_close_tab,
+                projects_dir=lambda: CLAUDE_PROJECTS_DIR, open_tab_for_sid=_obrain_open_tab_for_sid, open_session=_obrain_resume_session)
+
+
+async def _obrain_startup_reconcile():
+    """P10.1.33: ao iniciar, revisa as execuções sem desfecho e refaz o vínculo com abas/sessões/transcrições. Em segundo plano, com limite de
+    tempo; nunca bloqueia a inicialização nem o envio de mensagens, e só toca no Brain se ele já existe neste computador."""
+    try:
+        await asyncio.sleep(3)
+        if not os.path.isdir(os.path.join(DATA_DIR, "orbita_brain")):
+            return
+        svc = _obrain_service()
+        await asyncio.to_thread(svc.reconcile_exec_runs)
+        await asyncio.to_thread(lambda: svc.reconcile_sessions(None, force=True))
+    except Exception:
+        log.exception("P10.1.33: reconciliação inicial falhou (não afeta o Órbita)")
+
+
 def _obrain_tab_state(key):
     """P10.1.20: estado REAL da aba de destino de uma continuação: open (com `busy`) | closed (reabrível na mesma sessão) | missing."""
     if key in S.paths:
@@ -15253,6 +15364,7 @@ def _obrain_service():
         _OB_SVC = _obsvc.BrainService(DATA_DIR, _OB_ENGINES, norm=norm)
         _OB_SVC.set_emit(_obrain_emit)
         _OB_SVC.set_tab_reader(_obrain_tab_last_text)
+        _OB_SVC.set_session_env(**_obrain_session_env())     # P10.1.33: abas, sessões e transcrições (também resolve o "aba missing" do contexto do Brain)
         _OB_SVC.backup_legacy_brain_connect(BRAIN_FILE)      # cópia não destrutiva do config do Brain Connect antigo
     return _OB_SVC
 
@@ -15266,7 +15378,8 @@ def _obrain_routes():
     return _obroutes.build_routes(_Lazy(), authed=authed, is_admin=_is_admin_req, same_origin=_same_origin,
                                   projects=_obrain_projects, project_ok=_brain_project_ok, norm=norm, log=log,
                                   tab_info=_obrain_tab_info, extra=_obrain_history_projects, tab_state=_obrain_tab_state,
-                                  tab_signals=_obrain_tab_signals, close_tab=_obrain_close_tab)
+                                  tab_signals=_obrain_tab_signals, close_tab=_obrain_close_tab,
+                                  projects_dir=lambda: CLAUDE_PROJECTS_DIR, open_tab_for_sid=_obrain_open_tab_for_sid, open_session=_obrain_resume_session)
 
 
 routes = [
@@ -15827,6 +15940,7 @@ async def lifespan(app):
     watch_task = asyncio.create_task(_frontend_watch_loop())
     cleanup_task = asyncio.create_task(_session_cleanup_loop())
     exec_monitor_task = asyncio.create_task(_exec_monitor_loop())
+    obrain_rec_task = asyncio.create_task(_obrain_startup_reconcile())      # P10.1.33
     try:                                   # P1.3: vigia leve do loop (só observa e guarda evidência; nunca reinicia nada)
         global LOOP_MON
         from cw.loop_monitor import LoopMonitor
@@ -15852,7 +15966,8 @@ async def lifespan(app):
         watch_task.cancel()
         cleanup_task.cancel()
         exec_monitor_task.cancel()
-        for t in (task, flush_task, watch_task, cleanup_task, exec_monitor_task):
+        obrain_rec_task.cancel()
+        for t in (task, flush_task, watch_task, cleanup_task, exec_monitor_task, obrain_rec_task):
             try:
                 await t
             except asyncio.CancelledError:

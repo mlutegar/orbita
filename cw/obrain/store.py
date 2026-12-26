@@ -16,7 +16,7 @@ from contextlib import contextmanager
 
 from . import prompt_ids
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 GLOBAL_KEY = "__global__"
 MEMORY_KINDS = ("fact", "hypothesis", "decision", "plan", "result", "pending", "context", "preference", "goal", "activity")
 MEMORY_STATUS = ("proposed", "active", "done", "rejected", "superseded")
@@ -160,6 +160,18 @@ MIGRATIONS = {
     12: """
     ALTER TABLE prompt_runs ADD COLUMN closed_at REAL;
     ALTER TABLE prompt_runs ADD COLUMN closed_reason TEXT
+    """,
+    13: """
+    ALTER TABLE prompt_runs ADD COLUMN stop_reason TEXT;
+    ALTER TABLE prompt_runs ADD COLUMN last_activity_at REAL;
+    ALTER TABLE prompt_runs ADD COLUMN link_source TEXT;
+    ALTER TABLE prompt_runs ADD COLUMN resumed_at REAL;
+    ALTER TABLE prompt_runs ADD COLUMN resume_count INTEGER NOT NULL DEFAULT 0;
+    ALTER TABLE prompt_runs ADD COLUMN recovered_at REAL;
+    ALTER TABLE prompts ADD COLUMN deleted_at REAL;
+    ALTER TABLE prompts ADD COLUMN deleted_session TEXT;
+    CREATE INDEX idx_pr_sid ON prompt_runs(claude_session_id) WHERE claude_session_id IS NOT NULL;
+    CREATE INDEX idx_pr_tab ON prompt_runs(tab_key) WHERE tab_key IS NOT NULL
     """,
     2: """
     CREATE TABLE promotions(id TEXT PRIMARY KEY, project_key TEXT NOT NULL, base_id TEXT, source_rel TEXT,
@@ -328,7 +340,7 @@ class Store:
         from .kb import sha256
         with self.tx() as c:
             pr = c.execute("SELECT * FROM prompts WHERE project_key=? AND code=?", (project_key, code)).fetchone()
-            if not pr:
+            if not pr or pr["deleted_at"]:
                 raise StoreError("not_found", "Prompt inexistente.")
             rows = [dict(r) for r in c.execute("SELECT id,attempt,state,outcome,kind FROM prompt_runs WHERE project_key=? AND code=? ORDER BY attempt", (project_key, code))]
             live = [r for r in rows if r["kind"] == "exec" and r["state"] in ("prepared", "opened", "sent") and r["outcome"] in (None, "unknown")]
@@ -405,7 +417,7 @@ class Store:
     # colunas LEVES: a lista da UI nunca precisa do texto do prompt nem do relatório (só do tamanho); o texto sai por consulta própria
     _RUN_LIGHT = ("id,project_key,code,prompt_rev,prompt_sha,attempt,source_msg,conv_id,text_sha,cwd,tab_key,claude_session_id,run_msg_id,state,error,"
                   "report_sent_at,created_at,updated_at,outcome,started_at,finished_at,duration_s,model,tool_count,report_sha,report_source,report_complete,"
-                  "closed_at,closed_reason,report_state,return_mode,auto_analyze,queued_at,forwarded_at,forward_run_id,analyzed_at,analysis_attempts,analysis_code,analysis_error,kind,parent_run_id,"
+                  "closed_at,closed_reason,stop_reason,last_activity_at,link_source,resumed_at,resume_count,recovered_at,report_state,return_mode,auto_analyze,queued_at,forwarded_at,forward_run_id,analyzed_at,analysis_attempts,analysis_code,analysis_error,kind,parent_run_id,"
                   "(report_text IS NOT NULL AND TRIM(report_text)<>'') AS _has_report,"
                   "LENGTH(COALESCE(NULLIF(report_edited,''),report_text,'')) AS _report_len,(report_edited IS NOT NULL AND report_edited<>'') AS _is_edited")
 
@@ -469,7 +481,8 @@ class Store:
             return {r[0]: r[1] for r in c.execute("SELECT code, sha FROM prompts WHERE project_key=?", (project_key,))}
 
     def update_prompt_run(self, rid, **f) -> dict:
-        allowed = {"tab_key", "claude_session_id", "run_msg_id", "state", "error", "report_sent_at", "model", "started_at", "tool_count"}
+        allowed = {"tab_key", "claude_session_id", "run_msg_id", "state", "error", "report_sent_at", "model", "started_at", "tool_count",
+               "stop_reason", "last_activity_at", "link_source", "resumed_at", "resume_count", "recovered_at"}
         if set(f) - allowed:
             raise StoreError("bad_field", "Campo não editável.")
         if "state" in f and f["state"] not in self.RUN_STATES:
@@ -483,6 +496,110 @@ class Store:
                 c.execute(f"UPDATE prompt_runs SET {keys}, updated_at=? WHERE id=?", (*f.values(), _now(), rid))
             return dict(c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone())
 
+
+    # ── P10.1.33: vínculo projeto/prompt/execução/aba/sessão e recuperação (tudo transacional e idempotente) ──
+    OPEN_OUTCOMES = (None, "unknown")
+
+    def runs_to_reconcile(self, project_key=None, limit=200) -> list[dict]:
+        """Execuções SEM desfecho concreto (ainda abertas ou 'desconhecido'), não encerradas pelo usuário, já enviadas/abertas. Colunas leves."""
+        q = (f"SELECT {self._RUN_LIGHT} FROM prompt_runs WHERE kind IN ('exec','followup') AND (outcome IS NULL OR outcome='unknown') AND closed_at IS NULL"
+             " AND state IN ('opened','sent')" + (" AND project_key=?" if project_key else "") + " ORDER BY created_at DESC LIMIT ?")
+        with self.tx(write=False) as c:
+            return [dict(r) for r in c.execute(q, ((project_key, int(limit)) if project_key else (int(limit),)))]
+
+    def bind_session_to_tab(self, tab_key, sid) -> list[dict]:
+        """O Claude Code emitiu o ID da sessão da aba: grava-o nas execuções abertas desta aba que ainda não o têm (uma transação, idempotente)."""
+        if not tab_key or not sid:
+            return []
+        with self.tx() as c:
+            ids = [r[0] for r in c.execute("SELECT id FROM prompt_runs WHERE tab_key=? AND (claude_session_id IS NULL OR claude_session_id='')"
+                                           " AND (outcome IS NULL OR outcome='unknown') AND state IN ('opened','sent')", (tab_key,))]
+            for rid in ids:
+                c.execute("UPDATE prompt_runs SET claude_session_id=?, updated_at=? WHERE id=?", (sid, _now(), rid))
+            return [dict(c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone()) for rid in ids]
+
+    def active_run_for_tab(self, tab_key):
+        """Execução ainda sem desfecho concreto, ligada a esta aba (a mais recente). Usada quando uma sessão retomada conclui."""
+        if not tab_key:
+            return None
+        with self.tx(write=False) as c:
+            r = c.execute("SELECT * FROM prompt_runs WHERE tab_key=? AND (outcome IS NULL OR outcome='unknown') AND closed_at IS NULL"
+                          " AND state IN ('opened','sent') ORDER BY created_at DESC LIMIT 1", (tab_key,)).fetchone()
+            return dict(r) if r else None
+
+    def runs_by_session(self, sid, *, open_only=True) -> list[dict]:
+        if not sid:
+            return []
+        q = "SELECT * FROM prompt_runs WHERE claude_session_id=?" + (" AND (outcome IS NULL OR outcome='unknown') AND closed_at IS NULL" if open_only else "") + " ORDER BY created_at DESC"
+        with self.tx(write=False) as c:
+            return [dict(r) for r in c.execute(q, (sid,))]
+
+    def rebind_run(self, rid, *, tab_key=None, sid=None, source="reconcile", resumed=False) -> dict:
+        """Refaz o vínculo da MESMA execução (nunca cria outra). Só preenche o que falta, ou troca a aba quando a sessão é a mesma."""
+        with self.tx() as c:
+            r = c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone()
+            if not r:
+                raise StoreError("not_found", "Execução inexistente.")
+            f = {}
+            if tab_key and r["tab_key"] != tab_key:
+                f["tab_key"] = tab_key
+            if sid and not r["claude_session_id"]:
+                f["claude_session_id"] = sid
+            if resumed:
+                f["resumed_at"] = _now()
+                f["resume_count"] = (r["resume_count"] or 0) + 1
+            if f:
+                f["link_source"] = source
+                f["updated_at"] = _now()
+                c.execute("UPDATE prompt_runs SET " + ", ".join(f"{k}=?" for k in f) + " WHERE id=?", [*f.values(), rid])
+                self._log(c, "prompt_run", rid, "rebind", None, source)
+            return dict(c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone())
+
+    def mark_stop(self, rid, reason, last_activity=None):
+        """Motivo da parada (só preenche se ainda não houver um) e última atividade conhecida (só avança)."""
+        with self.tx() as c:
+            c.execute("UPDATE prompt_runs SET stop_reason=COALESCE(NULLIF(stop_reason,''),?), "
+                      "last_activity_at=CASE WHEN ? IS NOT NULL AND (last_activity_at IS NULL OR ?>last_activity_at) THEN ? ELSE last_activity_at END WHERE id=?",
+                      (reason, last_activity, last_activity, last_activity, rid))
+
+    def recover_report(self, rid, text, *, complete_by_transcript, source="transcript_recovered") -> tuple[dict | None, bool]:
+        """Grava o relatório RECUPERADO da transcrição local (comparação-e-troca: só se a execução ainda não tem relatório; repetir não muda nada).
+        Se a transcrição prova o término normal do agente (end_turn) o desfecho vira 'done' (relatório INCOMPLETO, rótulo de recuperado);
+        caso contrário o desfecho continua 'desconhecido' e o relatório fica disponível como parcial. Devolve (run, mudou)."""
+        from .kb import sha256
+        with self.tx() as c:
+            r = c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone()
+            if not r:
+                return None, False
+            r = dict(r)
+            if (r.get("report_text") or "").strip() or r["outcome"] not in (None, "unknown"):
+                return r, False
+            now = _now()
+            f = {"report_text": text, "report_sha": sha256(text), "report_source": source, "report_complete": 0,
+                 "report_state": "available", "recovered_at": now, "updated_at": now}
+            if complete_by_transcript:
+                f.update(outcome="done", state="completed", finished_at=r["finished_at"] or now,
+                         started_at=r["started_at"] or r["created_at"], stop_reason="recovered_from_transcript")
+                f["duration_s"] = max(0.0, f["finished_at"] - f["started_at"])
+            c.execute("UPDATE prompt_runs SET " + ", ".join(f"{k}=?" for k in f) + " WHERE id=?", [*f.values(), rid])
+            self._log(c, "prompt_run", rid, "recover_report", None, source)
+            return dict(c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone()), True
+
+    # ── exclusão segura de prompt (marca; nunca apaga versões, execuções, relatórios nem transcrições) ──
+    def delete_prompt(self, project_key, code, *, session="keep") -> dict:
+        with self.tx() as c:
+            r = c.execute("SELECT * FROM prompts WHERE project_key=? AND code=?", (project_key, code)).fetchone()
+            if not r:
+                raise StoreError("not_found", "Prompt inexistente.")
+            if not r["deleted_at"]:
+                now = _now()
+                c.execute("UPDATE prompts SET deleted_at=?, deleted_session=?, updated_at=? WHERE id=?", (now, session, now, r["id"]))
+                self._log(c, "prompt", r["id"], "delete", None, f"session={session}")
+            return dict(c.execute("SELECT * FROM prompts WHERE id=?", (r["id"],)).fetchone())
+
+    def deleted_prompt_codes(self, project_key) -> set:
+        with self.tx(write=False) as c:
+            return {r[0] for r in c.execute("SELECT code FROM prompts WHERE project_key=? AND deleted_at IS NOT NULL", (project_key,))}
 
     # ── P10.1.24: encerramento pelo usuário (≠ desfecho do processo). Só marca; sessão, histórico, relatório e versões ficam intactos ──
     def close_prompt_run(self, rid, reason="user"):
@@ -936,7 +1053,7 @@ class Store:
     def list_prompts(self, project_key, light=False) -> list[dict]:
         """`light=True`: sem o corpo do prompt (a lista da UI não o exibe; o corpo vem por consulta de UM prompt)."""
         with self.tx(write=False) as c:
-            rows = [dict(r) for r in c.execute(f"SELECT {self._PROMPT_LIGHT if light else '*'} FROM prompts WHERE project_key=?", (project_key,))]
+            rows = [dict(r) for r in c.execute(f"SELECT {self._PROMPT_LIGHT if light else '*'} FROM prompts WHERE project_key=? AND deleted_at IS NULL", (project_key,))]
         rows.sort(key=lambda r: prompt_ids.sort_key(r["code"]))
         return rows
 
@@ -977,7 +1094,7 @@ class Store:
             raise StoreError("bad_status", "Status inválido.")
         needle = (q or "").strip().casefold()[:200]
         with self.tx(write=False) as c:
-            where, args = "project_key=?", [project_key]
+            where, args = "project_key=? AND deleted_at IS NULL", [project_key]
             if status:
                 where += " AND status=?"
                 args.append(status)
@@ -987,7 +1104,7 @@ class Store:
                 args += [needle] * 4
             keys = sorted(((prompt_ids.sort_key(code), code, pid) for pid, code in c.execute(f"SELECT id, code FROM prompts WHERE {where}", args)))
             total = len(keys)
-            total_all = total if not (status or needle) else c.execute("SELECT COUNT(*) FROM prompts WHERE project_key=?", (project_key,)).fetchone()[0]
+            total_all = total if not (status or needle) else c.execute("SELECT COUNT(*) FROM prompts WHERE project_key=? AND deleted_at IS NULL", (project_key,)).fetchone()[0]
             if after is not None:
                 import bisect
                 keys = keys[bisect.bisect_right(keys, (after[0], after[1], "\U0010ffff")):]

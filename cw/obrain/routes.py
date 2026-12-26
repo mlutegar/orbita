@@ -19,7 +19,7 @@ from .store import GLOBAL_KEY
 RUNS_LIMIT = 300      # P10.1.12.1: a lista traz as mais recentes + tudo que exige ação (vivas, pendentes, em análise, com falha de análise)
 
 
-def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, project_ok, norm, log=None, tab_info=lambda key: None, extra=None, tab_state=lambda key: {"state": "missing"}, tab_signals=None, close_tab=None):
+def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, project_ok, norm, log=None, tab_info=lambda key: None, extra=None, tab_state=lambda key: {"state": "missing"}, tab_signals=None, close_tab=None, projects_dir=None, open_tab_for_sid=None, open_session=None):
     """projects() -> [{path, name}] conhecidos; project_ok(path) -> bool (pertence ao Órbita/pastas permitidas)."""
 
     def guard(mutate=False, raw=False):
@@ -617,17 +617,17 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         run = await t(svc.store.get_prompt_run, b.get("run_id") or "")
         info = tab_info(str(b.get("tab_key") or "")) if run else None
         from .exec_loop import public_run
-        return JSONResponse({"ok": True, "run": public_run(await t(svc.exec_opened, b.get("run_id") or "", str(b.get("tab_key") or ""), info))})
+        return JSONResponse({"ok": True, "run": await t(svc.run_view, await t(svc.exec_opened, b.get("run_id") or "", str(b.get("tab_key") or ""), info))})
 
     @guard(True)
     async def exec_sent(request, b):
         from .exec_loop import public_run
-        return JSONResponse({"ok": True, "run": public_run(await t(svc.exec_sent, b.get("run_id") or "", str(b.get("msg_id") or "")[:64]))})
+        return JSONResponse({"ok": True, "run": await t(svc.run_view, await t(svc.exec_sent, b.get("run_id") or "", str(b.get("msg_id") or "")[:64]))})
 
     @guard(True)
     async def exec_fail(request, b):
         from .exec_loop import public_run
-        return JSONResponse({"ok": True, "run": public_run(await t(svc.exec_fail, b.get("run_id") or "", b.get("state") or "failed", b.get("error") or ""))})
+        return JSONResponse({"ok": True, "run": await t(svc.run_view, await t(svc.exec_fail, b.get("run_id") or "", b.get("state") or "failed", b.get("error") or ""))})
 
     # ── P10.1.20: instruções de continuidade para abas existentes (nunca enviam sozinhas; o envio é do cliente, após o clique) ──
     @guard(True)
@@ -672,7 +672,8 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         return JSONResponse({"ok": True, "pref": await t(svc.wrap_pref_set, b.get("mode"))})
 
     # ── P10.1.20.1: orquestração (inventário, perguntas, decisões, dependências). Alvo SEMPRE revalidado no backend. ──
-    svc.tab_state_fn = tab_state
+    svc.set_session_env(tab_state=tab_state, tab_signals=tab_signals, tab_info=tab_info, close_tab=close_tab, projects_dir=projects_dir,
+                        open_tab_for_sid=open_tab_for_sid, open_session=open_session)      # P10.1.33 (também define tab_state_fn no serviço REAL, não no proxy)
 
     @guard()
     async def orch_inventory(request, _):
@@ -732,11 +733,13 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
     async def exec_list(request, _):
         from .exec_loop import public_run
         await t(svc.reconcile_exec_runs)                                  # 1x por processo: execução órfã vira 'desconhecido', nunca reexecuta
+        await t(svc.reconcile_sessions, pkey(q(request, "project")))      # P10.1.33: refaz vínculos (limitado em tempo e em frequência)
         if not q(request, "code") and (q(request, "limit") or q(request, "cursor")):        # P10.1.12.2: histórico paginado (aditivo)
             from .service import _wrap
             pg = await svc.read_heavy(_wrap, svc.store.list_prompt_runs_page, pkey(q(request, "project")), limit=q(request, "limit") or None,
                                       cursor=q(request, "cursor") or None, report_state=q(request, "report_state") or None)
-            pub = [public_run(r) for r in pg["items"]]
+            real = await t(svc.real_many, pg["items"])
+            pub = [svc.run_view(r, real.get(r["id"])) for r in pg["items"]]
             return JSONResponse({"ok": True, **pg, "items": pub, "runs": pub, "paged": True, "pref": svc.report_pref_get()})
         def load():                         # UMA ida à thread (antes: 1 por execução → fila no pool sob carga)
             rs = svc.store.list_prompt_runs_light(pkey(q(request, "project")), q(request, "code") or None, limit=None if q(request, "code") else RUNS_LIMIT)
@@ -748,7 +751,8 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
                 if r["report_state"] == "queued" and r.get("conv_id"):
                     asyncio.create_task(svc.after_brain_run(r["conv_id"], "-", False))
                     break
-        return JSONResponse({"ok": True, "runs": [public_run(r) for r in runs], "pref": svc.report_pref_get(), "limit": RUNS_LIMIT, "total": total, "truncated": total > len(runs)})
+        real = await t(svc.real_many, runs)
+        return JSONResponse({"ok": True, "runs": [svc.run_view(r, real.get(r["id"])) for r in runs], "pref": svc.report_pref_get(), "limit": RUNS_LIMIT, "total": total, "truncated": total > len(runs)})
 
     async def _run_checked(rid):
         run = await t(svc.store.get_prompt_run, rid or "")
@@ -800,13 +804,39 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
     async def exec_close(request, b):
         from .exec_loop import public_run
         await _run_checked(b.get("run_id"))
-        return JSONResponse({"ok": True, "run": public_run(await t(svc.exec_close, b.get("run_id"), b.get("force") is True))})
+        return JSONResponse({"ok": True, "run": await t(svc.run_view, await t(svc.exec_close, b.get("run_id"), b.get("force") is True))})
+
+    # ── P10.1.33: estado real, retomar sessão, recuperar relatório, exclusão segura ──
+    @guard()
+    async def exec_state(request, _):
+        run = await _run_checked(q(request, "run_id"))
+        real = await t(lambda: svc.exec_real(run, deep=True))
+        from . import session_state as _ss
+        return JSONResponse({"ok": True, "run_id": run["id"], "real": _ss.public(real)})
+
+    @guard(True)
+    async def exec_resume(request, b):
+        await _run_checked(b.get("run_id"))
+        return JSONResponse(await svc.session_resume(b.get("run_id")))
+
+    @guard(True)
+    async def exec_recover(request, b):
+        await _run_checked(b.get("run_id"))
+        return JSONResponse(await svc.report_recover(b.get("run_id"), forward=b.get("forward") is True))
+
+    @guard()
+    async def prompt_delete_preview(request, _):
+        return JSONResponse({"ok": True, **await t(svc.prompt_delete_preview, pkey(q(request, "project")), q(request, "code"))})
+
+    @guard(True)
+    async def prompt_delete(request, b):
+        return JSONResponse(await svc.prompt_delete(pkey(b.get("project")), str(b.get("code") or ""), session=b.get("session") or "keep", confirm=b.get("confirm") is True))
 
     @guard(True)
     async def exec_reopen(request, b):
         from .exec_loop import public_run
         await _run_checked(b.get("run_id"))
-        return JSONResponse({"ok": True, "run": public_run(await t(svc.exec_reopen, b.get("run_id")))})
+        return JSONResponse({"ok": True, "run": await t(svc.run_view, await t(svc.exec_reopen, b.get("run_id")))})
 
     @guard(True)
     async def report_dismiss(request, b):
@@ -1031,6 +1061,9 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         Route(f"{P}/prompts/runs/report", exec_report_get), Route(f"{P}/prompts/runs/report/forward", report_forward, methods=["POST"]),
         Route(f"{P}/prompts/runs/report/edit", report_edit, methods=["POST"]),
         Route(f"{P}/prompts/runs/report/retry", report_retry, methods=["POST"]), Route(f"{P}/prompts/runs/report/attempts", report_attempts), Route(f"{P}/prompts/runs/report/dismiss", report_dismiss, methods=["POST"]),
+        Route(f"{P}/prompts/runs/state", exec_state), Route(f"{P}/prompts/runs/resume", exec_resume, methods=["POST"]),
+        Route(f"{P}/prompts/runs/recover-report", exec_recover, methods=["POST"]),
+        Route(f"{P}/prompts/delete-preview", prompt_delete_preview), Route(f"{P}/prompts/delete", prompt_delete, methods=["POST"]),
         Route(f"{P}/prompts/runs/close", exec_close, methods=["POST"]), Route(f"{P}/prompts/runs/reopen", exec_reopen, methods=["POST"]),
         Route(f"{P}/session-wrap", wrap_list), Route(f"{P}/session-wrap/dismiss", wrap_dismiss, methods=["POST"]),
         Route(f"{P}/session-wrap/recheck", wrap_recheck, methods=["POST"]), Route(f"{P}/session-wrap/close", wrap_close, methods=["POST"]),

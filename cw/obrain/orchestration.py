@@ -281,6 +281,7 @@ class OrchestrationMixin:
             by_code.setdefault(r["code"], []).append(r)
         last_exec = {c: [r for r in rs if r.get("kind", "exec") == "exec"][-1] for c, rs in by_code.items() if any(r.get("kind", "exec") == "exec" for r in rs)}
         edges = {c: [d["on"] for d in v] for c, v in st["deps"].items()}
+        real_by = self.real_many([r for r in last_exec.values()]) if last_exec else {}      # P10.1.33: FONTE ÚNICA do estado (a mesma do cartão e do painel)
         items, questions = [], []
         all_codes = {p["code"] for p in prompts}
         for p in prompts:
@@ -293,11 +294,12 @@ class OrchestrationMixin:
             deps += [{"on": c, "status": "hypothesis", "met": self._is_validated(st, c, last_exec.get(c)), "source": "texto do prompt"} for c in hyp]
             unmet = [d["on"] for d in deps if d["status"] == "confirmed" and not d["met"]]
             tab = None
+            real = real_by.get(ex["id"]) if ex else None
             if ex and ex.get("tab_key"):
                 ts = tab_state(ex["tab_key"]) or {"state": "missing"}
-                tab = {"state": ts.get("state", "missing"), "busy": bool(ts.get("busy"))}
+                tab = {"state": (ts.get("state") if ts.get("state") not in (None, "missing") else ((real or {}).get("tab") or "missing")), "busy": bool(ts.get("busy")) or bool(real and real["state"] in ("running", "waiting"))}
             rr = self._report_run(ex, fus)
-            life = self._life(ex, fus, tab, rr)
+            life = self._life(ex, fus, tab, rr, real)
             q = None
             if ex and rr and ex.get("outcome") == "done" and not ex.get("closed_at") and life != "running":
                 q = self._question_of(key, ex, rr, fus, st, unmet, tab, all_codes, last_exec)
@@ -306,14 +308,14 @@ class OrchestrationMixin:
                     if not q["answered"]:
                         life = "question"
             items.append({"code": code, "objective": (p.get("objective") or "")[:160], "status": p["status"], "life": life,
-                          "deps": deps, "waiting_on": unmet, "wait_reason": (f"aguarda {', '.join(unmet)} (confirmada)" if unmet else ""),
+                          "real": real, "deps": deps, "waiting_on": unmet, "wait_reason": (f"aguarda {', '.join(unmet)} (confirmada)" if unmet else ""),
                           "run": ({"id": ex["id"], "attempt": ex["attempt"], "state": ex["state"], "outcome": ex.get("outcome"), "tab_key": ex.get("tab_key"),
                                    "claude_session_id": ex.get("claude_session_id"), "closed": bool(ex.get("closed_at")), "report_state": (rr or ex).get("report_state"),
                                    "report_run_id": (rr or {}).get("id"), "has_report": bool(rr), "report_complete": bool((rr or {}).get("report_complete")),
-                                   "updated_at": ex.get("updated_at")} if ex else None),
+                                   "updated_at": ex.get("updated_at"), "real": real} if ex else None),
                           "followups": [{"id": f["id"], "state": f["state"], "outcome": f.get("outcome")} for f in fus[-3:]], "tab": tab,
                           "queued": bool(ex and (ex["state"] == "prepared" or ex.get("report_state") == "queued"))})
-        order = {"question": 0, "running": 1, "report_ready": 2, "blocked": 3, "queued": 4, "failed": 5, "not_run": 6, "done": 7, "closed": 8}
+        order = {"question": 0, "interrupted": 1, "running": 1, "report_ready": 2, "blocked": 3, "queued": 4, "failed": 5, "not_run": 6, "done": 7, "closed": 8}
         items.sort(key=lambda i: (order.get(i["life"], 9), i["code"]))
         decisions = sorted(st["decisions"].values(), key=lambda d: -d.get("at", 0))[:60]
         # decisões vivas cuja pergunta não existe mais ficam obsoletas (nunca agem sobre alvo desatualizado)
@@ -336,11 +338,15 @@ class OrchestrationMixin:
         return max(cand, key=lambda r: (r.get("created_at") or 0, r["id"])) if cand else None
 
     @staticmethod
-    def _life(ex, fus, tab, rr) -> str:
+    def _life(ex, fus, tab, rr, real=None) -> str:
         if not ex:
             return "not_run"
         if ex.get("closed_at"):
             return "closed"
+        if real and real["state"] == "deleted":
+            return "closed"
+        if real and real["state"] in ("interrupted", "stopped", "unknown"):      # P10.1.33: nunca "concluído" sem evidência (desfecho unknown NÃO é done)
+            return "interrupted"
         if ex["state"] in ("failed", "cancelled") or ex.get("outcome") in ("failed", "cancelled"):
             return "failed"
         if ex["state"] == "prepared":
@@ -379,14 +385,19 @@ class OrchestrationMixin:
             return "", []
         lines = ["INVENTÁRIO DE EXECUÇÃO DO PROJETO (dados reais do Órbita neste instante; use para ordenar/sugerir, não invente estados):"]
         lab = {"question": "PERGUNTA do agente pendente", "running": "executando", "report_ready": "relatório aguardando análise", "queued": "preparado/na fila",
-               "failed": "falhou/cancelado", "not_run": "não executado", "done": "concluído", "closed": "encerrado (reabrível)", "blocked": "bloqueado"}
+               "failed": "falhou/cancelado", "not_run": "não executado", "done": "processo concluído", "closed": "encerrado (reabrível)", "blocked": "bloqueado",
+               "interrupted": "interrompido/parado"}
         for i in inv["items"]:
-            s = f"- {i['code']} [{lab.get(i['life'], i['life'])}] {i['objective'][:80]}"
+            rl = i.get("real") or {}
+            state_txt = (rl.get("label") + (f" ({rl['reason'][:70]})" if rl.get("reason") and rl.get("state") in ("interrupted", "stopped", "unknown", "failed") else "")) if rl else lab.get(i['life'], i['life'])
+            if rl and i["life"] in ("question", "report_ready", "blocked"):
+                state_txt += " · " + lab[i["life"]]
+            s = f"- {i['code']} [{state_txt}] {i['objective'][:80]}"
             if i["deps"]:
                 s += " | dep: " + ", ".join(f"{d['on']}{'(CONFIRMADA' if d['status'] == 'confirmed' else '(HIPÓTESE'}{',ok' if d['met'] else ',pendente'})" for d in i["deps"][:5])
             if i["waiting_on"]:
                 s += " | AGUARDA " + ",".join(i["waiting_on"])
-            if i["tab"]:
+            if i["tab"] and not i.get("real"):
                 s += f" | aba {i['tab']['state']}{'/ocupada' if i['tab']['busy'] else ''}"
             lines.append(s[:260])
         for q in inv["questions"][:5]:
