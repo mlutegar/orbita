@@ -129,7 +129,11 @@ Novos: `utils/sidebarModes.js(+.test.mjs)`, `components/SidebarHome.jsx`, `compo
 Alterados: `components/Sidebar.jsx`, `components/ModeSwitch.jsx`, `components/obrain/SidebarBrains.jsx`, `components/obrain/ObrainMensagens.jsx` (uma linha), `components/obrain/wrapStore.js` (export), `components/obrain/obrain.css`, `components/home.css`, `context/AppContext.jsx` (`uiMode`), `utils/startScreen.js`, `utils/homeSummary.js` (export).
 **Conflito possível com o P10.1.35** (`orbita-wt-p10135`): **só os docs compartilhados** — `CHANGELOG.md`, `ORBITA_STATUS.md`, `ORBITA_BACKLOG.md`, `ORBITA_ARCHITECTURE.md`, `ORBITA_PROMPT_CONTROL.md`, `PROMPTS.md` — e `static/index.html` (não commitado aqui). Nenhum arquivo de código se sobrepõe (o P10.1.35 mexe em `ExecTabBanner`, `ObrainChat`, `SessionRecovery`, `ChatScreen`, `ReceivedResults`, `brainSendStore`).
 
-## 10. Rollback
+## 10. Dry-run oficial (`release.yml`, sem `release_tag`)
+
+Run `51995064079` no commit `00814ec` (branch): **windows ✔**, **mac arm64 ✔**. **mac x86_64 (macos-15-intel): não concluiu** — travou duas vezes (a original e uma reexecução, ~20 min cada) no passo "Homebrew (python@3.12 + create-dmg)", anterior ao build, ou seja, antes de qualquer código do projeto; é o travamento já registrado no backlog da rc40. Cancelado manualmente. Esta alteração é só de front/docs, mas a plataforma Intel **não foi verificada** neste prompt: repetir o dry-run antes de integrar.
+
+## 11. Rollback
 
 * Reverter os commits do P10.1.36 (`git revert` dos commits da branch) devolve a barra unificada; não há migração, dado novo nem alteração de backend, então nada precisa ser desfeito em dados.
 * Sem reverter: o alternador continua funcionando; apenas as barras por modo dependem de `state.uiMode`. Um estado sem `uiMode` cai no modo derivado da tela (`uiModeOf`).
