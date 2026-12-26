@@ -1,0 +1,62 @@
+OK   desktop-dark: faixa na aba mostra 'Função concluída — fechar sessão?' 
+OK   desktop-dark: botões Fechar e Manter aberta 
+OK   desktop-dark: 'Manter aberta' dispensa sem fechar 
+OK   desktop-dark: bloco do prompt mostra a sugestão 
+OK   desktop-dark: aviso 'alterações não verificáveis' quando o git não verifica 
+OK   desktop-dark: Fechar chama o servidor com a execução certa [('close', {'project': 'c:\\proj\\alfa', 'run_ids': ['run_1']})]
+OK   desktop-dark: nada fecha sozinho (só 1 chamada de fechamento, por clique) 
+OK   desktop-dark: lote discreto 'N sessões concluídas podem ser fechadas' 
+OK   desktop-dark: lista as sessões antes de confirmar 
+OK   desktop-dark: lote fecha só as selecionadas [('close', {'project': 'c:\\proj\\alfa', 'run_ids': ['run_1', 'run_2']})]
+OK   desktop-dark: 'Sessão encerrada · Reabrir' no bloco do prompt 
+OK   desktop-dark: Reabrir usa /api/closed/reopen com a aba vinculada (sem nova execução) [('reopen', {'key': 'k1'})]
+OK   desktop-dark: inventário mostra 'Sessão encerrada · Reabrir' e não 'aba missing' P1 objetivo · Sessão encerrada · Reabrir | P2 outro · aba sem registro para reabrir | P3 aberto · aba aberta
+OK   desktop-dark: padrão = Sugerir fechamento 
+OK   desktop-dark: escolher Manual persiste via API 
+OK   desktop-light: faixa na aba mostra 'Função concluída — fechar sessão?' 
+OK   desktop-light: botões Fechar e Manter aberta 
+OK   desktop-light: 'Manter aberta' dispensa sem fechar 
+OK   desktop-light: bloco do prompt mostra a sugestão 
+OK   desktop-light: aviso 'alterações não verificáveis' quando o git não verifica 
+OK   desktop-light: Fechar chama o servidor com a execução certa [('close', {'project': 'c:\\proj\\alfa', 'run_ids': ['run_1']})]
+OK   desktop-light: nada fecha sozinho (só 1 chamada de fechamento, por clique) 
+OK   desktop-light: lote discreto 'N sessões concluídas podem ser fechadas' 
+OK   desktop-light: lista as sessões antes de confirmar 
+OK   desktop-light: lote fecha só as selecionadas [('close', {'project': 'c:\\proj\\alfa', 'run_ids': ['run_1', 'run_2']})]
+OK   desktop-light: 'Sessão encerrada · Reabrir' no bloco do prompt 
+OK   desktop-light: Reabrir usa /api/closed/reopen com a aba vinculada (sem nova execução) [('reopen', {'key': 'k1'})]
+OK   desktop-light: inventário mostra 'Sessão encerrada · Reabrir' e não 'aba missing' P1 objetivo · Sessão encerrada · Reabrir | P2 outro · aba sem registro para reabrir | P3 aberto · aba aberta
+OK   desktop-light: padrão = Sugerir fechamento 
+OK   desktop-light: escolher Manual persiste via API 
+OK   mobile-dark: faixa na aba mostra 'Função concluída — fechar sessão?' 
+OK   mobile-dark: botões Fechar e Manter aberta 
+OK   mobile-dark: 'Manter aberta' dispensa sem fechar 
+OK   mobile-dark: bloco do prompt mostra a sugestão 
+OK   mobile-dark: aviso 'alterações não verificáveis' quando o git não verifica 
+OK   mobile-dark: Fechar chama o servidor com a execução certa [('close', {'project': 'c:\\proj\\alfa', 'run_ids': ['run_1']})]
+OK   mobile-dark: nada fecha sozinho (só 1 chamada de fechamento, por clique) 
+OK   mobile-dark: lote discreto 'N sessões concluídas podem ser fechadas' 
+OK   mobile-dark: lista as sessões antes de confirmar 
+OK   mobile-dark: lote fecha só as selecionadas [('close', {'project': 'c:\\proj\\alfa', 'run_ids': ['run_1', 'run_2']})]
+OK   mobile-dark: 'Sessão encerrada · Reabrir' no bloco do prompt 
+OK   mobile-dark: Reabrir usa /api/closed/reopen com a aba vinculada (sem nova execução) [('reopen', {'key': 'k1'})]
+OK   mobile-dark: inventário mostra 'Sessão encerrada · Reabrir' e não 'aba missing' P1 objetivo · Sessão encerrada · Reabrir | P2 outro · aba sem registro para reabrir | P3 aberto · aba aberta
+OK   mobile-dark: padrão = Sugerir fechamento 
+OK   mobile-dark: escolher Manual persiste via API 
+OK   mobile-light: faixa na aba mostra 'Função concluída — fechar sessão?' 
+OK   mobile-light: botões Fechar e Manter aberta 
+OK   mobile-light: 'Manter aberta' dispensa sem fechar 
+OK   mobile-light: bloco do prompt mostra a sugestão 
+OK   mobile-light: aviso 'alterações não verificáveis' quando o git não verifica 
+OK   mobile-light: Fechar chama o servidor com a execução certa [('close', {'project': 'c:\\proj\\alfa', 'run_ids': ['run_1']})]
+OK   mobile-light: nada fecha sozinho (só 1 chamada de fechamento, por clique) 
+OK   mobile-light: lote discreto 'N sessões concluídas podem ser fechadas' 
+OK   mobile-light: lista as sessões antes de confirmar 
+OK   mobile-light: lote fecha só as selecionadas [('close', {'project': 'c:\\proj\\alfa', 'run_ids': ['run_1', 'run_2']})]
+OK   mobile-light: 'Sessão encerrada · Reabrir' no bloco do prompt 
+OK   mobile-light: Reabrir usa /api/closed/reopen com a aba vinculada (sem nova execução) [('reopen', {'key': 'k1'})]
+OK   mobile-light: inventário mostra 'Sessão encerrada · Reabrir' e não 'aba missing' P1 objetivo · Sessão encerrada · Reabrir | P2 outro · aba sem registro para reabrir | P3 aberto · aba aberta
+OK   mobile-light: padrão = Sugerir fechamento 
+OK   mobile-light: escolher Manual persiste via API 
+OK   sem erros de página []
+FALHAS: nenhuma

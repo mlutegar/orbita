@@ -281,3 +281,10 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 - **P10.1.28** — backup privado de `MENSAGENS.md` e `orbita_brain/evidence/` (fora do Git); absorve a P10.1.27.2. Reservado, não iniciado.
 - **P10.1.26** — estabilidade crítica. Registrado, escopo a definir. **P10.1.25** — backlog preservado (itens acima). Não iniciado.
 - **Homologação real pendente:** Groq real, áudio M4A/ffmpeg no app instalado, Claude Code real (continuidade, orquestração, mensagens, evidências).
+
+
+## Pendências P10.1.32 (sugestão de encerramento de sessões)
+- **P10.1.32.1 — fechamento automático opcional** (extensão possível, NÃO incluída): modo "Automático" na preferência *Sessões concluídas*, sempre com os mesmos critérios/bloqueios, registro auditável e desfazer; exige decisão explícita do proprietário.
+- Mostrar o lote também na **Home** (P10.1.25-A) quando a rc39 estiver na master.
+- Carregar as execuções por aba no cliente sem abrir o Brain (faixa dentro da aba após recarregar a página).
+- Abas fechadas sem snapshot (vazias) continuam sem registro reabrível: avaliar guardar o vínculo mínimo.

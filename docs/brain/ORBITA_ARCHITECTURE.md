@@ -194,3 +194,7 @@ Novos módulos `cw/obrain/access.py` (motor puro: validação de caminhos, reda�
 
 ## Voz (rc31)
 `cw/obrain/voice.py`: `VoiceService` único (Brain `/api/obrain/voice/*`, abas `/api/voice/*`), motores `local_whisper` (em processo ou, no app empacotado/com `whisper_python`, subprocesso do Python configurado), `openai` (consentimento explícito, nunca fallback) e `fake`. Áudio temporário em `voice_tmp`, apagado sempre.
+
+
+## Atualização P10.1.32 — Sessões concluídas
+`cw/obrain/session_wrap.py` (`SessionWrapMixin`): decisão pura (`evaluate`) + `git_dirty` + estado persistido em `user_instructions` (escopo `wrap`: dispensadas/fechadas por execução). Sinais da aba vêm de `claude_web._obrain_tab_signals` e o fechamento de `_obrain_close_tab` (= `_close_tab_state(force_snapshot=True)`), injetados em `build_routes` por parâmetro (nunca por atributo do proxy `_Lazy`). Rotas `/api/obrain/session-wrap[/dismiss|/recheck|/close|/pref]`. O servidor revalida tudo ao fechar; fechar é idempotente (trava por aba). Sem segundo mecanismo de fechamento, sem chamada a modelo, sem migration.

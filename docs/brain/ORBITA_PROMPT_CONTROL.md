@@ -420,3 +420,10 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Correção da conclusão do P10.1.26:** lá se registrou que não havia limite entre abas. Isso vale para o servidor; o limite existe no NAVEGADOR (6 conexões HTTP/1.1 por endereço, 1 SSE permanente por janela) e não aparecia porque o E2E da rc36 usava API simulada.
 - **Mudança:** `utils/sseSlots.js` (no máximo 4 janelas ao vivo por navegador), `utils/connState.js` (motivo da falta de resposta), `openProject.js` (mesmo `request_id` na nova tentativa), `RecoverSessionModal.jsx`, `_flush_turn_end` em `claude_web.py`. Sem migration.
 - **Pendências:** ver "Lacunas" no relatório.
+
+
+## Órbita — P10.1.32 · Sugestão de encerramento de sessões concluídas
+- **Branch** `feat/p10.1.32-encerrar-sessoes` (sobre a master `8038101`/rc38; sem merge/tag/release). Doc: `P10_1_32_ENCERRAR_SESSOES.md`.
+- O que muda: o Órbita **sugere** (nunca fecha sozinho) fechar a aba de uma execução quando todos os critérios valem (conclusão `done`, relatório completo no Brain, sem tarefa em segundo plano, sem autorização/pergunta pendente, sem atividade depois da conclusão) e não há alterações não commitadas (`git status --porcelain`, uma vez por execução; não-Git/falha → aviso "alterações não verificáveis"). Fechar = mecanismo existente de fechar aba (só aquela aba, reabrível com resume); conversa, relatório, anexos, vínculo e estado do prompt não mudam.
+- "Manter aberta" é persistente por execução; atividade nova retira a sugestão; lote com confirmação; preferência *Sugerir* (padrão) / *Manual*. Origem do "aba missing": aba fechada sem snapshot reabrível; agora «Sessão encerrada · Reabrir».
+- Não confundir com **Encerrar prompt** (P10.1.24), que altera o estado do prompt.

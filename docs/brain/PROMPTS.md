@@ -22,3 +22,7 @@
 | P10.1.26.1 | Envio real lento/preso, diagnóstico leve e abrir aba sem resposta (conexões do navegador esgotadas; gravação síncrona no event loop) | implementado e validado com servidor e Chromium reais e executor simulado; publicado na 0.2.0-rc37 (Teste), ver `P10_1_26_1_ENVIO_REAL.md` | `22e6b5d`, tag `v0.2.0-rc37` | homologação no app instalado e com Claude real; pico de CPU de 17:11 sem causa fechada |
 | P10.1.13.5 | HTTPS privado (Tailscale Serve) e microfone remoto no Brain e nas abas; botão "Abrir em HTTPS" validado; Serve nunca alterado pelo app | implementado e validado com Chromium/backend reais e proxy TLS simulando o Serve; **não homologado no iPhone/Safari nem com a tailnet real** | branch `feat/p10.1.13.5-https-microfone` | usuário aplica a configuração assistida (`P10_1_13_5_HTTPS_MICROFONE.md`) e testa no iPhone |
 | P10.1.25 | Backlog preservado | **registrado, não iniciado** | — | ver `ORBITA_BACKLOG.md` |
+
+
+## P10.1.32 — Sugestão de encerramento de sessões concluídas
+Prompt de origem: pedido do proprietário (modo Sugerir, sem fechamento automático). Relatório e critérios: `P10_1_32_ENCERRAR_SESSOES.md`. Branch `feat/p10.1.32-encerrar-sessoes`. Próxima candidata livre: **P10.1.33**.

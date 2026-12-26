@@ -249,3 +249,8 @@ Implementado na branch `p10.1.10-brain-experience`; candidata **rc26** (rc24 pub
 
 ## rc31 — P10.1.12.2 + P10.1.13/13.1
 Desempenho/paginação do Brain e ditado por voz (Brain + abas) com Whisper local; no app instalado exige Python com Whisper configurado. Homologação física pendente. P10.1.13.2 (instalador do Whisper) futuro. Ver `P10_1_12_2_13_INTEGRACAO_rc31.md`.
+
+
+## P10.1.32 — Sugestão de encerramento de sessões concluídas (2026-12-25)
+- Branch `feat/p10.1.32-encerrar-sessoes` (worktree `orbita-wt-p10132`) sobre a master `8038101` (rc38). **Não integrada, sem tag/release.** A rc39 (`integration/rc39`) e a P10.1.30 (`feat/p10.1.30-modelos-dinamicos`) **não** estão na master.
+- Implementado e validado com executor simulado e Chromium real (API simulada): critérios/bloqueios, git, "Manter aberta", lote, preferência, fechar/reabrir com resume, "Sessão encerrada · Reabrir". Sem homologação com Claude real, iPhone ou macOS. Detalhes: `P10_1_32_ENCERRAR_SESSOES.md`.

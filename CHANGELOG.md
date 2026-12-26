@@ -506,3 +506,9 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - Mensagens distintas para permissão de microfone negada, conexão insegura e falha de captura.
 - **Segurança**: pedidos que chegam por proxy ou Tailscale Serve (mesmo vindos pelo endereço local) deixam de ser tratados como "deste computador", protegendo ações exclusivas do desktop.
 - Depois de atualizar, recarregue as janelas do Órbita já abertas no navegador.
+
+## Não lançado (P10.1.32)
+
+- **Sugestão de encerramento de sessões concluídas**: quando a execução de um prompt termina com sucesso, o relatório foi capturado e não há tarefa em segundo plano, autorização ou pergunta pendente, nem alterações não commitadas, o Órbita mostra «Função concluída — fechar sessão?» com **Fechar** e **Manter aberta** (no bloco do prompt e na aba técnica), e «N sessões concluídas podem ser fechadas» para fechar várias com confirmação. O Órbita nunca fecha sozinho.
+- A sessão fechada continua no histórico de abas fechadas e volta com **Reabrir** (mesma conversa, sem reenviar o prompt). No lugar de «aba missing», o Brain mostra «Sessão encerrada · Reabrir».
+- Nova preferência em Configurações → Órbita Brain → **Sessões concluídas**: Sugerir fechamento (padrão) ou Manual.
