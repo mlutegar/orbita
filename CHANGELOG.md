@@ -512,3 +512,11 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Sugestão de encerramento de sessões concluídas**: quando a execução de um prompt termina com sucesso, o relatório foi capturado e não há tarefa em segundo plano, autorização ou pergunta pendente, nem alterações não commitadas, o Órbita mostra «Função concluída — fechar sessão?» com **Fechar** e **Manter aberta** (no bloco do prompt e na aba técnica), e «N sessões concluídas podem ser fechadas» para fechar várias com confirmação. O Órbita nunca fecha sozinho.
 - A sessão fechada continua no histórico de abas fechadas e volta com **Reabrir** (mesma conversa, sem reenviar o prompt). No lugar de «aba missing», o Brain mostra «Sessão encerrada · Reabrir».
 - Nova preferência em Configurações → Órbita Brain → **Sessões concluídas**: Sugerir fechamento (padrão) ou Manual.
+
+## Não lançado (P10.1.33)
+
+- **Estado real das execuções de prompt**: o cartão, o painel de execução, o inventário e o contexto do Brain agora mostram o mesmo estado — Executando, Aguardando resposta, Parado, **Interrompido · recuperável**, Concluído com relatório, Excluído ou Desconhecido. "Concluído" só aparece com conclusão confirmada **e** relatório; o texto "aba missing" não aparece mais.
+- Depois de uma queda (ex.: o computador desligou), o Órbita refaz o vínculo com a sessão do Claude ao abrir e mostra o motivo da parada. Novos botões: **Retomar sessão** (mesma sessão, sem reenviar o prompt) e **Recuperar relatório** (da transcrição local do Claude Code, marcado como "pode estar incompleto").
+- Se você retomar a sessão por conta própria, ela volta para a mesma execução, sem criar outra.
+- **Excluir prompt** com sessão vinculada pergunta se mantém a sessão (padrão) ou a encerra também; as transcrições do Claude Code nunca são apagadas.
+- O banco do Brain é migrado automaticamente, com cópia de segurança antes.

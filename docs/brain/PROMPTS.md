@@ -26,3 +26,6 @@
 
 ## P10.1.32 — Sugestão de encerramento de sessões concluídas
 Prompt de origem: pedido do proprietário (modo Sugerir, sem fechamento automático). Relatório e critérios: `P10_1_32_ENCERRAR_SESSOES.md`. Branch `feat/p10.1.32-encerrar-sessoes`. Próxima candidata livre: **P10.1.33**.
+
+## P10.1.33 — Estado real e recuperação de sessões dos prompts
+Prompt de origem: pedido do proprietário (caso real: PC desligou durante a execução; sessão retomada manualmente; cartão "Interrompido / desconhecido" × inventário "concluído | aba missing"). Relatório: `P10_1_33_ESTADO_SESSOES.md`. Branch `feat/p10.1.33-estado-sessoes` (base: P10.1.32). Próxima candidata livre: P10.1.35.

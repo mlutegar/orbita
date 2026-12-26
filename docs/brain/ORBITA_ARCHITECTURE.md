@@ -198,3 +198,6 @@ Novos módulos `cw/obrain/access.py` (motor puro: validação de caminhos, reda�
 
 ## Atualização P10.1.32 — Sessões concluídas
 `cw/obrain/session_wrap.py` (`SessionWrapMixin`): decisão pura (`evaluate`) + `git_dirty` + estado persistido em `user_instructions` (escopo `wrap`: dispensadas/fechadas por execução). Sinais da aba vêm de `claude_web._obrain_tab_signals` e o fechamento de `_obrain_close_tab` (= `_close_tab_state(force_snapshot=True)`), injetados em `build_routes` por parâmetro (nunca por atributo do proxy `_Lazy`). Rotas `/api/obrain/session-wrap[/dismiss|/recheck|/close|/pref]`. O servidor revalida tudo ao fechar; fechar é idempotente (trava por aba). Sem segundo mecanismo de fechamento, sem chamada a modelo, sem migration.
+
+## Atualização P10.1.33 — estado de execução e vínculo de sessão
+`cw/obrain/session_state.py` (derivação pura + leitura somente leitura de transcrições) e `cw/obrain/session_service.py` (mixin: reconciliação, retomar, recuperar, consulta, exclusão). O estado vivo continua em memória (`RunTracker`); o **vínculo** e o motivo da parada ficam em `prompt_runs` (migração 13). Regra: toda tela e o Brain leem `derive()`; ninguém recalcula estado por conta própria. O ambiente (abas, transcrições, abrir sessão) é injetado por `set_session_env` — no serviço **real**, não no proxy de rotas.

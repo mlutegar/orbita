@@ -288,3 +288,8 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 - Mostrar o lote também na **Home** (P10.1.25-A) quando a rc39 estiver na master.
 - Carregar as execuções por aba no cliente sem abrir o Brain (faixa dentro da aba após recarregar a página).
 - Abas fechadas sem snapshot (vazias) continuam sem registro reabrível: avaliar guardar o vínculo mínimo.
+
+## Pós-P10.1.33
+- Teste com Claude real do cenário de aceite (roteiro de 6 passos em `P10_1_33_ESTADO_SESSOES.md`).
+- Observar retomada por fora do Órbita (terminal) com mais sinais além do `mtime` da transcrição.
+- Reaproveitar a consulta `exec` na Home (P10.1.25-A).

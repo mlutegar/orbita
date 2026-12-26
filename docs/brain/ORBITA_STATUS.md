@@ -254,3 +254,6 @@ Desempenho/paginação do Brain e ditado por voz (Brain + abas) com Whisper loca
 ## P10.1.32 — Sugestão de encerramento de sessões concluídas (2026-12-25)
 - Branch `feat/p10.1.32-encerrar-sessoes` (worktree `orbita-wt-p10132`) sobre a master `8038101` (rc38). **Não integrada, sem tag/release.** A rc39 (`integration/rc39`) e a P10.1.30 (`feat/p10.1.30-modelos-dinamicos`) **não** estão na master.
 - Implementado e validado com executor simulado e Chromium real (API simulada): critérios/bloqueios, git, "Manter aberta", lote, preferência, fechar/reabrir com resume, "Sessão encerrada · Reabrir". Sem homologação com Claude real, iPhone ou macOS. Detalhes: `P10_1_32_ENCERRAR_SESSOES.md`.
+
+## Atualização Órbita P10.1.33 (estado real e recuperação de sessões)
+Implementado e validado com executor/motor simulados (sem Claude real): fonte única de estado, vínculo persistente, reconciliação, Retomar sessão, Recuperar relatório, consulta `exec` do Brain, exclusão segura, migração 13. Ver `P10_1_33_ESTADO_SESSOES.md`. Não integrado (aguarda integrador com P10.1.30, P10.1.32 e porta/loopback).
