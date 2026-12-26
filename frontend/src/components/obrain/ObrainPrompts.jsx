@@ -6,6 +6,7 @@ import PromptCard from './PromptCard'
 import ExecRunPanel from './ExecRunPanel'
 import { useExecRuns, runsFor, loadRuns, putRun } from './execStore'
 import OrchestrationPanel from './OrchestrationPanel'
+import { WrapBatch } from './SessionWrap'
 import { useLifecycles, CentralFilters, PromptRow, attentionRank } from './PromptCentral'
 
 const STATUSES = Object.keys(PROMPT_STATUS_LABEL)
@@ -140,6 +141,7 @@ export default function ObrainPrompts({ project }) {
             <select className="txt" value={flt} onChange={e => setFlt(e.target.value)} aria-label="Filtrar por status" data-testid="ob-p-filter">
               <option value="">Todos os status</option>{STATUSES.map(s => <option key={s} value={s}>{PROMPT_STATUS_LABEL[s]}</option>)}</select>
           </div>
+          <WrapBatch project={project} />
           <OrchestrationPanel project={project} onChanged={() => loadRuns(project, { force: true })} />
           {phase === 'ready' && items.length > 0 && <CentralFilters counts={counts} value={lflt} onChange={setLflt} />}
           {phase === 'ready' && <div className="ob-count st-row-desc" role="status" data-testid="ob-p-count">

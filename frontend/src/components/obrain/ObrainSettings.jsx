@@ -37,6 +37,29 @@ function ReportReturnCard() {
   )
 }
 
+// P10.1.32 — preferência pessoal: sessões concluídas (padrão: sugerir fechamento; nunca fecha sozinho; o modo automático não existe nesta versão).
+export function SessionWrapCard() {
+  const [pref, setP] = useState(null)
+  const [msg, setMsg] = useState('')
+  useEffect(() => { oGet('session-wrap/pref').then(r => { if (r.ok) setP(r.pref) }) }, [])
+  const save = async (mode) => {
+    const r = await oPost('session-wrap/pref', { mode })
+    if (r.ok) { setP(r.pref); setMsg('Preferência salva.') } else setMsg(r.error || 'Falhou.')
+  }
+  if (!pref) return null
+  return (
+    <Card icon="brain" title="Sessões concluídas" desc="O que o Órbita faz quando a sessão de um prompt já cumpriu a função (execução concluída, relatório capturado, sem pendências). O Órbita nunca fecha sozinho: você sempre clica.">
+      <div data-testid="ob-pref-wrap">
+        <label className="ob-radio"><input type="radio" name="pref-wrap" checked={pref.mode === 'suggest'} onChange={() => save('suggest')} data-testid="ob-pref-wrap-suggest" />
+          <span><b>Sugerir fechamento</b> (padrão) — mostra «Função concluída — fechar sessão?» com Fechar e Manter aberta. A sessão continua reabrível com a conversa.</span></label>
+        <label className="ob-radio"><input type="radio" name="pref-wrap" checked={pref.mode === 'manual'} onChange={() => save('manual')} data-testid="ob-pref-wrap-manual" />
+          <span><b>Manual</b> — sem sugestões; você fecha as abas quando quiser.</span></label>
+        {msg && <div className="st-msg ok" role="status">{msg}</div>}
+      </div>
+    </Card>
+  )
+}
+
 function InstructionsCard({ cfg }) {
   const [target, setTarget] = useState('global')
   const proj = cfg.projects?.find(p => p.path === target)
@@ -179,6 +202,7 @@ export default function ObrainSettings() {
 
       <InstructionsCard cfg={cfg} />
       <ReportReturnCard />
+      <SessionWrapCard />
 
       <ObrainAccess projects={cfg.projects || []} />
 

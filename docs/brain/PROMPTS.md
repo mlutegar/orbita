@@ -29,5 +29,15 @@
 | P10.1.30 | Catálogo dinâmico de modelos | **em andamento** na branch `feat/p10.1.30-modelos-dinamicos`; **fora da rc39** | — | integrar em rc futura |
 =======
 | P10.1.25 | Backlog preservado | **registrado, não iniciado** | — | ver `ORBITA_BACKLOG.md` |
+<<<<<<< HEAD
 | P10.1.30 | Catálogo dinâmico de modelos Claude (descoberta pelo `initialize` do CLI, ID personalizado, aviso de versão mínima, sem inferência) | implementado e validado em branch; **não integrado**; candidata rc41 | ver relatório `P10_1_30_MODELOS_DINAMICOS.md` | acesso real da conta ao 5.6 (roteiro manual de 3 passos) |
 >>>>>>> origin/feat/p10.1.30-modelos-dinamicos
+=======
+
+
+## P10.1.32 — Sugestão de encerramento de sessões concluídas
+Prompt de origem: pedido do proprietário (modo Sugerir, sem fechamento automático). Relatório e critérios: `P10_1_32_ENCERRAR_SESSOES.md`. Branch `feat/p10.1.32-encerrar-sessoes`. Próxima candidata livre: **P10.1.33**.
+
+## P10.1.33 — Estado real e recuperação de sessões dos prompts
+Prompt de origem: pedido do proprietário (caso real: PC desligou durante a execução; sessão retomada manualmente; cartão "Interrompido / desconhecido" × inventário "concluído | aba missing"). Relatório: `P10_1_33_ESTADO_SESSOES.md`. Branch `feat/p10.1.33-estado-sessoes` (base: P10.1.32). Próxima candidata livre: P10.1.35.
+>>>>>>> origin/feat/p10.1.33-estado-sessoes

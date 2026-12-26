@@ -22,7 +22,7 @@ from . import kb
 from .store import GLOBAL_KEY
 
 OP_LABEL = {"list": "Pesquisando arquivos", "find": "Pesquisando arquivos", "grep": "Pesquisando arquivos", "read": "Lendo arquivo",
-            "stat": "Pesquisando arquivos", "kb": "Consultando documentação", "project": "Consultando outro Brain"}
+            "stat": "Pesquisando arquivos", "kb": "Consultando documentação", "project": "Consultando outro Brain", "exec": "Consultando execuções", "execucao": "Consultando execuções"}
 
 
 class AccessMixin:

@@ -8,6 +8,7 @@ import { useBrainCfg } from './obrainStore'
 import { useApp } from '../../context/AppContext'
 import ExecRunPanel from './ExecRunPanel'
 import { LifecycleButton } from './PromptLifecycle'
+import { PromptDeleteButton } from './PromptDelete'
 import { RETRY_STATES } from './execState'
 import { useExecRuns, runsFor, loadRuns } from './execStore'
 
@@ -101,6 +102,7 @@ export default function PromptCard({ project, code, title, text, status, sourceM
         {canExecute && <button className="confirm-btn ob-primary" onClick={() => setDlg(true)} data-testid="ob-pcard-exec"><Icon name="play" /> Executar no Claude Code</button>}
         {last?.tab_key && <button className="confirm-btn" onClick={() => exec.openTab(last.tab_key)} data-testid="ob-pcard-goto">Ir para a aba {code}</button>}
         <LifecycleButton project={project} run={last} />
+        {onChanged && code && <PromptDeleteButton project={project} code={code} onDeleted={onChanged} />}
         {extra}
       </div>
       {dlg && <ExecuteDialog project={project} code={code} title={title} text={text} sourceMsg={sourceMsg} onClose={() => setDlg(false)} onDone={onChanged} />}

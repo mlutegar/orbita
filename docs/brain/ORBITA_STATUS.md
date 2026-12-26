@@ -251,6 +251,7 @@ Implementado na branch `p10.1.10-brain-experience`; candidata **rc26** (rc24 pub
 Desempenho/paginação do Brain e ditado por voz (Brain + abas) com Whisper local; no app instalado exige Python com Whisper configurado. Homologação física pendente. P10.1.13.2 (instalador do Whisper) futuro. Ver `P10_1_12_2_13_INTEGRACAO_rc31.md`.
 
 <<<<<<< HEAD
+<<<<<<< HEAD
 ## P10.1.27.3 (v2) — Captura e acompanhamento de mensagens (2026-12-25)
 - Branch `feat/p10.1.27.3-mensagens-v2` sobre a master `8038101` (rc38). Candidata **0.2.0-rc39**, não publicada. A funcionalidade **não** está na rc38 instalada (a branch antiga nunca foi integrada).
 - Entregue: estados enviada/aguardando/respondida/encerrada/cancelada com histórico, papel do destinatário, versões do texto, exclusão confirmada, “Analisar com o Brain”, resumo de pendências no contexto, `MENSAGENS.md` no backup criptografado. Ver `P10_1_27_3_MENSAGENS.md`.
@@ -271,3 +272,12 @@ Desempenho/paginação do Brain e ditado por voz (Brain + abas) com Whisper loca
 - Claude Code instalado: 2.1.358; o `initialize` lista `claude-opus-5-6`, `claude-sonnet-5-6`, `claude-fable-5-2`. Mínimo do 5.6: 2.1.354 (doc oficial). Acesso da conta ao 5.6: **não verificado** (exige inferência).
 - Ver `P10_1_30_MODELOS_DINAMICOS.md`.
 >>>>>>> origin/feat/p10.1.30-modelos-dinamicos
+=======
+
+## P10.1.32 — Sugestão de encerramento de sessões concluídas (2026-12-25)
+- Branch `feat/p10.1.32-encerrar-sessoes` (worktree `orbita-wt-p10132`) sobre a master `8038101` (rc38). **Não integrada, sem tag/release.** A rc39 (`integration/rc39`) e a P10.1.30 (`feat/p10.1.30-modelos-dinamicos`) **não** estão na master.
+- Implementado e validado com executor simulado e Chromium real (API simulada): critérios/bloqueios, git, "Manter aberta", lote, preferência, fechar/reabrir com resume, "Sessão encerrada · Reabrir". Sem homologação com Claude real, iPhone ou macOS. Detalhes: `P10_1_32_ENCERRAR_SESSOES.md`.
+
+## Atualização Órbita P10.1.33 (estado real e recuperação de sessões)
+Implementado e validado com executor/motor simulados (sem Claude real): fonte única de estado, vínculo persistente, reconciliação, Retomar sessão, Recuperar relatório, consulta `exec` do Brain, exclusão segura, migração 13. Ver `P10_1_33_ESTADO_SESSOES.md`. Não integrado (aguarda integrador com P10.1.30, P10.1.32 e porta/loopback).
+>>>>>>> origin/feat/p10.1.33-estado-sessoes

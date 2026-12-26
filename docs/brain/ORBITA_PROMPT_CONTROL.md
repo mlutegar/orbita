@@ -432,6 +432,7 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Pendências:** ver "Lacunas" no relatório.
 
 <<<<<<< HEAD
+<<<<<<< HEAD
 ## P10.1.25 (parte A) — Tela inicial e modos Abas/Brain
 - **Data:** 2026-12-25 · **Branch:** `feat/p10.1.25-home-modos` (worktree `orbita-wt-p10125`, sobre a master `8038101`, rc38) · **Status:** implementado e validado; **sem merge, tag, release ou deploy**.
 - **Escopo entregue:** Home (`screen: 'home'`) com escolha Abas/Brain, contagens e recentes; alternador Início | Abas | Brain (barra lateral no desktop, faixa fina no topo no celular); preferência "Ao abrir o Órbita" (4 opções, por usuário no aparelho); links diretos ignoram a Home; sem refatorar `ObrainScreen`, barra lateral ou composer.
@@ -452,3 +453,17 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Mudança:** `cw/model_catalog.py` + `_probe_cli_models` (pedido `initialize` do próprio Claude Code, sem inferência), cache persistente, backoff, `POST /api/models/refresh`, ID personalizado validado, erro acionável "não suportado… Motor Claude", aviso de versão mínima (5.6 ≥ 2.1.354, doc oficial). Padrão e abas antigas intactos.
 - **Pendências:** acesso real da conta ao 5.6 só se prova com uso (roteiro de 3 passos no relatório). Candidata **rc41** (rc39 = P10.1.27.3, rc40 = P10.1.25).
 >>>>>>> origin/feat/p10.1.30-modelos-dinamicos
+=======
+
+## Órbita — P10.1.32 · Sugestão de encerramento de sessões concluídas
+- **Branch** `feat/p10.1.32-encerrar-sessoes` (sobre a master `8038101`/rc38; sem merge/tag/release). Doc: `P10_1_32_ENCERRAR_SESSOES.md`.
+- O que muda: o Órbita **sugere** (nunca fecha sozinho) fechar a aba de uma execução quando todos os critérios valem (conclusão `done`, relatório completo no Brain, sem tarefa em segundo plano, sem autorização/pergunta pendente, sem atividade depois da conclusão) e não há alterações não commitadas (`git status --porcelain`, uma vez por execução; não-Git/falha → aviso "alterações não verificáveis"). Fechar = mecanismo existente de fechar aba (só aquela aba, reabrível com resume); conversa, relatório, anexos, vínculo e estado do prompt não mudam.
+- "Manter aberta" é persistente por execução; atividade nova retira a sugestão; lote com confirmação; preferência *Sugerir* (padrão) / *Manual*. Origem do "aba missing": aba fechada sem snapshot reabrível; agora «Sessão encerrada · Reabrir».
+- Não confundir com **Encerrar prompt** (P10.1.24), que altera o estado do prompt.
+
+## Órbita — P10.1.33 · Estado real e recuperação de sessões dos prompts
+- **Branch** `feat/p10.1.33-estado-sessoes` (sobre a P10.1.32; sem merge/tag/release). Doc: `P10_1_33_ESTADO_SESSOES.md`.
+- Uma **fonte única** de estado (`session_state.derive`) para cartão, painel, inventário e Brain: Executando · Aguardando resposta · Parado · **Interrompido · recuperável** · Concluído com relatório (evento terminal **e** relatório) · Excluído · Desconhecido. "aba missing" deixou de ser estado visível; `outcome=unknown` não aparece mais como "concluído" no inventário.
+- Vínculo projeto/prompt/execução/aba/sessão gravado em disco (migração 13, backup automático); o ID da sessão é gravado quando o Claude o emite; reconciliação ao abrir e por evento (limitada); retomada manual religa a **mesma** execução.
+- Ações **Retomar sessão** (resume, sem reenviar) e **Recuperar relatório** (da transcrição local, "pode estar incompleto"); consulta `exec` do Brain (só do próprio projeto, redigida); exclusão de prompt com "manter/encerrar sessão".
+>>>>>>> origin/feat/p10.1.33-estado-sessoes

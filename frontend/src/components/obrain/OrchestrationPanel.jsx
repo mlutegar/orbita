@@ -7,6 +7,7 @@ import { api } from '../../api'
 import { oGet, oPost } from './obrainApi'
 import { putRun } from './execStore'
 import { sendWithRetry } from './promptExec'
+import { TabStateLabel } from './SessionWrap'
 import { ACTION_TEXT, LIFE_LABEL, DEP_TEXT, autoCandidates, closeCandidates, groupDecisions, attentionCount } from './orchState'
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms))
@@ -106,7 +107,7 @@ export default function OrchestrationPanel({ project, onChanged }) {
           const text = drafts[q.id] ?? d?.proposed ?? ''
           return (
             <div key={q.id} className="ob-pcard ob-orch-q" data-testid="ob-orch-q" data-code={q.code} data-action={d?.action || ''} data-status={d?.status || ''}>
-              <div className="ob-pcard-head"><b>{q.code}</b> <span className="st-row-desc">tentativa {q.attempt} · sessão {q.claude_session_id ? String(q.claude_session_id).slice(0, 8) : '—'} · aba {q.tab?.state || '—'}</span></div>
+              <div className="ob-pcard-head"><b>{q.code}</b> <span className="st-row-desc">tentativa {q.attempt} · sessão {q.claude_session_id ? String(q.claude_session_id).slice(0, 8) : '—'} ·{' '}{q.tab?.state === 'closed' ? 'sessão encerrada' : q.tab?.state === 'open' ? 'aba aberta' : 'aba sem registro'}</span></div>
               <pre className="ob-pcard-body" data-testid="ob-orch-qtext">{q.text}</pre>
               {!d && <div className="ob-actions"><button className="confirm-btn" disabled={!!busy} onClick={() => decide(q)} data-testid="ob-orch-decide">Classificar</button></div>}
               {d && <>
@@ -124,8 +125,10 @@ export default function OrchestrationPanel({ project, onChanged }) {
         <ul className="ob-orch-inv" data-testid="ob-orch-inv">
           {inv.items.map(i => (
             <li key={i.code} data-testid="ob-orch-item" data-code={i.code} data-life={i.life}>
-              <b>{i.code}</b> {i.objective} — <span>{LIFE_LABEL[i.life] || i.life}</span>
-              {i.tab && <span className="st-row-desc"> · aba {i.tab.state}{i.tab.busy ? ' (ocupada)' : ''}</span>}
+              <b>{i.code}</b> {i.objective} — <span data-testid="ob-orch-state">{i.real?.label || LIFE_LABEL[i.life] || i.life}</span>
+              {i.real && !['completed', 'prepared'].includes(i.real.state) && i.real.reason && <span className="st-row-desc" data-testid="ob-orch-reason"> · {i.real.reason}</span>}
+              {i.real?.state === 'completed' && i.real.tab === 'closed' && <TabStateLabel tab={i.tab} tabKey={i.run?.tab_key} />}
+              {!i.real && <TabStateLabel tab={i.tab} tabKey={i.run?.tab_key} />}
               {i.wait_reason && <span className="ob-warn" data-testid="ob-orch-wait"> · {i.wait_reason}</span>}
               {i.deps.map(d => <span key={d.on} className="st-row-desc" data-testid="ob-orch-dep"> · {d.on}: {DEP_TEXT[d.status]}{d.met ? ', validada' : ', pendente'}
                 {d.status === 'hypothesis' && <button className="confirm-btn ob-xbtn" onClick={() => dep(i.code, d.on, 'confirmed')} data-testid="ob-orch-dep-confirm">Confirmar</button>}</span>)}

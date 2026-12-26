@@ -4,8 +4,19 @@
 
 export const STATE_TEXT = {
   waiting: 'Aguardando', starting: 'Iniciando', running: 'Executando', waiting_tool: 'Aguardando ferramenta', waiting_auth: 'Aguardando autorização',
-  interrupting: 'Interrompendo', completed: 'Processo concluído', failed: 'Falhou', cancelled: 'Cancelado', unknown: 'Interrompido / desconhecido',
+  interrupting: 'Interrompendo', completed: 'Processo concluído', failed: 'Falhou', cancelled: 'Cancelado', unknown: 'Desconhecido',
   lost: 'Conexão perdida — verificando',
+  // P10.1.33 — estados reais do servidor (fonte única)
+  interrupted: 'Interrompido · recuperável', stopped: 'Parado', deleted: 'Excluído', prepared: 'Preparado · não enviado',
+}
+const SERVER_ONLY = ['interrupted', 'stopped', 'deleted']
+const LIVE_ACTIVE = ['queued', 'received', 'running', 'compacting', 'waiting_tool']
+
+/** P10.1.33: texto do estado. Se o servidor (`run.real`) concorda com a visão, usa o rótulo dele (ex.: "Concluído com relatório · recuperado…"). */
+export function viewText(run, view) {
+  const r = run?.real
+  if (r && r.label && (r.state === view || (view === 'completed' && r.state === 'completed'))) return r.label
+  return STATE_TEXT[view] || view
 }
 const ACTIVE_STATES = ['waiting', 'starting', 'running', 'waiting_tool', 'waiting_auth', 'interrupting', 'lost']
 
@@ -13,6 +24,14 @@ const ACTIVE_STATES = ['waiting', 'starting', 'running', 'waiting_tool', 'waitin
  *  @param opts {interrupting:boolean} cancelamento pedido nesta tela */
 export function deriveExecState(run, live, tab, opts = {}) {
   if (!run) return 'unknown'
+  // P10.1.33: o servidor decide "interrompido/parado/excluído" (sessão existente, sem processo ativo). Atividade AO VIVO nesta tela vence (retomada em curso).
+  const rs = run.real?.state
+  const liveOn = !!(live && LIVE_ACTIVE.includes(live.state)) || !!tab?.busy
+  if (rs && SERVER_ONLY.includes(rs) && !liveOn) return rs
+  if (rs && (SERVER_ONLY.includes(rs) || run.outcome === 'unknown') && liveOn) {          // sessão RETOMADA e ativa: o desfecho 'desconhecido' ainda não foi substituído
+    if (tab?.permId) return 'waiting_auth'
+    return live?.state === 'queued' ? 'waiting' : live?.state === 'received' ? 'starting' : 'running'
+  }
   if (run.outcome === 'done') return 'completed'
   if (run.outcome === 'failed') return 'failed'
   if (run.outcome === 'cancelled') return 'cancelled'
@@ -31,7 +50,8 @@ export function deriveExecState(run, live, tab, opts = {}) {
   if (ls === 'disconnected') return 'lost'
   if (ls === 'unknown') return 'unknown'
   if (run.state === 'prepared' || run.state === 'opened') return 'starting'
-  if (run.state === 'sent') return tab?.busy ? 'running' : 'starting'
+  if (rs === 'waiting' && !run.outcome) return 'waiting_auth'
+  if (run.state === 'sent') return (tab?.busy || rs === 'running') ? 'running' : 'starting'
   return 'unknown'
 }
 export const isActiveState = (s) => ACTIVE_STATES.includes(s)
@@ -98,11 +118,11 @@ export function lastActivity(items) {
 // ── P10.1.24 — ciclo de vida do PROMPT (central de prompts): derivado do prompt + última execução persistida + estado ao vivo. ──
 // Três ideias separadas: conclusão do PROCESSO (outcome), sucesso da TAREFA (decisão humana/Brain: 'analisado' ≠ aprovado) e ENCERRAMENTO pelo usuário (closed_at).
 export const LIFE_TEXT = {
-  draft: 'Rascunho', sent: 'Enviado', running: 'Executando', waiting_user: 'Aguardando você', report_received: 'Relatório recebido', completed: 'Processo concluído',
+  draft: 'Rascunho', sent: 'Enviado', interrupted: 'Interrompido · recuperável', stopped: 'Parado', deleted: 'Excluído', running: 'Executando', waiting_user: 'Aguardando você', report_received: 'Relatório recebido', completed: 'Processo concluído',
   analyzing: 'Analisando', analyzed: 'Analisado', failed: 'Falhou', cancelled: 'Cancelado', closed: 'Encerrado', manual_done: 'Marcado como concluído',
 }
-export const LIFE_ORDER = ['waiting_user', 'failed', 'report_received', 'completed', 'analyzing', 'running', 'sent', 'draft', 'manual_done', 'analyzed', 'cancelled', 'closed']
-export const LIFE_ATTENTION = ['waiting_user', 'failed', 'report_received', 'completed']
+export const LIFE_ORDER = ['waiting_user', 'interrupted', 'stopped', 'failed', 'report_received', 'completed', 'analyzing', 'running', 'sent', 'draft', 'manual_done', 'analyzed', 'cancelled', 'closed']
+export const LIFE_ATTENTION = ['waiting_user', 'interrupted', 'failed', 'report_received', 'completed']
 const ANALYZING = ['queued', 'forwarding', 'forwarded']
 
 /** @returns {{key:string,label:string,view?:string}} — `label` é o texto honesto (ex.: "Falha ao analisar", "Interrompido / desconhecido"). */
@@ -118,6 +138,8 @@ export function lifecycleOf(prompt, runs, getLive = () => null, getTab = () => n
   if (last.closed_at) return r('closed')
   const view = deriveExecState(last, getLive(last), getTab(last))
   const rs = last.report_state || 'none'
+  if (view === 'interrupted' || view === 'stopped') return { ...r(view, viewText(last, view)), view }
+  if (view === 'deleted') return { ...r('deleted'), view }
   if (!last.outcome) {
     if (view === 'waiting_auth') return { ...r('waiting_user', 'Aguardando autorização'), view }
     if (view === 'starting' || view === 'waiting') return { ...r('sent'), view }
@@ -125,7 +147,7 @@ export function lifecycleOf(prompt, runs, getLive = () => null, getTab = () => n
     if (view === 'cancelled') return { ...r('cancelled'), view }
     if (view === 'completed') return { ...r('completed'), view }
     if (view === 'unknown') return { ...r('failed', STATE_TEXT.unknown), view }
-    return { ...r('running', STATE_TEXT[view]), view }
+    return { ...r('running', viewText(last, view)), view }
   }
   if (view === 'failed') return { ...r('failed'), view }
   if (view === 'cancelled') return { ...r('cancelled'), view }
@@ -146,7 +168,8 @@ export function pendenciesOf(prompt, runs, lf) {
   if (lf?.view === 'waiting_auth') out.push('Autorização pendente na aba técnica')
   if (last?.report_state === 'pending_review') out.push('Relatório aguarda sua confirmação')
   if (last && RETRY_STATES.includes(last.report_state)) out.push('Análise do relatório precisa ser refeita')
-  if (last?.outcome === 'failed' || last?.outcome === 'unknown') out.push('Execução sem sucesso confirmado')
+  if (lf?.key === 'interrupted' || lf?.key === 'stopped') out.push(last?.real?.reason || 'Sessão interrompida: retome a sessão ou recupere o relatório')
+  else if (last?.outcome === 'failed' || last?.outcome === 'unknown') out.push('Execução sem sucesso confirmado')
   if ((prompt?.pending || '').trim()) out.push('Pendências registradas no prompt')
   return out
 }

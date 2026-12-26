@@ -196,6 +196,7 @@ Novos módulos `cw/obrain/access.py` (motor puro: validação de caminhos, reda�
 `cw/obrain/voice.py`: `VoiceService` único (Brain `/api/obrain/voice/*`, abas `/api/voice/*`), motores `local_whisper` (em processo ou, no app empacotado/com `whisper_python`, subprocesso do Python configurado), `openai` (consentimento explícito, nunca fallback) e `fake`. Áudio temporário em `voice_tmp`, apagado sempre.
 
 <<<<<<< HEAD
+<<<<<<< HEAD
 ## Mensagens do Brain — ciclo de estados e acompanhamento (P10.1.27.3)
 - `cw/obrain/messages.py`: formato de `MENSAGENS.md` (campos `Papel`, `Conversa`; seções `### Versões` e `### Histórico`), `TRANSITIONS`, `check_transition`, `push_version`, `log_transition`, `waiting_days`.
 - `cw/obrain/messages_service.py`: `msg_action` (ações `sent`, `waiting`, `answered`, `close`, `cancel`, `restore`, `pending`, `copied`), `msg_delete` (`POST /mensagens/delete`, exige `confirm`), `msg_waiting_chunk` (resumo compacto injetado em `_retrieve`), `msg_backup_files`, `_msg_migrate` (idempotente, com cópia prévia).
@@ -212,3 +213,11 @@ Mensagens (`cw/obrain/messages*.py`, `ObrainMensagens.jsx`) e Home/modos (`state
 ## Atualização P10.1.30 — Catálogo dinâmico de modelos
 - Fonte única da lista de modelos Claude: `cw/model_catalog.py` + `claude_web._merged_claude_models`. Descoberta pelo pedido de controle `initialize` do Claude Code instalado (campo `models`), em segundo plano (`_model_catalog_loop`), cache em `claude_web_model_catalog.json`, backoff, sem inferência. `GET /api/models` entrega a lista mesclada (embutida/API + CLI + IDs personalizados) com `verified`/`is_new`/`cli_warning`; `POST /api/models/refresh` força a consulta. Front: `ModelCatalogBar` (atualizar, horário, ID personalizado) no menu Modelo e em Configurações → Modelos. Requisitos de versão: `cw/claude_runtime.MODEL_REQUIREMENTS`.
 >>>>>>> origin/feat/p10.1.30-modelos-dinamicos
+=======
+
+## Atualização P10.1.32 — Sessões concluídas
+`cw/obrain/session_wrap.py` (`SessionWrapMixin`): decisão pura (`evaluate`) + `git_dirty` + estado persistido em `user_instructions` (escopo `wrap`: dispensadas/fechadas por execução). Sinais da aba vêm de `claude_web._obrain_tab_signals` e o fechamento de `_obrain_close_tab` (= `_close_tab_state(force_snapshot=True)`), injetados em `build_routes` por parâmetro (nunca por atributo do proxy `_Lazy`). Rotas `/api/obrain/session-wrap[/dismiss|/recheck|/close|/pref]`. O servidor revalida tudo ao fechar; fechar é idempotente (trava por aba). Sem segundo mecanismo de fechamento, sem chamada a modelo, sem migration.
+
+## Atualização P10.1.33 — estado de execução e vínculo de sessão
+`cw/obrain/session_state.py` (derivação pura + leitura somente leitura de transcrições) e `cw/obrain/session_service.py` (mixin: reconciliação, retomar, recuperar, consulta, exclusão). O estado vivo continua em memória (`RunTracker`); o **vínculo** e o motivo da parada ficam em `prompt_runs` (migração 13). Regra: toda tela e o Brain leem `derive()`; ninguém recalcula estado por conta própria. O ambiente (abas, transcrições, abrir sessão) é injetado por `set_session_env` — no serviço **real**, não no proxy de rotas.
+>>>>>>> origin/feat/p10.1.33-estado-sessoes

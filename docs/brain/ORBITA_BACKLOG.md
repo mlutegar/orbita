@@ -282,6 +282,7 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 - **P10.1.26** — estabilidade crítica. Registrado, escopo a definir. **P10.1.25** — backlog preservado (itens acima). Não iniciado.
 - **Homologação real pendente:** Groq real, áudio M4A/ffmpeg no app instalado, Claude Code real (continuidade, orquestração, mensagens, evidências).
 <<<<<<< HEAD
+<<<<<<< HEAD
 
 ## Registrado na P10.1.27.3 (v2)
 - **Restauração guiada das mensagens** a partir do backup criptografado para a base (hoje a restauração as grava em `backups/restored-mensagens/` para cópia manual, por segurança). Candidato a P10.1.27.4 ou à P10.1.28.
@@ -302,3 +303,17 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 =======
 - **P10.1.30 (evolução)** — manifesto de modelos assinado junto ao `latest.json` como segunda fonte (hoje a fonte é o `initialize` do CLI instalado); seletor próprio de modelo no Brain; traduzir descrições vindas do CLI. Registrado, não iniciado.
 >>>>>>> origin/feat/p10.1.30-modelos-dinamicos
+=======
+
+
+## Pendências P10.1.32 (sugestão de encerramento de sessões)
+- **P10.1.32.1 — fechamento automático opcional** (extensão possível, NÃO incluída): modo "Automático" na preferência *Sessões concluídas*, sempre com os mesmos critérios/bloqueios, registro auditável e desfazer; exige decisão explícita do proprietário.
+- Mostrar o lote também na **Home** (P10.1.25-A) quando a rc39 estiver na master.
+- Carregar as execuções por aba no cliente sem abrir o Brain (faixa dentro da aba após recarregar a página).
+- Abas fechadas sem snapshot (vazias) continuam sem registro reabrível: avaliar guardar o vínculo mínimo.
+
+## Pós-P10.1.33
+- Teste com Claude real do cenário de aceite (roteiro de 6 passos em `P10_1_33_ESTADO_SESSOES.md`).
+- Observar retomada por fora do Órbita (terminal) com mais sinais além do `mtime` da transcrição.
+- Reaproveitar a consulta `exec` na Home (P10.1.25-A).
+>>>>>>> origin/feat/p10.1.33-estado-sessoes

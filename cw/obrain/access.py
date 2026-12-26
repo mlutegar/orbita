@@ -683,7 +683,9 @@ class AccessEngine:
             return self.op_kb(key, query=op.get("query") or "")
         if name == "project":
             return self.op_project(key, project=op.get("project") or "", query=op.get("query") or "")
-        return Result(name or "?", False, "erro", note="Operação desconhecida. Use: list, find, grep, read, kb, project.")
+        if name in ("exec", "execucao"):      # P10.1.33: estado das execuções do PRÓPRIO projeto (parâmetros de projeto são ignorados)
+            return self.h.access_exec(key, op.get("run") or op.get("code") or "")
+        return Result(name or "?", False, "erro", note="Operação desconhecida. Use: list, find, grep, read, kb, project, exec.")
 
     # ---- referências explícitas (sem chamar o modelo)
     def auto_ops(self, key, text: str) -> list[dict]:
