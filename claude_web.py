@@ -3119,7 +3119,7 @@ def _prompt_kwargs(key):
 
 def _model_display_name(model_id):
     nid = _norm_model_id(model_id)
-    for m in _CLAUDE_MODELS_FALLBACK:
+    for m in list(_CLAUDE_MODELS_FALLBACK) + _CATALOG.discovered:
         if _norm_model_id(m["id"]) == nid:
             return m["name"]
     return model_id
@@ -3128,11 +3128,34 @@ def _model_display_name(model_id):
 def _model_unavailable_event(key, model, on_open=False):
     """Evento SSE 'model_unavailable' com nomes em português e o modelo padrão sugerido."""
     fallback = DEFAULT_TAB_MODEL_ID
-    return {"type": "model_unavailable", "key": key, "model": model,
-            "model_name": _model_display_name(model),
-            "default_model": fallback, "default_name": _model_display_name(fallback),
-            "on_open": on_open, "can_resend": (not on_open) and key in _LAST_SENT,
-            "text": f"O modelo {_model_display_name(model)} não está disponível para a sua conta."}
+    ev = {"type": "model_unavailable", "key": key, "model": model,
+          "model_name": _model_display_name(model),
+          "default_model": fallback, "default_name": _model_display_name(fallback),
+          "on_open": on_open, "can_resend": (not on_open) and key in _LAST_SENT,
+          "text": f"O modelo {_model_display_name(model)} não está disponível para a sua conta."}
+    if _model_maybe_unsupported_by_cli(model):       # P10.1.30: erro acionável, reaproveita Motor Claude
+        ev.update(action="claude_runtime", cli_version=_installed_cli_version(),
+                  text=(f"O modelo {_model_display_name(model)} não é suportado por esta versão do Claude Code "
+                        f"— atualize em Diagnóstico → Motor Claude."))
+    return ev
+
+
+def _model_maybe_unsupported_by_cli(model):
+    """True quando a recusa do modelo provavelmente é do CLI (versão) e não da conta: id personalizado,
+    modelo que o CLI instalado não lista, ou versão instalada abaixo do mínimo conhecido."""
+    try:
+        nid = _norm_model_id(model)
+        if not nid or nid in {"opus", "sonnet", "haiku", "fable", "default"}:
+            return False
+        if any(_norm_model_id(c) == nid for c in _CATALOG.custom):
+            return True
+        chk = _rt.check_compat(_installed_cli_version(), model, _LEARNED_MIN)
+        if chk["status"] in ("aviso", "incompativel"):
+            return True
+        disc = _CATALOG.discovered
+        return bool(disc) and not any(_norm_model_id(d["id"]) == nid for d in disc)
+    except Exception:
+        return False
 
 
 # Modelos cujo init/result já foi confirmado NESTA execução do servidor.
@@ -3204,6 +3227,8 @@ def _known_claude_model_ids():
     ids = {m["id"] for m in _CLAUDE_MODELS_FALLBACK}
     cached = (_MODELS_CACHE.get("data") or {}).get("claude", {}).get("models") or []
     ids |= {m.get("id") for m in cached if m.get("id")}
+    ids |= {m["id"] for m in _CATALOG.discovered} | set(_CATALOG.custom) | set(_CATALOG.aliases)   # P10.1.30
+    ids |= {"opus", "sonnet", "haiku", "fable", "default"}      # aliases do CLI (abas antigas)
     return ids
 
 
@@ -8066,6 +8091,8 @@ def _gw_model_valid(model_id: str) -> bool:
     if not nid or MODEL_STATUS.is_unavailable(nid):
         return False
     known = {_mstatus.norm_model_id(m["id"]) for m in _CLAUDE_MODELS_FALLBACK}
+    known |= {_mstatus.norm_model_id(m["id"]) for m in _CATALOG.discovered}
+    known |= {_mstatus.norm_model_id(c) for c in _CATALOG.custom}
     cached = (_MODELS_CACHE.get("data") or {}).get("claude", {}).get("models") or []
     known |= {_mstatus.norm_model_id(m.get("id")) for m in cached}
     return nid in known
@@ -9819,8 +9846,14 @@ async def api_default_model_set(request):
     model = (body.get("model") or "").strip()
     if not model:
         return JSONResponse({"error": "model obrigatorio"}, status_code=400)
+    ok_fmt, model, err_fmt = _mcat.validate_model_id(model)     # P10.1.30
+    if not ok_fmt:
+        return JSONResponse({"error": err_fmt}, status_code=400)
     if not _model_is_known(model):
-        return JSONResponse({"error": "modelo desconhecido"}, status_code=400)
+        if not body.get("custom"):
+            return JSONResponse({"error": "modelo desconhecido"}, status_code=400)
+        _CATALOG.add_custom(model, _known_claude_model_ids())    # ID personalizado vira opção lembrada
+        _MODELS_CACHE["data"] = None
     if MODEL_STATUS.is_unavailable(model):
         return JSONResponse({"error": f"O modelo {_model_display_name(model)} não está disponível para a sua conta"},
                             status_code=409)
@@ -9849,6 +9882,9 @@ async def api_tab_model(request):
     model = (body.get("model") or "").strip()
     if not model:
         return JSONResponse({"error": "model obrigatorio"}, status_code=400)
+    ok_fmt, model, err_fmt = _mcat.validate_model_id(model)     # P10.1.30: formato (o id vai ao CLI como argumento)
+    if not ok_fmt:
+        return JSONResponse({"error": err_fmt}, status_code=400)
     if key not in S.paths:
         return JSONResponse({"error": "aba nao encontrada"}, status_code=404)
     if provider_for_key(key) != "claude":
@@ -9863,6 +9899,9 @@ async def api_tab_model(request):
     if MODEL_STATUS.is_unavailable(model):
         return JSONResponse({"error": f"O modelo {_model_display_name(model)} não está disponível para a sua conta"},
                             status_code=409)
+    if unknown and body.get("custom"):
+        _CATALOG.add_custom(model, _known_claude_model_ids())
+        _MODELS_CACHE["data"] = None
     set_claude_model_for_key(key, model)
     save_open_tabs()
 
@@ -13534,6 +13573,11 @@ _MODELS_CACHE = {"data": None, "ts": 0.0}
 _MODELS_CACHE_TTL = 300  # segundos
 
 _CLAUDE_MODELS_FALLBACK = [
+    # P10.1.30: ids vistos no `initialize` do CLI 2.1.358 e na doc oficial; preço/contexto NAO divulgados
+    # no que foi verificado -> ficam ausentes (nada inventado). "Verificado" so quando o CLI os lista.
+    {"id": "claude-opus-5-6",    "name": "Claude Opus 5.6",   "description": "Trabalho complexo e tarefas do dia a dia"},
+    {"id": "claude-sonnet-5-6",  "name": "Claude Sonnet 5.6", "description": "Mais eficiente para tarefas simples"},
+    {"id": "claude-fable-5-2",   "name": "Claude Fable 5.2",  "description": "Para os desafios mais difíceis"},
     {"id": "claude-fable-5-1",   "name": "Claude Fable 5.1",  "description": "Raciocínio avançado, tarefas longas • 1M ctx • $10/50 MTok", "input_mtok": 10.0, "output_mtok": 50.0, "context": "1M"},
     {"id": "claude-opus-5-5",    "name": "Claude Opus 5.5",   "description": "Codificação e enterprise complexo • 1M ctx • $5/25 MTok",  "input_mtok": 5.0,  "output_mtok": 25.0, "context": "1M"},
     {"id": "claude-sonnet-5-5",  "name": "Claude Sonnet 5.5", "description": "Equilíbrio velocidade/inteligência • 1M ctx • $2/10 MTok",  "input_mtok": 2.0,  "output_mtok": 10.0, "context": "1M"},
@@ -13563,11 +13607,97 @@ _OPENAI_MODELS_FALLBACK = [
 ]
 
 
+# ── P10.1.30: catálogo dinâmico (fonte: `initialize` do próprio Claude Code, sem inferência) ──────────
+from cw import model_catalog as _mcat
+_CATALOG = _mcat.ModelCatalog(os.path.join(DATA_DIR, "claude_web_model_catalog.json"))
+
+
+def _min_requirement(model_id):
+    return _rt.requirement_for(model_id, _LEARNED_MIN)
+
+
+def _installed_cli_version():
+    try:
+        path, _o = _session_cli()
+        return _cli_version(path) if path else ""
+    except Exception:
+        return ""
+
+
+def _merged_claude_models(base):
+    """Lista ÚNICA do seletor (abas, Configurações, padrão das abas novas): base (API real ou lista
+    embutida) + o que o CLI listou + IDs personalizados, com verificado/novo/aviso de versão."""
+    try:
+        return _mcat.merge_models(base, _CATALOG.discovered, custom=_CATALOG.custom,
+                                  first_seen=_CATALOG.data.get("first_seen"), requirement=_min_requirement,
+                                  cli_version=_installed_cli_version() or _CATALOG.data.get("cli_version", ""))
+    except Exception:
+        log.exception("catalogo de modelos: falha ao mesclar (usando a lista base)")
+        return base
+
+
+def _catalog_status():
+    st = _CATALOG.status()
+    st["installed_cli"] = _installed_cli_version()
+    return st
+
+
+async def _probe_cli_models():
+    """Pergunta ao Claude Code instalado quais modelos ele oferece (pedido `initialize`; NENHUM prompt,
+    NENHUMA inferência). Mesmo CLI e mesmo ambiente de credencial das sessões. A conta que vem junto na
+    resposta é descartada. Retorna (models_brutos, versao_cli)."""
+    path, _origin = _session_cli()
+    if not path and not _sdk_bundled_cli():
+        raise RuntimeError("Claude Code não encontrado")
+    probe_dir = os.path.join(DATA_DIR, "model_probe")
+    os.makedirs(probe_dir, exist_ok=True)
+    client = ClaudeSDKClient(ClaudeAgentOptions(cwd=probe_dir, setting_sources=[], **_sdk_kwargs()))
+    try:
+        await client.connect()
+        info = await client.get_server_info() or {}
+        return info.get("models"), str(info.get("claude_code_version") or "")
+    finally:
+        try:
+            await asyncio.wait_for(client.disconnect(), timeout=10)
+        except Exception:
+            pass
+
+
+async def refresh_model_catalog(force=False):
+    """Atualiza o catálogo (deduplicado, com timeout e backoff). Nunca lança; nunca bloqueia envio."""
+    st = await _CATALOG.refresh(_probe_cli_models, force=force,
+                                builtin_ids=[m["id"] for m in _CLAUDE_MODELS_FALLBACK])
+    _MODELS_CACHE["data"] = None      # a próxima leitura de /api/models já traz a lista nova
+    if st.get("source") == "cli" and not st.get("error"):
+        for m in _CATALOG.discovered:     # o CLI atual lista o modelo: uma recusa antiga (24h) ficou obsoleta
+            MODEL_STATUS.mark_ok(m["id"])
+    return st
+
+
+async def _model_catalog_loop():
+    """Ao iniciar (após uma folga, para não disputar com a abertura das abas) e depois periodicamente."""
+    try:
+        await asyncio.sleep(20)
+        while True:
+            try:
+                if _CATALOG.due():
+                    await refresh_model_catalog()
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                log.exception("catalogo de modelos: erro no ciclo")
+            await asyncio.sleep(300)
+    except asyncio.CancelledError:
+        pass
+
+
 def _with_availability(payload):
     """Cópia da lista de modelos com `available`/`unavailable_reason` (a disponibilidade muda
     sem invalidar o cache da lista; ver model_status.py)."""
     out = dict(payload)
     claude = dict(out.get("claude") or {})
+    claude["models"] = _merged_claude_models(claude.get("models") or [])
+    claude["catalog"] = _catalog_status()
     models = []
     for m in claude.get("models") or []:
         why = MODEL_STATUS.reason(m.get("id"))
@@ -13665,6 +13795,14 @@ async def api_models(request):
     _MODELS_CACHE["data"] = payload
     _MODELS_CACHE["ts"] = now
     return JSONResponse(_with_availability(payload))
+
+
+async def api_models_refresh(request):
+    """Botão "Atualizar modelos": consulta o CLI agora (respeitando o intervalo mínimo) e devolve a lista."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    await refresh_model_catalog(force=True)
+    return await api_models(request)
 
 
 # ── Geração de imagens (OpenAI DALL-E / gpt-image-2) ─────────────────────────
@@ -14143,7 +14281,9 @@ _RUNTIME_STATE = {"last_check": 0.0, "latest": "", "latest_error": "", "update":
 
 
 def _offered_model_ids():
-    return [m["id"] for m in _CLAUDE_MODELS_FALLBACK if "id" in m]
+    ids = [m["id"] for m in _CLAUDE_MODELS_FALLBACK if "id" in m]
+    seen = {_norm_model_id(i) for i in ids}
+    return ids + [m["id"] for m in _CATALOG.discovered if _norm_model_id(m["id"]) not in seen]
 
 
 def _process_alive(key):
@@ -15513,6 +15653,7 @@ routes = [
     Route("/api/codex-login/set-key",      api_codex_login_set_key,      methods=["POST"]),
     Route("/api/codex-login/cancel",       api_codex_login_cancel,       methods=["POST"]),
     Route("/api/models",                   api_models,                   methods=["GET"]),
+    Route("/api/models/refresh",           api_models_refresh,           methods=["POST"]),
     Route("/api/image/generate",           api_image_generate,           methods=["POST"]),
     Mount("/assets", OrbitaStaticFiles(directory=os.path.join(_HERE, "static", "assets"))),
 ]
@@ -15804,6 +15945,7 @@ async def lifespan(app):
     watch_task = asyncio.create_task(_frontend_watch_loop())
     cleanup_task = asyncio.create_task(_session_cleanup_loop())
     exec_monitor_task = asyncio.create_task(_exec_monitor_loop())
+    catalog_task = asyncio.create_task(_model_catalog_loop())     # P10.1.30: em segundo plano, nunca bloqueia
     try:                                   # P1.3: vigia leve do loop (só observa e guarda evidência; nunca reinicia nada)
         global LOOP_MON
         from cw.loop_monitor import LoopMonitor
@@ -15829,7 +15971,8 @@ async def lifespan(app):
         watch_task.cancel()
         cleanup_task.cancel()
         exec_monitor_task.cancel()
-        for t in (task, flush_task, watch_task, cleanup_task, exec_monitor_task):
+        catalog_task.cancel()
+        for t in (task, flush_task, watch_task, cleanup_task, exec_monitor_task, catalog_task):
             try:
                 await t
             except asyncio.CancelledError:

@@ -507,6 +507,7 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Segurança**: pedidos que chegam por proxy ou Tailscale Serve (mesmo vindos pelo endereço local) deixam de ser tratados como "deste computador", protegendo ações exclusivas do desktop.
 - Depois de atualizar, recarregue as janelas do Órbita já abertas no navegador.
 
+<<<<<<< HEAD
 ## 0.2.0-rc39
 
 - Mensagens do Brain: acompanhe o que você enviou. Estados enviada, aguardando resposta, respondida, encerrada e cancelada, com data e hora de cada passo.
@@ -519,3 +520,11 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Troca rápida de modo:** alternador Início | Abas | Brain na barra lateral (e numa faixa no topo no celular). Trocar de modo não interrompe nada: rascunhos, rolagem e a aba ou o projeto selecionado continuam como estavam.
 - **Configurações › Geral › Ao abrir o Órbita:** mostrar tela inicial (padrão), abrir Abas, abrir Brain ou retomar onde parou. Links diretos (aba, arquivo, pareamento, atualizações) continuam abrindo direto no destino.
 - Atenção: backups do Brain criados nesta versão (com as mensagens) não abrem em versões anteriores do Órbita.
+=======
+## 0.2.0-rc41
+
+- O seletor de modelos agora consulta o próprio Claude Code instalado e mostra os modelos que ele oferece (inclusive os novos, como Opus 5.6 e Sonnet 5.6), sem precisar de uma nova versão do Órbita.
+- Novo botão "Atualizar modelos", horário da última consulta e selo "novo" para modelos recém-descobertos. O seu modelo padrão e o das abas antigas não mudam sozinhos.
+- Novo campo "ID de modelo personalizado" (nas abas e em Configurações → Modelos), com validação.
+- Aviso quando a versão do Claude Code instalada é menor que a exigida pelo modelo e erro claro, com atalho para Diagnóstico → Motor Claude, quando o modelo não é suportado.
+>>>>>>> origin/feat/p10.1.30-modelos-dinamicos

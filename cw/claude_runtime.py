@@ -28,6 +28,13 @@ MODEL_REQUIREMENTS = {
                           "evidence": "fonte secundaria (nao confirmada pela documentacao oficial)"},
     "claude-haiku-5-5": {"min": "2.1.293", "level": "reportado",
                          "evidence": "fonte secundaria (nao confirmada pela documentacao oficial)"},
+    # P10.1.30: texto literal da documentacao oficial (code.claude.com/docs/en/model-config):
+    # "Use Claude Code v2.1.354 or later with Opus 5.6 and Sonnet 5.6." Nao bloqueia (so avisa):
+    # quem recusa de verdade e' o CLI/API, e o Orbita aprende o minimo real de qualquer 400.
+    "claude-opus-5-6": {"min": "2.1.354", "level": "reportado",
+                        "evidence": "documentacao oficial do Claude Code (model-config)"},
+    "claude-sonnet-5-6": {"min": "2.1.354", "level": "reportado",
+                          "evidence": "documentacao oficial do Claude Code (model-config)"},
 }
 
 _VER_RE = re.compile(r"(\d+)\.(\d+)\.(\d+)")

@@ -195,6 +195,7 @@ Novos módulos `cw/obrain/access.py` (motor puro: validação de caminhos, reda�
 ## Voz (rc31)
 `cw/obrain/voice.py`: `VoiceService` único (Brain `/api/obrain/voice/*`, abas `/api/voice/*`), motores `local_whisper` (em processo ou, no app empacotado/com `whisper_python`, subprocesso do Python configurado), `openai` (consentimento explícito, nunca fallback) e `fake`. Áudio temporário em `voice_tmp`, apagado sempre.
 
+<<<<<<< HEAD
 ## Mensagens do Brain — ciclo de estados e acompanhamento (P10.1.27.3)
 - `cw/obrain/messages.py`: formato de `MENSAGENS.md` (campos `Papel`, `Conversa`; seções `### Versões` e `### Histórico`), `TRANSITIONS`, `check_transition`, `push_version`, `log_transition`, `waiting_days`.
 - `cw/obrain/messages_service.py`: `msg_action` (ações `sent`, `waiting`, `answered`, `close`, `cancel`, `restore`, `pending`, `copied`), `msg_delete` (`POST /mensagens/delete`, exige `confirm`), `msg_waiting_chunk` (resumo compacto injetado em `_retrieve`), `msg_backup_files`, `_msg_migrate` (idempotente, com cópia prévia).
@@ -207,3 +208,7 @@ Navegação do frontend: `state.screen` (sem roteador). Novo valor `'home'`; **m
 ## Integração rc39
 Mensagens (`cw/obrain/messages*.py`, `ObrainMensagens.jsx`) e Home/modos (`state.screen='home'`, `utils/startScreen.js`) são independentes e coexistem sem arquivo de código em comum alterado. Concorrência no `MENSAGENS.md`: trava por arquivo na thread + `.lock` entre processos + escrita atômica + `rev` otimista (409 `conflict`), validada por `test_p10_1_27_3_concorrencia.py`. Backup criptografado v2 inclui `MENSAGENS.md` (não abre em versões anteriores).
 
+=======
+## Atualização P10.1.30 — Catálogo dinâmico de modelos
+- Fonte única da lista de modelos Claude: `cw/model_catalog.py` + `claude_web._merged_claude_models`. Descoberta pelo pedido de controle `initialize` do Claude Code instalado (campo `models`), em segundo plano (`_model_catalog_loop`), cache em `claude_web_model_catalog.json`, backoff, sem inferência. `GET /api/models` entrega a lista mesclada (embutida/API + CLI + IDs personalizados) com `verified`/`is_new`/`cli_warning`; `POST /api/models/refresh` força a consulta. Front: `ModelCatalogBar` (atualizar, horário, ID personalizado) no menu Modelo e em Configurações → Modelos. Requisitos de versão: `cw/claude_runtime.MODEL_REQUIREMENTS`.
+>>>>>>> origin/feat/p10.1.30-modelos-dinamicos
