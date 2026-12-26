@@ -12,7 +12,7 @@ export function tabsSummary(tabs = {}, tabOrder = []) {
   return { open: keys.length, running, waiting }
 }
 
-const REPORT_AWAITING = ['available', 'pending_review']
+export const REPORT_AWAITING = ['available', 'pending_review']
 const isTerminalRun = (r) => ['done', 'failed', 'cancelled', 'unknown'].includes(r?.outcome)
 
 /** Execuções ativas e relatórios aguardando análise, só dos projetos cujo histórico já está no store. */

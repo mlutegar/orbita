@@ -55,3 +55,6 @@ export function useSessionWrap(project, tabs, trigger) {
   })
   return { mode: d?.mode || 'suggest', items, loaded: !!d?.loaded, suggested: items.filter(i => i.suggest) }
 }
+
+/** P10.1.36: lote de sessões concluídas de TODOS os projetos já carregados (Início). Carrega os que faltam; atualiza por evento, sem polling. */
+export const useWrapData = () => useSyncExternalStore(f => { subs.add(f); return () => subs.delete(f) }, () => snap).data

@@ -1,0 +1,173 @@
+OK   desktop-dark: abre no Início 
+OK   desktop-dark: barra do Início (data-mode=home) 
+OK   desktop-dark: Início mostra atalhos Nova aba e Abrir Brain 
+OK   desktop-dark: pendências com contagens corretas {'waiting': 1, 'reports': 2, 'interrupted': 1, 'wrap': 3, 'messages': 2}
+OK   desktop-dark: texto 'N sessões concluídas podem ser fechadas' 
+OK   desktop-dark: sem estado vazio quando há pendências 
+OK   desktop-dark: Início sem lista de abas, sem Brains e sem Fechadas 
+OK   desktop-dark: Início tem recentes (abas e Brains) 
+OK   desktop-dark: rodapé comum no Início 
+OK   desktop-dark: lote abre lista com confirmação, sem fechar nada 
+OK   desktop-dark: fechar lote envia só os marcados (2 de 3), por projeto [{'project': 'C:/proj/projeto-alfa', 'run_ids': ['a2']}, {'project': 'C:/proj/projeto-beta', 'run_ids': ['b1']}]
+OK   desktop-dark: contagem do lote cai para 1 (o desmarcado) 
+OK   desktop-dark: 'relatórios aguardando' leva ao Brain do projeto (aba Prompts) obrain
+OK   desktop-dark: ...e a barra vira a do Brain 
+OK   desktop-dark: 'aguardando você' abre a aba com autorização pendente (k2) 
+OK   desktop-dark: barra do modo Abas 
+OK   desktop-dark: Abas mostra as abas abertas com estado 
+OK   desktop-dark: Abas mostra Nova aba, Terminal e Todas as abas 
+OK   desktop-dark: Abas SEM lista de Brains e sem pendências do Início 
+OK   desktop-dark: Abas tem busca de aba e seleção 
+OK   desktop-dark: rodapé comum nas Abas 
+OK   desktop-dark: barra do modo Brain 
+OK   desktop-dark: Brain lista os Brains (global + 2) 
+OK   desktop-dark: Brain SEM abas, sem Fechadas e sem navegação de abas 
+OK   desktop-dark: indicadores discretos (execuções ativas e relatórios) 1/1
+OK   desktop-dark: bloco do Brain selecionado (conversa permanente + nova sessão) 
+OK   desktop-dark: rodapé comum no Brain 
+OK   desktop-dark: 'Nova sessão' abre a aba Sessão do Brain 
+OK   desktop-dark: Configurações a partir do Brain mantém a barra do Brain 
+OK   desktop-dark: voltar a Abas preserva o rascunho 
+OK   desktop-dark: zerando Brains, restam só as abas aguardando 
+OK   desktop-light: abre no Início 
+OK   desktop-light: barra do Início (data-mode=home) 
+OK   desktop-light: Início mostra atalhos Nova aba e Abrir Brain 
+OK   desktop-light: pendências com contagens corretas {'waiting': 1, 'reports': 2, 'interrupted': 1, 'wrap': 3, 'messages': 2}
+OK   desktop-light: texto 'N sessões concluídas podem ser fechadas' 
+OK   desktop-light: sem estado vazio quando há pendências 
+OK   desktop-light: Início sem lista de abas, sem Brains e sem Fechadas 
+OK   desktop-light: Início tem recentes (abas e Brains) 
+OK   desktop-light: rodapé comum no Início 
+OK   desktop-light: lote abre lista com confirmação, sem fechar nada 
+OK   desktop-light: fechar lote envia só os marcados (2 de 3), por projeto [{'project': 'C:/proj/projeto-alfa', 'run_ids': ['a2']}, {'project': 'C:/proj/projeto-beta', 'run_ids': ['b1']}]
+OK   desktop-light: contagem do lote cai para 1 (o desmarcado) 
+OK   desktop-light: 'relatórios aguardando' leva ao Brain do projeto (aba Prompts) obrain
+OK   desktop-light: ...e a barra vira a do Brain 
+OK   desktop-light: 'aguardando você' abre a aba com autorização pendente (k2) 
+OK   desktop-light: barra do modo Abas 
+OK   desktop-light: Abas mostra as abas abertas com estado 
+OK   desktop-light: Abas mostra Nova aba, Terminal e Todas as abas 
+OK   desktop-light: Abas SEM lista de Brains e sem pendências do Início 
+OK   desktop-light: Abas tem busca de aba e seleção 
+OK   desktop-light: rodapé comum nas Abas 
+OK   desktop-light: barra do modo Brain 
+OK   desktop-light: Brain lista os Brains (global + 2) 
+OK   desktop-light: Brain SEM abas, sem Fechadas e sem navegação de abas 
+OK   desktop-light: indicadores discretos (execuções ativas e relatórios) 1/1
+OK   desktop-light: bloco do Brain selecionado (conversa permanente + nova sessão) 
+OK   desktop-light: rodapé comum no Brain 
+OK   desktop-light: 'Nova sessão' abre a aba Sessão do Brain 
+OK   desktop-light: Configurações a partir do Brain mantém a barra do Brain 
+OK   desktop-light: voltar a Abas preserva o rascunho 
+OK   desktop-light: zerando Brains, restam só as abas aguardando 
+OK   mobile-dark: abre no Início 
+OK   mobile-dark: barra do Início (data-mode=home) 
+OK   mobile-dark: Início mostra atalhos Nova aba e Abrir Brain 
+OK   mobile-dark: pendências com contagens corretas {'waiting': 1, 'reports': 2, 'interrupted': 1, 'wrap': 3, 'messages': 2}
+OK   mobile-dark: texto 'N sessões concluídas podem ser fechadas' 
+OK   mobile-dark: sem estado vazio quando há pendências 
+OK   mobile-dark: Início sem lista de abas, sem Brains e sem Fechadas 
+OK   mobile-dark: Início tem recentes (abas e Brains) 
+OK   mobile-dark: rodapé comum no Início 
+OK   mobile-dark: sem rolagem horizontal 
+OK   mobile-dark: alvos de toque >= 44px 44
+OK   mobile-dark: lote abre lista com confirmação, sem fechar nada 
+OK   mobile-dark: fechar lote envia só os marcados (2 de 3), por projeto [{'project': 'C:/proj/projeto-alfa', 'run_ids': ['a2']}, {'project': 'C:/proj/projeto-beta', 'run_ids': ['b1']}]
+OK   mobile-dark: contagem do lote cai para 1 (o desmarcado) 
+OK   mobile-dark: 'relatórios aguardando' leva ao Brain do projeto (aba Prompts) obrain
+OK   mobile-dark: ...e a barra vira a do Brain 
+OK   mobile-dark: 'aguardando você' abre a aba com autorização pendente (k2) 
+OK   mobile-dark: barra do modo Abas 
+OK   mobile-dark: Abas mostra as abas abertas com estado 
+OK   mobile-dark: Abas mostra Nova aba, Terminal e Todas as abas 
+OK   mobile-dark: Abas SEM lista de Brains e sem pendências do Início 
+OK   mobile-dark: Abas tem busca de aba e seleção 
+OK   mobile-dark: rodapé comum nas Abas 
+OK   mobile-dark: barra do modo Brain 
+OK   mobile-dark: Brain lista os Brains (global + 2) 
+OK   mobile-dark: Brain SEM abas, sem Fechadas e sem navegação de abas 
+OK   mobile-dark: indicadores discretos (execuções ativas e relatórios) 1/1
+OK   mobile-dark: bloco do Brain selecionado (conversa permanente + nova sessão) 
+OK   mobile-dark: rodapé comum no Brain 
+OK   mobile-dark: 'Nova sessão' abre a aba Sessão do Brain 
+OK   mobile-dark: Configurações a partir do Brain mantém a barra do Brain 
+OK   mobile-dark: voltar a Abas preserva o rascunho 
+OK   mobile-dark: zerando Brains, restam só as abas aguardando 
+OK   mobile-light: abre no Início 
+OK   mobile-light: barra do Início (data-mode=home) 
+OK   mobile-light: Início mostra atalhos Nova aba e Abrir Brain 
+OK   mobile-light: pendências com contagens corretas {'waiting': 1, 'reports': 2, 'interrupted': 1, 'wrap': 3, 'messages': 2}
+OK   mobile-light: texto 'N sessões concluídas podem ser fechadas' 
+OK   mobile-light: sem estado vazio quando há pendências 
+OK   mobile-light: Início sem lista de abas, sem Brains e sem Fechadas 
+OK   mobile-light: Início tem recentes (abas e Brains) 
+OK   mobile-light: rodapé comum no Início 
+OK   mobile-light: sem rolagem horizontal 
+OK   mobile-light: alvos de toque >= 44px 44
+OK   mobile-light: lote abre lista com confirmação, sem fechar nada 
+OK   mobile-light: fechar lote envia só os marcados (2 de 3), por projeto [{'project': 'C:/proj/projeto-alfa', 'run_ids': ['a2']}, {'project': 'C:/proj/projeto-beta', 'run_ids': ['b1']}]
+OK   mobile-light: contagem do lote cai para 1 (o desmarcado) 
+OK   mobile-light: 'relatórios aguardando' leva ao Brain do projeto (aba Prompts) obrain
+OK   mobile-light: ...e a barra vira a do Brain 
+OK   mobile-light: 'aguardando você' abre a aba com autorização pendente (k2) 
+OK   mobile-light: barra do modo Abas 
+OK   mobile-light: Abas mostra as abas abertas com estado 
+OK   mobile-light: Abas mostra Nova aba, Terminal e Todas as abas 
+OK   mobile-light: Abas SEM lista de Brains e sem pendências do Início 
+OK   mobile-light: Abas tem busca de aba e seleção 
+OK   mobile-light: rodapé comum nas Abas 
+OK   mobile-light: barra do modo Brain 
+OK   mobile-light: Brain lista os Brains (global + 2) 
+OK   mobile-light: Brain SEM abas, sem Fechadas e sem navegação de abas 
+OK   mobile-light: indicadores discretos (execuções ativas e relatórios) 1/1
+OK   mobile-light: bloco do Brain selecionado (conversa permanente + nova sessão) 
+OK   mobile-light: rodapé comum no Brain 
+OK   mobile-light: 'Nova sessão' abre a aba Sessão do Brain 
+OK   mobile-light: Configurações a partir do Brain mantém a barra do Brain 
+OK   mobile-light: voltar a Abas preserva o rascunho 
+OK   mobile-light: zerando Brains, restam só as abas aguardando 
+OK   mobile320-dark: abre no Início 
+OK   mobile320-dark: barra do Início (data-mode=home) 
+OK   mobile320-dark: Início mostra atalhos Nova aba e Abrir Brain 
+OK   mobile320-dark: pendências com contagens corretas {'waiting': 1, 'reports': 2, 'interrupted': 1, 'wrap': 3, 'messages': 2}
+OK   mobile320-dark: texto 'N sessões concluídas podem ser fechadas' 
+OK   mobile320-dark: sem estado vazio quando há pendências 
+OK   mobile320-dark: Início sem lista de abas, sem Brains e sem Fechadas 
+OK   mobile320-dark: Início tem recentes (abas e Brains) 
+OK   mobile320-dark: rodapé comum no Início 
+OK   mobile320-dark: sem rolagem horizontal 
+OK   mobile320-dark: alvos de toque >= 44px 44
+OK   mobile320-dark: lote abre lista com confirmação, sem fechar nada 
+OK   mobile320-dark: fechar lote envia só os marcados (2 de 3), por projeto [{'project': 'C:/proj/projeto-alfa', 'run_ids': ['a2']}, {'project': 'C:/proj/projeto-beta', 'run_ids': ['b1']}]
+OK   mobile320-dark: contagem do lote cai para 1 (o desmarcado) 
+OK   mobile320-dark: 'relatórios aguardando' leva ao Brain do projeto (aba Prompts) obrain
+OK   mobile320-dark: ...e a barra vira a do Brain 
+OK   mobile320-dark: 'aguardando você' abre a aba com autorização pendente (k2) 
+OK   mobile320-dark: barra do modo Abas 
+OK   mobile320-dark: Abas mostra as abas abertas com estado 
+OK   mobile320-dark: Abas mostra Nova aba, Terminal e Todas as abas 
+OK   mobile320-dark: Abas SEM lista de Brains e sem pendências do Início 
+OK   mobile320-dark: Abas tem busca de aba e seleção 
+OK   mobile320-dark: rodapé comum nas Abas 
+OK   mobile320-dark: barra do modo Brain 
+OK   mobile320-dark: Brain lista os Brains (global + 2) 
+OK   mobile320-dark: Brain SEM abas, sem Fechadas e sem navegação de abas 
+OK   mobile320-dark: indicadores discretos (execuções ativas e relatórios) 1/1
+OK   mobile320-dark: bloco do Brain selecionado (conversa permanente + nova sessão) 
+OK   mobile320-dark: rodapé comum no Brain 
+OK   mobile320-dark: 'Nova sessão' abre a aba Sessão do Brain 
+OK   mobile320-dark: Configurações a partir do Brain mantém a barra do Brain 
+OK   mobile320-dark: voltar a Abas preserva o rascunho 
+OK   mobile320-dark: zerando Brains, restam só as abas aguardando 
+OK   recolhida: barra recolhida ativa 
+OK   recolhida/Início: alternador de 3 modos + Nova aba + pendências 
+OK   recolhida/Início: selo com o total de pendências (1+2+1+3+2=9) 9
+OK   recolhida/Abas: grupos e busca de abas (sem Brains) 
+OK   recolhida/Brain: só Brains (global + 2), sem busca de abas 
+OK   recolhida: rodapé comum (Configurações, Menu, tema, expandir) 
+OK   Início: aviso de atualização na barra (reaproveitado) 
+OK   multi-janela: cada janela mantém a barra do seu modo 
+OK   link direto ?key=k2 abre a aba e a barra de Abas 
+OK   sem erros de página []
+FALHAS: nenhuma
+EXIT 0

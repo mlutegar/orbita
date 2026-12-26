@@ -291,3 +291,7 @@ Implementado e validado com executor/motor simulados (sem Claude real): fonte ú
 - Branch `feat/p10.1.35-enviar-ao-brain` sobre a master `51228b5` (rc40). **Não integrada; sem merge/tag/release/deploy.** Candidata para a próxima rc (número não fixado aqui).
 - Diagnóstico: não havia envio na aba (só na tela do Brain, e só com relatório capturado); o texto colado à mão não vinculava a execução. Agora: ação na aba (cabeçalho/menu ⋯, cada resposta, trecho selecionado) com prévia editável, destino por IDs persistentes, redação de segredos, vínculo à execução pelo fluxo de relatório existente («Concluído com relatório» só com resposta final; parcial não conclui) e «Resultado recebido» sem vínculo (análise só por confirmação). Migração do banco do Brain para a **versão 15**.
 - Validado com agente/Brain simulados (suíte, E2E desktop/mobile claro/escuro, aceite em instância isolada). Pendente: Claude real, app instalado, iPhone/PWA. Ver `P10_1_35_ENVIAR_AO_BRAIN.md`.
+
+## P10.1.36 — Barra lateral por modo (branch, não integrada) [C]
+- Barra própria para Início, Abas e Brain; cabeçalho e rodapé comuns; pendências gerais no Início (inclui o lote «N sessões concluídas podem ser fechadas» do P10.1.32). Só front; nenhuma alteração de backend, autenticação, execução ou relatórios.
+- Branch `feat/p10.1.36-sidebar-por-modo` a partir da rc40 (`51228b5`). Sem merge, tag ou release. Detalhes: `P10_1_36_SIDEBAR_POR_MODO.md`.

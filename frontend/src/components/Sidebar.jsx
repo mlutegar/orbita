@@ -23,11 +23,29 @@ import TabTag, { tagRest } from './TabTag'
 import ProjectGroupHeader from './ProjectGroupHeader'
 import SidebarBrains from './obrain/SidebarBrains'
 import ModeSwitch from './ModeSwitch'   // P10.1.25
+import SidebarHome, { useHomePending } from './SidebarHome'   // P10.1.36
+import { uiModeOf, abasTarget } from '../utils/startScreen'
+import { useBrainCfg, obrainSet, useObrain } from './obrain/obrainStore'
+import { useExecRuns } from './obrain/execStore'
+import { brainIndicators } from '../utils/sidebarModes'
 import './obrain/obrain.css'
 import useHideEmptyGroups from '../hooks/useHideEmptyGroups'
 import { visibleGroupIds } from '../utils/emptyGroups'
 import useGroupByProject from '../hooks/useGroupByProject'
 import { groupKeysByProject } from '../utils/projectGroups'
+
+// P10.1.36 — Início recolhido: Nova aba + pendências (o botão mostra o total e expande a barra, onde a lista é clicável).
+// Componente de módulo (não definido dentro do render) para o hook de dados não remontar a cada pintura.
+function RailHome({ railButton, onExpand, onNewTab }) {
+  const { shown } = useHomePending()
+  const total = shown.reduce((n, i) => n + i.count, 0)
+  return (
+    <div className="rail-section" data-testid="rail-home">
+      {railButton({ k: 'h-nova', icon: <Plus size={20} />, tip: withShortcut('Nova aba', 'newTab'), onClick: onNewTab })}
+      {railButton({ k: 'h-pend', icon: <CheckSquare size={20} />, tip: total ? `${total} pendência(s) — expandir a barra` : 'Nada pendente', onClick: onExpand, count: total })}
+    </div>
+  )
+}
 
 /**
  * Sidebar vertical — desktop (≥900px) sempre visível (colapsável),
@@ -42,6 +60,7 @@ export default function Sidebar() {
     tabGroups = {}, tabGroupAssign = {}, tabGroupOrder = [], collapsedGroups = [],
   } = state
   const { screen, badge, goChat, goOverview, newTab, openMenu } = useNav()
+  const mode = uiModeOf(state)   // P10.1.36: cada modo (Início | Abas | Brain) tem a sua barra; rodapé e cabeçalho são comuns
   const byProject = useGroupByProject()   // P44: agrupar abas do mesmo projeto (por aparelho)
   const hideEmpty = useHideEmptyGroups()  // P57: ocultar grupos vazios (por aparelho)
   const shownGroupIds = visibleGroupIds(tabGroupOrder, { groups: tabGroups, assign: tabGroupAssign, tabs, hide: hideEmpty.on, keep: state.pendingNewGroupId })
@@ -1015,6 +1034,8 @@ export default function Sidebar() {
     <div
       ref={sidebarRef}
       data-testid="sidebar"
+      data-mode={mode}
+      className={`sidebar-mode-${mode}`}
       style={{
         display: 'flex',
         flexDirection: 'column',
@@ -1068,14 +1089,12 @@ export default function Sidebar() {
       {!collapsed && <ModeSwitch className="mode-switch--sidebar" onNavigate={closeMobile} />}
 
       {/* ── Navegação ───────────────────────────────────────────────── */}
-      <nav style={{ display: 'flex', flexDirection: 'column', gap: 2, padding: '8px 6px', flexShrink: 0 }}>
+      {mode === 'abas' && <nav data-testid="sb-nav-abas" style={{ display: 'flex', flexDirection: 'column', gap: 2, padding: '8px 6px', flexShrink: 0 }}>
         {[
           { icon: <MessageSquare size={16} />, label: 'Chat', action: () => { goChat(); closeMobile() }, active: screen === 'chat', disabled: !activeKey, tip: 'Conversa ativa' },
-          { icon: <LayoutGrid size={16} />, label: 'Abas', action: () => { goOverview(); closeMobile() }, active: screen === 'overview', badge, tip: 'Todas as abas' },
+          { icon: <LayoutGrid size={16} />, label: 'Todas as abas', action: () => { goOverview(); closeMobile() }, active: screen === 'overview', badge, tip: 'Todas as abas' },
           { icon: <Plus size={16} />, label: 'Nova', action: () => { newTab(); closeMobile() }, active: false, tip: withShortcut('Nova aba', 'newTab') },
           { icon: <Terminal size={16} />, label: 'Terminal', action: () => { dispatch({ type: 'SET_SCREEN', screen: 'terminal' }); closeMobile() }, active: screen === 'terminal', disabled: !activeKey, tip: 'Terminal do projeto', badgeCount: 0 },
-          // P10.1.11.1: acesso rápido ao Brain (último usado; sem histórico, a tela mostra a seleção). Não cria aba de execução.
-          { icon: <Icon name="brain" size={16} />, label: 'Brain', action: () => { dispatch({ type: 'SET_SCREEN', screen: 'obrain' }); closeMobile() }, active: screen === 'obrain', tip: 'Órbita Brain (último usado)', testid: 'nav-brain' },
         ].map(({ icon, label, action, active: isActive, disabled, badge: hasBadge, badgeCount, tip, testid }) => (
           <button
             key={label}
@@ -1119,13 +1138,17 @@ export default function Sidebar() {
             )}
           </button>
         ))}
-      </nav>
+      </nav>}
 
-      {/* P10.1.7: seção BRAINS — independente das abas abertas */}
-      {!collapsed && <SidebarBrains onNavigate={closeMobile} externalQuery={searchMode === 'tabs' ? search : ''} />}
+      {/* P10.1.36: modo Início — pendências gerais, recentes e atalhos */}
+      {!collapsed && mode === 'home' && <SidebarHome onNavigate={closeMobile} updateVersion={updNew ? updSt.available.version : null}
+        onOpenUpdates={() => { dispatch({ type: 'SET_SCREEN', screen: 'settings' }); closeMobile(); setTimeout(() => window.dispatchEvent(new CustomEvent('orbita-settings-section', { detail: 'atualizacoes' })), 0) }} />}
 
-      {/* ── Lista de abas abertas com busca e grupos ─────────────────── */}
-      {!collapsed && tabOrder.length > 0 && (
+      {/* P10.1.7/P10.1.36: modo Brain — só os Brains (independente das abas abertas) */}
+      {!collapsed && mode === 'brain' && <SidebarBrains full onNavigate={closeMobile} />}
+
+      {/* ── Lista de abas abertas com busca e grupos (modo Abas) ─────── */}
+      {!collapsed && mode === 'abas' && tabOrder.length > 0 && (
         <div ref={listScrollRef} className="sb-scroll" style={{ flex: 1, overflowY: 'auto', borderTop: '1px solid var(--z800)', padding: '8px 6px', display: 'flex', flexDirection: 'column', gap: 2 }}>
 
           {/* Indicador de modo de seleção */}
@@ -1635,8 +1658,8 @@ export default function Sidebar() {
         </>)}
         </div>
       )}
-      {!collapsed && <SidebarFileTabs onNavigate={closeMobile} />}
-      {!collapsed && <ClosedTabsSection pushDown={tabOrder.length === 0} onNavigate={closeMobile} />}
+      {!collapsed && mode === 'abas' && <SidebarFileTabs onNavigate={closeMobile} />}
+      {!collapsed && mode === 'abas' && <ClosedTabsSection pushDown={tabOrder.length === 0} onNavigate={closeMobile} />}
       {collapsed && <div style={{ flex: 1 }} />}
 
       {/* ── Rodapé: menu + tema ─────────────────────────────────────── */}
@@ -1705,6 +1728,15 @@ export default function Sidebar() {
 
   const railGroups = shownGroupIds
 
+  // P10.1.36: dados da barra recolhida por modo
+  const { cfg: brainCfg, denied: brainDenied } = useBrainCfg()
+  const brainUi = useObrain()
+  const execRuns = useExecRuns()
+  const goMode = (m) => {
+    if (m === 'home') dispatch({ type: 'SET_SCREEN', screen: 'home' })
+    else if (m === 'brain') dispatch({ type: 'SET_SCREEN', screen: 'obrain' })
+    else dispatch({ type: 'SET_SCREEN', screen: abasTarget({ lastAbasScreen: state.lastAbasScreen, activeKey, tabs }) })
+  }
   const rail = (
     <div className="rail-inner">
       {/* Topo: planeta + status + expandir */}
@@ -1725,15 +1757,36 @@ export default function Sidebar() {
         </button>
       </div>
 
-      {/* Navegação principal */}
+      {/* P10.1.36: alternador de modo (recolhido): Início | Abas | Brain */}
+      <div className="rail-section" data-testid="rail-modes">
+        {[
+          { k: 'mode-home', icon: <House size={20} />, tip: 'Início', onClick: () => goMode('home'), active: mode === 'home' },
+          { k: 'mode-abas', icon: <LayoutGrid size={20} />, tip: 'Abas', onClick: () => goMode('abas'), active: mode === 'abas', dot: badge },
+          ...(brainDenied ? [] : [{ k: 'mode-brain', icon: <Icon name="brain" />, tip: 'Brain', onClick: () => goMode('brain'), active: mode === 'brain' }]),
+        ].map(railButton)}
+      </div>
+
+      <div className="rail-divider" />
+
+      {mode === 'home' && <RailHome railButton={railButton} onExpand={toggleCollapse} onNewTab={newTab} />}
+
+      {mode === 'brain' && (
+        <div className="rail-section rail-scroll" data-testid="rail-brains">
+          {[{ path: 'global', name: 'Brain global', global: true }, ...(brainCfg?.projects || []).map(p => ({ path: p.path, name: `${p.name} Brain` }))].map(b => {
+            const ind = b.global ? { active: 0, awaiting: 0 } : brainIndicators(execRuns.byProject, execRuns.keyMap, b.path)
+            return railButton({ k: 'b:' + b.path, icon: <Icon name="brain" size={18} />, tip: b.name, active: screen === 'obrain' && brainUi.project === b.path,
+              count: ind.awaiting, dot: ind.active > 0, onClick: () => { obrainSet({ project: b.path, tab: 'chat' }); dispatch({ type: 'SET_SCREEN', screen: 'obrain' }) } })
+          })}
+        </div>
+      )}
+
+      {mode === 'abas' && (<>
       <div className="rail-section">
         {[
-          { k: 'home', icon: <House size={20} />, tip: 'Início', onClick: () => dispatch({ type: 'SET_SCREEN', screen: 'home' }), active: screen === 'home' },
           { k: 'chat', icon: <MessageSquare size={20} />, tip: 'Chat', onClick: goChat, active: screen === 'chat', disabled: !activeKey },
-          { k: 'abas', icon: <LayoutGrid size={20} />, tip: 'Abas', onClick: goOverview, active: screen === 'overview', dot: badge },
+          { k: 'abas', icon: <LayoutGrid size={20} />, tip: 'Todas as abas', onClick: goOverview, active: screen === 'overview' },
           { k: 'nova', icon: <Plus size={20} />, tip: withShortcut('Nova aba', 'newTab'), onClick: newTab, active: false },
           { k: 'term', icon: <Terminal size={20} />, tip: 'Terminal', onClick: () => dispatch({ type: 'SET_SCREEN', screen: 'terminal' }), active: screen === 'terminal', disabled: !activeKey },
-          { k: 'brain', icon: <Icon name="brain" />, tip: 'Brain', onClick: () => dispatch({ type: 'SET_SCREEN', screen: 'obrain' }), active: screen === 'obrain' },
         ].map(railButton)}
       </div>
 
@@ -1775,6 +1828,9 @@ export default function Sidebar() {
           onClick: e => setRailSearchOpen({ rect: e.currentTarget.getBoundingClientRect() }),
         })}
       </div>
+      </>)}
+
+      {mode !== 'abas' && <div style={{ flex: 1 }} />}
 
       {/* Rodapé fixo */}
       <div className="rail-section rail-footer">

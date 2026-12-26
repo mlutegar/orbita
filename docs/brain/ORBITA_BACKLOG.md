@@ -326,3 +326,7 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 ## Registrado na P10.1.35
 - **Feito:** «Enviar ao Brain» na aba (resposta final, mensagem ou trecho), vínculo com a execução, «Resultado recebido» sem vínculo, ajuda de «Recuperar relatório» (`P10_1_35_ENVIAR_AO_BRAIN.md`).
 - **Pendente:** teste com Claude real do envio (aba de prompt e aba avulsa); homologar no app instalado e no iPhone/PWA; gravar o histórico da aba com flush mais curto no fim de turno para reduzir a janela perdida numa queda (hoje ~5 s); permitir escolher, no envio sem vínculo, um prompt existente para vincular depois («Vincular a uma execução»); Home: contador de «Resultados recebidos» aguardando confirmação.
+
+## Registrado na P10.1.36
+- **Feito (branch):** barra lateral por modo; «N sessões concluídas podem ser fechadas» levado ao Início (pendência do item "Aviso na Home" da rc40 resolvida na branch, ainda não integrada).
+- **Pendente:** (a) endpoint agregado de leitura para as pendências do Início (hoje 3 leituras por Brain); (b) múltiplas conversas por Brain, se for desejado ("Nova conversa" real exige backend); (c) evento SSE de mensagens para atualizar a contagem sem depender de entrar no Início; (d) atualizar `scripts/p10*_e2e.py` (usam `nav-brain`/`sb-brain` na barra unificada); (e) homologar no app instalado, iPhone/PWA e com teclado virtual real; (f) o Tailwind lê `frontend/e2e/**` e emite avisos de CSS no build (excluir com `@source not`).

@@ -25,6 +25,9 @@ export function modeOfScreen(screen) {
   return 'abas'
 }
 
+/** P10.1.36: modo da barra lateral (estado `uiMode`; Configurações mantém o modo de origem). */
+export const uiModeOf = (state) => (state && state.uiMode) || modeOfScreen(state && state.screen)
+
 export function readStartPref(storage, userId) {
   try {
     const v = storage.getItem(startPrefKey(userId))

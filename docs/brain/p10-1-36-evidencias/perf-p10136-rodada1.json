@@ -1,0 +1,68 @@
+{
+ "desktop": {
+  "home_visible_ms_median": 174,
+  "home_visible_ms_p90": 187,
+  "fcp_ms_median": 80,
+  "api_requests_home_median": 29.0,
+  "mode_switch_ms_median": {
+   "brain": 18.4,
+   "abas": 34.0,
+   "home": 24.1
+  },
+  "mode_switch_ms_p90_all": 33.8,
+  "n": 20
+ },
+ "mobile": {
+  "home_visible_ms_median": 164,
+  "home_visible_ms_p90": 184,
+  "fcp_ms_median": 72,
+  "api_requests_home_median": 19.0,
+  "mode_switch_ms_median": {
+   "brain": 16.5,
+   "abas": 33.2,
+   "home": 17.5
+  },
+  "mode_switch_ms_p90_all": 33,
+  "n": 20
+ },
+ "api_paths_desktop_first_run": {
+  "auth/me": 1,
+  "obrain/config": 2,
+  "app/windows": 1,
+  "update/status": 4,
+  "mobile-link": 1,
+  "default_model": 1,
+  "models": 1,
+  "claude-login/check": 1,
+  "codex-login/check": 1,
+  "ping": 1,
+  "bg_tasks/all": 1,
+  "quick_prompts": 1,
+  "history/migration": 1,
+  "bg_tasks": 1,
+  "exec/health": 1,
+  "term/history": 1,
+  "tab/activate": 1,
+  "obrain/prompts/runs": 2,
+  "obrain/session-wrap": 4,
+  "obrain/mensagens": 2
+ },
+ "api_paths_mobile_first_run": {
+  "auth/me": 1,
+  "obrain/config": 2,
+  "app/windows": 1,
+  "update/status": 4,
+  "mobile-link": 1,
+  "default_model": 1,
+  "models": 1,
+  "ping": 1,
+  "bg_tasks/all": 1,
+  "quick_prompts": 1,
+  "history/migration": 1,
+  "bg_tasks": 1,
+  "exec/health": 1,
+  "term/history": 1,
+  "tab/activate": 1,
+  "obrain/prompts/runs": 2
+ }
+}
