@@ -203,3 +203,7 @@ Novos módulos `cw/obrain/access.py` (motor puro: validação de caminhos, reda�
 
 ## Atualização P10.1.25 (parte A) — Home e modos
 Navegação do frontend: `state.screen` (sem roteador). Novo valor `'home'`; **modo** é derivado (`utils/startScreen.js::modeOfScreen`: `home` | `obrain`→Brain | demais→Abas). Todas as telas continuam montadas (`.scr`/`.on`), então a troca de modo não perde estado. Tela de abertura = `resolveStartScreen({pref, lastMode, search, hash, secondary})` aplicada no estado inicial do `AppProvider` (links diretos e janelas `?w=` mantêm o comportamento anterior); `state.bootHold` impede que a chegada das abas (SSE) troque Home/Brain pelo chat. `state.lastAbasScreen` guarda a última tela de Abas. Preferência: `localStorage` `orbita_start_pref:<usuário>` / `orbita_last_mode:<usuário>`, compartilhada entre janelas pelo evento `storage`. Sem mudanças no backend.
+
+## Integração rc39
+Mensagens (`cw/obrain/messages*.py`, `ObrainMensagens.jsx`) e Home/modos (`state.screen='home'`, `utils/startScreen.js`) são independentes e coexistem sem arquivo de código em comum alterado. Concorrência no `MENSAGENS.md`: trava por arquivo na thread + `.lock` entre processos + escrita atômica + `rev` otimista (409 `conflict`), validada por `test_p10_1_27_3_concorrencia.py`. Backup criptografado v2 inclui `MENSAGENS.md` (não abre em versões anteriores).
+

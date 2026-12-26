@@ -291,3 +291,10 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 ## Registrado na P10.1.25 (parte A)
 - **Feito (parte A):** Home, alternador de modo, preferência de abertura, links diretos (`P10_1_25_HOME_MODOS.md`).
 - **P10.1.25 parte B — pendente:** comandos naturais e voz (sub-IDs P10.1.25.x preservados, sem renumerar); preferência de abertura sincronizada pelo servidor (hoje por usuário/aparelho); aviso "Claude Code desatualizado" na Home; contagens do Brain sem depender de histórico já carregado; decidir se `?t=` sozinho deve pular a Home. Fora: P10.1.21 (reorganização de projetos), P10.1.16 (perfis).
+
+## Após a rc39
+- **P10.1.25 parte B:** comandos naturais e voz; preferência de abertura sincronizada pelo servidor (decisão do usuário: fica para a parte B; `?t=` sozinho continua abrindo a Home).
+- **P10.1.30** em andamento (fora da rc39).
+- Testes: `test_p10_1_4_onboarding.py` leva ~200 s (lento também na master); `scripts/p10112_e2e.py` etapa 6 defasada em relação à central de prompts (usar `p1012024_e2e.py`); instabilidade ocasional em `test_p1_2_1::test_force_kill...` e `test_p3_4::test_falha_local_descongela`.
+- CI: o job macOS Intel travou no passo Homebrew na tag rc39 (sem relação com o código); considerar timeout no passo.
+

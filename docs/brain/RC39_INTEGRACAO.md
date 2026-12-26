@@ -64,3 +64,18 @@ Instalação real do instalador; iPhone/PWA reais; Claude real (motor simulado e
 
 ## 7. Publicação
 Links, run, commit da master, SHA256 e verificação da assinatura: ver a seção "Publicação" no fim deste arquivo (registro posterior à tag).
+
+## Publicação (registro posterior à tag)
+- Commit da master e da tag: `e55992c` (fast-forward de `8038101`, sem force push). Tag anotada `v0.2.0-rc39`. Canal `rc`, Release marcado como **pré-lançamento**: https://github.com/mlutegar/orbita/releases/tag/v0.2.0-rc39
+- Dry-run oficial em `integration/rc39` no commit exato: run `51872433162` — Windows, macOS ARM e macOS Intel verdes; `release` pulado.
+- Run da tag: `51875854268`. O job macOS Intel travou ~22 min no passo Homebrew (infraestrutura do runner); a execução foi cancelada e os jobs não concluídos foram reexecutados (`gh run rerun --failed`), terminando em sucesso. A tag não foi movida nem recriada.
+- Artefatos (os mesmos 7 da rc38): `install-mac.sh`, `install-windows.ps1`, `latest.json`, `latest.json.sig`, `Orbita-0.2.0-rc39-arm64.dmg`, `Orbita-0.2.0-rc39-intel.dmg`, `Orbita-Setup-0.2.0-rc39.exe`.
+- Tamanho e SHA256 conferem com o `latest.json` (baixados do Release):
+| Arquivo | Bytes | SHA256 |
+|---|---|---|
+| `Orbita-Setup-0.2.0-rc39.exe` | 28744948 | `40c4e1c204082a1f7bc635cdea8e5fcf9ecfed21c82315ab3d09036a671c3efb` |
+| `Orbita-0.2.0-rc39-arm64.dmg` | 32192936 | `dbc08cff7ac68f954a450e79ec3fa3275521953a6e63512d3a48ec8a1d9bbef1` |
+| `Orbita-0.2.0-rc39-intel.dmg` | 33339398 | `17eccfa811ae6120674d3538e4a482430923c5aca72493ddcc9066ed0c3f70df` |
+- Assinatura Ed25519 do `latest.json` validada com a chave embutida (`cw.updater.verify_signature` e `load_manifest`); manifesto adulterado é rejeitado. `is_newer("0.2.0-rc39","0.2.0-rc38")` = verdadeiro (inverso falso).
+- Não verificado: instalação real, atualização automática no app instalado, iPhone/PWA reais, Claude real.
+

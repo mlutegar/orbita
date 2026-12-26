@@ -258,3 +258,9 @@ Desempenho/paginação do Brain e ditado por voz (Brain + abas) com Whisper loca
 ## Atualização P10.1.25 (parte A) — Tela inicial e modos (2026-12-25) [C]
 - Branch `feat/p10.1.25-home-modos` (não integrada). Tela inicial **Home** (padrão) com Abas/Brain, alternador de modo em todas as telas, preferência "Ao abrir o Órbita" e links diretos que pulam a Home. Só frontend; sem migração. Última release publicada continua a **v0.2.0-rc38**. Candidata prevista: **rc40** (rc39 já reservada pela branch da P10.1.27.3).
 - [C] testes Node 65/65, E2E de navegador com API simulada 64/64, lint+build OK. [?] não validado em iPhone/PWA reais nem com servidor real. Ver `P10_1_25_HOME_MODOS.md`.
+
+## Estado após a rc39 (2026-12-26)
+- Última release publicada: **v0.2.0-rc39** (Teste), commit `e55992c`. Inclui P10.1.27.3 (mensagens v2) e P10.1.25-A (Home e modos). Estável: nenhuma publicação.
+- Suíte integrada: 2057 aprovados, 0 falhas, 5 skips; Node 65/65; E2E das duas entregas e da execução integrada verdes; concorrência do `MENSAGENS.md` sem perda (6 testes novos). Ver `RC39_INTEGRACAO.md`.
+- Backups criados na rc39 não abrem em versões anteriores. Em andamento fora da rc39: P10.1.30.
+

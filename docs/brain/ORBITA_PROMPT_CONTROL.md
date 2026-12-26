@@ -437,3 +437,10 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Pendente (parte B, registrado):** comandos naturais e voz do P10.1.25, preservando os sub-IDs P10.1.25.x; preferência sincronizada pelo servidor. Fora: P10.1.21, P10.1.16.
 - **Testes:** `startScreen.test.mjs` (11), 65 testes Node no total, E2E `frontend/e2e/p10-1-25/check.py` (64 verificações, desktop+iPhone, claro+escuro), lint+build. Evidências em `docs/brain/p10-1-25-evidencias/`.
 - **Detalhes, decisões, limitações e rollback:** `docs/brain/P10_1_25_HOME_MODOS.md`.
+
+## Publicação rc39 — P10.1.27.3 (v2) + P10.1.25 parte A
+- **Publicados na `v0.2.0-rc39`** (canal Teste, pré-lançamento) em 2026-12-26: commit da master `e55992c`, merges `8ebcfa4` (P10.1.27.3, ponta `c39aef9`) e `ebe6dc0` (P10.1.25-A, ponta `2a9f7f5`). Dry-run `51872433162`; run da tag `51875854268` (Intel reexecutado após travar no Homebrew). Release: https://github.com/mlutegar/orbita/releases/tag/v0.2.0-rc39. Detalhes, testes, concorrência do `MENSAGENS.md`, SHA256, assinatura e rollback: `RC39_INTEGRACAO.md`.
+- **P10.1.25 parte B: pendente** (comandos naturais e voz; preferência de abertura sincronizada pelo servidor). **P10.1.30** (catálogo de modelos): **em andamento, fora da rc39**.
+- **Releases que faltavam no controle:** `v0.2.0-rc37` — tag `1132ecf` sobre `22e6b5d` (P10.1.26.1, envio com várias janelas), 2026-12-24; `v0.2.0-rc38` — tag `15d7fe8` sobre `fdc46cc` (P10.1.13.5, HTTPS e microfone), 2026-12-24.
+- **Homologação pendente:** app instalado, iPhone/PWA e Claude real.
+
