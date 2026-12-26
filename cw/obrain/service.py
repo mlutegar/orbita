@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import copy
 import json
+import logging
 import os
 import re
 import shutil
@@ -31,9 +32,13 @@ from .followup import FollowupMixin
 from .orchestration import OrchestrationMixin
 from . import access as acc_mod
 from .access_service import AccessMixin
+from .session_service import SessionRestartMixin
 from .messages_service import MessagesMixin
 from .onboarding import OnboardingMixin
+from .diagnostics import diagnose_exception, diagnostic_text, friendly_internal_error
 from .store import GLOBAL_KEY, Store, StoreError
+
+log = logging.getLogger("orbita.brain")
 
 CONFIG_VERSION = 1
 BACKUP_RE = re.compile(r"^[A-Za-z0-9._-]{1,80}\.sqlite3$")
@@ -118,7 +123,7 @@ def _partial(acc) -> str:
     return acc.get("prefix", "") + (cur[:cut].rstrip() if cut >= 0 else cur)
 
 
-class BrainService(OrchestrationMixin, MessagesMixin, EvidenceMixin, AttachmentsMixin, OnboardingMixin, ExecLoopMixin, FollowupMixin, UnifiedMixin, AccessMixin):
+class BrainService(SessionRestartMixin, OrchestrationMixin, MessagesMixin, EvidenceMixin, AttachmentsMixin, OnboardingMixin, ExecLoopMixin, FollowupMixin, UnifiedMixin, AccessMixin):
     def __init__(self, data_dir: str, engines: eng.Registry, *, norm=lambda p: p, allow_local_clone=False):
         self.dir = os.path.join(data_dir, "orbita_brain")
         os.makedirs(self.dir, exist_ok=True)
@@ -451,6 +456,8 @@ class BrainService(OrchestrationMixin, MessagesMixin, EvidenceMixin, Attachments
         last_seq = self.store.last_seq(conv_id)
         needs = bool(act and (act["ctx_tokens"] > CTX_TOKENS_WARN or (last_seq - since) > MSGS_CHECKPOINT_WARN))
         return {"active": act, "sessions": len(sess), "lost": sum(1 for s in sess if s["status"] == "lost"),
+                "restarted": sum(1 for s in sess if s["status"] == "restarted"), "previous": self.previous_sessions(conv_id),
+                "suggest_restart": self.suggest_restart(conv_id, act),
                 "checkpoints": n_ck, "needs_checkpoint": needs, "running": bool(self.store.running_run(conv_id))}
 
     async def send(self, conv_id, text, *, engine_id=None, retry_message_id=None, client_msg_id=None, attachment_ids=None, reuse_ids=None) -> dict:
@@ -567,8 +574,10 @@ class BrainService(OrchestrationMixin, MessagesMixin, EvidenceMixin, Attachments
                      "assistant_message": st.get_message(am["id"]), "engine": e.id}
             return final
         except Exception as ex:      # nunca deixa a mensagem em "streaming" para sempre
-            await asyncio.shield(self._finish_failed(run, am, conv_id, e, _partial(acc), "error", f"Erro interno ({type(ex).__name__})."))
-            final = {"ok": False, "code": "internal_error", "error": type(ex).__name__, "user_message": um, "engine": e.id}
+            diag = diagnose_exception(ex, stage=acc.get("stage") or "turno", run_id=run["id"])      # P10.1.34: traceback no log + diagnóstico copiável
+            log.error("Brain: erro interno no turno (%s) conv=%s run=%s\n%s", diag["code"], conv_id, run["id"], diag["traceback"])
+            await asyncio.shield(self._finish_failed(run, am, conv_id, e, _partial(acc), "error", friendly_internal_error(diag), diagnostic=diag))
+            final = {"ok": False, "code": "internal_error", "error": type(ex).__name__, "user_message": um, "engine": e.id, "diagnostic": diag}
             return final
         finally:
             self._tasks.pop(conv_id, None)
@@ -579,32 +588,63 @@ class BrainService(OrchestrationMixin, MessagesMixin, EvidenceMixin, Attachments
         asyncio.create_task(self.after_brain_run(conv_id, run["id"], bool(final.get("ok")), code or ""))     # P10.1.12: 'analisado' + fila de relatórios
         return final
 
-    async def _finish_failed(self, run, am, conv_id, e, partial, status, why):
+    async def _finish_failed(self, run, am, conv_id, e, partial, status, why, diagnostic=None):
         st = self.store
         msg_status = "cancelled" if status == "cancelled" else "partial" if partial.strip() else "error"
         if partial.strip():
             await asyncio.to_thread(st.update_message, am["id"], content=partial, status=msg_status)
         else:
             await asyncio.to_thread(st.delete_empty_message, am["id"])
+        if diagnostic:      # P10.1.34: o aviso (com o código) SEMPRE é registrado, mesmo com resposta parcial preservada
+            note = await asyncio.to_thread(st.add_message, conv_id, "system", why, engine=e.id, status="notice")
+            await asyncio.to_thread(st.add_diagnostic, conv_id, run["id"], note["id"], diagnostic["code"], diagnostic_text(diagnostic))
+        elif not partial.strip():
             await asyncio.to_thread(st.add_message, conv_id, "system", why, engine=e.id, status="notice")
-        await asyncio.to_thread(st.update_run, run["id"], status="cancelled" if status == "cancelled" else "error", ended_at=time.time(), error_code=status)
+        await asyncio.to_thread(st.update_run, run["id"], status="cancelled" if status == "cancelled" else "error", ended_at=time.time(),
+                                error_code="internal_error" if diagnostic else status)
         self.emit({"type": "obrain", "event": "run_end", "conv_id": conv_id, "run_id": run["id"], "ok": False, "code": status,
                    "assistant_message": st.get_message(am["id"]), "reload": True})
-        asyncio.create_task(self.after_brain_run(conv_id, run["id"], False, status))
+        asyncio.create_task(self.after_brain_run(conv_id, run["id"], False, "internal_error" if diagnostic else status))
 
     async def _do_turn(self, run, cv, um, am, e, text, on_delta, acc) -> dict:
         conv_id, key, st = cv["id"], cv["project_key"], self.store
-        mem, chunks = await asyncio.to_thread(self._retrieve, key, text)
+        degraded: list[dict] = []      # P10.1.34: contexto OPCIONAL que falhou; o turno segue sem ele (nunca derruba a análise)
+
+        def _soft(stage, ex):
+            d = diagnose_exception(ex, stage=stage, run_id=run["id"])
+            log.error("Brain: contexto opcional indisponível (%s) etapa=%s conv=%s\n%s", d["code"], stage, conv_id, d["traceback"])
+            degraded.append(d)
+        acc["stage"] = "recuperação de memória e base de conhecimento"
+        try:
+            mem, chunks = await asyncio.to_thread(self._retrieve, key, text)
+        except Exception as ex:
+            _soft(acc["stage"], ex)
+            try:
+                mem, chunks = await asyncio.to_thread(lambda: (ctx.select_memory(self.store.list_memory(key), text), []))
+            except Exception:
+                mem, chunks = [], []
+        acc["stage"] = "instruções do Brain"
         cfg = self.load_cfg()
         system = await asyncio.to_thread(self._guidelines, cfg, key)
         notice = None
         streaming = getattr(e, "streaming", False)
         # P10.1.6 — anexos desta mensagem + recuperação seletiva de anexos antigos (blocos nativos só para motor com suporte)
+        acc["stage"] = "anexos"
         a_rows = await asyncio.to_thread(self.store.attachment_rows_for_msg, um["id"])
         prep = await asyncio.to_thread(self.prepare_turn_attachments, a_rows, native=streaming)
-        actx = await asyncio.to_thread(self.assemble_attachment_context, key, text, prep["inlined_ids"] + [r["id"] for r in a_rows])
+        try:
+            actx = await asyncio.to_thread(self.assemble_attachment_context, key, text, prep["inlined_ids"] + [r["id"] for r in a_rows])
+        except Exception as ex:      # recuperação de anexos ANTIGOS é opcional
+            _soft("anexos anteriores", ex)
+            actx = {"parts": [], "sources": [], "blocks": []}
         # P10.1.11 — arquivos/projetos citados explicitamente na mensagem (sem chamar o modelo)
-        astate = await self.access_begin(key, text, conv_id, native=streaming)
+        acc["stage"] = "leitura de arquivos citados"
+        try:
+            astate = await self.access_begin(key, text, conv_id, native=streaming)
+        except Exception as ex:      # citar um caminho estranho no relatório não pode impedir a análise
+            _soft(acc["stage"], ex)
+            astate = {"budget": acc_mod.Budget(), "cancel": threading.Event(), "parts": [], "sources": [], "blocks": [], "native": streaming, "rounds": 0, "ms": 0, "ops": 0}
+        acc["stage"] = "montagem do contexto"
         extra = ([prep["head"]] if prep["head"] else []) + prep["texts"] + actx["parts"] + astate["parts"]
         extra_sources = prep["sources"] + actx["sources"] + astate["sources"]
         _ob, _os = await asyncio.to_thread(self.orch_brain_block, key, self.tab_state_fn)      # P10.1.20.1: inventário real, só deste projeto
@@ -614,6 +654,7 @@ class BrainService(OrchestrationMixin, MessagesMixin, EvidenceMixin, Attachments
         astate["sources"] = []          # as fontes do início já estão em extra_sources; daqui em diante só as rodadas pedidas pelo modelo
         if a_rows and not (text or "").strip() or text == ONLY_ATTACH_TEXT:
             text = "(O usuário enviou somente anexos, sem texto. Analise-os, diga o que contêm e pergunte o que deseja fazer.)"
+        acc["stage"] = "sessão do Claude"
         if streaming:
             sess = await asyncio.to_thread(st.active_session, conv_id)
             prior = _annotate_att([m for m in await asyncio.to_thread(st.messages, conv_id, limit=60) if m["seq"] < um["seq"]])
@@ -629,12 +670,14 @@ class BrainService(OrchestrationMixin, MessagesMixin, EvidenceMixin, Attachments
                     cks = await asyncio.to_thread(st.list_checkpoints, conv_id)
                     cks = [c for c in cks if c["status"] != "rejected"]
                     recovering = bool(prior) or bool(recovery_reason)
+                    pend = await asyncio.to_thread(self._pending_block, key) if prior else ""      # P10.1.34: relatórios pendentes entram no contexto reconstruído
                     prompt, sources = ctx.assemble_bootstrap(text, ctx.recent_messages(prior), mem, chunks, cks, recovery=recovering,
-                                                             extra=extra, extra_sources=extra_sources)
+                                                             extra=extra + ([pend] if pend else []), extra_sources=extra_sources)
                     if recovering and attempt == 1 and not recovery_reason:
                         recovery_reason = None
                 acc["text"] = ""
                 acc["prefix"] = ""
+                acc["stage"] = "resposta do Claude"
                 r = await e.stream_turn(brain_id=conv_id, claude_sid=sess["claude_session_id"], resume=resume, system=system,
                                         prompt=prompt, on_delta=on_delta, blocks=blocks or None, timeout=300 if blocks else 240)
                 if r.session_missing and attempt == 1:
@@ -676,8 +719,16 @@ class BrainService(OrchestrationMixin, MessagesMixin, EvidenceMixin, Attachments
             res = {"ok": er.ok, "text": er.text, "code": er.code, "message": er.message, "retryable": er.retryable, "model": er.model}
             if er.ok:
                 await on_delta(er.text)
+        if degraded:
+            codes = ", ".join(sorted({d["code"] for d in degraded}))
+            n_deg = await asyncio.to_thread(st.add_message, conv_id, "system",
+                                            f"Parte do contexto adicional ({'; '.join(sorted({d['stage'] for d in degraded}))}) não pôde ser lida e foi dispensada neste turno "
+                                            f"(código {codes}). A análise seguiu com o restante; nada foi perdido.", engine=e.id, status="notice")
+            for d in degraded:
+                await asyncio.to_thread(st.add_diagnostic, conv_id, run["id"], n_deg["id"], d["code"], diagnostic_text(d))
         if notice:
             await asyncio.to_thread(st.add_message, conv_id, "system", notice, engine=e.id, status="notice")
+        acc["stage"] = "gravação da resposta"
         if not res["ok"]:
             partial = _partial(acc)
             if partial.strip():
@@ -693,9 +744,25 @@ class BrainService(OrchestrationMixin, MessagesMixin, EvidenceMixin, Attachments
                     "user_message": um, "assistant_message": await asyncio.to_thread(st.get_message, am["id"]), "notice": n, "engine": e.id}
         await asyncio.to_thread(st.update_message, am["id"], content=res["text"], status="ok", sources=sources, model=res["model"])
         amf = await asyncio.to_thread(st.get_message, am["id"])
-        mem_r = await asyncio.to_thread(self._auto_memory, key, amf, conv_id)
-        registered = await asyncio.to_thread(self._auto_prompts, key, amf, conv_id)
-        msgs_reg = await asyncio.to_thread(self._auto_mensagens, key, amf)      # P10.1.27
+        # P10.1.34: a resposta JÁ está gravada; falha nos registros automáticos (memória/prompts/mensagens) não pode transformá-la em erro
+        mem_r, registered, msgs_reg = {"created": [], "updated": [], "needs_confirmation": [], "blocked": 0}, [], []
+        for stage, fn, slot in (("registro automático de memória", self._auto_memory, "mem"), ("registro automático de prompts", self._auto_prompts, "reg"),
+                                ("registro automático de mensagens", lambda k, m, c=None: self._auto_mensagens(k, m), "msg")):
+            try:
+                v = await asyncio.to_thread(fn, key, amf, conv_id)
+            except Exception as ex:
+                d = diagnose_exception(ex, stage=stage, run_id=run["id"])
+                log.error("Brain: %s falhou (%s) conv=%s\n%s", stage, d["code"], conv_id, d["traceback"])
+                nn = await asyncio.to_thread(st.add_message, conv_id, "system", f"O Órbita não conseguiu concluir o {stage} desta resposta (código {d['code']}). "
+                                             "A resposta foi mantida.", engine=e.id, status="notice")
+                await asyncio.to_thread(st.add_diagnostic, conv_id, run["id"], nn["id"], d["code"], diagnostic_text(d))
+                continue
+            if slot == "mem":
+                mem_r = v
+            elif slot == "reg":
+                registered = v
+            else:
+                msgs_reg = v
         if mem_r["created"] or mem_r["updated"] or mem_r["needs_confirmation"] or registered:
             self.emit({"type": "obrain", "event": "memory", "conv_id": conv_id, "project_key": key})
         if registered or mem_r["created"] or mem_r["needs_confirmation"]:

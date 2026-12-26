@@ -7,6 +7,7 @@ import { SaveAsMessage } from './MensagemCard'
 import { BrainPromptCtx, PendingResults } from './PromptCard'
 import { KIND_LABEL } from './obrainApi'
 import ObrainSetup from './ObrainSetup'
+import { RestartSuggestion, DiagnosticButton } from './SessionRestart'
 import { obrainSet, useObrain } from './obrainStore'
 import TtsButton from '../TtsButton'
 import { useVoiceInput, VoiceButton, VoiceStrip } from './ObrainVoice'
@@ -224,6 +225,7 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
         {session.lost > 0 && <> · contexto restaurado {session.lost}×</>}
         {session.needs_checkpoint && <b data-testid="ob-needs-ck"> · recomendado criar um checkpoint (aba Sessão)</b>}
       </div>}
+      <RestartSuggestion conv={conv} session={session} onDone={load} />
       <div className="ob-searchrow">
         <button type="button" className="ob-iconbtn" onClick={() => setSearchOpen(o => !o)} aria-expanded={searchOpen} aria-label="Pesquisar neste Brain" title="Pesquisar neste Brain" data-testid="ob-search-toggle"><Icon name="search" size={14} /></button>
         <a className="ob-iconbtn" href={`/api/obrain/export?format=md&project=${encodeURIComponent(project)}`} download title="Exportar esta conversa" aria-label="Exportar esta conversa"><Icon name="download" size={14} /></a>
@@ -240,9 +242,10 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
       <div className="ob-msgs" role="log" aria-live="polite">
         {msgs.length === 0 && <div className="ob-empty">Comece descrevendo a demanda. O Brain planeja, gera prompts numerados e registra decisões — não executa comandos nem altera código.</div>}
         {msgs.map(m => (
-          <div key={m.id} className={`ob-msg ob-${m.role}${m.status === 'error' ? ' ob-errmsg' : ''}`} data-testid={`ob-msg-${m.role}`}>
+          <div key={m.id} className={`ob-msg ob-${m.role}${m.status === 'error' ? ' ob-errmsg' : ''}${m.role === 'system' && /^Sessão do Brain reiniciada/.test(m.content || '') ? ' ob-sysevent' : ''}`} data-testid={`ob-msg-${m.role}`}>
             <div className="ob-meta">{m.role === 'user' ? 'Você' : m.role === 'assistant' ? `Brain${m.engine ? ' · ' + m.engine : ''}` : 'Sistema'} · {fmtDate(m.created_at)}</div>
             <div className={'ob-body' + (m.role === 'assistant' ? '' : ' ob-plain')} data-testid="ob-body">{m.role === 'assistant' ? <BrainMarkdown text={m.content} streaming={m.status === 'streaming'} refs={m.prompt_refs} attachments={attMap} msgId={m.id} /> : (m.attachments?.length && m.content === '(somente anexos)' ? <i className="st-row-desc">{m.attachments.length} anexo(s) enviado(s) sem texto</i> : m.content)}{m.status === 'streaming' && <span className="ob-caret" aria-hidden>▍</span>}</div>
+            {m.role === 'system' && <DiagnosticButton conv={conv} content={m.content} />}
             <MessageAttachments items={m.attachments} onOpen={setViewer} />
             {STATUS_NOTE[m.status] && <div className="st-row-desc" data-testid="ob-status-note">{STATUS_NOTE[m.status]}</div>}
             {m.role === 'assistant' && <div className="ob-actions"><button className="ob-link" onClick={() => copyText(m.content)}><Icon name="copy" size={12} /> copiar</button>{m.content && m.status !== 'streaming' && project !== GLOBAL && <SaveAsMessage text={m.content} project={project} msgId={m.id} convId={conv?.id || ''} />}{m.content && m.status !== 'error' && <TtsButton id={'ob:' + m.id} text={m.content} streaming={m.status === 'streaming'} />}</div>}

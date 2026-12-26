@@ -437,3 +437,8 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Pendente (parte B, registrado):** comandos naturais e voz do P10.1.25, preservando os sub-IDs P10.1.25.x; preferência sincronizada pelo servidor. Fora: P10.1.21, P10.1.16.
 - **Testes:** `startScreen.test.mjs` (11), 65 testes Node no total, E2E `frontend/e2e/p10-1-25/check.py` (64 verificações, desktop+iPhone, claro+escuro), lint+build. Evidências em `docs/brain/p10-1-25-evidencias/`.
 - **Detalhes, decisões, limitações e rollback:** `docs/brain/P10_1_25_HOME_MODOS.md`.
+
+## P10.1.34 — Erro interno no Brain e reinício de sessão
+- **Data:** 2026-12-25 · **Branch:** `fix/p10.1.34-brain-erro-sessao` (worktree `orbita-wt-p10134`, sobre a master `e55992c`, rc39) · **Status:** implementado e validado; **sem merge, tag, release ou deploy**. Candidata 0.2.0-rc40.
+- **Escopo entregue:** diagnóstico seguro do "Erro interno (ValueError)" (código `BRN-…`, log com traceback redigido, "Copiar diagnóstico"), contexto opcional que degrada sem derrubar a análise do relatório, "Reiniciar sessão do Brain" sem perda (atômico, idempotente, isolado) e sugestão após falhas repetidas.
+- **Não provado:** a linha exata do `ValueError` real (o log não tinha traceback). **Detalhes, testes, limitações e rollback:** `docs/brain/P10_1_34_BRAIN_ERRO_SESSAO.md`.

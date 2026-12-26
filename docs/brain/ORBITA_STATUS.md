@@ -258,3 +258,9 @@ Desempenho/paginação do Brain e ditado por voz (Brain + abas) com Whisper loca
 ## Atualização P10.1.25 (parte A) — Tela inicial e modos (2026-12-25) [C]
 - Branch `feat/p10.1.25-home-modos` (não integrada). Tela inicial **Home** (padrão) com Abas/Brain, alternador de modo em todas as telas, preferência "Ao abrir o Órbita" e links diretos que pulam a Home. Só frontend; sem migração. Última release publicada continua a **v0.2.0-rc38**. Candidata prevista: **rc40** (rc39 já reservada pela branch da P10.1.27.3).
 - [C] testes Node 65/65, E2E de navegador com API simulada 64/64, lint+build OK. [?] não validado em iPhone/PWA reais nem com servidor real. Ver `P10_1_25_HOME_MODOS.md`.
+
+## P10.1.34 — Erro interno no Brain e reinício de sessão sem perda (2026-12-25) [C]
+- Branch `fix/p10.1.34-brain-erro-sessao` sobre a master `e55992c` (rc39). Candidata **0.2.0-rc40**, não publicada. Sem merge/tag/release/deploy.
+- [C] defeito comprovado: o erro interno do Brain era engolido sem registro no log e a mensagem só trazia o nome do tipo. Reproduzido na master com dados sintéticos. [?] a linha exata do `ValueError` da ocorrência real **não** foi provada (o log não tem traceback).
+- Entregue: diagnóstico redigido com código `BRN-…` + "Copiar diagnóstico"; contexto opcional que degrada sem derrubar a análise; **Reiniciar sessão do Brain** (atômico, idempotente, isolado por conversa, sem apagar nada, com contexto reconstruído e relatórios pendentes) e sugestão automática após falhas repetidas. Banco v13.
+- Detalhes, testes, limitações e rollback: `P10_1_34_BRAIN_ERRO_SESSAO.md`.

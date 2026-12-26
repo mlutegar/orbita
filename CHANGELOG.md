@@ -519,3 +519,10 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Troca rápida de modo:** alternador Início | Abas | Brain na barra lateral (e numa faixa no topo no celular). Trocar de modo não interrompe nada: rascunhos, rolagem e a aba ou o projeto selecionado continuam como estavam.
 - **Configurações › Geral › Ao abrir o Órbita:** mostrar tela inicial (padrão), abrir Abas, abrir Brain ou retomar onde parou. Links diretos (aba, arquivo, pareamento, atualizações) continuam abrindo direto no destino.
 - Atenção: backups do Brain criados nesta versão (com as mensagens) não abrem em versões anteriores do Órbita.
+
+## 0.2.0-rc40
+
+- **Erro interno no Brain com explicação e diagnóstico:** em vez de só "Erro interno (ValueError)", o Brain mostra uma mensagem clara com um código curto (BRN-…), garante que nada foi perdido e oferece **Copiar diagnóstico** (sem conversa, caminhos pessoais nem segredos). O traceback agora fica no log do Órbita.
+- A análise de um relatório deixa de falhar por problemas em contexto opcional (arquivos citados, memória/base, anexos antigos e registros automáticos): o Brain segue sem aquela parte e avisa. **Tentar analisar novamente** continua sem duplicar o relatório nem a análise.
+- **Reiniciar sessão do Brain** (aba Sessão): encerra só a sessão Claude daquela conversa e abre outra, reconstruindo o contexto pelo que o Órbita guarda (instruções, memória, base, mensagens recentes e relatórios pendentes). Nada é apagado; o id da sessão antiga fica registrado e o reinício aparece na conversa. Se a sessão falhar 2 vezes seguidas, o Órbita sugere o reinício com um clique; nunca reinicia sozinho.
+- Atenção: o banco do Brain passa à versão 13 (tabela de diagnósticos); bancos desta versão não abrem em versões anteriores.

@@ -291,3 +291,7 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 ## Registrado na P10.1.25 (parte A)
 - **Feito (parte A):** Home, alternador de modo, preferência de abertura, links diretos (`P10_1_25_HOME_MODOS.md`).
 - **P10.1.25 parte B — pendente:** comandos naturais e voz (sub-IDs P10.1.25.x preservados, sem renumerar); preferência de abertura sincronizada pelo servidor (hoje por usuário/aparelho); aviso "Claude Code desatualizado" na Home; contagens do Brain sem depender de histórico já carregado; decidir se `?t=` sozinho deve pular a Home. Fora: P10.1.21 (reorganização de projetos), P10.1.16 (perfis).
+
+## Registrado na P10.1.34
+- **Feito:** diagnóstico seguro de erro interno, "Copiar diagnóstico", degradação de contexto opcional, reinício de sessão do Brain com sugestão (`P10_1_34_BRAIN_ERRO_SESSAO.md`).
+- **Pendente:** achar a causa exata do `ValueError` da ocorrência de 25/12 quando ele se repetir (agora o log e o diagnóstico trazem arquivo:linha); homologação com Claude real e no app instalado; opção de reiniciar também a partir do menu da conversa (hoje: aba Sessão e sugestão no topo).
