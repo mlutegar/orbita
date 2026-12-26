@@ -5,13 +5,13 @@ import { House, LayoutGrid } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import Icon from './Icon'
 import { useBrainCfg } from './obrain/obrainStore'
-import { abasTarget, modeOfScreen } from '../utils/startScreen'
+import { abasTarget, uiModeOf } from '../utils/startScreen'
 import { haptic } from '../utils/haptics'
 
 export default function ModeSwitch({ className = '', onNavigate }) {
   const { state, dispatch } = useApp()
   const { denied } = useBrainCfg()
-  const mode = modeOfScreen(state.screen)
+  const mode = uiModeOf(state)
   const go = (screen) => { haptic(); dispatch({ type: 'SET_SCREEN', screen }); onNavigate?.() }
   const items = [
     { id: 'home', label: 'Início', icon: <House size={15} />, to: () => 'home' },
@@ -23,7 +23,7 @@ export default function ModeSwitch({ className = '', onNavigate }) {
       {items.map(it => (
         <button key={it.id} type="button" role="tab" aria-selected={mode === it.id} aria-label={it.label} title={it.label}
           className={mode === it.id ? 'on' : ''} data-testid={`mode-${it.id}`}
-          onClick={() => { if (mode !== it.id) go(it.to()) }}>
+          onClick={() => { if (mode !== it.id || state.screen === 'settings') go(it.to()) }}>
           {it.icon}<span className="mode-switch-lbl">{it.label}</span>
         </button>
       ))}

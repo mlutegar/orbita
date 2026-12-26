@@ -47,3 +47,26 @@ body.kbd-open .mode-switch--bar { display: none; }
   .home-h1 { font-size: 22px; }
   .mode-switch--sidebar { display: none; }
 }
+
+/* P10.1.36 — barra lateral do modo Início */
+.sbh { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 6px; display: flex; flex-direction: column; gap: 14px; }
+.sbh-sec { display: flex; flex-direction: column; gap: 1px; }
+.sbh-h { font-size: 11px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; color: var(--z700, var(--muted)); padding: 2px 8px 4px; }
+.sbh-row { display: flex; align-items: center; gap: 8px; width: 100%; min-height: 34px; padding: 5px 8px; border-radius: 8px; border: 0; background: transparent; color: var(--fg); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.sbh-row:hover { background: var(--card2); }
+.sbh-row:focus-visible, .sbh-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+.sbh-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sbh-name.sbh-wrap { white-space: normal; line-height: 1.25; }
+.sbh-sub { color: var(--muted); font-size: 11px; font-weight: 400; }
+.sbh-count { min-width: 22px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--card2); border: 1px solid var(--border); font-size: 11px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.sbh-pend.attn .sbh-count { background: rgb(245 158 11 / .22); border-color: rgb(245 158 11 / .5); color: var(--amber); }
+.sbh-empty { color: var(--muted); font-size: 13px; padding: 4px 8px; }
+.sbh-batch { margin: 2px 4px 6px; padding: 8px; border: 1px solid var(--border); border-radius: 8px; background: var(--card); display: flex; flex-direction: column; gap: 6px; }
+.sbh-batch-row { display: flex; gap: 8px; align-items: flex-start; font-size: 12px; min-height: 28px; }
+.sbh-note { font-size: 11px; color: var(--muted); line-height: 1.3; }
+.sbh-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.sbh-btn { min-height: 32px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--border); background: var(--card2); color: var(--fg); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+.sbh-btn.primary { background: var(--purple); border-color: var(--purple); color: #fff; }
+.sbh-btn:disabled { opacity: .5; cursor: default; }
+.sbh-update { font-size: 12px; color: var(--muted); padding: 0 8px; display: block; }
+@media (max-width: 899px) { .sbh-row { min-height: 44px; } .sbh-btn { min-height: 40px; } .sbh-batch-row { min-height: 40px; } }

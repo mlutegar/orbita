@@ -1,0 +1,71 @@
+// P10.1.36 — barra lateral por modo: tabela de destino, exclusividade dos blocos e pendências do Início.
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import { SIDEBAR_INVENTORY, MODE_BLOCKS, itemsWithoutDestination, sharedBlocks, pendingItems, brainIndicators, nextUiMode, projectParamOf } from './sidebarModes.js'
+import { modeOfScreen } from './startScreen.js'
+import { deriveExecState } from '../components/obrain/execState.js'
+
+test('tabela de destino: nenhum item da barra antiga ficou sem destino', () => {
+  assert.deepEqual(itemsWithoutDestination().map(i => i.id), [])
+  for (const it of SIDEBAR_INVENTORY) assert.ok(['home', 'abas', 'brain', 'common'].includes(it.dest) && it.via, it.id)
+})
+test('cada barra mostra só o conteúdo do seu modo (blocos exclusivos)', () => {
+  assert.deepEqual(sharedBlocks(), [])
+  assert.ok(!MODE_BLOCKS.abas.includes('sb-brains'), 'Abas sem lista de Brains')
+  assert.ok(!MODE_BLOCKS.brain.includes('tab-list') && !MODE_BLOCKS.brain.includes('closed-tabs'), 'Brain sem abas')
+  assert.ok(!MODE_BLOCKS.home.some(b => MODE_BLOCKS.abas.includes(b) || MODE_BLOCKS.brain.includes(b)))
+  for (const id of ['settings', 'menu-global', 'theme', 'mode-switch']) assert.ok(MODE_BLOCKS.common.includes(id))
+})
+test('modo da barra: Configurações mantém o modo de origem', () => {
+  assert.equal(nextUiMode('home', 'home', 'settings', modeOfScreen), 'home')
+  assert.equal(nextUiMode('brain', 'obrain', 'settings', modeOfScreen), 'brain')
+  assert.equal(nextUiMode(undefined, 'chat', 'settings', modeOfScreen), 'abas')
+  assert.equal(nextUiMode('home', 'settings', 'obrain', modeOfScreen), 'brain')
+  assert.equal(nextUiMode('brain', 'settings', 'overview', modeOfScreen), 'abas')
+})
+
+const run = (o) => ({ id: 'r' + Math.random(), outcome: 'done', report_state: 'none', ...o })
+const base = () => ({
+  tabs: { a: { name: 'A' }, b: { name: 'B', permId: 'p1' }, c: { name: 'C', busy: true } }, tabOrder: ['a', 'b', 'c'],
+  projects: [{ path: 'C:/p/x' }, { path: 'C:/p/y' }], keyMap: { 'C:/p/x': 'kx', 'C:/p/y': 'ky' },
+  isInterrupted: (r, t) => deriveExecState(r, null, t) === 'interrupted',
+})
+
+test('pendências: zeradas → lista vazia (estado "Nada pendente")', () => {
+  assert.deepEqual(pendingItems({ tabs: { a: {} }, tabOrder: ['a'] }), [])
+  assert.deepEqual(pendingItems({}), [])
+})
+test('pendências: contagens corretas e destinos', () => {
+  const byProject = {
+    kx: { runs: { r1: run({ id: 'r1', report_state: 'available' }), r2: run({ id: 'r2', report_state: 'pending_review' }), r3: run({ id: 'r3', report_state: 'analyzed' }) } },
+    ky: { runs: { r4: run({ id: 'r4', outcome: 'unknown', real: { state: 'interrupted' } }), r5: run({ id: 'r5', outcome: null }) } },
+  }
+  const wrap = [{ run_id: 'w1' }, { run_id: 'w2' }, { run_id: 'w3' }]
+  const p = pendingItems({ ...base(), byProject, wrapSuggested: wrap, msgWaiting: { 'C:/p/x': 0, 'C:/p/y': 2 } })
+  const by = Object.fromEntries(p.map(i => [i.id, i]))
+  assert.equal(by.waiting.count, 1); assert.deepEqual(by.waiting.target, { kind: 'tab', key: 'b' })
+  assert.equal(by.reports.count, 2); assert.deepEqual(by.reports.target, { kind: 'brain', project: 'C:/p/x', tab: 'prompts' })
+  assert.equal(by.interrupted.count, 1); assert.equal(by.interrupted.target.project, 'C:/p/y')
+  assert.equal(by.wrap.count, 3); assert.equal(by.wrap.target.kind, 'wrap')
+  assert.equal(by.messages.count, 2); assert.deepEqual(by.messages.target, { kind: 'brain', project: 'C:/p/y', tab: 'mensagens' })
+  assert.match(by.wrap.label, /sessões concluídas podem ser fechadas/)
+})
+test('pendências: execução interrompida não conta como relatório e retomada ao vivo sai da lista', () => {
+  const r = run({ id: 'r1', outcome: 'unknown', report_state: 'available', real: { state: 'interrupted' }, tab_key: 'c' })
+  const byProject = { kx: { runs: { r1: r } } }
+  const live = pendingItems({ ...base(), byProject })               // aba c está ocupada (retomada): não é mais "interrompida"
+  assert.equal(live.find(i => i.id === 'interrupted'), undefined)
+  assert.equal(live.find(i => i.id === 'reports'), undefined)
+  const idle = pendingItems({ ...base(), tabs: { a: {} }, tabOrder: ['a'], byProject })
+  assert.equal(idle.find(i => i.id === 'interrupted').count, 1)
+  assert.equal(idle.find(i => i.id === 'reports'), undefined)
+})
+test('projectParamOf: volta do project_key ao caminho usado pelas telas', () => {
+  assert.equal(projectParamOf('kx', { 'C:/p/x': 'kx' }, [{ path: 'C:/p/x' }]), 'C:/p/x')
+  assert.equal(projectParamOf('zz', {}, []), 'zz')
+})
+test('indicadores por Brain: execuções ativas e relatórios aguardando', () => {
+  const byProject = { kx: { runs: { a: run({ outcome: null }), b: run({ report_state: 'available' }), c: run({ report_state: 'analyzed' }) } } }
+  assert.deepEqual(brainIndicators(byProject, { 'C:/p/x': 'kx' }, 'C:/p/x'), { active: 1, awaiting: 1 })
+  assert.deepEqual(brainIndicators(byProject, {}, 'C:/p/outro'), { active: 0, awaiting: 0 })
+})

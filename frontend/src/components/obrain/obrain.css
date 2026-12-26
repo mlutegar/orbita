@@ -479,3 +479,17 @@ body.kb-open .ob-tabs-select { display: none; }
 .ob-msg.ob-sysevent { opacity: .75; font-size: 12px; }
 .ob-msg.ob-sysevent .ob-meta { display: none; }
 @media (max-width: 720px) { .ob-restartbar { padding: 6px 10px; } .ob-restart-confirm { padding: 8px 10px; } .ob-restart-confirm .ob-actions .confirm-btn { flex: 1; min-height: 40px; } }
+
+/* P10.1.36 — modo Brain: a seção ocupa a barra; indicadores discretos e bloco do Brain selecionado */
+.sidebar-mode-brain .sb-brains { flex: 1; max-height: none; border-top: 0; }
+.sb-brains-head.static { cursor: default; }
+.sb-brains-list.full { max-height: none; flex: 1; }
+.sb-brain-ind { font-size: 10px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; flex-shrink: 0; }
+.sb-brain-ind.run { background: rgb(52 211 153 / .2); color: #34d399; }
+.sb-brain-ind.rep { background: rgb(245 158 11 / .22); color: #f59e0b; }
+.sb-conv { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--z800); display: flex; flex-direction: column; gap: 1px; flex-shrink: 0; }
+.sb-conv-h { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--z700); padding: 2px 6px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sb-conv-row { display: flex; align-items: center; gap: 7px; width: 100%; min-height: 32px; padding: 4px 8px; border-radius: 8px; border: 0; background: transparent; color: inherit; font: inherit; font-size: 13px; cursor: pointer; text-align: left; }
+.sb-conv-row:hover { background: var(--z900); }
+.sb-conv-row.on { background: var(--z900); }
+@media (max-width: 899px) { .sb-brain, .sb-conv-row { min-height: 44px; } }

@@ -5,6 +5,7 @@ import { pruneTabOrder, canCreateTabFromEvent } from '../utils/tabOrder'
 import { PIPELINE_ENABLED } from '../config/flags'
 import { IS_SECONDARY } from '../utils/windowScope'
 import { useAuthContext } from './AuthContext'
+import { nextUiMode } from '../utils/sidebarModes'
 import { resolveStartScreen, readStartPref, readLastMode, writeLastMode, modeOfScreen } from '../utils/startScreen'
 
 // ── Enum de tipos de mensagem (use em vez de strings literais) ────────────────
@@ -197,6 +198,10 @@ function reducer(state, action) {
   // P10.1.25: lembra a última tela do modo Abas (a troca Brain → Abas volta exatamente para ela)
   if (next !== state && next.screen !== state.screen && modeOfScreen(next.screen) === 'abas') {
     next = { ...next, lastAbasScreen: next.screen }
+  }
+  // P10.1.36: modo da barra lateral. Configurações (tela global) mantém o modo de onde o usuário veio.
+  if (next !== state && next.screen !== state.screen) {
+    next = { ...next, uiMode: nextUiMode(state.uiMode, state.screen, next.screen, modeOfScreen) }
   }
   // Marca a origem da última alteração para o efeito de sincronização saber se
   // deve empurrar ao servidor ('local') ou não ('server').

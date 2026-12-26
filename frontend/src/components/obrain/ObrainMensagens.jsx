@@ -1,5 +1,6 @@
 // P10.1.27 — aba Mensagens do Brain: central de mensagens (MENSAGENS.md na base do projeto). Compacta, desktop/mobile.
 // "Copiar" não é "enviar": o Órbita não envia nada; a mensagem só vira "enviada" quando o usuário marca.
+import { setMsgWaiting } from './msgWaitStore'
 import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import Icon from '../Icon'
 import { oGet, oPost, copyText } from './obrainApi'
@@ -125,7 +126,7 @@ export default function ObrainMensagens({ project }) {
   const [busy, setBusy] = useState(false)
   const load = useCallback(async () => {
     const r = await oGet('mensagens', { project, q, status, to, subject, role })
-    if (r.ok) { setData(r); setErr(prev => (prev.startsWith('Esta mensagem') ? prev : '')) } else { setData(d => d || { messages: [], counts: {}, recipients: [], total: 0 }); setErr(r.error || 'Não foi possível carregar as mensagens.') }
+    if (r.ok) { if (!q && !status && !to && !subject && !role) setMsgWaiting(project, Number(r.waiting) || 0); setData(r); setErr(prev => (prev.startsWith('Esta mensagem') ? prev : '')) } else { setData(d => d || { messages: [], counts: {}, recipients: [], total: 0 }); setErr(r.error || 'Não foi possível carregar as mensagens.') }
   }, [project, q, status, to, subject, role])
   useEffect(() => { const h = setTimeout(load, 200); return () => clearTimeout(h) }, [load])
   const create = async (f) => {
