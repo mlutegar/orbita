@@ -3,7 +3,7 @@
 export const ACTION_TEXT = { answer: 'Responder ao agente', ask_user: 'Perguntar ao usuário', wait_dependency: 'Aguardar dependência', close: 'Encerrar' }
 export const LIFE_LABEL = {
   question: 'Pergunta pendente', running: 'Executando', report_ready: 'Relatório aguardando análise', queued: 'Preparado / na fila', failed: 'Falhou ou cancelado',
-  not_run: 'Não executado', done: 'Concluído', closed: 'Encerrado (reabrível)',
+  not_run: 'Não executado', done: 'Processo concluído', closed: 'Encerrado (reabrível)', interrupted: 'Interrompido / parado',
 }
 export const DEP_TEXT = { confirmed: 'dependência confirmada', hypothesis: 'hipótese (não bloqueia)' }
 

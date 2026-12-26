@@ -125,8 +125,10 @@ export default function OrchestrationPanel({ project, onChanged }) {
         <ul className="ob-orch-inv" data-testid="ob-orch-inv">
           {inv.items.map(i => (
             <li key={i.code} data-testid="ob-orch-item" data-code={i.code} data-life={i.life}>
-              <b>{i.code}</b> {i.objective} — <span>{LIFE_LABEL[i.life] || i.life}</span>
-              <TabStateLabel tab={i.tab} tabKey={i.run?.tab_key} />
+              <b>{i.code}</b> {i.objective} — <span data-testid="ob-orch-state">{i.real?.label || LIFE_LABEL[i.life] || i.life}</span>
+              {i.real && !['completed', 'prepared'].includes(i.real.state) && i.real.reason && <span className="st-row-desc" data-testid="ob-orch-reason"> · {i.real.reason}</span>}
+              {i.real?.state === 'completed' && i.real.tab === 'closed' && <TabStateLabel tab={i.tab} tabKey={i.run?.tab_key} />}
+              {!i.real && <TabStateLabel tab={i.tab} tabKey={i.run?.tab_key} />}
               {i.wait_reason && <span className="ob-warn" data-testid="ob-orch-wait"> · {i.wait_reason}</span>}
               {i.deps.map(d => <span key={d.on} className="st-row-desc" data-testid="ob-orch-dep"> · {d.on}: {DEP_TEXT[d.status]}{d.met ? ', validada' : ', pendente'}
                 {d.status === 'hypothesis' && <button className="confirm-btn ob-xbtn" onClick={() => dep(i.code, d.on, 'confirmed')} data-testid="ob-orch-dep-confirm">Confirmar</button>}</span>)}

@@ -9,7 +9,8 @@ import BrainMarkdown from './BrainMarkdown'
 import { WrapStrip, ClosedSessionNote } from './SessionWrap'
 import { copyText, oGet, oPost, fmtDate } from './obrainApi'
 import { putRun, loadRuns } from './execStore'
-import { deriveExecState, isActiveState, STATE_TEXT, REPORT_TEXT, RETRY_STATES, fmtElapsed, elapsedOf, itemsOfRun, visibleEvents, lastActivity } from './execState'
+import SessionRecovery from './SessionRecovery'
+import { deriveExecState, isActiveState, viewText, REPORT_TEXT, RETRY_STATES, fmtElapsed, elapsedOf, itemsOfRun, visibleEvents, lastActivity } from './execState'
 
 function useNow(active) {
   const [now, setNow] = useState(Date.now())
@@ -126,20 +127,20 @@ export default function ExecRunPanel({ run, project, compact = false, reportOnly
   const partial = terminal && run.outcome !== 'done'
   const rs = run.report_state || 'none'
   const showReportBox = !noReport && terminal && (run.has_report || rs !== 'none')
-  const tone = view === 'completed' ? 'ob-ok' : (view === 'failed' || view === 'unknown' || view === 'lost') ? 'ob-err' : view === 'cancelled' ? 'ob-muted' : (view === 'waiting_auth') ? 'ob-warn' : 'ob-warn'
+  const tone = view === 'completed' ? 'ob-ok' : (view === 'failed' || view === 'lost') ? 'ob-err' : (view === 'cancelled' || view === 'unknown' || view === 'deleted' || view === 'stopped') ? 'ob-muted' : (view === 'waiting_auth') ? 'ob-warn' : 'ob-warn'
 
   return (
     <div className={'ob-xrun' + (compact ? ' compact' : '') + (reportOnly ? ' reportonly' : '')} data-testid={reportOnly ? 'ob-xrun-pending' : 'ob-xrun'} data-run={run.id} data-state={view} data-report={rs}>
       {!reportOnly && <>
       <div className="ob-xhead">
         <span className="ob-xtitle">{run.kind === 'followup' ? `Continuação de ${run.code}` : `Execução ${run.code}${run.attempt > 1 ? ` · tentativa ${run.attempt}` : ''}`}</span>
-        <span className={'ob-badge ' + tone} data-testid="ob-xstate" role="status" aria-live="polite">{STATE_TEXT[view]}</span>
+        <span className={'ob-badge ' + tone} data-testid="ob-xstate" role="status" aria-live="polite">{viewText(run, view)}</span>
         {model && <span className="ob-badge ob-muted" data-testid="ob-xmodel">{model}</span>}
         <span className="ob-badge ob-muted" data-testid="ob-xtime" title="Duração da execução do agente (não são horas humanas)">{fmtElapsed(elapsedOf(run, now))}</span>
       </div>
       {act && <div className="ob-xline" data-testid="ob-xact">{act}</div>}
       {view === 'waiting_auth' && <div className="st-msg err" role="alert" data-testid="ob-xauth">O agente pediu autorização. Abra a aba técnica para aprovar ou negar; o Órbita nunca aprova sozinho.</div>}
-      {view === 'unknown' && <div className="st-msg err" role="alert" data-testid="ob-xunknown">O Órbita não sabe como esta execução terminou (reinício ou conexão perdida). Ela NÃO foi reexecutada. Confira a aba técnica antes de repetir.</div>}
+      <SessionRecovery run={run} project={project} view={view} />
       {run.outcome === 'failed' && <div className="st-msg err" role="alert" data-testid="ob-xfailed">A execução terminou com falha{run.error ? `: ${run.error}` : ''}. Isto não é sucesso.</div>}
       {run.outcome === 'cancelled' && <div className="st-msg" data-testid="ob-xcancelled">Execução cancelada. Nenhum prompt novo foi gerado.</div>}
       {run.outcome === 'done' && <div className="st-row-desc" data-testid="ob-xdone-note">O processo terminou. Isso não significa que a tarefa foi bem-sucedida: confira o resultado.</div>}
@@ -163,7 +164,7 @@ export default function ExecRunPanel({ run, project, compact = false, reportOnly
         <div className="ob-xrephead">
           <b>{partial ? 'Resultado parcial recebido do agente' : 'Resultado recebido do agente'} — {run.code}{run.kind === 'followup' ? ' (continuação)' : run.attempt > 1 ? ` (tentativa ${run.attempt})` : ''}</b>
           <span className={'ob-badge ' + (rs === 'analyzed' ? 'ob-ok' : rs === 'pending_review' || RETRY_STATES.includes(rs) ? 'ob-warn' : 'ob-muted')} data-testid="ob-xreport-state">{REPORT_TEXT[rs]}</span>
-          {!run.report_complete && run.has_report && <span className="ob-badge ob-warn">incompleto</span>}
+          {!run.report_complete && run.has_report && <span className="ob-badge ob-warn">{run.real?.recovered ? 'recuperado (pode estar incompleto)' : 'incompleto'}</span>}
         </div>
         {rs === 'pending_review' && <div className="st-row-desc">Revise e confirme: o relatório vai ao Brain uma única vez, para análise. Confirmar não aprova a entrega e nenhum novo prompt é executado sem você.</div>}
         {rs === 'queued' && <div className="st-row-desc" data-testid="ob-xqueued">O Brain está respondendo. Este relatório foi guardado e será enviado em seguida, em ordem.</div>}

@@ -45,3 +45,23 @@ assert.ok(!JSON.stringify(ev).includes('SEGREDO') && !JSON.stringify(ev).include
 assert.equal(itemsOfRun(items, 'run_inexistente').length, 0)
 assert.equal(lastActivity(mine), 'Ferramenta: Edit')
 console.log('execState: ok')
+
+// ── P10.1.33: fonte única — o servidor (`run.real`) decide interrompido/parado/excluído; atividade ao vivo vence ──
+import { viewText, lifecycleOf, pendenciesOf, LIFE_TEXT } from './execState.js'
+const real = (state, label, extra = {}) => ({ state, label, reason: 'motivo', can_resume: true, can_recover: true, ...extra })
+const irun = (o = {}) => run({ outcome: 'unknown', real: real('interrupted', 'Interrompido · recuperável'), ...o })
+assert.equal(deriveExecState(irun(), null, null), 'interrupted')
+assert.equal(deriveExecState(irun({ outcome: null }), null, { busy: false }), 'interrupted')
+assert.equal(deriveExecState(irun({ real: real('stopped', 'Parado') }), null, null), 'stopped')
+assert.equal(deriveExecState(run({ real: real('deleted', 'Excluído') }), null, null), 'deleted')
+assert.equal(deriveExecState(irun(), { state: 'running' }, { busy: true }), 'running')          // retomada em curso: ao vivo vence
+assert.equal(deriveExecState(run({ outcome: 'unknown' }), null, null), 'unknown')               // sem real: comportamento antigo
+assert.equal(viewText(irun(), 'interrupted'), 'Interrompido · recuperável')
+assert.equal(viewText(run({ outcome: 'done', real: real('completed', 'Concluído com relatório · recuperado (pode estar incompleto)') }), 'completed'), 'Concluído com relatório · recuperado (pode estar incompleto)')
+assert.equal(viewText(run({ outcome: 'unknown' }), 'unknown'), 'Desconhecido')
+assert.doesNotMatch(Object.values(STATE_TEXT).join('|'), /missing/i)
+const lf = lifecycleOf({ status: 'sent' }, [irun()], () => null, () => null)
+assert.equal(lf.key, 'interrupted'); assert.equal(lf.label, 'Interrompido · recuperável')
+assert.equal(lifecycleOf({}, [run({ outcome: 'unknown' })]).label, 'Desconhecido')
+assert.ok(pendenciesOf({}, [irun()], lf).includes('motivo'))
+assert.ok(LIFE_TEXT.interrupted && LIFE_TEXT.stopped && LIFE_TEXT.deleted)
