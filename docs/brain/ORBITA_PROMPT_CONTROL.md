@@ -448,20 +448,26 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Data:** 2026-12-25 · **Branch:** `feat/p10.1.30-modelos-dinamicos` (worktree `orbita-wt-p10130`, sobre a master `8038101`) · Prompt integral: `prompts/P10.1.30.prompt.md`. Relatório: `P10_1_30_MODELOS_DINAMICOS.md`
 - **Causa:** o seletor lia lista fixa no código; a consulta dinâmica só existia para chave de API (o Órbita usa assinatura). Opus/Sonnet 5.6 e Fable 5.2 não estavam na lista.
 - **Mudança:** `cw/model_catalog.py` + `_probe_cli_models` (pedido `initialize` do próprio Claude Code, sem inferência), cache persistente, backoff, `POST /api/models/refresh`, ID personalizado validado, erro acionável "não suportado… Motor Claude", aviso de versão mínima (5.6 ≥ 2.1.354, doc oficial). Padrão e abas antigas intactos.
-- **Pendências:** acesso real da conta ao 5.6 só se prova com uso (roteiro de 3 passos no relatório). Candidata **rc41** (rc39 = P10.1.27.3, rc40 = P10.1.25).
+- **Pendências:** acesso real da conta ao 5.6 só se prova com uso (roteiro de 3 passos no relatório). **Publicado na rc40** (ver "Publicação rc40" abaixo).
 
 ## Órbita — P10.1.32 · Sugestão de encerramento de sessões concluídas
-- **Branch** `feat/p10.1.32-encerrar-sessoes` (sobre a master `8038101`/rc38; sem merge/tag/release). Doc: `P10_1_32_ENCERRAR_SESSOES.md`.
+- **Branch** `feat/p10.1.32-encerrar-sessoes` (sobre a master `8038101`/rc38; **integrado na rc40**, junto da P10.1.33). Doc: `P10_1_32_ENCERRAR_SESSOES.md`.
 - O que muda: o Órbita **sugere** (nunca fecha sozinho) fechar a aba de uma execução quando todos os critérios valem (conclusão `done`, relatório completo no Brain, sem tarefa em segundo plano, sem autorização/pergunta pendente, sem atividade depois da conclusão) e não há alterações não commitadas (`git status --porcelain`, uma vez por execução; não-Git/falha → aviso "alterações não verificáveis"). Fechar = mecanismo existente de fechar aba (só aquela aba, reabrível com resume); conversa, relatório, anexos, vínculo e estado do prompt não mudam.
 - "Manter aberta" é persistente por execução; atividade nova retira a sugestão; lote com confirmação; preferência *Sugerir* (padrão) / *Manual*. Origem do "aba missing": aba fechada sem snapshot reabrível; agora «Sessão encerrada · Reabrir».
 - Não confundir com **Encerrar prompt** (P10.1.24), que altera o estado do prompt.
 
 ## Órbita — P10.1.33 · Estado real e recuperação de sessões dos prompts
-- **Branch** `feat/p10.1.33-estado-sessoes` (sobre a P10.1.32; sem merge/tag/release). Doc: `P10_1_33_ESTADO_SESSOES.md`.
+- **Branch** `feat/p10.1.33-estado-sessoes` (sobre a P10.1.32; **integrado e publicado na rc40**). Doc: `P10_1_33_ESTADO_SESSOES.md`.
 - Uma **fonte única** de estado (`session_state.derive`) para cartão, painel, inventário e Brain: Executando · Aguardando resposta · Parado · **Interrompido · recuperável** · Concluído com relatório (evento terminal **e** relatório) · Excluído · Desconhecido. "aba missing" deixou de ser estado visível; `outcome=unknown` não aparece mais como "concluído" no inventário.
 - Vínculo projeto/prompt/execução/aba/sessão gravado em disco (migração 13, backup automático); o ID da sessão é gravado quando o Claude o emite; reconciliação ao abrir e por evento (limitada); retomada manual religa a **mesma** execução.
 - Ações **Retomar sessão** (resume, sem reenviar) e **Recuperar relatório** (da transcrição local, "pode estar incompleto"); consulta `exec` do Brain (só do próprio projeto, redigida); exclusão de prompt com "manter/encerrar sessão".
 ## P10.1.34 — Erro interno no Brain e reinício de sessão
-- **Data:** 2026-12-25 · **Branch:** `fix/p10.1.34-brain-erro-sessao` (worktree `orbita-wt-p10134`, sobre a master `e55992c`, rc39) · **Status:** implementado e validado; **sem merge, tag, release ou deploy**. Candidata 0.2.0-rc40.
+- **Data:** 2026-12-25 · **Branch:** `fix/p10.1.34-brain-erro-sessao` (worktree `orbita-wt-p10134`, sobre a master `e55992c`, rc39) · **Status:** implementado e validado; **integrado e publicado na rc40** (migração renumerada para 14).
 - **Escopo entregue:** diagnóstico seguro do "Erro interno (ValueError)" (código `BRN-…`, log com traceback redigido, "Copiar diagnóstico"), contexto opcional que degrada sem derrubar a análise do relatório, "Reiniciar sessão do Brain" sem perda (atômico, idempotente, isolado) e sugestão após falhas repetidas.
 - **Não provado:** a linha exata do `ValueError` real (o log não tinha traceback). **Detalhes, testes, limitações e rollback:** `docs/brain/P10_1_34_BRAIN_ERRO_SESSAO.md`.
+
+## Publicação rc40 — P10.1.30 + P10.1.32/33 + P10.1.34 + porta/loopback
+- **Publicados na `v0.2.0-rc40`** (canal Teste, pré-lançamento): tag `v0.2.0-rc40` no commit da master `4729d0b`, merges `d6673d1`, `45c66ba`, `98662cf` e `6476053`; dry-run `51944177577`; run da tag `51952242427`; https://github.com/mlutegar/orbita/releases/tag/v0.2.0-rc40. Detalhes, conflitos, renumeração das migrações (13 = P10.1.33, **14 = P10.1.34**), teste v12→v14, decisão sobre a porta/loopback, SHA256, assinatura e rollback: `RC40_INTEGRACAO.md`.
+- **Publicados na rc40:** P10.1.30 (catálogo dinâmico de modelos), P10.1.32 (sugestão de encerramento de sessões), P10.1.33 (estado real e recuperação de sessões), P10.1.34 (erro interno no Brain + reiniciar sessão), porta/loopback (Windows).
+- **Pendentes:** P10.1.32.1 (fechamento automático), P10.1.35 (Enviar ao Brain), P10.1.36 (barra lateral por modo), P10.1.25 parte B (comandos naturais e voz) e P10.1.20.2 (fila com dependências).
+- **Homologação pendente:** app instalado, iPhone/PWA e Claude real. `p10112_e2e.py` etapa 6 já falha na master pura `c7f0000` (anterior à rc40).

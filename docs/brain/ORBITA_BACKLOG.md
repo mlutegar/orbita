@@ -294,7 +294,7 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 
 ## Após a rc39
 - **P10.1.25 parte B:** comandos naturais e voz; preferência de abertura sincronizada pelo servidor (decisão do usuário: fica para a parte B; `?t=` sozinho continua abrindo a Home).
-- **P10.1.30** em andamento (fora da rc39).
+- **P10.1.30** integrada na rc40.
 - Testes: `test_p10_1_4_onboarding.py` leva ~200 s (lento também na master); `scripts/p10112_e2e.py` etapa 6 defasada em relação à central de prompts (usar `p1012024_e2e.py`); instabilidade ocasional em `test_p1_2_1::test_force_kill...` e `test_p3_4::test_falha_local_descongela`.
 - CI: o job macOS Intel travou no passo Homebrew na tag rc39 (sem relação com o código); considerar timeout no passo.
 
@@ -314,3 +314,11 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 ## Registrado na P10.1.34
 - **Feito:** diagnóstico seguro de erro interno, "Copiar diagnóstico", degradação de contexto opcional, reinício de sessão do Brain com sugestão (`P10_1_34_BRAIN_ERRO_SESSAO.md`).
 - **Pendente:** achar a causa exata do `ValueError` da ocorrência de 25/12 quando ele se repetir (agora o log e o diagnóstico trazem arquivo:linha); homologação com Claude real e no app instalado; opção de reiniciar também a partir do menu da conversa (hoje: aba Sessão e sugestão no topo).
+
+## Registrado na integração rc40
+- **Aviso na Home:** levar «N sessões concluídas podem ser fechadas» (P10.1.32) à Home da P10.1.25-A, reutilizando o endpoint existente (sem backend novo) e com E2E. **Não feito na rc40**; hoje só na central de prompts.
+- **P10.1.32.1** fechamento automático opcional · **P10.1.35** Enviar ao Brain · **P10.1.36** barra lateral por modo · **P10.1.25 parte B** · **P10.1.20.2** fila com dependências — pendentes.
+- **CI:** o job macOS Intel travou de novo no passo Homebrew (dry-run e/ou tag da rc40; reexecutado). Avaliar `timeout-minutes` no passo e cache.
+- **Script antigo:** `scripts/p10112_e2e.py` etapa 6 falha também na master pura `c7f0000`; atualizar o roteiro ou aposentá-lo em favor de `p1012024_e2e.py`.
+- **Porta/loopback:** homologar no app instalado (janela WebView/bandeja com porta local diferente da pública).
+- **Dados sintéticos dos E2E:** o tempo "499523h" nos cartões é do carimbo fictício do harness; considerar fixar o relógio nos scripts.

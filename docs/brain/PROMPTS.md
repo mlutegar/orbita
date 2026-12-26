@@ -25,9 +25,7 @@
 | P10.1.27.3 (v1) | Captura inteligente de mensagens (instrução reforçada, cartão com registro confirmado, revisão sem duplicar, “Salvar como mensagem”) | implementado na branch `feat/p10.1.27.3-captura-mensagens`, não integrado | HASH | integrar e publicar no Teste (integrador); homologar com IA real |
 | P10.1.25 (parte A) | Tela inicial e modos Abas/Brain (Home, alternador, preferência de abertura, links diretos) | **publicado na 0.2.0-rc39 (Teste)**: commit da master `e55992c`, tag `v0.2.0-rc39`, run `51875854268` | merge `ebe6dc0` (ponta `2a9f7f5`) | homologar no iPhone/PWA reais; `P10_1_25_HOME_MODOS.md`, `RC39_INTEGRACAO.md` |
 | P10.1.25 (parte B) | Restante do P10.1.25: comandos naturais e voz; sub-IDs P10.1.25.x preservados sem renumerar; preferência de abertura sincronizada pelo servidor | **pendente, não iniciado** | — | ver `ORBITA_BACKLOG.md`; P10.1.21 e P10.1.16 seguem fora |
-| P10.1.30 | Catálogo dinâmico de modelos | **em andamento** na branch `feat/p10.1.30-modelos-dinamicos`; **fora da rc39** | — | integrar em rc futura |
-| P10.1.25 | Backlog preservado | **registrado, não iniciado** | — | ver `ORBITA_BACKLOG.md` |
-| P10.1.30 | Catálogo dinâmico de modelos Claude (descoberta pelo `initialize` do CLI, ID personalizado, aviso de versão mínima, sem inferência) | implementado e validado em branch; **não integrado**; candidata rc41 | ver relatório `P10_1_30_MODELOS_DINAMICOS.md` | acesso real da conta ao 5.6 (roteiro manual de 3 passos) |
+| P10.1.30 | Catálogo dinâmico de modelos Claude (descoberta pelo `initialize` do CLI, ID personalizado, aviso de versão mínima, sem inferência) | **publicado na 0.2.0-rc40 (Teste)** | merge `d6673d1` (ponta `6114412`) | acesso real da conta ao 5.6 (roteiro manual de 3 passos); `P10_1_30_MODELOS_DINAMICOS.md`, `RC40_INTEGRACAO.md` |
 
 
 ## P10.1.32 — Sugestão de encerramento de sessões concluídas
@@ -35,6 +33,16 @@ Prompt de origem: pedido do proprietário (modo Sugerir, sem fechamento automát
 
 ## P10.1.33 — Estado real e recuperação de sessões dos prompts
 Prompt de origem: pedido do proprietário (caso real: PC desligou durante a execução; sessão retomada manualmente; cartão "Interrompido / desconhecido" × inventário "concluído | aba missing"). Relatório: `P10_1_33_ESTADO_SESSOES.md`. Branch `feat/p10.1.33-estado-sessoes` (base: P10.1.32). Próxima candidata livre: P10.1.35.
-| P10.1.25 (parte A) | Tela inicial e modos Abas/Brain (Home, alternador, preferência de abertura, links diretos) | implementado e validado em navegador (API simulada); **não integrado nem publicado** | branch `feat/p10.1.25-home-modos` (hashes no relatório) | candidata prevista rc40 (rc39 reservada pela P10.1.27.3); `P10_1_25_HOME_MODOS.md` |
-| P10.1.25 (parte B) | Restante do P10.1.25: comandos naturais e voz; sub-IDs P10.1.25.x preservados sem renumerar | **registrado, não iniciado** | — | ver `ORBITA_BACKLOG.md`; P10.1.21 e P10.1.16 seguem fora |
-| P10.1.34 | Erro interno no Brain (diagnóstico com código e "Copiar diagnóstico", contexto opcional que degrada) e **Reiniciar sessão do Brain** sem perda de histórico, relatórios ou vínculos | implementado e validado (testes, Chromium desktop/mobile, claro/escuro); **não integrado nem publicado**; causa exata do ValueError real não provada | `fix/p10.1.34-brain-erro-sessao` | ver `P10_1_34_BRAIN_ERRO_SESSAO.md` |
+| P10.1.34 | Erro interno no Brain (diagnóstico com código e "Copiar diagnóstico", contexto opcional que degrada) e **Reiniciar sessão do Brain** sem perda de histórico, relatórios ou vínculos | **publicado na 0.2.0-rc40 (Teste)**; causa exata do ValueError real não provada | merge `98662cf` (ponta `eb06b30`; migração renumerada para **14**) | ver `P10_1_34_BRAIN_ERRO_SESSAO.md` |
+
+## Estado após a rc40 (integração `RC40_INTEGRACAO.md`)
+| Prompt | Descrição | Estado | Commit/merge | Pendência |
+|---|---|---|---|---|
+| P10.1.32 | Sugestão de encerramento de sessões concluídas (Sugerir/Manter aberta/lote/Reabrir) | **publicado na 0.2.0-rc40 (Teste)** | incluído no merge `45c66ba` (ponta da P10.1.33 `868a80c`; P10.1.32 `376e075`) | aviso «N sessões concluídas…» só na central de prompts (Home → backlog) |
+| P10.1.33 | Estado real e recuperação de sessões dos prompts (migração **13**) | **publicado na 0.2.0-rc40 (Teste)** | merge `45c66ba` | teste com Claude real do cenário de aceite |
+| Porta/loopback | `cw/porta.py`: reserva 127.0.0.1 e 0.0.0.0 no Windows (outro programa não sequestra a página da janela) | **publicado na 0.2.0-rc40 (Teste)** | merge `6476053` (ponta `3e976f7`) | homologar a janela/bandeja com porta local diferente no app instalado |
+| P10.1.32.1 | Fechamento automático (opcional, com desfazer) | **pendente, não iniciado** | — | exige decisão do proprietário |
+| P10.1.35 | Enviar ao Brain | **pendente, não iniciado** | — | — |
+| P10.1.36 | Barra lateral por modo | **pendente, não iniciado** | — | — |
+| P10.1.25 (parte B) | Comandos naturais e voz; preferência de abertura sincronizada pelo servidor | **pendente, não iniciado** | — | ver `ORBITA_BACKLOG.md` |
+| P10.1.20.2 | Fila com dependências / orquestração em backend independente do painel | **pendente (reservado)** | — | definir escopo |

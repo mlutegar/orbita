@@ -262,7 +262,7 @@ Desempenho/paginação do Brain e ditado por voz (Brain + abas) com Whisper loca
 ## Estado após a rc39 (2026-12-26)
 - Última release publicada: **v0.2.0-rc39** (Teste), commit `e55992c`. Inclui P10.1.27.3 (mensagens v2) e P10.1.25-A (Home e modos). Estável: nenhuma publicação.
 - Suíte integrada: 2057 aprovados, 0 falhas, 5 skips; Node 65/65; E2E das duas entregas e da execução integrada verdes; concorrência do `MENSAGENS.md` sem perda (6 testes novos). Ver `RC39_INTEGRACAO.md`.
-- Backups criados na rc39 não abrem em versões anteriores. Em andamento fora da rc39: P10.1.30.
+- Backups criados na rc39 não abrem em versões anteriores. P10.1.30 foi integrada na rc40.
 
 ## P10.1.30 — Catálogo dinâmico de modelos (2026-12-25)
 - Branch `feat/p10.1.30-modelos-dinamicos` sobre a master `8038101` (rc38); **não integrada**. Candidata **0.2.0-rc41**, não publicada (rc39/rc40 reservadas às branches P10.1.27.3/P10.1.25). A rc38 instalada continua sem o 5.6 no seletor.
@@ -280,3 +280,9 @@ Implementado e validado com executor/motor simulados (sem Claude real): fonte ú
 - [C] defeito comprovado: o erro interno do Brain era engolido sem registro no log e a mensagem só trazia o nome do tipo. Reproduzido na master com dados sintéticos. [?] a linha exata do `ValueError` da ocorrência real **não** foi provada (o log não tem traceback).
 - Entregue: diagnóstico redigido com código `BRN-…` + "Copiar diagnóstico"; contexto opcional que degrada sem derrubar a análise; **Reiniciar sessão do Brain** (atômico, idempotente, isolado por conversa, sem apagar nada, com contexto reconstruído e relatórios pendentes) e sugestão automática após falhas repetidas. Banco v13.
 - Detalhes, testes, limitações e rollback: `P10_1_34_BRAIN_ERRO_SESSAO.md`.
+
+## Estado após a rc40 (2026-12-26)
+- **Versão publicada no canal Teste: 0.2.0-rc40** (tag `v0.2.0-rc40` no commit da master `4729d0b`, merges `d6673d1`, `45c66ba`, `98662cf` e `6476053`; dry-run `51944177577`; run da tag `51952242427`; https://github.com/mlutegar/orbita/releases/tag/v0.2.0-rc40.). Contém P10.1.30, P10.1.32, P10.1.33, P10.1.34 e a porta/loopback do Windows. Os trechos acima que dizem "branch / não integrada / candidata rc41" descrevem o estado de cada entrega **antes** da integração.
+- Banco do Brain na **versão 14** (13 = P10.1.33, 14 = P10.1.34); versões anteriores não abrem o banco novo (cópia automática em `orbita_brain/backups/pre-migracao/`).
+- `session_service.py` (P10.1.33, vínculo/estado das execuções) e `session_restart.py` (P10.1.34, sessão da conversa do Brain) coexistem; são independentes (teste `test_rc40_sessoes_independentes.py`).
+- Pendentes: P10.1.32.1, P10.1.35, P10.1.36, P10.1.25-B, P10.1.20.2. Detalhes: `RC40_INTEGRACAO.md`.
