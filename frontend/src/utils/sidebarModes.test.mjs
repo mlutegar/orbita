@@ -69,3 +69,23 @@ test('indicadores por Brain: execuções ativas e relatórios aguardando', () =>
   assert.deepEqual(brainIndicators(byProject, { 'C:/p/x': 'kx' }, 'C:/p/x'), { active: 1, awaiting: 1 })
   assert.deepEqual(brainIndicators(byProject, {}, 'C:/p/outro'), { active: 0, awaiting: 0 })
 })
+
+import { orderBrains, brainSignals } from './sidebarModes.js'
+test('P10.1.38 ordem dos Brains: 3 modos, global no topo e desempate', () => {
+  const G = { key: 'g', name: 'Brain global', global: true }
+  const L = [G,
+    { key: 'a', path: 'C:/p/a', name: 'Alfa', last_used: 10 },
+    { key: 'b', path: 'C:/p/b', name: 'Beta', last_used: 50, open_tab: true },
+    { key: 'c', path: 'C:/p/c', name: 'Cinza', last_used: 90 },
+    { key: 'd', path: 'C:/p/d', name: 'Delta', last_used: 20 },
+    { key: 'e', path: 'C:/p/e', name: 'Eco' }]
+  const names = (o, sg) => orderBrains([...L].reverse(), o, sg).map(i => i.key).join('')
+  const ctx = { byProject: { kd: { runs: { r: { outcome: 'running' } } } }, keyMap: { 'C:/p/d': 'kd' }, tabs: { t: { permId: 'x', path: 'c:\\p\\a\\' } } }
+  const sg = (i) => brainSignals(i, ctx)
+  assert.equal(names('az'), 'gabcde')
+  assert.equal(names('recentes'), 'gcbdae')
+  // ativos: b (aba aberta), d (execução), a (aguardando você) primeiro, por último uso; depois c, e
+  assert.equal(names('ativos', sg), 'gbdacе'.replace('е', 'e'))
+  assert.equal(names('ativos', () => ({})), 'gcbdae', 'sem sinais = recentes')
+  assert.equal(orderBrains([{ key: 'x', name: 'B' }, { key: 'y', name: 'A' }], 'recentes').map(i => i.key).join(''), 'yx', 'empate de uso = nome')
+})

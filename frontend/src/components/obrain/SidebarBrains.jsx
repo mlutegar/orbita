@@ -1,12 +1,16 @@
 // P10.1.7 — seção BRAINS da barra lateral única. Os Brains vêm do cadastro persistente (não das abas abertas):
 // "Lowtax Brain" aparece mesmo sem nenhuma aba do Lowtax. Clicar abre o Brain (conversa, conhecimento, prompts…) sem criar aba de execução.
-import React, { useEffect, useMemo, useState } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import Icon from '../Icon'
 import { useApp } from '../../context/AppContext'
 import { GLOBAL } from './obrainApi'
 import { obrainSet, refreshBrainCfg, useBrainCfg, useObrain } from './obrainStore'
 import { useExecRuns, loadRuns } from './execStore'
-import { brainIndicators } from '../../utils/sidebarModes'
+import { brainIndicators, orderBrains, brainSignals, BRAIN_ORDERS } from '../../utils/sidebarModes'
+
+const ORDER_KEY = 'orbita.brainOrder'
+const ORDER_LABEL = { ativos: 'Ativos primeiro', recentes: 'Recentes', az: 'A–Z' }
+const readOrder = () => { try { const v = localStorage.getItem(ORDER_KEY); return BRAIN_ORDERS.includes(v) ? v : 'ativos' } catch { return 'ativos' } }
 
 const norm = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
 
@@ -18,6 +22,11 @@ export default function SidebarBrains({ onNavigate, externalQuery = '', full = f
   const [q, setQ] = useState('')
   const nTabs = (state.tabOrder || []).length
   const runs = useExecRuns()
+  const [order, setOrder] = useState(readOrder)
+  const [rank, setRank] = useState(null)        // chaves na ordem congelada: só muda ao abrir, ao trocar a opção e ao trocar de modo (montagem)
+  const listRef = useRef(null)
+  const live = useRef({})
+  live.current = { cfg, runs, tabs: state.tabs }
 
   useEffect(() => { refreshBrainCfg() }, [nTabs])
   useEffect(() => {
@@ -37,12 +46,29 @@ export default function SidebarBrains({ onNavigate, externalQuery = '', full = f
     return () => clearTimeout(h)
   }, [full, cfg])
 
+  const cfgReady = !!cfg
+  useEffect(() => {
+    if (!cfgReady) return
+    const { cfg: c, runs: r, tabs } = live.current
+    const all = [{ key: GLOBAL, path: GLOBAL, name: 'Brain global', global: true }, ...(c.projects || []).map(p => ({ ...p, global: false }))]
+    const sorted = orderBrains(all, order, (i) => i.global ? {} : brainSignals(i, { byProject: r.byProject, keyMap: r.keyMap, tabs }))
+    setRank(sorted.map(i => i.key))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [order, cfgReady, full])
+  useEffect(() => {          // o Brain em uso fica visível ao abrir
+    if (!rank) return
+    const h = requestAnimationFrame(() => { listRef.current?.querySelector('.sb-brain.on')?.scrollIntoView({ block: 'nearest' }) })
+    return () => cancelAnimationFrame(h)
+  }, [rank])
+  const pickOrder = (v) => { setOrder(v); try { localStorage.setItem(ORDER_KEY, v) } catch { /* sem storage */ } }
+
   const query = norm((q || externalQuery).trim())
   const items = useMemo(() => {
     const list = [{ key: GLOBAL, path: GLOBAL, name: 'Brain global', global: true, active: !!cfg?.global_active, available: true, association: cfg?.global_base_id ? {} : null }]
     for (const p of cfg?.projects || []) list.push({ ...p, global: false })
+    if (rank) { const pos = new Map(rank.map((k, i) => [k, i])); list.sort((a, b) => (pos.has(a.key) ? pos.get(a.key) : 1e9) - (pos.has(b.key) ? pos.get(b.key) : 1e9)) }
     return query ? list.filter(i => norm(i.name).includes(query) || (i.global && 'global'.includes(query))) : list
-  }, [cfg, query])
+  }, [cfg, query, rank])
 
   if (denied || !cfg) return null
   const open = full || ui.sbOpen !== false
@@ -65,9 +91,16 @@ export default function SidebarBrains({ onNavigate, externalQuery = '', full = f
       {open && (
         <div className="sb-brains-body">
           {(cfg.projects || []).length > 3 && (
-            <input className="sb-brains-q" value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar Brain…" aria-label="Buscar Brain pelo nome do projeto" data-testid="sb-brains-q" />
+            <div className="sb-brains-tools">
+              <input className="sb-brains-q" value={q} onChange={e => setQ(e.target.value)} placeholder="Buscar Brain…" aria-label="Buscar Brain pelo nome do projeto" data-testid="sb-brains-q" />
+              {full && (
+                <select className="sb-brains-order" value={order} onChange={e => pickOrder(e.target.value)} aria-label="Ordenar Brains" title="Ordenar" data-testid="sb-brains-order">
+                  {BRAIN_ORDERS.map(o => <option key={o} value={o}>{ORDER_LABEL[o]}</option>)}
+                </select>
+              )}
+            </div>
           )}
-          <div className={'sb-brains-list' + (full ? ' full' : '')} role="list">
+          <div ref={listRef} className={'sb-brains-list' + (full ? ' full' : '')} role="list">
             {items.map(it => {
               const sel = onScreen && ui.project === it.path
               const ind = full && !it.global ? brainIndicators(runs.byProject, runs.keyMap, it.path) : null

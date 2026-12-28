@@ -973,6 +973,11 @@ class Store:
             r = c.execute("SELECT * FROM runs WHERE conv_id=? AND status='running'", (cid,)).fetchone()
             return dict(r) if r else None
 
+    def last_used_by_project(self) -> dict:
+        """Último uso por projeto = última atividade da conversa (conversations.updated_at); sem tabela nova."""
+        with self.tx(write=False) as c:
+            return {r[0]: r[1] for r in c.execute("SELECT project_key, MAX(updated_at) FROM conversations GROUP BY project_key")}
+
     def active_project_keys(self) -> set:
         """Projetos com resposta do Brain em andamento (indicador discreto de atividade na barra lateral)."""
         with self.tx(write=False) as c:
