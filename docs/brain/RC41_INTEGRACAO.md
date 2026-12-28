@@ -68,10 +68,21 @@ Execução simulada → kill → reabrir → Início mostra «1 execução inter
 Mesmo perfil do P10.1.36: Brain mais rápido, Abas ~+6 ms, +8 leituras de API no Início desktop (por Brain). Um p90 isolado de 322 ms (r1, desktop) não se repetiu na r2 (223). Sem regressão relevante; API simulada, sem latência real.
 
 ## 5. CI e publicação
-(Preenchido após o dry-run e a publicação: ver o fim deste arquivo.)
+- **Dry-run oficial** (`gh workflow run release.yml --ref integ/rc41`, commit exato `c50e06a`), run `52196115216`: `windows`, `mac (arm64)` e `mac (x86_64, intel)` **success** na primeira execução; job `release` *skipped* (esperado). O Intel ficou longo no passo Homebrew (como na rc40), mas terminou sozinho: **sem reexecução e sem commit de CI**.
+- **Publicação:** fast-forward `51228b5..c50e06a` da `master` (push normal) e tag anotada **`v0.2.0-rc41`** em `c50e06a`. Run da tag `52200205436`: os 4 jobs **success**. Release (pré-lançamento, canal `rc`): https://github.com/mlutegar/orbita/releases/tag/v0.2.0-rc41
+- **Artefatos (7):** `Orbita-Setup-0.2.0-rc41.exe`, `Orbita-0.2.0-rc41-arm64.dmg`, `Orbita-0.2.0-rc41-intel.dmg`, `install-windows.ps1`, `install-mac.sh`, `latest.json`, `latest.json.sig`.
+
+| Arquivo | Tamanho (bytes) | SHA256 (conferido com o `latest.json`) |
+|---|---|---|
+| `Orbita-Setup-0.2.0-rc41.exe` | 28 859 005 | `58de4f5ef511acd64093144bb144d39ffcea6eda7973600ce8588f18aa14c2f5` |
+| `Orbita-0.2.0-rc41-arm64.dmg` | 32 331 114 | `8fd02efc86b92dba2ac0c89d68138407ee661a2e11a12de6a67d177201396d35` |
+| `Orbita-0.2.0-rc41-intel.dmg` | 33 459 646 | `51e5962d0e27a99c394f07a91709bb419eefa8dbfb8bb2042bc966e89644b3fa` |
+
+- **Manifesto:** `cw.updater.verify_signature` valida a assinatura Ed25519 do `latest.json` com a chave pública embutida (versão `0.2.0-rc41`, canal `rc`); um manifesto com 1 byte alterado é recusado (`UpdateError`). Tamanhos e SHA256 dos três instaladores batem com o manifesto. `is_newer("0.2.0-rc41","0.2.0-rc40")` = verdadeiro (inverso falso).
+- Não feito (fora da autorização): canal estável, VPS, instalar/reiniciar o Órbita em uso, mover/apagar tags. Instalação real e atualização automática no app instalado: **não verificadas**.
 
 ## 6. Não verificado
-App instalado, iPhone/PWA reais, Claude real (agente/motor simulados); clique do botão «Enviar ao Brain» contra o servidor real; `p101…p1019_e2e` antigos (só caminho ajustado); macOS Intel (ver §5).
+App instalado, iPhone/PWA reais, Claude real (agente/motor simulados); clique do botão «Enviar ao Brain» contra o servidor real; `p101…p1019_e2e` antigos (só caminho ajustado); instalação real dos instaladores.
 
 ## 7. Rollback
 - Correção para frente: `git revert -m 1` dos merges `0b8ac7e` (P10.1.36), `cb20be1` (P10.1.35) e/ou `766b978` (P10.1.37) numa nova rc. Tags **nunca** são movidas/apagadas; rc40 e anteriores seguem publicadas.
