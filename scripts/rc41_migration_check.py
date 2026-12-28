@@ -8,6 +8,7 @@ A = ap.parse_args()
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 T = tempfile.mkdtemp(prefix="rc41mig_")
 fails = []
+NOWIN = {"creationflags": 0x08000000} if os.name == "nt" else {}      # sem janela de console (regra do test_p34)
 
 
 def check(n, c, extra=""):
@@ -17,7 +18,7 @@ def check(n, c, extra=""):
 
 
 def py(root, code, *args):
-    p = subprocess.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); " + code, root, *args], capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=root, env={**os.environ, "PYTHONIOENCODING": "utf-8"})
+    p = subprocess.run([sys.executable, "-I", "-c", "import sys; sys.path.insert(0, sys.argv[1]); " + code, root, *args], capture_output=True, text=True, encoding="utf-8", errors="replace", cwd=root, env={**os.environ, "PYTHONIOENCODING": "utf-8"}, **NOWIN)
     return p.returncode, (p.stdout + p.stderr).strip()
 
 
