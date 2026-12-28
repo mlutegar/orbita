@@ -30,3 +30,17 @@ App instalado, iPhone/PWA reais, Claude real, atualização automática no app i
 
 ## 4. Rollback
 `git revert -m 1 34f3347` numa nova rc. Sem migração nova: o banco continua na v15 (o rollback não mexe nele). Tags nunca são movidas/apagadas.
+
+## 5. CI e publicação
+- **Dry-run oficial** (`gh workflow run release.yml --ref integ/rc42`, commit exato `05121b9`), run `52306169429`: `windows`, `mac (arm64)` e `mac (x86_64, intel)` **success** na primeira execução; `release` *skipped* (esperado). O passo Homebrew do Intel (corrigido antes da rc41) terminou sozinho: **sem reexecução e sem commit `ci:`**.
+- **Publicação:** fast-forward `777d52f..05121b9` da `master` (push normal) e tag anotada **`v0.2.0-rc42`** em `05121b9`. Run da tag `52311071715`: 4 jobs **success**. Pré-lançamento, canal `rc`: https://github.com/mlutegar/orbita/releases/tag/v0.2.0-rc42
+- **Artefatos (7):** `Orbita-Setup-0.2.0-rc42.exe`, `Orbita-0.2.0-rc42-arm64.dmg`, `Orbita-0.2.0-rc42-intel.dmg`, `install-windows.ps1`, `install-mac.sh`, `latest.json`, `latest.json.sig`.
+
+| Arquivo | Tamanho (bytes) | SHA256 (conferido com o `latest.json`) |
+|---|---|---|
+| `Orbita-Setup-0.2.0-rc42.exe` | 28 864 531 | `96859554ba6646daf849822edaa9f5fc4aea6be1d29db2c0a9a994463ecdd5d4` |
+| `Orbita-0.2.0-rc42-arm64.dmg` | 32 324 091 | `827621d8d4705c151e9986f80bb2266889ce481a4de3a70d55b937c6cf050dee` |
+| `Orbita-0.2.0-rc42-intel.dmg` | 33 459 821 | `fc458c99ac8d1e1086d090b95df4505be195da38656406c2fc6d13329a1b5750` |
+
+- **Manifesto:** `cw.updater.verify_signature` valida a assinatura Ed25519 do `latest.json` (versão `0.2.0-rc42`, canal `rc`); manifesto com 1 byte alterado é recusado (`UpdateError`). Tamanhos e SHA256 batem. `is_newer("0.2.0-rc42","0.2.0-rc41")` verdadeiro (inverso falso).
+- Fora da autorização e não feito: canal estável, VPS, instalar/reiniciar o Órbita em uso, mover/apagar tags. Instalação real e atualização automática: **não verificadas**.
