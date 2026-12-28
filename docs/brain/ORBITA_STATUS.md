@@ -298,3 +298,6 @@ Implementado e validado com executor/motor simulados (sem Claude real): fonte ú
 
 ## rc41 — P10.1.37 + P10.1.35 + P10.1.36 integradas [C]
 - Branch `integ/rc41` (sobre a master `51228b5`, rc40): merges `766b978`, `cb20be1`, `0b8ac7e`; `SCHEMA_VERSION = 15`. Suíte 2209+34 passed, Node 81/81, E2E de cada entrega, cenário cruzado e migração v12/v14→v15 verdes. Detalhes, rollback e publicação: `RC41_INTEGRACAO.md`. Homologação do usuário pendente.
+
+## rc42 — P10.1.38 (ordenação da lista de Brains) [C]
+- Branch `integ/rc42` (sobre a master `777d52f`, docs pós-rc41): merge `34f3347` da `feat/p10.1.38-ordem-brains` (`d40cf6c`). Seletor «Ordenar» (Ativos primeiro / Recentes / A–Z) na barra do modo Brain; `last_used` em `/obrain/config` (de `conversations.updated_at`); rodapé «Configurações». Sem migração: `SCHEMA_VERSION` segue 15. Suíte 2245 passed (incl. 2 novos de `last_used`, 34 do onboarding), Node 83/83, E2E p10-1-38/36/37/35 verdes. Publicada no canal Teste como **0.2.0-rc42** (ver `RC42_INTEGRACAO.md`). Homologação do usuário pendente.

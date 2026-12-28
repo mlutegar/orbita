@@ -335,3 +335,8 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 - **Sugestão de fechar após Retomar + Enviar ao Brain:** `attach_tab_report` mantém o `finished_at` da interrupção e a reabertura da sessão conta como atividade posterior (`activity_after`), então a sessão não é sugerida para fechar. Avaliar usar o horário do envio como `finished_at` ao concluir por relatório da aba.
 - **E2E antigos `p101…p1019`:** só o caminho de navegação foi ajustado (rc41); `p101111_e2e.py` verifica a navegação lateral removida e deve ser reescrito/aposentado. `p10112_e2e.py` (FAIL «Processo concluído» + etapa 6) já falhava na rc40.
 - **Pendente:** clique real em «Enviar ao Brain» contra servidor real (UI), homologação no app instalado e iPhone/PWA.
+
+## Registrado na integração rc42
+- **P10.1.38 publicado na rc42** (ordenação da barra do Brain). Limitação: o «Recentes» usa a última atividade da conversa (`conversations.updated_at`); Brain sem conversa fica por último.
+- **Flaky conhecido:** `test_p10_1_12_2_performance.py::test_consulta_de_modelos_nao_trava_o_event_loop` falha sob carga da suíte completa e passa isolado.
+- **Pendente:** homologação no app instalado e iPhone/PWA.

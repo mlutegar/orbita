@@ -53,3 +53,8 @@ Prompt de origem: pedido do proprietário (o usuário copiava e colava relatóri
 
 ## Órbita — Integrador rc41
 Integra P10.1.37 (composer/rolagem), P10.1.35 (Enviar ao Brain, migração 15) e P10.1.36 (barra lateral por modo) em `integ/rc41`; publica `v0.2.0-rc41` no canal Teste se todos os critérios passarem. Relatório: `RC41_INTEGRACAO.md`.
+
+| P10.1.38 | Ordenar a lista de Brains na barra do modo Brain (Ativos primeiro/Recentes/A–Z; `last_used`; «Configurações») | **publicado na rc42** | branch `feat/p10.1.38-ordem-brains` (`d40cf6c`) → merge `34f3347` em `integ/rc42` | homologação no app instalado e no iPhone |
+
+## Órbita — Publicação rc42
+Integra P10.1.38 em `integ/rc42`, valida (suíte completa, teste de `last_used`, Node, E2E) e publica `v0.2.0-rc42` no canal Teste pela política permanente. Relatório: `RC42_INTEGRACAO.md`.
