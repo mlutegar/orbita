@@ -1665,7 +1665,7 @@ export default function Sidebar() {
       {/* ── Rodapé: menu + tema ─────────────────────────────────────── */}
       <div style={{ borderTop: '1px solid var(--z800)', padding: '8px 6px', display: 'flex', flexDirection: 'column', gap: 2, flexShrink: 0 }}>
         {[
-          { icon: settingsIcon(16), label: 'Settings', action: () => { dispatch({ type: 'SET_SCREEN', screen: 'settings' }); closeMobile() }, tip: settingsTip },
+          { icon: settingsIcon(16), label: 'Configurações', action: () => { dispatch({ type: 'SET_SCREEN', screen: 'settings' }); closeMobile() }, tip: settingsTip },
           ...(mobileLinkOk ? [{ icon: <Smartphone size={16} />, label: 'Abrir no celular', action: () => { openMobileLink(); closeMobile() }, tip: 'Abrir no celular (QR Code)' }] : []),
           { icon: <Menu size={16} />, label: 'Menu', action: () => { openMenu(); closeMobile() }, tip: 'Menu global' },
           { icon: theme === 'light' ? <Moon size={16} /> : <Sun size={16} />, label: theme === 'light' ? 'Tema escuro' : 'Tema claro', action: toggleTheme, tip: 'Alternar tema' },

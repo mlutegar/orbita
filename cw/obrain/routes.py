@@ -79,12 +79,13 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         known = await t(lambda: svc.sync_projects(open_list + list(extra_projects())))
         assoc = c["associations"]
         active = await t(svc.store.active_project_keys)
+        used = await t(svc.store.last_used_by_project)
 
         def row(e):
             av = os.path.isdir(e["path"])
             return {"path": e["path"], "name": e["name"], "key": e["key"], "association": assoc.get(e["key"]), "available": av,
                     "open_tab": e["key"] in open_now or any(a in open_now for a in e.get("aliases", [])), "active": e["key"] in active,
-                    "last_seen": e.get("last_seen")}
+                    "last_seen": e.get("last_seen"), "last_used": used.get(e["key"])}
         rows = await t(lambda: [row(e) for e in known])
         rows.sort(key=lambda r: r["name"].lower())
         return JSONResponse({

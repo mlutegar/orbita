@@ -121,3 +121,30 @@ export function brainIndicators(byProject = {}, keyMap = {}, path = '') {
   }
   return { active, awaiting }
 }
+
+export const BRAIN_ORDERS = ['ativos', 'recentes', 'az']
+
+const pathKey = (p) => String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+
+/**
+ * P10.1.38 — ordem da lista de Brains. Brain global sempre primeiro. `ativos`: grupo (abas abertas / execução / aguardando você /
+ * relatório pendente) antes dos demais; dentro de cada grupo, último uso (desc) e depois nome. `recentes`: só último uso. `az`: nome.
+ * `signals(item)` -> { open, running, waiting, awaiting } (booleanos/contagens).
+ */
+export function orderBrains(items = [], order = 'ativos', signals = () => ({})) {
+  const byName = (a, b) => String(a.name || '').localeCompare(String(b.name || ''), 'pt', { sensitivity: 'base' })
+  const used = (i) => Number(i.last_used) || 0
+  const rec = (a, b) => used(b) - used(a) || byName(a, b)
+  const grp = (i) => { const s = signals(i) || {}; return (s.open || s.running || s.waiting || s.awaiting) ? 0 : 1 }
+  const cmp = order === 'az' ? byName : order === 'recentes' ? rec : (a, b) => grp(a) - grp(b) || rec(a, b)
+  const global = items.filter(i => i.global), rest = items.filter(i => !i.global)
+  return [...global, ...rest.sort(cmp)]
+}
+
+/** Sinais de um Brain para a ordenação: aba aberta (servidor), execução ativa, relatório pendente, aba do projeto aguardando você. */
+export function brainSignals(item, { byProject, keyMap, tabs } = {}) {
+  const ind = brainIndicators(byProject, keyMap, item.path)
+  const pk = pathKey(item.path)
+  const waiting = Object.values(tabs || {}).some(t => t && t.permId && pathKey(t.path) === pk)
+  return { open: !!item.open_tab, running: ind.active > 0, awaiting: ind.awaiting > 0, waiting }
+}
