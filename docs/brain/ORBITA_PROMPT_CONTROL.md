@@ -482,3 +482,6 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 - **Sem backend novo, sem polling novo:** as pendências reaproveitam `prompts/runs`, `session-wrap` e `mensagens` (uma leitura por Brain, com cache, depois por evento).
 - **Desvio:** não existem várias conversas por Brain (há uma conversa permanente); a barra mostra "Conversa permanente" e "Nova sessão do Brain…" (leva à aba Sessão). Detalhes, tabela de destino, testes, desempenho, limitações e rollback: `P10_1_36_SIDEBAR_POR_MODO.md`.
 - **Não verificado:** app instalado, iPhone/PWA, teclado virtual real, Claude real. Scripts `scripts/p10*_e2e.py` (servidor real) assumem a barra antiga e não foram atualizados.
+
+## Integrador rc41
+- **Data:** 2026-12-27 · **Branch:** `integ/rc41` (worktree `orbita-wt-rc41`, sobre a master `51228b5`) · Integra P10.1.37, P10.1.35 e P10.1.36 (a 37 e a 35 deixam de estar "não integradas"). Relatório: `RC41_INTEGRACAO.md`. Publicação no canal Teste conforme a política permanente; homologação do usuário pendente.

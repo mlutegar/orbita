@@ -330,3 +330,8 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 ## Registrado na P10.1.36
 - **Feito (branch):** barra lateral por modo; «N sessões concluídas podem ser fechadas» levado ao Início (pendência do item "Aviso na Home" da rc40 resolvida na branch, ainda não integrada).
 - **Pendente:** (a) endpoint agregado de leitura para as pendências do Início (hoje 3 leituras por Brain); (b) múltiplas conversas por Brain, se for desejado ("Nova conversa" real exige backend); (c) evento SSE de mensagens para atualizar a contagem sem depender de entrar no Início; (d) atualizar `scripts/p10*_e2e.py` (usam `nav-brain`/`sb-brain` na barra unificada); (e) homologar no app instalado, iPhone/PWA e com teclado virtual real; (f) o Tailwind lê `frontend/e2e/**` e emite avisos de CSS no build (excluir com `@source not`).
+
+## Registrado na integração rc41
+- **Sugestão de fechar após Retomar + Enviar ao Brain:** `attach_tab_report` mantém o `finished_at` da interrupção e a reabertura da sessão conta como atividade posterior (`activity_after`), então a sessão não é sugerida para fechar. Avaliar usar o horário do envio como `finished_at` ao concluir por relatório da aba.
+- **E2E antigos `p101…p1019`:** só o caminho de navegação foi ajustado (rc41); `p101111_e2e.py` verifica a navegação lateral removida e deve ser reescrito/aposentado. `p10112_e2e.py` (FAIL «Processo concluído» + etapa 6) já falhava na rc40.
+- **Pendente:** clique real em «Enviar ao Brain» contra servidor real (UI), homologação no app instalado e iPhone/PWA.

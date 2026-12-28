@@ -295,3 +295,6 @@ Implementado e validado com executor/motor simulados (sem Claude real): fonte ú
 ## P10.1.36 — Barra lateral por modo (branch, não integrada) [C]
 - Barra própria para Início, Abas e Brain; cabeçalho e rodapé comuns; pendências gerais no Início (inclui o lote «N sessões concluídas podem ser fechadas» do P10.1.32). Só front; nenhuma alteração de backend, autenticação, execução ou relatórios.
 - Branch `feat/p10.1.36-sidebar-por-modo` a partir da rc40 (`51228b5`). Sem merge, tag ou release. Detalhes: `P10_1_36_SIDEBAR_POR_MODO.md`.
+
+## rc41 — P10.1.37 + P10.1.35 + P10.1.36 integradas [C]
+- Branch `integ/rc41` (sobre a master `51228b5`, rc40): merges `766b978`, `cb20be1`, `0b8ac7e`; `SCHEMA_VERSION = 15`. Suíte 2209+34 passed, Node 81/81, E2E de cada entrega, cenário cruzado e migração v12/v14→v15 verdes. Detalhes, rollback e publicação: `RC41_INTEGRACAO.md`. Homologação do usuário pendente.

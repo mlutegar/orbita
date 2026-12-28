@@ -50,3 +50,6 @@ Prompt de origem: pedido do proprietário (caso real: PC desligou durante a exec
 ## P10.1.35 — Enviar ao Brain a partir da aba técnica
 Prompt de origem: pedido do proprietário (o usuário copiava e colava relatórios na conversa do Brain, e as execuções ficavam «Interrompido · recuperável» porque o relatório não ficava vinculado à execução). Relatório: `P10_1_35_ENVIAR_AO_BRAIN.md`. Branch `feat/p10.1.35-enviar-ao-brain` (base: master `51228b5`, rc40). Próxima candidata livre: P10.1.37 (a P10.1.36, barra lateral por modo, corre em paralelo).
 | P10.1.35 | Enviar ao Brain a partir da aba (resposta/trecho; vínculo com a execução; «Resultado recebido» sem vínculo; redação de segredos; idempotente; migração **15**) | **implementado e validado (não integrado)** | branch `feat/p10.1.35-enviar-ao-brain` | teste com Claude real; homologação no app instalado e no iPhone |
+
+## Órbita — Integrador rc41
+Integra P10.1.37 (composer/rolagem), P10.1.35 (Enviar ao Brain, migração 15) e P10.1.36 (barra lateral por modo) em `integ/rc41`; publica `v0.2.0-rc41` no canal Teste se todos os critérios passarem. Relatório: `RC41_INTEGRACAO.md`.
