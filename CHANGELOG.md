@@ -542,4 +542,7 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Barra lateral própria em cada modo:** o Início, as Abas e o Brain agora têm cada um a sua barra. As Abas mostram só abas; o Brain mostra só os Brains (com indicadores de execuções ativas e relatórios aguardando); o Início mostra atalhos, pendências e recentes. Configurações, Menu, tema e o alternador Início | Abas | Brain ficam sempre à mão. Nada foi removido: tudo da barra antiga continua acessível.
 - **Pendências no Início:** execuções aguardando você, relatórios aguardando análise, execuções interrompidas, mensagens aguardando resposta e **«N sessões concluídas podem ser fechadas»** (com escolha e confirmação; nada é apagado e as sessões podem ser reabertas). Sem pendências, aparece «Nada pendente».
 - Atenção: **o banco do Brain é atualizado (versão 15); versões anteriores não abrem o banco novo.** O Órbita faz uma cópia automática antes da atualização (em `orbita_brain/backups/pre-migracao/`).
+
+## 0.2.0-rc42
+
 - **Brain: ordenar a lista de Brains** (P10.1.38): «Ativos primeiro» (padrão), «Recentes» ou «A–Z», lembrado por aparelho; o Brain em uso fica visível ao abrir. O rodapé da barra agora diz «Configurações».
