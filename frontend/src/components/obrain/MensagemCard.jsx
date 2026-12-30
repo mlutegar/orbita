@@ -100,7 +100,7 @@ export function MensagemBlock({ code }) {
 }
 
 // Ação manual para texto comum (blocos ```text``` e respostas inteiras, inclusive antigas): prévia editável, projeto atual, sem classificar nada sozinha.
-export function SaveAsMessage({ text, project: projectProp, label = 'Salvar como mensagem', msgId = '', convId = '' }) {
+export function SaveAsMessage({ text, project: projectProp, label = 'Salvar como mensagem', msgId = '', convId = '', className = 'ob-link', ariaLabel }) {
   const ctx = useContext(BrainPromptCtx)
   const project = projectProp || ctx?.project
   const [open, setOpen] = useState(false)
@@ -118,7 +118,7 @@ export function SaveAsMessage({ text, project: projectProp, label = 'Salvar como
   return (
     <span className="ob-savemsg" data-testid="ob-savemsg">
       {done ? <span className="st-row-desc" data-testid="ob-savemsg-ok">Salva como {done.id} · <button className="ob-link" onClick={() => obrainSet({ tab: 'mensagens' })}>abrir em Mensagens</button></span>
-        : <button className="ob-link" onMouseDown={() => { try { setSel(String(window.getSelection?.()?.toString() || '').trim()) } catch { setSel('') } }}
+        : <button className={className} aria-label={ariaLabel} onMouseDown={() => { try { setSel(String(window.getSelection?.()?.toString() || '').trim()) } catch { setSel('') } }}
           onClick={() => setOpen(o => !o)} title="Registra esta resposta (ou o trecho que você selecionou) como mensagem para acompanhar" data-testid="ob-savemsg-btn">{label}</button>}
       {open && <EditForm init={{ to: '', channel: '', role: '', subject: '', body: String(sel && String(text).includes(sel) ? sel : text).trim().slice(0, 20000) }} busy={busy} onCancel={() => setOpen(false)} onSave={save} />}
       {err && <div className="st-msg err" role="alert">{err}</div>}

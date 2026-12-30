@@ -541,3 +541,32 @@ body.kb-open .ob-tabs-select { display: none; }
   .sb-tabs-head, .sb-tabs-done, .sb-tabs-scope button, .sb-tab-open, .sb-tab-confirm .ob-wrap-b, .sb-tabs-closed .ob-wrap-b { min-height: 44px; }
   .sb-tab-x { flex-basis: 44px; min-width: 44px; }
 }
+
+/* ── P10.1.44: respostas do Brain — avatar, nome + data e ações; o texto se alinha ao nome ── */
+.ob-msg.ob-assistant { position: relative; padding-left: 46px; }
+.ob-msg.ob-assistant.ob-errmsg { padding-left: 56px; }
+.ob-avatar { position: absolute; left: 0; top: 0; width: 36px; height: 36px; border-radius: 50%; background: var(--purple); color: #fff; display: inline-flex; align-items: center; justify-content: center; }
+.ob-errmsg > .ob-avatar { left: 10px; top: 8px; }
+.ob-avatar svg { width: 72%; height: 72%; }
+.ob-msg.ob-assistant .ob-meta { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px; min-height: 22px; opacity: 1; font-size: 12px; color: var(--muted); }
+.ob-meta b { font-size: 14px; color: var(--fg); font-weight: 700; }
+.ob-msg.ob-assistant .ob-acts { gap: 4px; margin: 6px 0 0 -6px; opacity: 1; color: var(--muted); font-size: 12px; }
+.ob-act { display: inline-flex; align-items: center; gap: 6px; min-height: 30px; min-width: 30px; justify-content: center; padding: 0 6px; border: 0; border-radius: 6px; background: transparent; color: var(--muted); cursor: pointer; font: inherit; font-size: 12px; }
+.ob-act:hover, .ob-act:focus-visible { background: var(--card2); color: var(--fg); }
+.ob-acts .tts-wrap { gap: 0 !important; }
+.ob-acts .ob-savemsg { display: inline-flex; align-items: center; flex-wrap: wrap; }
+.ob-acts .ob-savemsg:has(.ob-mform) { flex-basis: 100%; }
+.ob-acts .ob-mform { flex-basis: 100%; }
+.ob-sep { width: 1px; height: 16px; background: var(--border); margin: 0 4px; }
+.ob-acts .ob-memnote, .ob-acts .ob-sources { margin: 0; font-size: 12px; max-width: 100%; }
+.ob-acts details[open] { flex-basis: 100%; }
+.ob-acts details > summary { list-style: none; opacity: 1; }
+.ob-acts details > summary::-webkit-details-marker { display: none; }
+.ob-acts details[open] > summary [data-icon="chevron-down"] { transform: rotate(180deg); }
+@media (max-width: 700px) {
+  .ob-msg.ob-assistant { padding-left: 36px; }
+  .ob-avatar { width: 28px; height: 28px; }
+  .ob-act { min-height: 40px; min-width: 40px; }
+  .ob-act-t { display: none; }
+  .ob-sep { display: none; }
+}

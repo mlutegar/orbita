@@ -1,7 +1,8 @@
 // P10.1 — conversa master do Brain (projeto ou global). O histórico é local e independe do provedor.
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import Icon from '../Icon'
-import { oGet, oPost, copyText, fmtDate, GLOBAL } from './obrainApi'
+import { oGet, oPost, copyText, fmtDate, fmtFriendly, fmtFull, GLOBAL } from './obrainApi'
+import OrbitaIcon from '../OrbitaIcon'
 import BrainMarkdown, { AttachRefCtx } from './BrainMarkdown'
 import { SaveAsMessage } from './MensagemCard'
 import { BrainPromptCtx, PendingResults } from './PromptCard'
@@ -18,12 +19,14 @@ import { useAttachmentDraft, DraftChips, AttachButtons, PreviousPicker, MessageA
 
 const FILE_STATUS = { lido: 'lido', listado: 'listado', encontrado: 'encontrado', nao_encontrado: 'não encontrado', bloqueado: 'bloqueado', limitado: 'limitado', ambiguo: 'ambíguo', erro: 'erro' }
 
+const shownSources = (sources) => (sources || []).filter(x => x.type !== 'message')
+const shownMemory = (items) => (items || []).filter(i => i.status !== 'rejected' && i.kind !== 'activity')
 function SourceList({ sources }) {
-  const s = (sources || []).filter(x => x.type !== 'message')
+  const s = shownSources(sources)
   if (!s.length) return null
   return (
     <details className="ob-sources" data-testid="ob-sources">
-      <summary>Origem do contexto ({s.length})</summary>
+      <summary className="ob-act">Origem do contexto ({s.length}) <Icon name="chevron-down" size={14} /></summary>
       <ul>{s.map((x, i) => <li key={i}>{x.type === 'attachment' ? <>anexo <code>{x.name}</code> <i>({x.mode === 'retrieved' ? 'trechos recuperados' : x.mode === 'vision' ? 'imagem' : x.mode === 'pdf' ? 'PDF' : 'texto'})</i></> : x.type === 'kb' ? <><code>{x.path}</code> <i>({x.scope === 'global' ? 'global' : 'projeto'})</i></> : x.type === 'file' ? <><code>{x.path || '—'}</code> <i>({[x.origin === 'outro_projeto' ? `Brain de ${x.project}` : x.root, x.lines && `linhas ${x.lines}`, FILE_STATUS[x.status] || x.status].filter(Boolean).join(' · ')})</i></> : <>memória <code>{x.id}</code> ({x.kind})</>}</li>)}</ul>
     </details>
   )
@@ -31,12 +34,12 @@ function SourceList({ sources }) {
 
 // P10.1.10: indicação discreta de memória atualizada (sem cartões). Itens sensíveis aguardam confirmação inline; o resto já está registrado.
 function MemoryNote({ items, onConfirm }) {
-  const list = (items || []).filter(i => i.status !== 'rejected' && i.kind !== 'activity')
+  const list = shownMemory(items)
   if (!list.length) return null
   const pending = list.filter(i => i.status === 'proposed')
   return (
     <details className="ob-memnote" data-testid="ob-memnote">
-      <summary><Icon name="check" size={11} /> Memória atualizada · {list.length - pending.length} registrado{list.length - pending.length === 1 ? '' : 's'}{pending.length > 0 && <b> · {pending.length} aguardando confirmação</b>}</summary>
+      <summary className="ob-act"><Icon name="check" size={14} /> Memória atualizada · {list.length - pending.length} registro{list.length - pending.length === 1 ? '' : 's'}{pending.length > 0 && <b> · {pending.length} aguardando confirmação</b>}</summary>
       <ul>{list.map(i => <li key={i.id}><span className="ob-badge ob-muted">{KIND_LABEL[i.kind] || i.kind}</span> {i.text}
         {i.status === 'proposed' && <> <button className="ob-link" onClick={() => onConfirm(i, true)} data-testid="ob-mem-confirm">confirmar</button> <button className="ob-link" onClick={() => onConfirm(i, false)}>descartar</button></>}</li>)}</ul>
     </details>
@@ -253,16 +256,24 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
       <div className="ob-scroll" ref={scroller} onScroll={onScroll} data-testid="ob-scroll">
       <div className="ob-msgs" role="log" aria-live="polite">
         {msgs.length === 0 && <div className="ob-empty">Comece descrevendo a demanda. O Brain planeja, gera prompts numerados e registra decisões — não executa comandos nem altera código.</div>}
-        {msgs.map(m => (
+        {msgs.map((m, i) => (
           <div key={m.id} className={`ob-msg ob-${m.role}${m.status === 'error' ? ' ob-errmsg' : ''}${m.role === 'system' && /^Sessão do Brain reiniciada/.test(m.content || '') ? ' ob-sysevent' : ''}`} data-testid={`ob-msg-${m.role}`}>
-            <div className="ob-meta">{m.role === 'user' ? 'Você' : m.role === 'assistant' ? `Brain${m.engine ? ' · ' + m.engine : ''}` : 'Sistema'} · {fmtDate(m.created_at)}</div>
+            {m.role === 'assistant' ? (msgs[i - 1]?.role !== 'assistant' && <>
+              <span className="ob-avatar" data-testid="ob-avatar" aria-hidden="true"><OrbitaIcon /></span>
+              <div className="ob-meta"><b>Órbita Brain</b> <time data-testid="ob-date" title={[fmtFull(m.created_at), m.engine].filter(Boolean).join(' · ')}>{fmtFriendly(m.created_at)}</time></div>
+            </>) : <div className="ob-meta">{m.role === 'user' ? 'Você' : 'Sistema'} · {fmtDate(m.created_at)}</div>}
             <div className={'ob-body' + (m.role === 'assistant' ? '' : ' ob-plain')} data-testid="ob-body">{m.role === 'assistant' ? <BrainMarkdown text={m.content} streaming={m.status === 'streaming'} refs={m.prompt_refs} attachments={attMap} msgId={m.id} /> : (m.attachments?.length && m.content === '(somente anexos)' ? <i className="st-row-desc">{m.attachments.length} anexo(s) enviado(s) sem texto</i> : m.content)}{m.status === 'streaming' && <span className="ob-caret" aria-hidden>▍</span>}</div>
             {m.role === 'system' && <DiagnosticButton conv={conv} content={m.content} />}
             <MessageAttachments items={m.attachments} onOpen={setViewer} />
             {STATUS_NOTE[m.status] && <div className="st-row-desc" data-testid="ob-status-note">{STATUS_NOTE[m.status]}</div>}
-            {m.role === 'assistant' && <div className="ob-actions"><button className="ob-link" onClick={() => copyText(m.content)}><Icon name="copy" size={12} /> copiar</button>{m.content && m.status !== 'streaming' && project !== GLOBAL && <SaveAsMessage text={m.content} project={project} msgId={m.id} convId={conv?.id || ''} />}{m.content && m.status !== 'error' && <TtsButton id={'ob:' + m.id} text={m.content} streaming={m.status === 'streaming'} />}</div>}
-            <MemoryNote items={m.memory_refs} onConfirm={confirmMem} />
-            <SourceList sources={m.sources} />
+            {m.role === 'assistant' ? <div className="ob-actions ob-acts" data-testid="ob-acts">
+              <button type="button" className="ob-act" onClick={() => copyText(m.content)} aria-label="Copiar" title="Copiar" data-testid="ob-copy"><Icon name="copy" size={14} /><span className="ob-act-t">Copiar</span></button>
+              {m.content && m.status !== 'streaming' && project !== GLOBAL && <SaveAsMessage text={m.content} project={project} msgId={m.id} convId={conv?.id || ''} className="ob-act" ariaLabel="Salvar como mensagem" label={<><Icon name="bookmark" size={14} /><span className="ob-act-t">Salvar como mensagem</span></>} />}
+              {m.content && m.status !== 'error' && <TtsButton id={'ob:' + m.id} text={m.content} streaming={m.status === 'streaming'} />}
+              {(shownMemory(m.memory_refs).length > 0 || shownSources(m.sources).length > 0) && <span className="ob-sep" aria-hidden="true" />}
+              <MemoryNote items={m.memory_refs} onConfirm={confirmMem} />
+              <SourceList sources={m.sources} />
+            </div> : <><MemoryNote items={m.memory_refs} onConfirm={confirmMem} /><SourceList sources={m.sources} /></>}
           </div>
         ))}
         {project !== GLOBAL && <PendingResults project={project} />}

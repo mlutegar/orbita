@@ -2,6 +2,7 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
 import { apiFetch } from '../api'
+import Icon from './Icon'
 import { ttsPrefs, ttsSubscribe, ttsState, ttsSpeak, ttsStop, ttsClaimAuto } from '../utils/tts'
 
 let infoP = null
@@ -40,12 +41,12 @@ export default function TtsButton({ id, text, streaming = false, mode = 'link', 
   return (
     <>
       <span className={'tts-wrap ' + className} style={{ display: 'inline-flex', gap: 6, alignItems: 'center', position: 'relative' }}>
-        <button type="button" className={mode === 'link' ? 'ob-link' : ''} data-testid="tts-btn" onClick={click} title={mine ? 'Parar leitura (Esc)' : 'Ouvir esta resposta'}
+        <button type="button" className={mode === 'link' ? 'ob-act' : ''} data-testid="tts-btn" aria-label={label} onClick={click} title={mine ? 'Parar leitura (Esc)' : 'Ouvir esta resposta'}
           style={mode === 'link' ? undefined : { background: 'transparent', border: 'none', cursor: 'pointer', color: 'inherit', padding: 0, font: 'inherit' }}>
-          {mine ? '■' : '🔊'} {label}
+          {mode === 'link' ? <><Icon name={mine ? 'stop-sq' : 'volume'} size={14} /><span className="ob-act-t">{label}</span></> : <>{mine ? '■' : '🔊'} {label}</>}
         </button>
-        <button type="button" data-testid="tts-cfg" aria-label="Ajustes de voz" title="Ajustes de voz" onClick={() => setCfg(v => !v)}
-          style={{ background: 'transparent', border: 'none', cursor: 'pointer', color: 'inherit', padding: 0 }}>⚙</button>
+        <button type="button" className={mode === 'link' ? 'ob-act' : undefined} data-testid="tts-cfg" aria-label="Ajustes de voz" title="Ajustes de voz" onClick={() => setCfg(v => !v)}
+          style={mode === 'link' ? undefined : { background: 'transparent', border: 'none', cursor: 'pointer', color: 'inherit', padding: 0 }}>{mode === 'link' ? <Icon name="settings" size={14} /> : '⚙'}</button>
         {cfg && <div data-testid="tts-panel" style={{ ...card, position: 'absolute', bottom: '100%', right: 0, zIndex: 50, width: 260, padding: 10 }}>
           <label style={{ display: 'block', marginBottom: 8 }}>Voz (pt-BR)<br />
             <select data-testid="tts-voice" value={ttsPrefs.voice()} onChange={e => ttsPrefs.setVoice(e.target.value)} style={{ width: '100%' }}>

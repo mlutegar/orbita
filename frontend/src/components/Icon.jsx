@@ -8,7 +8,7 @@ import {
   Image as ImageIcon, FileArchive, Package, Bookmark, Target, Bot, Coins, BarChart3, Zap, Sparkles, Lock, Snail,
   OctagonX, Flag, PartyPopper, Lightbulb, Wrench, Ghost, ChevronUp, Database, Circle, Loader2, Bug, Rocket,
   FlaskConical, Flame, Scale, Send, Info, ChevronDown, ChevronRight, Diamond, CircleDot, Pause, SkipForward,
-  Timer, Power, Code, CornerDownLeft, ChevronLeft,
+  Timer, Power, Code, CornerDownLeft, ChevronLeft, Volume2,
 } from 'lucide-react'
 import { iconNameFor } from '../utils/iconMap'
 
@@ -45,7 +45,7 @@ const REG = {
   working: [Loader2, 'ic-spin'], bug: [Bug], rocket: [Rocket], flask: [FlaskConical], flame: [Flame], scale: [Scale],
   send: [Send], info: [Info], 'chevron-down': [ChevronDown], 'chevron-right': [ChevronRight], diamond: [Diamond],
   'circle-dot': [CircleDot], 'stop-sq': [Square, '', true], pause: [Pause], skip: [SkipForward], timer: [Timer],
-  power: [Power], code: [Code], enter: [CornerDownLeft], 'chevron-left': [ChevronLeft],
+  power: [Power], code: [Code], enter: [CornerDownLeft], 'chevron-left': [ChevronLeft], volume: [Volume2],
 }
 
 export function resolveIconName(name) {

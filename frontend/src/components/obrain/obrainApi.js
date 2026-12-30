@@ -31,6 +31,15 @@ export async function copyText(text) {
 }
 
 export const fmtDate = (ts) => { try { return new Date(ts * 1000).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) } catch { return '' } }
+// P10.1.44 — cabeçalho das respostas: "Hoje, 10:25" / "Ontem, 10:25" / "dd/mm/aaaa, 10:25"; a data completa fica no title
+export const fmtFriendly = (ts, now = new Date()) => {
+  const d = new Date(ts * 1000)
+  if (!ts || Number.isNaN(d.getTime())) return ''
+  const y = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+  const day = d.toDateString() === now.toDateString() ? 'Hoje' : d.toDateString() === y.toDateString() ? 'Ontem' : d.toLocaleDateString('pt-BR', { day: '2-digit', month: '2-digit', year: 'numeric' })
+  return `${day}, ${d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' })}`
+}
+export const fmtFull = (ts) => { try { return ts ? new Date(ts * 1000).toLocaleString('pt-BR', { dateStyle: 'full', timeStyle: 'medium' }) : '' } catch { return '' } }
 
 export const GIT_STATE = {
   clean: ['ob-ok', 'sincronizado'], dirty: ['ob-warn', 'alterações locais'], ahead: ['ob-warn', 'à frente da remota'],
