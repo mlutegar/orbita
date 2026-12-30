@@ -551,3 +551,4 @@ O texto da seção vira o item "Novidades" das notas do Release.
 
 - **Modo Arquivos** (P10.1.42): quarto modo ao lado de Início, Abas e Brain, para ver os arquivos das suas pastas no computador e no celular, **somente leitura**. Abre em «Recentes» com as imagens mais novas primeiro; tem miniaturas, visualizador em tela cheia com zoom e deslizar, busca por nome, navegação por pastas, «Baixar/Compartilhar» e «Copiar caminho». «Adicionar pasta…» vale só para este modo; remover uma pasta só a tira da lista.
 - Arquivos sensíveis (`.env*`, chaves, certificados, bancos, pastas de credenciais e os dados do próprio Órbita) não aparecem nem pelo nome no modo Arquivos. Só o administrador acessa.
+- **Segurança** (P10.1.43): o mesmo filtro de arquivos sensíveis e de caminho do modo Arquivos agora vale nas demais telas e rotas de arquivos.
