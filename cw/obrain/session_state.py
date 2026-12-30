@@ -21,17 +21,18 @@ import os
 import re
 import time
 
-STATES = ("running", "waiting", "stopped", "interrupted", "completed", "deleted", "unknown", "failed", "cancelled", "prepared")
+STATES = ("waiting_bg", "running", "waiting", "stopped", "interrupted", "completed", "deleted", "unknown", "failed", "cancelled", "prepared")
 LABEL = {
     "running": "Executando", "waiting": "Aguardando resposta", "stopped": "Parado", "interrupted": "Interrompido · recuperável",
     "completed": "Concluído com relatório", "deleted": "Excluído", "unknown": "Desconhecido", "failed": "Falhou", "cancelled": "Cancelado",
-    "prepared": "Preparado · não enviado",
+    "prepared": "Preparado · não enviado", "waiting_bg": "Aguardando tarefa em segundo plano",
 }
 STOP_TEXT = {
     "orbita_restart": "O Órbita foi encerrado (ou o computador desligou) durante a execução.",
     "process_died": "O processo do Claude terminou sem avisar.",
     "connection_lost": "A conexão com a sessão foi perdida.",
     "forced": "A execução foi encerrada à força.",
+    "closed_pending": "A aba foi fechada com trabalho ainda em andamento.",
     "recovered_from_transcript": "O desfecho foi reconstruído da transcrição local do Claude Code.",
 }
 EXTERNAL_ACTIVE_S = 90          # transcrição mexida há menos que isto, sem aba no Órbita = sessão ativa fora do Órbita
@@ -62,6 +63,10 @@ def derive(run: dict, sig: dict | None = None, now: float | None = None) -> dict
             out["label"] = LABEL[state] + " · sessão encerrada"
         elif variant == "recovered":
             out["label"] = LABEL[state] + " · recuperado (pode estar incompleto)"
+        elif variant == "before_start":
+            out["label"] = "Falhou antes de começar"
+        elif variant == "incomplete":
+            out["label"] = "Interrompido · incompleto"
         return out
 
     oc, st = run.get("outcome"), run.get("state")
@@ -78,7 +83,7 @@ def derive(run: dict, sig: dict | None = None, now: float | None = None) -> dict
                        resume=session_known, recover=can_rec)
         if _has_report(run):
             variant = "recovered" if out["recovered"] else ("session_closed" if tab == "closed" else "")
-            return fin("completed", "Evento terminal de conclusão e relatório final capturados.", "done_with_report", variant)
+            return fin("completed", "Evento terminal de conclusão e relatório final capturados.", "done_with_report", variant, recover=bool(sid))
         return fin("stopped", "O processo terminou, mas o relatório final não foi capturado — ainda não conta como concluído.", "no_report",
                    resume=session_known, recover=can_rec)
     if oc == "failed":
@@ -86,18 +91,24 @@ def derive(run: dict, sig: dict | None = None, now: float | None = None) -> dict
     if oc == "cancelled":
         return fin("cancelled", "Cancelada pelo usuário.", "cancelled", resume=session_known, recover=can_rec)
     if oc is None and st in ("failed", "cancelled"):
-        return fin(st, "Falhou antes de iniciar; nada foi executado." if st == "failed" else "Cancelada antes de iniciar; nada foi executado.", st)
+        if st == "failed":
+            return fin(st, f"Falhou antes de começar: {run.get('error') or 'causa desconhecida'}. Nada foi executado.", st, "before_start")
+        return fin(st, "Cancelada antes de iniciar; nada foi executado.", st)
     if oc is None and st in ("prepared", "opened") and not (sid or tr.get("exists") or sig.get("busy")):
         # (a janela entre o envio e a confirmação `exec/sent` conta como enviada assim que há sessão, transcrição ou processo ativo)
         return fin("prepared", "O prompt foi preparado e a aba aberta, mas ainda não foi enviado; nada rodou.", "not_sent")
 
     # sem desfecho concreto: oc is None (ao vivo) ou 'unknown' (marcado na recuperação)
     stop = run.get("stop_reason") or ("orbita_restart" if oc == "unknown" else "")
+    incomplete = "incomplete" if run.get("pending_task") else ""
     if oc is None and tab == "open":
         if sig.get("pending"):
             return fin("waiting", "Há autorização nativa ou pergunta aguardando sua resposta na aba.", "pending")
-        if sig.get("busy") or sig.get("bg"):
+        if sig.get("busy"):
             return fin("running", "O processo está ativo.", "active")
+        if sig.get("bg"):
+            task = run.get("pending_task") or sig.get("bg_label") or ""
+            return fin("waiting_bg", f"O turno terminou, mas há trabalho pendente{': ' + task if task else ''}.", "bg_pending")
         return fin("stopped", "A aba está aberta, sem processo ativo (ex.: suspensa por ociosidade) e sem conclusão registrada.", "idle",
                    resume=bool(sid), recover=can_rec)
     if tr.get("exists") and tab != "open" and tr.get("mtime") and now - tr["mtime"] < EXTERNAL_ACTIVE_S and oc is None:
@@ -111,10 +122,10 @@ def derive(run: dict, sig: dict | None = None, now: float | None = None) -> dict
         if run.get("resumed_at"):
             return fin("stopped", "A sessão foi retomada e está aberta, aguardando você; nada foi reenviado.", "resumed", resume=True, recover=can_rec)
         return fin("interrupted", STOP_TEXT.get(stop, "A execução foi interrompida; a sessão existe e pode ser retomada."), stop or "interrupted",
-                   resume=True, recover=can_rec)
+                   incomplete, resume=True, recover=can_rec)
     if session_known:
         return fin("interrupted", STOP_TEXT.get(stop, "A execução foi interrompida; a sessão existe e pode ser retomada."), stop or "interrupted",
-                   resume=True, recover=can_rec)
+                   incomplete, resume=True, recover=can_rec)
     why = ("A execução não tem sessão do Claude vinculada (registro anterior ao P10.1.33, ou a queda ocorreu antes de o ID da sessão existir) "
            "e nenhuma transcrição correspondente foi encontrada." if not sid else
            "O ID da sessão está registrado, mas a aba e a transcrição local não foram encontradas neste computador.")
@@ -194,7 +205,7 @@ def _is_human(e) -> bool:
     return bool(bl) and not any(b.get("type") == "tool_result" for b in bl) and bool(_text_of(e.get("message")))
 
 
-def inspect_transcript(path, *, prompt_prefix="", recent=0) -> dict:
+def inspect_transcript(path, *, prompt_prefix="", recent=0, stop_prefixes=()) -> dict:
     """Resumo SEM modelo: existe, mtime, tamanho, se o agente terminou (end_turn), texto da última resposta final e, se pedido, as `recent` últimas mensagens.
     Conteúdo devolvido ainda NÃO é redigido: quem o envia ao modelo/Brain deve chamar `redact_text`."""
     res = {"exists": False, "mtime": None, "size": 0, "ended": False, "final_text": "", "stop_reason": None, "recent": [], "tools": 0, "bound": False}
@@ -212,6 +223,12 @@ def inspect_transcript(path, *, prompt_prefix="", recent=0) -> dict:
                 start, res["bound"] = i, True
                 break
     ents = ents[start:]
+    stops = [s.strip()[:80] for s in stop_prefixes if s and s.strip()[:80] != pp[:80]]
+    if stops:                                    # P10.1.45: para antes da PRÓXIMA execução/continuação na mesma sessão
+        for i, e in enumerate(ents):
+            if i and _is_human(e) and any(s in _text_of(e.get("message")) for s in stops):
+                ents = ents[:i]
+                break
     # resposta final = texto das últimas entradas 'assistant' DEPOIS da última entrada 'user' (qualquer tipo)
     tail_assist = []
     for e in reversed(ents):

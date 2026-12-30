@@ -17,7 +17,7 @@ const readOrder = () => { try { const v = localStorage.getItem(ORDER_KEY); retur
 
 const norm = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
 
-// `full` (P10.1.36, modo Brain): lista sempre aberta, com indicadores discretos (execuções ativas / relatórios aguardando) e o bloco do Brain selecionado.
+// `full` (P10.1.36, modo Brain): lista sempre aberta, com indicadores discretos (verde: ativas agora; cinza: interrompidas; laranja: relatórios aguardando) e o bloco do Brain selecionado.
 export default function SidebarBrains({ onNavigate, externalQuery = '', full = false }) {
   const { state, dispatch } = useApp()
   const ui = useObrain()
@@ -106,9 +106,9 @@ export default function SidebarBrains({ onNavigate, externalQuery = '', full = f
           <div ref={listRef} className={'sb-brains-list' + (full ? ' full' : '')} role="list">
             {items.map(it => {
               const sel = onScreen && ui.project === it.path
-              const ind = full && !it.global ? brainIndicators(runs.byProject, runs.keyMap, it.path) : null
+              const ind = full && !it.global ? brainIndicators(runs.byProject, runs.keyMap, it, state.tabs) : null
               const nOpen = full && !it.global ? countTabs(state.tabs, state.tabOrder, it) : 0
-              const label = indicatorLabels({ tabs: nOpen, ...ind }, Object.values(runs.byProject[runs.keyMap[it.path] || it.path]?.runs || {}))
+              const label = indicatorLabels({ tabs: nOpen, ...ind })
               return (
                 <button key={it.key} role="listitem" type="button" className={'sb-brain' + (sel ? ' on' : '')} aria-current={sel ? 'page' : undefined}
                   onClick={() => select(it)} title={it.global ? 'Brain global' : (it.available ? it.path : `${it.path} — pasta indisponível neste computador`)} data-testid="sb-brain">
@@ -116,6 +116,7 @@ export default function SidebarBrains({ onNavigate, externalQuery = '', full = f
                   <span className="sb-brain-name">{it.global ? 'Brain global' : `${it.name} Brain`}</span>
                   {nOpen > 0 && <span className="sb-brain-tabs" role="img" title={label.tabs} aria-label={label.tabs} data-testid="sb-brain-tabs"><AppWindow size={12} aria-hidden="true" />{nOpen}</span>}
                   {ind && ind.active > 0 && <span className="sb-brain-ind run" role="img" title={label.run} aria-label={label.run} data-testid="sb-brain-runs">{ind.active}</span>}
+                  {ind && ind.interrupted > 0 && <span className="sb-brain-ind halt" role="img" title={label.halted} aria-label={label.halted} data-testid="sb-brain-halted">{ind.interrupted}</span>}
                   {ind && ind.awaiting > 0 && <span className="sb-brain-ind rep" role="img" title={label.report} aria-label={label.report} data-testid="sb-brain-reports">{ind.awaiting}</span>}
                   {it.active && <span className="sb-brain-dot" role="img" title="Brain respondendo" aria-label="Brain respondendo" data-testid="sb-brain-active" />}
                   {!it.global && !it.available && <span className="sb-brain-off" role="img" title="Pasta indisponível neste computador" aria-label="Pasta indisponível neste computador">⌀</span>}

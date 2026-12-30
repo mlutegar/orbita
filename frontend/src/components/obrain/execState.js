@@ -8,6 +8,7 @@ export const STATE_TEXT = {
   lost: 'Conexão perdida — verificando',
   // P10.1.33 — estados reais do servidor (fonte única)
   interrupted: 'Interrompido · recuperável', stopped: 'Parado', deleted: 'Excluído', prepared: 'Preparado · não enviado',
+  waiting_bg: 'Aguardando tarefa em segundo plano',
 }
 const SERVER_ONLY = ['interrupted', 'stopped', 'deleted']
 const LIVE_ACTIVE = ['queued', 'received', 'running', 'compacting', 'waiting_tool']
@@ -18,7 +19,7 @@ export function viewText(run, view) {
   if (r && r.label && (r.state === view || (view === 'completed' && r.state === 'completed'))) return r.label
   return STATE_TEXT[view] || view
 }
-const ACTIVE_STATES = ['waiting', 'starting', 'running', 'waiting_tool', 'waiting_auth', 'interrupting', 'lost']
+const ACTIVE_STATES = ['waiting', 'starting', 'running', 'waiting_tool', 'waiting_auth', 'waiting_bg', 'interrupting', 'lost']
 
 /** @param run  registro do servidor  @param live  {state} de msgStates (ou null)  @param tab  aba técnica (busy, permId) ou null
  *  @param opts {interrupting:boolean} cancelamento pedido nesta tela */
@@ -28,6 +29,8 @@ export function deriveExecState(run, live, tab, opts = {}) {
   const rs = run.real?.state
   const liveOn = !!(live && LIVE_ACTIVE.includes(live.state)) || !!tab?.busy
   if (rs && SERVER_ONLY.includes(rs) && !liveOn) return rs
+  // P10.1.45: o turno acabou (o evento ao vivo diz 'done'), mas há trabalho pendente — nunca mostrar como concluído
+  if (rs === 'waiting_bg' && !run.outcome && !liveOn) return tab?.permId ? 'waiting_auth' : 'waiting_bg'
   if (rs && (SERVER_ONLY.includes(rs) || run.outcome === 'unknown') && liveOn) {          // sessão RETOMADA e ativa: o desfecho 'desconhecido' ainda não foi substituído
     if (tab?.permId) return 'waiting_auth'
     return live?.state === 'queued' ? 'waiting' : live?.state === 'received' ? 'starting' : 'running'
@@ -49,7 +52,8 @@ export function deriveExecState(run, live, tab, opts = {}) {
   if (ls === 'received') return 'starting'
   if (ls === 'disconnected') return 'lost'
   if (ls === 'unknown') return 'unknown'
-  if (run.state === 'prepared' || run.state === 'opened') return 'starting'
+  // P10.1.45: execução não enviada nunca aparece como "Iniciando" (mesma fonte do inventário)
+  if (run.state === 'prepared' || run.state === 'opened') return tab?.busy ? 'starting' : 'prepared'
   if (rs === 'waiting' && !run.outcome) return 'waiting_auth'
   if (run.state === 'sent') return (tab?.busy || rs === 'running') ? 'running' : 'starting'
   return 'unknown'
@@ -72,9 +76,13 @@ export function fmtElapsed(sec) {
   return `${Math.floor(m / 60)}h ${String(m % 60).padStart(2, '0')}min`
 }
 
+/** P10.1.45: nunca foi enviada (preparada, ou falhou antes de começar): não há duração. */
+export const notSent = (run) => !run?.outcome && !run?.started_at && ['prepared', 'opened', 'failed', 'cancelled'].includes(run?.state)
+export const failedBeforeStart = (run) => !!run && !run.outcome && run.state === 'failed'
+
 /** Duração: execução ativa = agora − início; terminada = duration_s gravado. */
 export function elapsedOf(run, now) {
-  if (!run) return NaN
+  if (!run || notSent(run)) return NaN
   if (run.outcome && Number.isFinite(run.duration_s)) return run.duration_s
   const start = run.started_at || run.created_at
   return start ? now / 1000 - start : NaN
@@ -143,7 +151,8 @@ export function lifecycleOf(prompt, runs, getLive = () => null, getTab = () => n
   if (!last.outcome) {
     if (view === 'waiting_auth') return { ...r('waiting_user', 'Aguardando autorização'), view }
     if (view === 'starting' || view === 'waiting') return { ...r('sent'), view }
-    if (view === 'failed') return { ...r('failed'), view }
+    if (view === 'prepared') return { ...r('sent', STATE_TEXT.prepared), view }
+    if (view === 'failed') return { ...r('failed', viewText(last, view)), view }
     if (view === 'cancelled') return { ...r('cancelled'), view }
     if (view === 'completed') return { ...r('completed'), view }
     if (view === 'unknown') return { ...r('failed', STATE_TEXT.unknown), view }

@@ -66,8 +66,35 @@ test('projectParamOf: volta do project_key ao caminho usado pelas telas', () => 
 })
 test('indicadores por Brain: execuções ativas e relatórios aguardando', () => {
   const byProject = { kx: { runs: { a: run({ outcome: null }), b: run({ report_state: 'available' }), c: run({ report_state: 'analyzed' }) } } }
-  assert.deepEqual(brainIndicators(byProject, { 'C:/p/x': 'kx' }, 'C:/p/x'), { active: 1, awaiting: 1 })
-  assert.deepEqual(brainIndicators(byProject, {}, 'C:/p/outro'), { active: 0, awaiting: 0 })
+  assert.deepEqual(brainIndicators(byProject, { 'C:/p/x': 'kx' }, 'C:/p/x'), { active: 1, interrupted: 0, awaiting: 1 })
+  assert.deepEqual(brainIndicators(byProject, {}, 'C:/p/outro'), { active: 0, interrupted: 0, awaiting: 0 })
+})
+
+test('P10.1.47 estados do P10.1.45: segundo plano é verde, incompleto é cinza, falha antes de começar não conta', () => {
+  const one = (o, tab) => brainIndicators({ k: { runs: { a: run({ id: 'a', tab_key: 't', state: 'sent', outcome: null, ...o }) } } }, { 'C:/p/x': 'k' }, 'C:/p/x', tab ? { t: { path: 'C:/p/x' } } : {})
+  for (const tab of [false, true]) {          // aba fora da tela e aba aberta ociosa
+    assert.deepEqual(one({ real: { state: 'waiting_bg' } }, tab), { active: 1, interrupted: 0, awaiting: 0 })
+    assert.deepEqual(one({ outcome: 'unknown', real: { state: 'interrupted', variant: 'incomplete' } }, tab), { active: 0, interrupted: 1, awaiting: 0 })
+    assert.deepEqual(one({ state: 'failed', real: { state: 'failed', variant: 'before_start' } }, tab), { active: 0, interrupted: 0, awaiting: 0 })
+  }
+})
+
+test('P10.1.47 contagem: ativas agora x interrompidas x concluídas', () => {
+  const real = (state, o = {}) => run({ outcome: null, state: 'sent', real: { state }, ...o })
+  const runs = {
+    a: real('running', { id: 'a' }), b: real('waiting', { id: 'b' }), c: real('waiting_bg', { id: 'c' }),
+    d: real('interrupted', { id: 'd', outcome: 'unknown' }), e: real('stopped', { id: 'e' }),
+    f: real('completed', { id: 'f', outcome: 'done' }), g: real('stopped', { id: 'g', outcome: 'done' }),
+    h: real('interrupted', { id: 'h', closed_at: 1 }), i: real('unknown', { id: 'i' }),
+  }
+  // sem keyMap (Brain sem execução quando foi lido): acha pela chave normalizada do servidor
+  const byProject = { 'C:/p/X': { runs: {} }, 'c:\\p\\x': { runs } }
+  assert.deepEqual(brainIndicators(byProject, {}, 'C:/p/X'), { active: 3, interrupted: 2, awaiting: 0 })
+  // aba executando sem execução de prompt conta; aba ocupada vence o "interrompido" antigo, sem contar duas vezes
+  const tabs = { t: { path: 'C:/p/x', busy: true }, u: { path: 'C:/p/x', permId: 'p' }, v: { path: 'C:/p/x' }, w: { path: 'C:/p/outro', busy: true } }
+  assert.deepEqual(brainIndicators({}, {}, 'C:/p/x', tabs), { active: 2, interrupted: 0, awaiting: 0 })
+  const old = { k: { runs: { d: { ...runs.d, tab_key: 't' } } } }
+  assert.deepEqual(brainIndicators(old, { 'C:/p/x': 'k' }, 'C:/p/x', tabs), { active: 2, interrupted: 0, awaiting: 0 })
 })
 
 import { orderBrains, brainSignals } from './sidebarModes.js'

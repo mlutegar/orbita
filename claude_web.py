@@ -228,6 +228,7 @@ NOTIFY_ON_PERMISSION = True   # quando o Claude pede pra rodar algo (APROVAR/NEG
 AVOID_BG_DEFAULT = False      # P33: padrão de "Evitar tarefas em segundo plano" (Configurações)
 LAZY_START = True             # P34: ao reabrir, o processo do Claude só sobe quando a aba é usada
 IDLE_SUSPEND_MINUTES = 30     # P34: encerra o processo de abas ociosas após N min (0 = nunca)
+SEND_DEADLINE_S = int(os.environ.get("ORBITA_SEND_DEADLINE_S") or 45)   # P10.1.45: prazo p/ a execução preparada ser enviada
 NOTIFY_ON_DONE = True         # quando o Claude termina de responder e te espera
 
 # ================ FIM DA CONFIG ================
@@ -911,6 +912,9 @@ def load_config():
         if "lazy_start" in cfg: LAZY_START = bool(cfg["lazy_start"])
         if "idle_suspend_minutes" in cfg:
             try: IDLE_SUSPEND_MINUTES = max(0, min(1440, int(cfg["idle_suspend_minutes"])))
+            except (TypeError, ValueError): pass
+        if "send_deadline_seconds" in cfg:       # P10.1.45
+            try: SEND_DEADLINE_S = max(10, min(600, int(cfg["send_deadline_seconds"])))
             except (TypeError, ValueError): pass
         if "project_folders" in cfg:
             # Filtra paths que existem no sistema atual (evita paths Windows em Linux e vice-versa)
@@ -3634,6 +3638,7 @@ def _run_state(key, msg_id, state, error=None, wait=None):
     if not msg_id:
         return
     rec = RUNS.set_state(msg_id, state, error, wait)
+    _exec_track_send(msg_id, state, error)
     if rec:
         broadcast({"type": "msg_state", "key": key, "msg_id": msg_id, "run_id": rec["run_id"],
                    "state": rec["state"], "wait": rec.get("wait") or "", "error": rec.get("error") or ""})
@@ -3702,12 +3707,102 @@ def _fail_prestart(key, mid, code, human, log_exc=None):
     _run_state(key, mid, "failed", code)
 
 
-def _obrain_exec_done(key, msg_id, end_state, st):
-    """P10.1.12: o executor terminou. Se a mensagem era uma execução de prompt do Brain (msg_id = id da execução), grava o desfecho REAL
-    e o relatório final (idempotente; fora do event loop). Nunca levanta: falha aqui não pode afetar a aba nem a próxima execução."""
+# ── P10.1.45: conclusão REAL — fim de turno não basta enquanto houver trabalho pendente ────────────────────
+_PENDING_END = {}          # key -> candidato a desfecho (turno terminou, trabalho pendente)
+_LAST_RUN = {}             # key -> run_id da última execução desta aba (sem mensagem manual depois): a continuação automática é DELA
+_CUR_RUN = {}              # key -> run_id do turno em curso
+_STARTED_MIDS = set()      # execuções que chegaram a começar (o resto que falha é "Falhou antes de começar")
+_CLOSED_MIDS = set()       # aba fechada no meio do turno com tarefa rodando: o desfecho é "interrompido · incompleto"
+_RUN_ID_RE = re.compile(r"run_[0-9a-f]{16}")
+
+
+def work_pending(key) -> bool:
+    """A aba ainda tem trabalho: tarefa em segundo plano, notificação sendo escutada ou desfecho adiado."""
+    return bool(BG.active(key)) or key in _PENDING_END or key in _IDLE_LISTENERS
+
+
+def _pending_label(key) -> str:
+    act = BG.active(key)
+    if act:
+        return _bg.summarize_command(act[0].get("description") or "tarefa", 120) + (f" (+{len(act) - 1})" if len(act) > 1 else "")
+    return "resposta do agente à notificação da tarefa"
+
+
+def _in_loop(coro_fn):
     try:
-        is_run = bool(msg_id and re.fullmatch(r"run_[0-9a-f]{16}", msg_id))
-        if not is_run and not _OB_SVC_READY():
+        asyncio.get_running_loop().create_task(coro_fn())
+    except RuntimeError:
+        coro_fn().close()
+
+
+def _exec_track_send(mid, state, error=None):
+    """Mensagem de uma execução que o servidor recusou/abandonou ANTES de iniciar não pode ficar 'Iniciando' para sempre."""
+    if not mid or not _RUN_ID_RE.fullmatch(str(mid)):
+        return
+    if state in ("running", "waiting_tool", "compacting"):
+        if mid not in _STARTED_MIDS and _OB_SVC_READY():
+            async def revive():                  # o executor começou mesmo: corrige um "não enviada" declarado cedo demais
+                try:
+                    r = await asyncio.to_thread(_OB_SVC.store.get_prompt_run, mid)
+                    if r and r["state"] == "failed" and r.get("stop_reason") == "before_start":
+                        await asyncio.to_thread(_OB_SVC.exec_sent, mid, mid, True)
+                except Exception:
+                    log.exception("P10.1.45: falha ao corrigir o estado de envio")
+            _in_loop(revive)
+        _STARTED_MIDS.add(mid)
+    elif state in ("failed", "cancelled") and mid not in _STARTED_MIDS:
+        cause = _prestart_cause(error or "")
+
+        async def go():
+            try:
+                await asyncio.to_thread(_obrain_service().exec_prestart_fail, mid, cause, state == "cancelled")
+            except Exception:
+                log.exception("P10.1.45: falha ao registrar envio não iniciado")
+        _in_loop(go)
+
+
+def _prestart_cause(code, key=None) -> str:
+    known = {"folder_missing": "a pasta da aba não foi encontrada (pasta não permitida ou removida)", "wake_failed": "o Claude Code não iniciou",
+             "no_client": "o Claude Code não iniciou", "auth": "Claude Code sem login", "auth_error": "Claude Code sem login",
+             "update_in_progress": "o Órbita estava instalando uma atualização", "stage_timeout": "erro de envio (uma etapa não respondeu)",
+             "send_error": "erro de envio", "cli_not_found": "o Claude Code não iniciou", "not_allowed": "pasta não permitida"}
+    if code in known:
+        return known[code]
+    if "auth" in code or "login" in code:
+        return "Claude Code sem login"
+    return f"erro de envio ({code})" if code else "causa desconhecida"
+
+
+def _persist_pending(key, emit_update=False):
+    """Grava no registro da execução o que ela ainda espera (sobrevive à queda do processo/Órbita)."""
+    pend = _PENDING_END.get(key)
+    rid = pend["rid"] if pend else _CUR_RUN.get(key)
+    if not rid:
+        return
+    try:
+        svc = _obrain_service()
+        task = _pending_label(key) if (pend or BG.active(key)) else None
+        if emit_update:
+            svc.exec_mark_pending(rid, task)
+        else:
+            svc.store.set_pending(rid, task)
+    except Exception:
+        log.exception("P10.1.45: falha ao gravar o trabalho pendente")
+
+
+def _obrain_exec_done(key, msg_id, end_state, st, auto=False):
+    """P10.1.12: o executor terminou um turno. Se a mensagem era uma execução de prompt do Brain (msg_id = id da execução), grava o desfecho
+    REAL e o relatório final (idempotente). P10.1.45: com tarefa em segundo plano/notificação pendente o desfecho é ADIADO (nunca captura
+    uma mensagem seguida de atividade da mesma execução). Nunca levanta: falha aqui não pode afetar a aba nem a próxima execução."""
+    try:
+        is_run = bool(msg_id and _RUN_ID_RE.fullmatch(msg_id))
+        pend = _PENDING_END.get(key)
+        _CUR_RUN.pop(key, None)
+        closed = msg_id in _CLOSED_MIDS
+        if closed:
+            _CLOSED_MIDS.discard(msg_id)
+            end_state = "unknown"
+        if not is_run and not pend and not (auto and key in _LAST_RUN) and not _OB_SVC_READY():
             return
         fin = getattr(st, "final_result", None)
         ok_final = bool(fin) and not getattr(st, "result_is_error", False)
@@ -3722,20 +3817,81 @@ def _obrain_exec_done(key, msg_id, end_state, st):
         except Exception:
             pass
         svc = _obrain_service()
+        cand = dict(outcome=outcome, report=text or None, source=source, complete=complete, model=model,
+                    tool_count=getattr(st, "tool_count", 0), started_at=getattr(st, "started_at", None) if is_run else None,
+                    stop_reason=("closed_pending" if closed else "process_died") if outcome == "unknown" else None)
 
-        async def _fin():
-            rid = msg_id if is_run else None
-            if rid is None:       # P10.1.33: sessão RETOMADA de uma execução interrompida — o desfecho/relatório vão para a MESMA execução
-                r = await asyncio.to_thread(svc.run_for_resumed_tab, key)
-                rid = r["id"] if r else None
-            if rid:
-                await svc.exec_finalize_async(
-                    rid, outcome=outcome, report=text or None, source=source, complete=complete,
-                    started_at=getattr(st, "started_at", None) if is_run else None, model=model, tool_count=getattr(st, "tool_count", 0),
-                    stop_reason="process_died" if outcome == "unknown" else None)
-        asyncio.get_running_loop().create_task(_fin())
+        if pend and is_run and pend["rid"] != msg_id:      # outra execução/continuação começou: a anterior fica com o que tinha, incompleta
+            _PENDING_END.pop(key, None)
+            _in_loop(lambda old=dict(pend, complete=False): _finish_candidate(key, old))
+            pend = None
+        rid, supersede = (msg_id, False) if is_run else (None, False)
+        if pend:
+            rid, supersede = pend["rid"], pend["supersede"]
+            if not is_run and not auto and outcome != "done":
+                return                                      # pergunta manual que falhou/foi parada não muda a execução que espera
+            if not is_run:
+                cand = dict(pend, **{k: v for k, v in cand.items() if v is not None and k not in ("tool_count", "started_at", "complete")},
+                            complete=complete if text else pend["complete"],
+                            tool_count=pend["tool_count"] + cand["tool_count"])
+        elif auto and key in _LAST_RUN:                     # a sessão continuou depois de uma captura
+            rid, supersede = _LAST_RUN[key], True
+        elif not rid:                                       # P10.1.33: sessão RETOMADA de uma execução interrompida
+            r = svc.run_for_resumed_tab(key)
+            rid = r["id"] if r else None
+        if not rid:
+            return
+        cand.update(rid=rid, supersede=supersede)
+        _LAST_RUN[key] = rid
+        defer = outcome == "done" and (auto or bool(BG.active(key)) or bool(getattr(st, "bg_seen", False))
+                                       or any(i.get("key") == key for i in S.pending_info.values()))
+        if defer:
+            _PENDING_END[key] = cand
+            label = _pending_label(key)
+
+            async def mark():                               # depois de o turno liberar a aba (senão o cartão ainda leria "Executando")
+                await asyncio.to_thread(svc.exec_mark_pending, rid, label)
+            _in_loop(mark)
+            return
+        _PENDING_END.pop(key, None)
+        if outcome == "unknown" and BG.active(key) and not closed:
+            svc.store.set_pending(rid, _pending_label(key))
+        _in_loop(lambda: _finish_candidate(key, cand))
     except Exception:
         log.exception("P10.1.12: falha ao registrar o desfecho da execução (nao afeta a aba)")
+
+
+async def _finish_candidate(key, cand):
+    try:
+        svc = _obrain_service()
+        if cand.get("supersede"):
+            if cand["outcome"] == "done":
+                await asyncio.to_thread(lambda: svc.exec_supersede(cand["rid"], report=cand["report"], complete=cand["complete"],
+                                                                   source=cand["source"] or "result_message"))
+            return
+        await svc.exec_finalize_async(cand["rid"], **{k: cand[k] for k in
+                                                      ("outcome", "report", "source", "complete", "started_at", "model", "tool_count", "stop_reason")})
+    except Exception:
+        log.exception("P10.1.45: falha ao concluir a execução")
+
+
+async def _resolve_pending(key, interrupted=None):
+    """Fim da espera. `interrupted` (motivo): o processo morreu/a aba foi fechada com trabalho pendente → nunca 'concluído'."""
+    cand = _PENDING_END.pop(key, None)
+    if not cand:
+        return
+    if interrupted:
+        _LAST_RUN.pop(key, None)
+        try:
+            svc = _obrain_service()
+            if cand.get("supersede"):
+                await asyncio.to_thread(svc.exec_mark_pending, cand["rid"], None)
+                return
+            await asyncio.to_thread(svc.store.set_pending, cand["rid"], cand.get("task") or _pending_label(key))
+        except Exception:
+            log.exception("P10.1.45: falha ao marcar a execução interrompida")
+        cand = dict(cand, outcome="unknown", report=None, source=None, complete=False, stop_reason=interrupted)
+    await _finish_candidate(key, cand)
 
 
 def _obrain_tab_last_text(key):
@@ -3908,6 +4064,7 @@ def _claude_handle_msg(key, msg, st):
         elif _sub == "compact_boundary":
             _run_state(key, _mid, "running")
         if _sub in ("task_started", "task_progress", "task_updated", "task_notification"):
+            st.bg_seen = True
             _handle_bg_system(key, msg)
             return
         # init do CLI traz o session_id cedo (protege contra crash na 1a resposta)
@@ -3963,38 +4120,54 @@ def _handle_bg_system(key, msg):
                     if NOTIFY_ON_DONE:
                         asyncio.create_task(notify(title, text, tags="white_check_mark"))
     broadcast(_bg_state_event(key))
+    if getattr(msg, "subtype", None) != "task_progress":
+        _persist_pending(key, emit_update=key in _PENDING_END and not S.busy.get(key))
 
 
 BG_NOTIFY_MIN_SECONDS = 10   # só notifica (bandeja/ntfy) tarefas que duraram ao menos isso
-IDLE_GRACE_SECONDS = 15   # espera pela reação do Claude depois que a última tarefa termina
+IDLE_GRACE_SECONDS = float(os.environ.get("ORBITA_WORK_GRACE_S") or 30)   # carência: espera pela reação do Claude depois que a última tarefa termina
 
 
 def _new_turn_state():
-    return types.SimpleNamespace(last_text="", cost=None, cost_estimated=False, model_error=None, open_tools={})
+    return types.SimpleNamespace(last_text="", cost=None, cost_estimated=False, model_error=None, open_tools={}, final_result=None,
+                                 result_is_error=False, tool_count=0, bg_seen=False)
 
 
 async def _idle_listen(key):
-    """Escuta o stream do Claude FORA de um turno enquanto houver tarefa em segundo plano.
+    """Escuta o stream do Claude FORA de um turno enquanto houver trabalho pendente.
 
     Depois do ResultMessage o SDK ainda entrega task_notification e, se o Claude reagir ao término,
     um turno novo inteiro (testado com o SDK 0.2.91). Sem isto essas mensagens ficariam presas
-    até a próxima pergunta. Acaba sozinho quando não há mais tarefa rodando e nenhum turno aberto.
+    até a próxima pergunta. Acaba sozinho quando não há mais tarefa rodando, nenhum turno aberto e a carência passou;
+    só então o desfecho adiado é gravado (P10.1.45). Processo morto com trabalho pendente → interrompido.
     """
     client = S.clients.get(key)
     if not isinstance(client, ClaudeSDKClient):
+        await _resolve_pending(key, interrupted="process_died" if BG.active(key) else None)
         return
     st = _new_turn_state()
     in_turn = False
     it = client.receive_messages().__aiter__()
+    nxt, last, dead = None, time.time(), False
     try:
         while True:
-            # Sem tarefa rodando e fora de turno: só espera um pouco pela reação do Claude ao término.
-            grace = None if (in_turn or BG.active(key)) else IDLE_GRACE_SECONDS
+            if nxt is None:
+                nxt = asyncio.ensure_future(it.__anext__())
+            quiet = not (in_turn or BG.active(key))       # sem tarefa e fora de turno: só a carência pela reação do Claude
+            done, _p = await asyncio.wait({nxt}, timeout=max(0.0, min(EXEC_POLL_S, last + IDLE_GRACE_SECONDS - time.time())) if quiet else EXEC_POLL_S)
+            if not done:
+                if _process_alive(key) is False:
+                    dead = True
+                    break
+                if quiet and time.time() - last >= IDLE_GRACE_SECONDS:
+                    break
+                continue
+            task, nxt, last = nxt, None, time.time()
             try:
-                msg = await asyncio.wait_for(it.__anext__(), grace)
-            except (asyncio.TimeoutError, StopAsyncIteration):
-                broadcast(_bg_state_event(key))
-                return
+                msg = task.result()
+            except StopAsyncIteration:
+                dead = bool(BG.active(key)) or in_turn
+                break
             is_sys = bool(SystemMessage) and isinstance(msg, SystemMessage)
             if not is_sys and not in_turn:
                 in_turn = True       # o Claude começou a reagir sozinho (ex.: leu a saída)
@@ -4007,6 +4180,7 @@ async def _idle_listen(key):
                 if in_turn:
                     in_turn = False
                     _exec_end(key, "done")
+                    _obrain_exec_done(key, None, "failed" if st.result_is_error else "done", st, auto=True)
                     S.busy[key] = False
                     S.current_tool.pop(key, None)
                     broadcast({"type": "busy", "busy": False, "cost": st.cost,
@@ -4015,13 +4189,20 @@ async def _idle_listen(key):
                                  notify_label="Claude", estimated=st.cost_estimated)
                     await _flush_turn_end()
                 broadcast(_bg_state_event(key))
-                if not BG.active(key):
-                    return
+        if dead:
+            for ev in BG.reconcile(key, False):
+                broadcast(dict(ev, key=key))
+        broadcast(_bg_state_event(key))
+        await _resolve_pending(key, interrupted="process_died" if dead else None)
     except asyncio.CancelledError:
-        raise
+        raise                        # nova mensagem/fechamento: o desfecho adiado continua com quem cancelou
     except Exception:
         log.exception("ouvinte ocioso falhou (%s)", key)
+        await _resolve_pending(key, interrupted="process_died")
     finally:
+        if nxt is not None and not nxt.done():
+            nxt.cancel()
+            await asyncio.wait({nxt})          # solta o stream antes de o próximo turno começar a lê-lo
         if in_turn:                 # cancelado/erro no meio de um turno automático
             _exec_end(key, "unknown", "ouvinte interrompido")
             S.busy[key] = False
@@ -4032,7 +4213,7 @@ async def _idle_listen(key):
 
 def _ensure_idle_listener(key):
     broadcast(_bg_state_event(key))
-    if not BG.active(key):
+    if not (BG.active(key) or key in _PENDING_END):
         return
     cur = _IDLE_LISTENERS.get(key)
     if cur is not None and not cur.done():
@@ -4076,7 +4257,7 @@ def _running_claude_processes() -> int:
 def _can_suspend(key, now, minutes, holding_lock=False) -> bool:
     if minutes <= 0 or not isinstance(S.clients.get(key), ClaudeSDKClient):
         return False
-    if S.busy.get(key) or BG.active(key) or key in _IDLE_LISTENERS:
+    if S.busy.get(key) or work_pending(key):
         return False
     if any(i.get("key") == key for i in S.pending_info.values()):
         return False
@@ -4112,6 +4293,36 @@ async def _suspend_idle_once(now=None, minutes=None) -> list:
                 if _can_suspend(key, now, minutes, holding_lock=True) and await _suspend_session(key):
                     done.append(key)
     return done
+
+
+def _expire_unsent_once(now=None) -> list:
+    """P10.1.45: execução preparada que não virou mensagem dentro do prazo → "Falhou antes de começar" com a causa conhecida."""
+    if not _OB_SVC_READY():
+        return []
+
+    def received(rid):
+        return (RUNS.get(rid) or {}).get("state")
+
+    def cause(run):
+        tk = run.get("tab_key")
+        if not tk:
+            return "a aba não abriu (o aparelho que disparou não terminou a abertura)"
+        if tk not in S.paths:
+            return "a aba foi fechada antes do envio"
+        if not _claude_cli_available():
+            return "o Claude Code não iniciou"
+        kind = (_LAST_ERROR.get(tk) or {}).get("kind")
+        return _prestart_cause(kind) if kind else ""
+    return _OB_SVC.expire_unsent(SEND_DEADLINE_S, received=received, cause=cause, now=now)
+
+
+async def _send_deadline_loop():
+    while True:
+        await asyncio.sleep(5)
+        try:
+            await asyncio.to_thread(_expire_unsent_once)
+        except Exception:
+            log.exception("erro no prazo de envio")
 
 
 async def _idle_suspend_loop():
@@ -4327,6 +4538,13 @@ async def _run_send_locked(text, key, display_text=None, file_names=None, attach
     st = types.SimpleNamespace(last_text="", cost=None, cost_estimated=False, model_error=None,
                                msg_id=_mid, activity=False, runtime_error=None, open_tools={},
                                final_result=None, result_is_error=False, tool_count=0, started_at=time.time())
+    if _mid and _RUN_ID_RE.fullmatch(_mid):
+        _CUR_RUN[key] = _mid
+        if BG.active(key):
+            _persist_pending(key)
+    elif key not in _PENDING_END:
+        _LAST_RUN.pop(key, None)      # conversa manual: a próxima continuação automática não é mais daquela execução
+    st.bg_seen = False
     _run_state(key, _mid, "running")
     completed = False
 
@@ -7846,6 +8064,15 @@ async def _close_tab_state(key, force_snapshot=False):
         return S.closed_tabs.get(key)       # P10.1.32: já fechada (outra janela chegou primeiro) — idempotente; não apaga o transcript
     # Snapshot ANTES de limpar o estado (precisa de S.paths/groups/tags/meta).
     snapshot = _snapshot_closed_tab(key, force=force_snapshot)
+    log.info("fechando aba %s (trabalho pendente: %s)", key, "sim" if work_pending(key) else "não")
+    if key in _PENDING_END or (BG.active(key) and not S.busy.get(key)):          # P10.1.45: fechada com trabalho pendente -> interrompido, nunca concluído
+        await _cancel_idle_listener(key)
+        _persist_pending(key)
+        await _resolve_pending(key, interrupted="closed_pending")
+    elif BG.active(key) and _CUR_RUN.get(key):
+        _persist_pending(key)
+        _CLOSED_MIDS.add(_CUR_RUN[key])
+    _LAST_RUN.pop(key, None)
     # Nega permissoes pendentes e encerra a sessao desta aba.
     _deny_pending(key)
     await _detach_provider_client(key)
@@ -7887,6 +8114,9 @@ async def api_close(request):
         key = norm(cwd) if cwd else None
     if not key:
         return JSONResponse({"error": "aba invalida"}, status_code=400)
+    if (BG.active(key) or key in _PENDING_END) and body.get("force") is not True:      # P10.1.45: confirmação explícita
+        task = _pending_label(key)
+        return JSONResponse({"error": "Há trabalho em andamento nesta aba: " + task + ".", "code": "work_pending", "task": task}, status_code=409)
     # P10.1.40: `keep` (lista de abas do Brain) grava o registro reabrível mesmo de aba sem conversa.
     snapshot = await _close_tab_state(key, force_snapshot=body.get("keep") is True)
     return JSONResponse({"ok": True, "recoverable": snapshot is not None})
@@ -15024,6 +15254,8 @@ def _release_busy(key, run_state="unknown", why=""):
     for ev in BG.reconcile(key, _provider_alive(key)):
         broadcast(dict(ev, key=key))
     broadcast(_bg_state_event(key))
+    if key in _PENDING_END and not BG.active(key) and key not in _IDLE_LISTENERS:
+        _in_loop(lambda: _resolve_pending(key, interrupted="forced"))
     broadcast({"type": "busy", "busy": False, "key": key})
     log.info("aba liberada (%s): %s", why, key)
 
@@ -15727,7 +15959,7 @@ def _obrain_tab_signals(key):
     except Exception:
         pass
     return {"open": True, "path": S.paths.get(key) or "", "busy": bool(S.busy.get(key)),
-            "bg": bool(BG.active(key)), "pending": any(i.get("key") == key for i in S.pending_info.values()),
+            "bg": work_pending(key), "bg_label": _pending_label(key) if work_pending(key) else "", "pending": any(i.get("key") == key for i in S.pending_info.values()),
             "last_activity": last}
 
 
@@ -16376,6 +16608,7 @@ async def lifespan(app):
     await _ru_boot()      # P3.3: reconcilia a atualização remota deixada pelo processo anterior
     task = asyncio.create_task(_autosave_loop())
     _idle_task = asyncio.create_task(_idle_suspend_loop())
+    deadline_task = asyncio.create_task(_send_deadline_loop())     # P10.1.45
     flush_task = asyncio.create_task(_flush_transcripts_loop())
     watch_task = asyncio.create_task(_frontend_watch_loop())
     cleanup_task = asyncio.create_task(_session_cleanup_loop())
@@ -16408,8 +16641,9 @@ async def lifespan(app):
         cleanup_task.cancel()
         exec_monitor_task.cancel()
         catalog_task.cancel()
+        deadline_task.cancel()
         obrain_rec_task.cancel()
-        for t in (task, flush_task, watch_task, cleanup_task, exec_monitor_task, catalog_task, obrain_rec_task):
+        for t in (task, flush_task, watch_task, cleanup_task, exec_monitor_task, catalog_task, obrain_rec_task, deadline_task):
             try:
                 await t
             except asyncio.CancelledError:

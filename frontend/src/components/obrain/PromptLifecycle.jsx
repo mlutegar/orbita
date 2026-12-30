@@ -15,9 +15,10 @@ export function usePromptLifecycle(project) {
     if (!run || busy) return false
     const tab = run.tab_key ? state.tabs?.[run.tab_key] : null
     const active = !run.outcome && ['opened', 'sent'].includes(run.state)
+    const working = active || (tab?.bgTasks || []).some(t => t.status === 'running')
     const queued = (tab?.queue || []).length
     const warn = []
-    if (active || tab?.busy) warn.push('há uma execução em andamento, que será interrompida')
+    if (working || tab?.busy) warn.push('há trabalho em andamento, que será interrompido')
     if (tab?.permId) warn.push('há uma autorização pendente, que será negada')
     if (queued) warn.push(`há ${queued} mensagem(ns) pendente(s) na fila da aba`)
     if (warn.length && !window.confirm(`Encerrar ${run.code}: ${warn.join('; ')}. Sessão, histórico e relatórios ficam preservados e o prompt pode ser reaberto. Continuar?`)) return false
@@ -26,7 +27,7 @@ export function usePromptLifecycle(project) {
       const r = await oPost('prompts/runs/close', { run_id: run.id, force: active || !!tab?.busy })
       if (!r.ok) { flash(r.error || 'Não foi possível encerrar o prompt.', 'err'); return false }
       putRun(project, r.run)
-      if (tab) await api('/api/close', { key: run.tab_key }).catch(() => flash('Prompt encerrado, mas a aba técnica não fechou. Feche-a manualmente.', 'warn'))
+      if (tab) await api('/api/close', { key: run.tab_key, ...(warn.length ? { force: true } : {}) }).catch(() => flash('Prompt encerrado, mas a aba técnica não fechou. Feche-a manualmente.', 'warn'))
       return true
     } finally { setBusy(false) }
   }, [busy, project, state.tabs, flash])

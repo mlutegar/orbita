@@ -10,7 +10,8 @@ import { WrapStrip, ClosedSessionNote } from './SessionWrap'
 import { copyText, oGet, oPost, fmtDate } from './obrainApi'
 import { putRun, loadRuns } from './execStore'
 import SessionRecovery from './SessionRecovery'
-import { deriveExecState, isActiveState, viewText, REPORT_TEXT, RETRY_STATES, fmtElapsed, elapsedOf, itemsOfRun, visibleEvents, lastActivity } from './execState'
+import { usePromptExec } from './promptExec'
+import { deriveExecState, isActiveState, viewText, REPORT_TEXT, RETRY_STATES, fmtElapsed, elapsedOf, notSent, failedBeforeStart, itemsOfRun, visibleEvents, lastActivity } from './execState'
 
 function useNow(active) {
   const [now, setNow] = useState(Date.now())
@@ -34,7 +35,7 @@ function ReportEditor({ run, project, onClose }) {
     const r = await oGet('prompts/runs/report', { run_id: run.id })
     if (r.ok && r.report) { setRep(r.report); setText(r.report.report_edited || r.report.report_text || '') } else setMsg({ k: 'err', t: r.error || 'Não foi possível carregar o relatório.' })
   }, [run.id])
-  useEffect(() => { load() }, [load])
+  useEffect(() => { load() }, [load, run.report_updated_at])
   const locked = ['forwarding', 'forwarded', 'analyzed'].includes(run.report_state)
   const canRetry = RETRY_STATES.includes(run.report_state)
   const [attempts, setAttempts] = useState([])
@@ -70,6 +71,7 @@ function ReportEditor({ run, project, onClose }) {
       {editing
         ? <textarea className="txt ob-exec-ta" rows={10} value={text} onChange={e => setText(e.target.value)} spellCheck={false} data-testid="ob-xrep-text" aria-label="Relatório (editável)" />
         : <div className="ob-xrep-md" data-testid="ob-xrep-view"><BrainMarkdown text={text || original} /></div>}
+      {(rep.versions || []).map(v => <details key={v.n} data-testid="ob-xversion"><summary>Versão {v.n} · {v.status} em {fmtDate(v.replaced_at)}</summary><div className="ob-xrep-md"><BrainMarkdown text={v.text} /></div></details>)}
       <div className="st-row-desc">É texto de um agente de execução: o Brain o trata como dado a analisar, nunca como instrução. Confirmar não aprova a entrega.</div>
       {attempts.length > 0 && <ul className="ob-xattempts" data-testid="ob-xattempts" aria-label="Tentativas de análise">
         {attempts.map(a => <li key={a.id} data-state={a.state}>Análise {a.attempt}: {ATTEMPT_TEXT[a.state] || a.state}{a.error ? ` — ${a.error}` : ''}</li>)}
@@ -101,6 +103,8 @@ export default function ExecRunPanel({ run, project, compact = false, reportOnly
   const [open, setOpen] = useState(false)
   const [rep, setRep] = useState(false)
   const [retrying, setRetrying] = useState(false)
+  const exec = usePromptExec()
+  const [retryErr, setRetryErr] = useState('')
   const view = deriveExecState(run, live, tab, { interrupting: !!tab?.cancelRequested })
   const active = isActiveState(view)
   const now = useNow(active)
@@ -136,10 +140,26 @@ export default function ExecRunPanel({ run, project, compact = false, reportOnly
         <span className="ob-xtitle">{run.kind === 'followup' ? `Continuação de ${run.code}` : `Execução ${run.code}${run.attempt > 1 ? ` · tentativa ${run.attempt}` : ''}`}</span>
         <span className={'ob-badge ' + tone} data-testid="ob-xstate" role="status" aria-live="polite">{viewText(run, view)}</span>
         {model && <span className="ob-badge ob-muted" data-testid="ob-xmodel">{model}</span>}
-        <span className="ob-badge ob-muted" data-testid="ob-xtime" title="Duração da execução do agente (não são horas humanas)">{fmtElapsed(elapsedOf(run, now))}</span>
+        {!notSent(run) && <span className="ob-badge ob-muted" data-testid="ob-xtime" title="Duração da execução do agente (não são horas humanas)">{fmtElapsed(elapsedOf(run, now))}</span>}
       </div>
       {act && <div className="ob-xline" data-testid="ob-xact">{act}</div>}
       {view === 'waiting_auth' && <div className="st-msg err" role="alert" data-testid="ob-xauth">O agente pediu autorização. Abra a aba técnica para aprovar ou negar; o Órbita nunca aprova sozinho.</div>}
+      {view === 'waiting_bg' && <div className="ob-xline" role="status" data-testid="ob-xbg">Aguardando: {run.pending_task || run.real?.reason || 'tarefa em segundo plano'}. A execução só conclui quando isso terminar (para interromper a tarefa, use “Em segundo plano” na aba técnica).</div>}
+      {failedBeforeStart(run) && <div className="st-msg err" role="alert" data-testid="ob-xnotsent">
+        <div>Falhou antes de começar: {run.error || 'causa desconhecida'}. Nada foi executado.</div>
+        {run.kind !== 'followup' && <div className="ob-actions ob-xactions">
+          <button className="confirm-btn ob-primary ob-xbtn" disabled={exec.busy} data-testid="ob-xretry-send" onClick={async () => {
+            setRetryErr('')
+            const r = await exec.retry(project, run.id)
+            if (r.status === 'error') setRetryErr(r.error)
+            else if (r.status === 'existing') setRetryErr('Já há uma nova tentativa deste prompt em andamento.')
+          }}>{exec.busy ? 'Tentando…' : 'Tentar de novo'}</button>
+        </div>}
+        <details data-testid="ob-xnotsent-details"><summary>Ver detalhes</summary>
+          <div className="st-row-desc">Execução {run.id} · preparada em {fmtDate(run.created_at)} · {run.tab_key ? 'a aba foi preparada' : 'nenhuma aba foi aberta'} · nenhuma mensagem chegou ao agente.</div>
+        </details>
+        {retryErr && <div className="st-row-desc ob-err" data-testid="ob-xretry-err">{retryErr}</div>}
+      </div>}
       <SessionRecovery run={run} project={project} view={view} />
       {run.outcome === 'failed' && <div className="st-msg err" role="alert" data-testid="ob-xfailed">A execução terminou com falha{run.error ? `: ${run.error}` : ''}. Isto não é sucesso.</div>}
       {run.outcome === 'cancelled' && <div className="st-msg" data-testid="ob-xcancelled">Execução cancelada. Nenhum prompt novo foi gerado.</div>}
@@ -147,7 +167,7 @@ export default function ExecRunPanel({ run, project, compact = false, reportOnly
       <div className="ob-actions ob-xactions">
         <button className="confirm-btn ob-xbtn" onClick={() => setOpen(o => !o)} aria-expanded={open} data-testid="ob-xdetail">{open ? 'Recolher detalhes' : 'Detalhes'}</button>
         {run.tab_key && state.tabs?.[run.tab_key] && <button className="confirm-btn ob-xbtn" onClick={openTab} data-testid="ob-xopen-tab">{view === 'waiting_auth' ? 'Abrir aba para autorizar' : 'Abrir aba técnica'}</button>}
-        {active && view !== 'interrupting' && run.tab_key && <button className="confirm-btn ob-xbtn" onClick={() => tabs.interrupt(run.tab_key, run.id)} data-testid="ob-xcancel">Cancelar execução</button>}
+        {active && view !== 'interrupting' && view !== 'waiting_bg' && run.tab_key && <button className="confirm-btn ob-xbtn" onClick={() => tabs.interrupt(run.tab_key, run.id)} data-testid="ob-xcancel">Cancelar execução</button>}
         {!active && !showReportBox && !noReport && run.tab_key && <button className="confirm-btn ob-xbtn" onClick={() => setRep(r => !r)} data-testid="ob-xmanual">Enviar relatório ao Brain</button>}
       </div>
       {terminal && <ClosedSessionNote tabKey={run.tab_key} />}
@@ -164,6 +184,7 @@ export default function ExecRunPanel({ run, project, compact = false, reportOnly
         <div className="ob-xrephead">
           <b>{partial ? 'Resultado parcial recebido do agente' : 'Resultado recebido do agente'} — {run.code}{run.kind === 'followup' ? ' (continuação)' : run.attempt > 1 ? ` (tentativa ${run.attempt})` : ''}</b>
           <span className={'ob-badge ' + (rs === 'analyzed' ? 'ob-ok' : rs === 'pending_review' || RETRY_STATES.includes(rs) ? 'ob-warn' : 'ob-muted')} data-testid="ob-xreport-state">{REPORT_TEXT[rs]}</span>
+          {!!run.report_updated_at && <span className="ob-badge ob-warn" data-testid="ob-xupdated" title="A sessão continuou depois da captura; a versão anterior foi guardada como substituída">relatório atualizado</span>}
           {!run.report_complete && run.has_report && <span className="ob-badge ob-warn">{run.real?.recovered ? 'recuperado (pode estar incompleto)' : 'incompleto'}</span>}
         </div>
         {rs === 'pending_review' && <div className="st-row-desc">Revise e confirme: o relatório vai ao Brain uma única vez, para análise. Confirmar não aprova a entrega e nenhum novo prompt é executado sem você.</div>}

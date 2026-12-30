@@ -65,9 +65,9 @@ export default function BrainTabs({ project, paths, projects, onNavigate }) {
   const flash = (text, kind = 'info') => dispatch({ type: 'SET_FLASH', flash: { text, kind, duration: 5000 } })
   const openTab = (key) => { dispatch({ type: 'SWITCH_TAB', key }); dispatch({ type: 'SET_SCREEN', screen: 'chat' }); onNavigate?.() }
 
-  const doClose = async (key) => {
+  const doClose = async (key, force = false) => {
     const name = live.current[key]?.name || 'aba'
-    const ok = await closeTab(key, { skipConfirm: true, silent: true, keep: true })
+    const ok = await closeTab(key, { skipConfirm: true, silent: true, keep: true, force })
     if (ok) setClosed({ key, name })
     else if (ok === false) flash('Não foi possível fechar a aba. Tente novamente.', 'err')
   }

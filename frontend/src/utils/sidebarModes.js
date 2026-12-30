@@ -2,6 +2,8 @@
 // A TABELA DE DESTINO abaixo é a fonte única de "onde foi parar cada item da barra antiga": o teste automatizado confere
 // que nenhum item ficou sem destino e que cada barra mostra só o conteúdo do seu modo.
 import { REPORT_AWAITING } from './homeSummary.js'
+import { latestRunForTab, tabStateOf, projectPaths, inProject } from './brainTabs.js'
+import { deriveExecState } from '../components/obrain/execState.js'
 
 /** Modo efetivo da barra: telas globais (Configurações) mantêm o modo de onde o usuário veio. */
 export function nextUiMode(prevMode, prevScreen, nextScreen, modeOfScreen) {
@@ -112,15 +114,41 @@ export function pendingItems({ tabs = {}, tabOrder = [], byProject = {}, keyMap 
   return out
 }
 
-/** Indicadores discretos por Brain (modo Brain): execuções ativas e relatórios aguardando análise. */
-export function brainIndicators(byProject = {}, keyMap = {}, path = '') {
-  const proj = byProject[keyMap[path] || path]
-  let active = 0, awaiting = 0
-  for (const r of Object.values(proj?.runs || {})) {
-    if (!isTerminalRun(r)) active++
-    else if (REPORT_AWAITING.includes(r.report_state)) awaiting++
+const LIVE_REAL = ['running', 'waiting', 'waiting_bg']          // session_state: execução ativa agora
+const HALTED_VIEW = ['interrupted', 'stopped']
+const CONCLUDED = ['done', 'failed', 'cancelled']
+
+/**
+ * P10.1.47 — indicadores por Brain: `active` = ativas AGORA (executando, segundo plano, autorização ou pergunta), `interrupted` =
+ * interrompidas/paradas recuperáveis, `awaiting` = relatórios aguardando análise. `project`: caminho ou item do cadastro.
+ * As execuções são achadas pela chave normalizada do servidor mesmo sem `keyMap` (Brain que não tinha execução quando foi lido).
+ * Com a aba na tela, vale o MESMO estado da linha em "Abas abertas".
+ */
+export function brainIndicators(byProject = {}, keyMap = {}, project = '', tabs = {}) {
+  const paths = typeof project === 'string' ? [project] : projectPaths(project)
+  const mapped = paths.map(p => keyMap[p] || p)
+  const runs = {}
+  for (const [k, proj] of Object.entries(byProject)) {
+    if (mapped.includes(k) || inProject(k, paths)) Object.assign(runs, proj?.runs)
   }
-  return { active, awaiting }
+  const active = new Set()
+  for (const [key, t] of Object.entries(tabs || {})) {
+    if (!t || !inProject(t.path, paths)) continue
+    const run = latestRunForTab(byProject, key)
+    const view = run ? deriveExecState(run, null, t) : null
+    if (['running', 'waiting'].includes(tabStateOf(t, view))) active.add(key)
+  }
+  let interrupted = 0, awaiting = 0
+  for (const r of Object.values(runs)) {
+    const tab = tabs?.[r.tab_key]
+    const view = deriveExecState(r, null, tab)
+    if (!r.closed_at && !CONCLUDED.includes(r.outcome) && HALTED_VIEW.includes(view)) { interrupted++; continue }
+    if (isTerminalRun(r)) { if (REPORT_AWAITING.includes(r.report_state)) awaiting++; continue }
+    if (r.closed_at) continue
+    // aba na tela já foi contada acima; sem ela (sessão fora do Órbita, abas ainda não carregadas) vale o estado do servidor
+    if (!tab && (!r.real || LIVE_REAL.includes(r.real.state))) active.add(r.tab_key || r.id)
+  }
+  return { active: active.size, interrupted, awaiting }
 }
 
 export const BRAIN_ORDERS = ['ativos', 'recentes', 'az']
@@ -144,7 +172,7 @@ export function orderBrains(items = [], order = 'ativos', signals = () => ({})) 
 
 /** Sinais de um Brain para a ordenação: aba aberta (servidor), execução ativa, relatório pendente, aba do projeto aguardando você. */
 export function brainSignals(item, { byProject, keyMap, tabs } = {}) {
-  const ind = brainIndicators(byProject, keyMap, item.path)
+  const ind = brainIndicators(byProject, keyMap, item, tabs)
   const pks = [item.path, item.key, ...(item.aliases || [])].filter(Boolean).map(pathKey)
   const waiting = Object.values(tabs || {}).some(t => t && t.permId && pks.includes(pathKey(t.path)))
   return { open: !!item.open_tab, running: ind.active > 0, awaiting: ind.awaiting > 0, waiting }
