@@ -162,6 +162,15 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
     el.scrollTop += node.getBoundingClientRect().top - el.getBoundingClientRect().top - 8
     return true
   }, [])
+  // P10.1.46: mesmo salto para o cartão de continuidade, com destaque passageiro
+  const goToCard = useCallback((origin) => {
+    const el = scroller.current
+    const node = el?.querySelector(`[data-testid=ob-fu][data-origin="${origin}"]`)
+    if (!node) return
+    stick.current = false; setAway(true)
+    el.scrollTop += node.getBoundingClientRect().top - el.getBoundingClientRect().top - 8
+    node.classList.add('ob-flash'); setTimeout(() => node.classList.remove('ob-flash'), 2000)
+  }, [])
   const lastContent = msgs.length ? `${msgs[msgs.length - 1].id}:${(msgs[msgs.length - 1].content || '').length}:${msgs[msgs.length - 1].status || ''}` : ''
   useLayoutEffect(() => { if (stick.current) toBottom(false); else setAway(true) }, [lastContent, msgs.length, run, consulta, toBottom])
   // mudança de tamanho do histórico/teclado/orientação com o usuário no final: mantém o final visível
@@ -225,7 +234,7 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
     <BrainPromptCtx.Provider value={promptCtx}>
     <AttachRefCtx.Provider value={attCtx}>
     <div className="ob-chat" data-testid="ob-chat">
-      {project !== GLOBAL && <PendingStrip key={project} project={project} onGoTo={goToPrompt} />}
+      {project !== GLOBAL && <PendingStrip key={project} project={project} onGoTo={goToPrompt} onGoToCard={goToCard} />}
       {!linked && project !== 'global' && (setupOpen || (suggestion && !setupOpen)
         ? <ObrainSetup project={project} projectName={projectName} suggestion={suggestion} onLater={() => { setSetupOpen(false); setSuggestion(null) }} onDone={() => { setSetupOpen(false); load() }} />
         : <div className="ob-linkbar" role="note" data-testid="ob-unlinked"><span className="st-row-desc">Este Brain ainda não tem base de conhecimento: a conversa funciona, mas sem documentos do projeto.</span>

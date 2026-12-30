@@ -570,3 +570,9 @@ body.kb-open .ob-tabs-select { display: none; }
   .ob-act-t { display: none; }
   .ob-sep { display: none; }
 }
+
+/* P10.1.46 — chip de continuação na faixa e destaque do cartão */
+.ob-pend-chip.ob-pend-fu { border-style: dashed; border-color: var(--accent, #6c8cff); }
+.ob-pend-fu b { color: var(--accent, #6c8cff); }
+.ob-pend-box .ob-pcard-body { max-height: 30vh; overflow: auto; }
+.ob-fucard.ob-flash { outline: 2px solid var(--accent, #6c8cff); }
