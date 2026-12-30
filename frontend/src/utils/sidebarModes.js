@@ -144,7 +144,7 @@ export function orderBrains(items = [], order = 'ativos', signals = () => ({})) 
 /** Sinais de um Brain para a ordenação: aba aberta (servidor), execução ativa, relatório pendente, aba do projeto aguardando você. */
 export function brainSignals(item, { byProject, keyMap, tabs } = {}) {
   const ind = brainIndicators(byProject, keyMap, item.path)
-  const pk = pathKey(item.path)
-  const waiting = Object.values(tabs || {}).some(t => t && t.permId && pathKey(t.path) === pk)
+  const pks = [item.path, item.key, ...(item.aliases || [])].filter(Boolean).map(pathKey)
+  const waiting = Object.values(tabs || {}).some(t => t && t.permId && pks.includes(pathKey(t.path)))
   return { open: !!item.open_tab, running: ind.active > 0, awaiting: ind.awaiting > 0, waiting }
 }

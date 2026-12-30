@@ -7879,8 +7879,22 @@ async def api_close(request):
         key = norm(cwd) if cwd else None
     if not key:
         return JSONResponse({"error": "aba invalida"}, status_code=400)
-    snapshot = await _close_tab_state(key)
+    # P10.1.40: `keep` (lista de abas do Brain) grava o registro reabrível mesmo de aba sem conversa.
+    snapshot = await _close_tab_state(key, force_snapshot=body.get("keep") is True)
     return JSONResponse({"ok": True, "recoverable": snapshot is not None})
+
+
+async def api_close_check(request):
+    """P10.1.40: antes de fechar, sinais reais da aba + `git status` SOMENTE LEITURA, com timeout (checagem do P10.1.32). Não fecha nada."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    sig = _obrain_tab_signals((request.query_params.get("key") or "").strip())
+    if not sig.get("open"):
+        return JSONResponse({"ok": True, "open": False})
+    from cw.obrain.session_wrap import git_dirty
+    git = await asyncio.to_thread(git_dirty, sig["path"])
+    return JSONResponse({"ok": True, "open": True, "busy": sig["busy"], "bg": sig["bg"], "pending": sig["pending"],
+                         "git": {"state": git["state"], "count": git["count"], "timed_out": git["why"].startswith("tempo esgotado")}})
 
 
 # ── P61: abas duplicadas vazias ─────────────────────────────────────────────
@@ -15670,6 +15684,7 @@ routes = [
     Route("/api/edit_message", api_edit_message, methods=["POST"]),
     Route("/api/edit_switch", api_edit_switch, methods=["POST"]),
     Route("/api/close", api_close, methods=["POST"]),
+    Route("/api/close/check", api_close_check, methods=["GET"]),
     Route("/api/interrupt", api_interrupt, methods=["POST"]),
     Route("/api/exec/health", api_exec_health, methods=["GET"]),
     Route("/api/exec/cancel", api_exec_cancel, methods=["POST"]),

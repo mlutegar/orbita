@@ -83,7 +83,7 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
 
         def row(e):
             av = os.path.isdir(e["path"])
-            return {"path": e["path"], "name": e["name"], "key": e["key"], "association": assoc.get(e["key"]), "available": av,
+            return {"path": e["path"], "name": e["name"], "key": e["key"], "aliases": e.get("aliases", []), "association": assoc.get(e["key"]), "available": av,
                     "open_tab": e["key"] in open_now or any(a in open_now for a in e.get("aliases", [])), "active": e["key"] in active,
                     "last_seen": e.get("last_seen"), "last_used": used.get(e["key"])}
         rows = await t(lambda: [row(e) for e in known])
