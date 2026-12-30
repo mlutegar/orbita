@@ -16,7 +16,7 @@ from contextlib import contextmanager
 
 from . import prompt_ids
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 GLOBAL_KEY = "__global__"
 MEMORY_KINDS = ("fact", "hypothesis", "decision", "plan", "result", "pending", "context", "preference", "goal", "activity")
 MEMORY_STATUS = ("proposed", "active", "done", "rejected", "superseded")
@@ -185,6 +185,9 @@ MIGRATIONS = {
         created_at REAL NOT NULL, updated_at REAL NOT NULL, forwarded_at REAL, analyzed_at REAL, UNIQUE(project_key, tab_key, text_sha));
     CREATE INDEX idx_rr_proj ON received_results(project_key, created_at);
     CREATE INDEX idx_rr_fwd ON received_results(forward_run_id) WHERE forward_run_id IS NOT NULL
+    """,
+    16: """
+    ALTER TABLE prompts ADD COLUMN archived INTEGER NOT NULL DEFAULT 0
     """,
 
     2: """
@@ -695,6 +698,16 @@ class Store:
         with self.tx(write=False) as c:
             return {r[0] for r in c.execute("SELECT code FROM prompts WHERE project_key=? AND deleted_at IS NOT NULL", (project_key,))}
 
+    # ── P10.1.41: arquivar tira o prompt da faixa de pendentes; texto, versões, execuções e `rev` ficam intactos ──
+    def set_prompt_archived(self, project_key, code, archived: bool) -> dict:
+        with self.tx() as c:
+            r = c.execute("SELECT * FROM prompts WHERE project_key=? AND code=? AND deleted_at IS NULL", (project_key, code)).fetchone()
+            if not r:
+                raise StoreError("not_found", "Prompt inexistente.")
+            c.execute("UPDATE prompts SET archived=? WHERE id=?", (1 if archived else 0, r["id"]))
+            self._log(c, "prompt", r["id"], "archive" if archived else "restore", None, code)
+            return dict(c.execute("SELECT * FROM prompts WHERE id=?", (r["id"],)).fetchone())
+
     # ── P10.1.24: encerramento pelo usuário (≠ desfecho do processo). Só marca; sessão, histórico, relatório e versões ficam intactos ──
     def close_prompt_run(self, rid, reason="user"):
         with self.tx() as c:
@@ -1197,7 +1210,7 @@ class Store:
             self._log(c, "prompt", pid, "create", None, code)
             return dict(c.execute("SELECT * FROM prompts WHERE id=?", (pid,)).fetchone())
 
-    _PROMPT_LIGHT = ("id,project_key,code,objective,status,dependencies,decisions,report,commits,pending,source_msg,sha,rev,created_at,updated_at,conv_id,title,origin")
+    _PROMPT_LIGHT = ("id,project_key,code,objective,status,dependencies,decisions,report,commits,pending,source_msg,sha,rev,created_at,updated_at,conv_id,title,origin,archived")
 
     def list_prompts(self, project_key, light=False) -> list[dict]:
         """`light=True`: sem o corpo do prompt (a lista da UI não o exibe; o corpo vem por consulta de UM prompt)."""

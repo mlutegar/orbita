@@ -8,6 +8,7 @@ import { BrainPromptCtx, PendingResults } from './PromptCard'
 import ReceivedResults from './ReceivedResults'
 import { KIND_LABEL } from './obrainApi'
 import ObrainSetup from './ObrainSetup'
+import PendingStrip from './PendingStrip'
 import { RestartSuggestion, DiagnosticButton } from './SessionRestart'
 import { obrainSet, useObrain } from './obrainStore'
 import TtsButton from '../TtsButton'
@@ -149,6 +150,15 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
   const toBottom = useCallback((smooth) => { const el = scroller.current; if (!el) return; el.scrollTo ? el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' }) : (el.scrollTop = el.scrollHeight); stick.current = true; setAway(false) }, [])
   const onScroll = useCallback(() => { const el = scroller.current; if (!el) return; const near = el.scrollHeight - el.scrollTop - el.clientHeight < 80; stick.current = near; setAway(a => (a === !near ? a : !near)) }, [])
   useEffect(() => { stick.current = true; setAway(false) }, [conv?.id])
+  // P10.1.41: rola só o histórico (nunca o documento) até o bloco do prompt; false = bloco não carregado nesta conversa
+  const goToPrompt = useCallback((code) => {
+    const el = scroller.current
+    const node = el && [...el.querySelectorAll(`[data-testid=ob-pdraft][data-code="${code}"]`)].pop()
+    if (!node) return false
+    stick.current = false; setAway(true)
+    el.scrollTop += node.getBoundingClientRect().top - el.getBoundingClientRect().top - 8
+    return true
+  }, [])
   const lastContent = msgs.length ? `${msgs[msgs.length - 1].id}:${(msgs[msgs.length - 1].content || '').length}:${msgs[msgs.length - 1].status || ''}` : ''
   useLayoutEffect(() => { if (stick.current) toBottom(false); else setAway(true) }, [lastContent, msgs.length, run, consulta, toBottom])
   // mudança de tamanho do histórico/teclado/orientação com o usuário no final: mantém o final visível
@@ -212,6 +222,7 @@ export default function ObrainChat({ project, projectName, engines, defaultEngin
     <BrainPromptCtx.Provider value={promptCtx}>
     <AttachRefCtx.Provider value={attCtx}>
     <div className="ob-chat" data-testid="ob-chat">
+      {project !== GLOBAL && <PendingStrip key={project} project={project} onGoTo={goToPrompt} />}
       {!linked && project !== 'global' && (setupOpen || (suggestion && !setupOpen)
         ? <ObrainSetup project={project} projectName={projectName} suggestion={suggestion} onLater={() => { setSetupOpen(false); setSuggestion(null) }} onDone={() => { setSetupOpen(false); load() }} />
         : <div className="ob-linkbar" role="note" data-testid="ob-unlinked"><span className="st-row-desc">Este Brain ainda não tem base de conhecimento: a conversa funciona, mas sem documentos do projeto.</span>

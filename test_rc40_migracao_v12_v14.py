@@ -36,7 +36,7 @@ def _count(db, t):
 
 
 def test_schema_version_14_e_migracoes_sem_buraco():
-    assert storemod.SCHEMA_VERSION == 15 and sorted(storemod.MIGRATIONS) == list(range(1, 16))      # P10.1.35 acrescentou a v15 (received_results)
+    assert storemod.SCHEMA_VERSION == 16 and sorted(storemod.MIGRATIONS) == list(range(1, 17))      # P10.1.35 acrescentou a v15 (received_results)
     assert "brain_diagnostics" in storemod.MIGRATIONS[14] and "prompt_runs" in storemod.MIGRATIONS[13]
 
 
@@ -61,9 +61,9 @@ def test_v13_para_v14_e_codigo_antigo_recusa_banco_v14(tmp_path, monkeypatch):
     db = str(tmp_path / "brain.sqlite3")
     _make_v(db, 13)
     storemod.Store(db)
-    assert sqlite3.connect(db).execute("PRAGMA user_version").fetchone()[0] == 15
+    assert sqlite3.connect(db).execute("PRAGMA user_version").fetchone()[0] == 16
     monkeypatch.setattr(storemod, "SCHEMA_VERSION", 12)  # "código da rc39"
     with pytest.raises(storemod.StoreError) as e:
         storemod.Store(db)
     assert e.value.code == "db_too_new"
-    assert sqlite3.connect(db).execute("PRAGMA user_version").fetchone()[0] == 15 and _count(db, "messages") == 3
+    assert sqlite3.connect(db).execute("PRAGMA user_version").fetchone()[0] == 16 and _count(db, "messages") == 3
