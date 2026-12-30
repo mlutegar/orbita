@@ -1,12 +1,14 @@
 // P10.1.7 — seção BRAINS da barra lateral única. Os Brains vêm do cadastro persistente (não das abas abertas):
 // "Lowtax Brain" aparece mesmo sem nenhuma aba do Lowtax. Clicar abre o Brain (conversa, conhecimento, prompts…) sem criar aba de execução.
 import React, { useEffect, useMemo, useRef, useState } from 'react'
+import { AppWindow } from 'lucide-react'
 import Icon from '../Icon'
 import { useApp } from '../../context/AppContext'
 import { GLOBAL } from './obrainApi'
 import { obrainSet, refreshBrainCfg, useBrainCfg, useObrain } from './obrainStore'
 import { useExecRuns, loadRuns } from './execStore'
 import BrainTabs from './BrainTabs'
+import { countTabs, indicatorLabels, projectPaths } from '../../utils/brainTabs'
 import { brainIndicators, orderBrains, brainSignals, BRAIN_ORDERS } from '../../utils/sidebarModes'
 
 const ORDER_KEY = 'orbita.brainOrder'
@@ -105,16 +107,19 @@ export default function SidebarBrains({ onNavigate, externalQuery = '', full = f
             {items.map(it => {
               const sel = onScreen && ui.project === it.path
               const ind = full && !it.global ? brainIndicators(runs.byProject, runs.keyMap, it.path) : null
+              const nOpen = full && !it.global ? countTabs(state.tabs, state.tabOrder, it) : 0
+              const label = indicatorLabels({ tabs: nOpen, ...ind }, Object.values(runs.byProject[runs.keyMap[it.path] || it.path]?.runs || {}))
               return (
                 <button key={it.key} role="listitem" type="button" className={'sb-brain' + (sel ? ' on' : '')} aria-current={sel ? 'page' : undefined}
                   onClick={() => select(it)} title={it.global ? 'Brain global' : (it.available ? it.path : `${it.path} — pasta indisponível neste computador`)} data-testid="sb-brain">
                   <Icon name="brain" size="sm" />
                   <span className="sb-brain-name">{it.global ? 'Brain global' : `${it.name} Brain`}</span>
-                  {ind && ind.active > 0 && <span className="sb-brain-ind run" title={`${ind.active} execução(ões) ativa(s)`} data-testid="sb-brain-runs">{ind.active}</span>}
-                  {ind && ind.awaiting > 0 && <span className="sb-brain-ind rep" title={`${ind.awaiting} relatório(s) aguardando análise`} data-testid="sb-brain-reports">{ind.awaiting}</span>}
-                  {it.active && <span className="sb-brain-dot" title="Brain respondendo" data-testid="sb-brain-active" />}
-                  {!it.global && !it.available && <span className="sb-brain-off" title="Pasta indisponível neste computador">⌀</span>}
-                  {!it.global && !it.association && <span className="sb-brain-nobase" title="Sem base associada" />}
+                  {nOpen > 0 && <span className="sb-brain-tabs" role="img" title={label.tabs} aria-label={label.tabs} data-testid="sb-brain-tabs"><AppWindow size={12} aria-hidden="true" />{nOpen}</span>}
+                  {ind && ind.active > 0 && <span className="sb-brain-ind run" role="img" title={label.run} aria-label={label.run} data-testid="sb-brain-runs">{ind.active}</span>}
+                  {ind && ind.awaiting > 0 && <span className="sb-brain-ind rep" role="img" title={label.report} aria-label={label.report} data-testid="sb-brain-reports">{ind.awaiting}</span>}
+                  {it.active && <span className="sb-brain-dot" role="img" title="Brain respondendo" aria-label="Brain respondendo" data-testid="sb-brain-active" />}
+                  {!it.global && !it.available && <span className="sb-brain-off" role="img" title="Pasta indisponível neste computador" aria-label="Pasta indisponível neste computador">⌀</span>}
+                  {!it.global && !it.association && <span className="sb-brain-nobase" role="img" title="Sem base de conhecimento associada" aria-label="Sem base de conhecimento associada" />}
                 </button>
               )
             })}
@@ -140,7 +145,7 @@ function BrainConversa({ onNavigate }) {
       <div className="sb-conv-h">{ui.project === GLOBAL ? 'Brain global' : `${proj.name} Brain`}</div>
       <button type="button" className={'sb-conv-row' + (ui.tab === 'chat' ? ' on' : '')} onClick={() => go('chat')} data-testid="sb-conv-chat"><Icon name="chat" size="sm" /><span>Conversa permanente</span></button>
       <button type="button" className={'sb-conv-row' + (ui.tab === 'session' ? ' on' : '')} onClick={() => go('session')} data-testid="sb-conv-new" title="Reinicia a sessão do Brain (com confirmação); a conversa e a memória são preservadas"><Icon name="plus" size="sm" /><span>Nova sessão do Brain…</span></button>
-      <BrainTabs project={ui.project === GLOBAL ? null : ui.project} projects={cfg?.projects} onNavigate={onNavigate} />
+      <BrainTabs project={ui.project === GLOBAL ? null : ui.project} paths={ui.project === GLOBAL ? [] : projectPaths(proj)} projects={cfg?.projects} onNavigate={onNavigate} />
     </div>
   )
 }

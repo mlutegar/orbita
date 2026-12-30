@@ -499,6 +499,8 @@ body.kb-open .ob-tabs-select { display: none; }
 @media (max-width: 899px) { .sb-brain, .sb-conv-row { min-height: 44px; } }
 
 /* P10.1.40 — abas abertas no modo Brain */
+/* contador de abas: ícone + número sem fundo colorido, para não se confundir com execuções (verde) e relatórios (laranja) */
+.sb-brain-tabs { display: inline-flex; align-items: center; gap: 3px; font-size: 11px; font-weight: 600; opacity: .75; flex-shrink: 0; }
 .sidebar-mode-brain .sb-brains-list.full { min-height: 80px; }
 .sb-tabs { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; min-height: 0; }
 .sb-tabs-head, .sb-tabs-done { display: flex; align-items: center; gap: 6px; width: 100%; min-height: 30px; padding: 3px 8px; border: 0; border-radius: 8px; background: transparent; color: inherit; font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; text-align: left; }

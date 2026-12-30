@@ -54,8 +54,11 @@ def hello():
 
 
 BRAIN_CFG = {"ok": True, "global_active": True, "global_base_id": None, "projects": [
-    {"path": "C:/proj/alfa", "name": "alfa", "available": True, "active": False}, {"path": "C:/proj/beta", "name": "beta", "available": True, "active": False}]}
-RUNS = {"C:/proj/alfa": [{"id": "r5", "code": "P18", "project_key": "kalfa", "outcome": "done", "report_state": "analyzed", "state": "sent", "attempt": 1, "created_at": 1, "updated_at": 2, "tab_key": "k5"}]}
+    {"path": "C:/proj/alfa", "name": "alfa", "available": True, "active": False}, {"path": "C:/proj/beta", "name": "beta", "available": True, "active": False},
+    {"path": "C:/proj/vazio", "name": "vazio", "available": True, "active": False}]}
+RUNS = {"C:/proj/alfa": [{"id": "r5", "code": "P18", "project_key": "kalfa", "outcome": "done", "report_state": "analyzed", "state": "sent", "attempt": 1, "created_at": 1, "updated_at": 2, "tab_key": "k5"}],
+        "C:/proj/beta": [{"id": "b1", "code": "P1", "project_key": "kbeta", "outcome": None, "report_state": "none", "state": "sent", "attempt": 1, "created_at": 1, "updated_at": 2, "tab_key": "zz-b1"},
+                        {"id": "b2", "code": "P2", "project_key": "kbeta", "outcome": "done", "report_state": "available", "state": "sent", "attempt": 1, "created_at": 1, "updated_at": 2, "tab_key": "zz-b2"}]}
 CFG = {"backend": "claude", "auto_aprovar": "perguntar", "ntfy_topic": "", "ntfy_server": "", "lazy_start": True, "idle_suspend_minutes": 30, "project_folders": "",
        "max_attachment_mb": 50, "quick_prompts": "", "quick_prompt_cards": []}
 
@@ -216,6 +219,11 @@ def x(pg, k):
     pg.locator(f"[data-testid=sb-tab][data-key={k}]:visible [data-testid=sb-tab-close]").click(); pg.wait_for_timeout(700)
 
 
+def badge(pg, name):
+    el = pg.locator("[data-testid=sb-brain]:visible", has_text=name + " Brain").locator("[data-testid=sb-brain-tabs]")
+    return int(el.inner_text()) if el.count() else 0
+
+
 with sync_playwright() as p:
     b = p.chromium.launch()
     for tag, vp, mobile, theme in (("desktop", {"width": 1280, "height": 900}, False, "dark"), ("mobile", {"width": 390, "height": 844}, True, "light")):
@@ -228,6 +236,10 @@ with sync_playwright() as p:
         drawer(pg, mobile); pg.wait_for_timeout(700)
         check(tag + " lista do projeto", keys(pg) == ["k1", "k4", "k5", "k6"], keys(pg))
         states = {k: pg.locator(f"[data-testid=sb-tab][data-key={k}]:visible").get_attribute("data-state") for k in ("k1", "k4", "k5")}
+        check(tag + " contagem por Brain = lista; sem abas não mostra", (badge(pg, "alfa"), badge(pg, "beta"), badge(pg, "vazio")) == (len(keys(pg)), 2, 0), (badge(pg, "alfa"), badge(pg, "beta"), badge(pg, "vazio")))
+        beta = pg.locator("[data-testid=sb-brain]:visible", has_text="beta Brain")
+        labels = [beta.locator(f"[data-testid={t}]").get_attribute("aria-label") for t in ("sb-brain-tabs", "sb-brain-runs", "sb-brain-reports")]
+        check(tag + " rótulos dos indicadores", labels == ["2 abas abertas", "1 execução em andamento", "1 relatório aguardando análise"], labels)
         check(tag + " estados", states == {"k1": "running", "k4": "idle", "k5": "done"}, states)
         t = pg.locator("[data-testid=sb-tab][data-key=k5]:visible").inner_text()
         check(tag + " vínculo com prompt e tempo", "P18" in t and "há 10 min" in t, t)
@@ -250,8 +262,10 @@ with sync_playwright() as p:
         x(pg, "k4")
         check(tag + " ociosa fecha sem confirmar", CLOSES == [{"key": "k4", "keep": True}] and "k4" not in keys(pg), (CLOSES, keys(pg)))
         check(tag + " continua no Brain", mode_of(pg) == "brain" and current_screen(pg) != "chat", current_screen(pg))
+        check(tag + " fechar reduz o número do Brain", badge(pg, "alfa") == 3, badge(pg, "alfa"))
         pg.locator("[data-testid=sb-tab-reopen]:visible").click(); pg.wait_for_timeout(1200)
         check(tag + " reabrir devolve a aba sem sair do Brain", "k4" in keys(pg) and mode_of(pg) == "brain", (keys(pg), current_screen(pg)))
+        check(tag + " reabrir devolve o número", badge(pg, "alfa") == 4, badge(pg, "alfa"))
         # lote
         done = pg.locator("[data-testid=sb-tabs-done]:visible")
         check(tag + " botão do lote", done.count() == 1 and "(1)" in done.inner_text())

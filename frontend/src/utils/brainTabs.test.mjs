@@ -1,6 +1,6 @@
 // node src/utils/brainTabs.test.mjs — P10.1.40: regra de confirmação e estado das abas.
 import assert from 'node:assert/strict'
-import { closeReasons, tabStateOf, groupTabs } from './brainTabs.js'
+import { closeReasons, tabStateOf, groupTabs, countTabs, indicatorLabels } from './brainTabs.js'
 
 const clean = { open: true, busy: false, pending: false, bg: false, git: { state: 'clean', count: 0 } }
 assert.deepEqual(closeReasons({}, clean), [], 'ociosa: fecha direto')
@@ -21,4 +21,11 @@ assert.equal(tabStateOf({}, null), 'idle')
 const tabs = { a: { path: 'C:\\p\\Alfa', projectName: 'alfa' }, b: { path: 'C:/p/beta', projectName: 'beta' } }
 assert.deepEqual(groupTabs(tabs, ['a', 'b'], 'project', 'c:/p/alfa/').map(g => g.keys), [['a']])
 assert.equal(groupTabs(tabs, ['a', 'b'], 'all').length, 2)
+const moved = { path: 'C:/p/novo', key: 'c:\\p\\alfa', aliases: ['c:\\p\\novo'] }
+assert.equal(countTabs(tabs, ['a', 'b'], moved), 1, 'projeto movido: conta pela chave/apelidos, como o open_tab do servidor')
+assert.equal(countTabs(tabs, ['a', 'b'], { path: 'C:/p/vazio' }), 0)
+assert.equal(indicatorLabels({ tabs: 3 }).tabs, '3 abas abertas')
+assert.equal(indicatorLabels({ active: 1 }).run, '1 execução em andamento')
+assert.match(indicatorLabels({ active: 2 }, [{ real: { state: 'interrupted' } }, {}]).run, /2 execuções não concluídas \(1 parada/)
+assert.equal(indicatorLabels({ awaiting: 1 }).report, '1 relatório aguardando análise')
 console.log('brainTabs: OK')

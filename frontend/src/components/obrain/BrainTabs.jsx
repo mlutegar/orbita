@@ -10,7 +10,7 @@ import { useExecRuns } from './execStore'
 import { deriveExecState } from './execState'
 import { closeWrap, refreshWrap } from './wrapStore'
 import { useAllWrapSuggested } from '../SidebarHome'
-import { TAB_STATE_TEXT, tabStateOf, latestRunForTab, lastActivityTs, closeReasons, groupTabs, sameProject } from '../../utils/brainTabs'
+import { TAB_STATE_TEXT, tabStateOf, latestRunForTab, lastActivityTs, closeReasons, groupTabs, sameProject, inProject, projectPaths } from '../../utils/brainTabs'
 
 const OPEN_KEY = 'orbita.brainTabsOpen'
 const SCOPE_KEY = 'orbita.brainTabsScope'
@@ -27,7 +27,7 @@ async function closeCheck(key) {
 }
 
 /** `project`: caminho do Brain selecionado (null no Brain global: mostra todas). `projects`: Brains cadastrados. */
-export default function BrainTabs({ project, projects, onNavigate }) {
+export default function BrainTabs({ project, paths, projects, onNavigate }) {
   const { state, dispatch } = useApp()
   const { closeTab } = useTabActions()
   const runs = useExecRuns()
@@ -42,7 +42,7 @@ export default function BrainTabs({ project, projects, onNavigate }) {
   const live = useRef(state.tabs)
   live.current = state.tabs
 
-  const groups = useMemo(() => groupTabs(state.tabs, state.tabOrder, scope, project), [state.tabs, state.tabOrder, scope, project])
+  const groups = useMemo(() => groupTabs(state.tabs, state.tabOrder, scope, paths), [state.tabs, state.tabOrder, scope, paths])
   const total = groups.reduce((n, g) => n + g.keys.length, 0)
 
   const scoped = useMemo(() => (projects || []).filter(p => p.path && (scope === 'all' || sameProject(p.path, project))), [projects, scope, project])
@@ -51,7 +51,7 @@ export default function BrainTabs({ project, projects, onNavigate }) {
   const sig = (state.tabOrder || []).join('|')
   const scopedSig = scoped.map(p => p.path).join('|')
   useEffect(() => {          // ao abrir a lista e quando abas abrem/fecham: uma releitura das sugestões de cada Brain com aba
-    for (const p of scoped) if (Object.values(live.current).some(t => sameProject(t.path, p.path))) refreshWrap(p.path)
+    for (const p of scoped) if (Object.values(live.current).some(t => inProject(t.path, projectPaths(p)))) refreshWrap(p.path)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sig, scopedSig])
 
