@@ -18,13 +18,13 @@ export default function useTabActions() {
   // Fechar NÃO apaga nada (P08): a aba vai para "Fechadas recentemente" e pode ser
   // reaberta com a mesma sessão. Só confirma se estiver ocupada (interrompe a tarefa).
   // skipConfirm: quando quem chama já confirmou na própria UI (ex.: bottom-sheet)
-  function closeTab(key, { skipConfirm = false, silent = false } = {}) {
+  function closeTab(key, { skipConfirm = false, silent = false, keep = false } = {}) {
     const tb = tabs[key]
     if (!tb) return
     if (!skipConfirm && tb.busy && !confirm('Esta aba está ocupada (Claude trabalhando). Fechar mesmo assim?')) return
     const name = tb.name || 'aba'
-    return api('/api/close', { key }).then(() => {
-      if (silent) return
+    return api('/api/close', keep ? { key, keep: true } : { key }).then((res) => {
+      if (silent) return res.ok
       // Aviso rápido com "Desfazer" (~6s)
       dispatch({
         type: 'SET_FLASH',
@@ -47,7 +47,7 @@ export default function useTabActions() {
           },
         },
       })
-    }).catch(() => flashErr('Erro ao fechar aba. Tente novamente.'))
+    }).catch(() => { flashErr('Erro ao fechar aba. Tente novamente.') })
   }
 
   // Conta mensagens do usuário — usado pela UI para decidir se precisa confirmar

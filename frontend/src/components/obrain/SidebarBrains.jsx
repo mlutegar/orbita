@@ -6,6 +6,7 @@ import { useApp } from '../../context/AppContext'
 import { GLOBAL } from './obrainApi'
 import { obrainSet, refreshBrainCfg, useBrainCfg, useObrain } from './obrainStore'
 import { useExecRuns, loadRuns } from './execStore'
+import BrainTabs from './BrainTabs'
 import { brainIndicators, orderBrains, brainSignals, BRAIN_ORDERS } from '../../utils/sidebarModes'
 
 const ORDER_KEY = 'orbita.brainOrder'
@@ -139,6 +140,7 @@ function BrainConversa({ onNavigate }) {
       <div className="sb-conv-h">{ui.project === GLOBAL ? 'Brain global' : `${proj.name} Brain`}</div>
       <button type="button" className={'sb-conv-row' + (ui.tab === 'chat' ? ' on' : '')} onClick={() => go('chat')} data-testid="sb-conv-chat"><Icon name="chat" size="sm" /><span>Conversa permanente</span></button>
       <button type="button" className={'sb-conv-row' + (ui.tab === 'session' ? ' on' : '')} onClick={() => go('session')} data-testid="sb-conv-new" title="Reinicia a sessão do Brain (com confirmação); a conversa e a memória são preservadas"><Icon name="plus" size="sm" /><span>Nova sessão do Brain…</span></button>
+      <BrainTabs project={ui.project === GLOBAL ? null : ui.project} projects={cfg?.projects} onNavigate={onNavigate} />
     </div>
   )
 }

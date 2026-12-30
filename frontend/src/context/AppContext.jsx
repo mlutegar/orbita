@@ -1219,6 +1219,7 @@ function _reducer(state, action) {
             } else {
               screen = 'picker'
             }
+            if (state.screen === 'obrain') screen = 'obrain'   // P10.1.40: fechar pela lista do Brain não troca de tela
           }
           return { ...newState, tabs: tabs2, tabOrder: tabOrder2, activeKey, screen, toastKey, tabGroupAssign: tabGroupAssign2 }
         }

@@ -546,3 +546,7 @@ O texto da seção vira o item "Novidades" das notas do Release.
 ## 0.2.0-rc42
 
 - **Brain: ordenar a lista de Brains** (P10.1.38): «Ativos primeiro» (padrão), «Recentes» ou «A–Z», lembrado por aparelho; o Brain em uso fica visível ao abrir. O rodapé da barra agora diz «Configurações».
+
+## Próxima versão
+
+- **Brain: abas abertas na barra** (P10.1.40): ver o estado, abrir, fechar uma a uma ou as concluídas sem sair do Brain; pede confirmação se a aba estiver trabalhando ou houver alterações não commitadas.

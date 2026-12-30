@@ -1,0 +1,62 @@
+// P10.1.40 — abas abertas dentro do modo Brain. Funções PURAS (testáveis em Node, sem React/DOM).
+
+const pathKey = (p) => String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+
+export const TAB_STATE_TEXT = { running: 'executando', waiting: 'aguardando você', done: 'concluída', interrupted: 'interrompida', idle: 'ociosa' }
+
+const hasBackground = (tab) => (tab?.bgTasks || []).some(t => t.status === 'running') || Object.values(tab?.agents || {}).some(a => a.status === 'running')
+
+/** `view`: estado derivado da última execução de prompt desta aba (deriveExecState), se houver. */
+export function tabStateOf(tab, view) {
+  if (tab?.permId) return 'waiting'
+  if (tab?.busy || hasBackground(tab)) return 'running'
+  if (view === 'interrupted' || view === 'stopped' || view === 'failed' || view === 'unknown') return 'interrupted'
+  if (view === 'completed') return 'done'
+  return 'idle'
+}
+
+/** Última execução (mais recente) ligada à aba, entre todos os projetos carregados. */
+export function latestRunForTab(byProject = {}, tabKey) {
+  let best = null
+  for (const p of Object.values(byProject)) for (const r of Object.values(p?.runs || {})) {
+    if (r.tab_key === tabKey && (!best || (r.created_at || 0) > (best.created_at || 0))) best = r
+  }
+  return best
+}
+
+export function lastActivityTs(tab) {
+  const items = tab?.items || []
+  for (let i = items.length - 1; i >= 0; i--) if (Number(items[i]?.ts)) return Number(items[i].ts)
+  return 0
+}
+
+/**
+ * Motivos para pedir confirmação antes de fechar (vazio = fecha direto). `tab`: estado da tela; `check`: resposta de
+ * /api/close/check (sinais reais do servidor + git somente leitura). `check === null` = a verificação falhou.
+ */
+export function closeReasons(tab, check) {
+  const out = []
+  if (tab?.permId || check?.pending) out.push('há autorização ou pergunta aguardando resposta')
+  if (tab?.busy || check?.busy) out.push('está executando (a tarefa será interrompida)')
+  if (hasBackground(tab) || check?.bg) out.push('há tarefa em segundo plano')
+  if (check === null) out.push('não foi possível verificar o estado da aba')
+  else if (check?.git?.state === 'dirty') out.push(`há alterações não commitadas (${check.git.count})`)
+  else if (check?.git?.state === 'unverifiable' && check.git.timed_out) out.push('não foi possível verificar alterações não commitadas')
+  return out
+}
+
+/** Abas do escopo, agrupadas por projeto. `scope`: 'project' | 'all'. */
+export function groupTabs(tabs = {}, tabOrder = [], scope = 'project', projectPath = '') {
+  const groups = new Map()
+  for (const key of tabOrder) {
+    const t = tabs[key]
+    if (!t) continue
+    const pk = pathKey(t.path)
+    if (scope === 'project' && pk !== pathKey(projectPath)) continue
+    if (!groups.has(pk)) groups.set(pk, { id: pk, name: t.projectName || t.folderName || pk.split('/').pop() || 'Sem projeto', keys: [] })
+    groups.get(pk).keys.push(key)
+  }
+  return [...groups.values()]
+}
+
+export const sameProject = (a, b) => pathKey(a) === pathKey(b)
