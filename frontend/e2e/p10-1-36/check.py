@@ -294,7 +294,7 @@ with sync_playwright() as p:
     if not rail():
         pg.evaluate("document.querySelector('[title^=\"Recolher\"], [aria-label^=\"Recolher\"]')?.click()")
     check("recolhida: barra recolhida ativa", rail())
-    check("recolhida/Início: alternador de 3 modos + Nova aba + pendências", pg.locator("[data-testid=rail-modes] [data-rail-btn]").count() == 3 and pg.locator("[data-testid=rail-home]").count() == 1)
+    check("recolhida/Início: alternador de 4 modos (P10.1.42) + Nova aba + pendências", pg.locator("[data-testid=rail-modes] [data-rail-btn]").count() == 4 and pg.locator("[data-testid=rail-home]").count() == 1)
     badge = pg.locator("[data-testid=rail-home] .rail-badge").inner_text() if pg.locator("[data-testid=rail-home] .rail-badge").count() else ""
     check("recolhida/Início: selo com o total de pendências (1+2+1+3+2=9)", badge == "9", badge)
     pg.screenshot(path=os.path.join(A.out, "desktop-dark-5-recolhida-inicio.png"))

@@ -22,8 +22,12 @@ import Icon from './Icon'
 import TabTag, { tagRest } from './TabTag'
 import ProjectGroupHeader from './ProjectGroupHeader'
 import SidebarBrains from './obrain/SidebarBrains'
+import { useAuthContext } from '../context/AuthContext'
+import { FolderOpen as ArqFolderOpen } from 'lucide-react'
 import ModeSwitch from './ModeSwitch'   // P10.1.25
 import SidebarHome, { useHomePending } from './SidebarHome'   // P10.1.36
+import SidebarArquivos, { RailArquivos } from './arquivos/SidebarArquivos'   // P10.1.42
+import './arquivos/arquivos.css'
 import { uiModeOf, abasTarget } from '../utils/startScreen'
 import { useBrainCfg, obrainSet, useObrain } from './obrain/obrainStore'
 import { useExecRuns } from './obrain/execStore'
@@ -1146,6 +1150,7 @@ export default function Sidebar() {
 
       {/* P10.1.7/P10.1.36: modo Brain — só os Brains (independente das abas abertas) */}
       {!collapsed && mode === 'brain' && <SidebarBrains full onNavigate={closeMobile} />}
+      {!collapsed && mode === 'arquivos' && <SidebarArquivos onNavigate={closeMobile} />}
 
       {/* ── Lista de abas abertas com busca e grupos (modo Abas) ─────── */}
       {!collapsed && mode === 'abas' && tabOrder.length > 0 && (
@@ -1730,11 +1735,13 @@ export default function Sidebar() {
 
   // P10.1.36: dados da barra recolhida por modo
   const { cfg: brainCfg, denied: brainDenied } = useBrainCfg()
+  const { user: authUser, dbEnabled: authDb } = useAuthContext()   // P10.1.42
   const brainUi = useObrain()
   const execRuns = useExecRuns()
   const goMode = (m) => {
     if (m === 'home') dispatch({ type: 'SET_SCREEN', screen: 'home' })
     else if (m === 'brain') dispatch({ type: 'SET_SCREEN', screen: 'obrain' })
+    else if (m === 'arquivos') dispatch({ type: 'SET_SCREEN', screen: 'arquivos' })
     else dispatch({ type: 'SET_SCREEN', screen: abasTarget({ lastAbasScreen: state.lastAbasScreen, activeKey, tabs }) })
   }
   const rail = (
@@ -1763,6 +1770,7 @@ export default function Sidebar() {
           { k: 'mode-home', icon: <House size={20} />, tip: 'Início', onClick: () => goMode('home'), active: mode === 'home' },
           { k: 'mode-abas', icon: <LayoutGrid size={20} />, tip: 'Abas', onClick: () => goMode('abas'), active: mode === 'abas', dot: badge },
           ...(brainDenied ? [] : [{ k: 'mode-brain', icon: <Icon name="brain" />, tip: 'Brain', onClick: () => goMode('brain'), active: mode === 'brain' }]),
+          ...(authDb && !authUser?.is_admin ? [] : [{ k: 'mode-arquivos', icon: <ArqFolderOpen size={20} />, tip: 'Arquivos', onClick: () => goMode('arquivos'), active: mode === 'arquivos' }]),
         ].map(railButton)}
       </div>
 
@@ -1779,6 +1787,8 @@ export default function Sidebar() {
           })}
         </div>
       )}
+
+      {mode === 'arquivos' && <RailArquivos railButton={railButton} />}
 
       {mode === 'abas' && (<>
       <div className="rail-section">

@@ -51,6 +51,7 @@ export const MODE_BLOCKS = {
   home:  ['home-shortcuts', 'home-pending', 'home-recents', 'home-update'],
   abas:  ['nav-chat', 'nav-abas', 'nav-nova', 'nav-terminal', 'tab-search', 'tab-select', 'tab-groups', 'tab-list', 'file-tabs', 'closed-tabs'],
   brain: ['sb-brains', 'brain-conversa'],
+  arquivos: ['arq-recent', 'arq-roots', 'arq-add'],   // P10.1.42
   common: ['logo-status', 'abrir-celular-hdr', 'mode-switch', 'settings', 'abrir-celular', 'menu-global', 'theme', 'resize'],
 }
 
@@ -64,7 +65,7 @@ export function itemsWithoutDestination(inventory = SIDEBAR_INVENTORY, blocks = 
 /** Blocos que aparecem em mais de um modo (deve ser vazio, exceto o comum). */
 export function sharedBlocks(blocks = MODE_BLOCKS) {
   const seen = {}, dup = []
-  for (const m of ['home', 'abas', 'brain']) for (const b of blocks[m]) { if (seen[b]) dup.push(b); seen[b] = m }
+  for (const m of ['home', 'abas', 'brain', 'arquivos']) for (const b of blocks[m]) { if (seen[b]) dup.push(b); seen[b] = m }
   return dup
 }
 
