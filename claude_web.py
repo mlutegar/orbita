@@ -306,6 +306,7 @@ import webbrowser
 import urllib.request
 import urllib.error
 from collections import deque
+import functools
 
 from starlette.applications import Starlette
 from starlette.routing import Mount, Route
@@ -10649,6 +10650,185 @@ async def api_pf_desktop(request):
         return JSONResponse({"ok": False, "error": str(e)}, status_code=500)
 
 
+# ── P10.1.42: modo "Arquivos" (SOMENTE LEITURA, só administrador) ─────────────
+from cw import filebrowser as _fbr
+
+_FB_POOL = None
+
+
+def _fb_guard():
+    """Dados internos do Órbita que o modo Arquivos nunca mostra (inclui o data dir do app instalado)."""
+    prot = list(_protected_paths())
+    if os.name == "nt":
+        prot.append(os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Orbita"))
+    else:
+        prot.append(os.path.expanduser("~/Library/Application Support/Orbita"))
+        prot.append(os.path.expanduser("~/.local/share/Orbita"))
+    prot.append(_fb_thumb_dir())
+    return _fbr.Guard(prot, data_top=DATA_DIR if DATA_DIR == _HERE else "")
+
+
+def _fb_thumb_dir():
+    return os.path.join(DATA_DIR, "thumbs_arquivos")
+
+
+def _fb_store():
+    return _fbr.RootStore(os.path.join(DATA_DIR, "arquivos_roots.json"))
+
+
+def _fb_projects():
+    # só o que o usuário configurou/abriu (sem o fallback "home" de SCAN_ROOTS)
+    return list(S.paths.values()) + list(USER_PROJECT_FOLDERS) + list(USER_SCAN_ROOTS)
+
+
+async def _fb_run(fn, *args, **kw):
+    """Trabalho de disco fora do event loop, num pool próprio (não esgota o executor padrão)."""
+    global _FB_POOL
+    if _FB_POOL is None:
+        from concurrent.futures import ThreadPoolExecutor
+        _FB_POOL = ThreadPoolExecutor(max_workers=3, thread_name_prefix="arquivos")
+    return await asyncio.get_running_loop().run_in_executor(_FB_POOL, functools.partial(fn, *args, **kw))
+
+
+def _fb_gate(request, mutate=False):
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    if not _is_admin_req(request):
+        return JSONResponse({"error": "Apenas o administrador do Órbita acessa o modo Arquivos.", "code": "admin_only"}, status_code=403)
+    if mutate and not _same_origin(request):
+        return JSONResponse({"error": "origem não permitida", "code": "bad_origin"}, status_code=403)
+    return None
+
+
+def _fb_json(data, status=200):
+    return JSONResponse(data, status_code=status, headers={"Cache-Control": "no-store"})
+
+
+def _fb_roots():
+    return _fbr.build_roots(_fb_projects(), _fb_store(), _fb_guard())
+
+
+def _fb_root(rid):
+    for r in _fb_roots():
+        if r["id"] == rid:
+            return r
+    raise _fbr.Denied("pasta não permitida", 403)
+
+
+def _fb_type(qp, default="all"):
+    t = qp.get("type") or default
+    return t if t in _fbr.TYPES else default
+
+
+def _fb_handler(fn):
+    """GET: aplica o portão, roda `fn(query)` fora do loop e converte Denied em resposta."""
+    async def handler(request):
+        denied = _fb_gate(request)
+        if denied:
+            return denied
+        try:
+            out = await _fb_run(fn, request.query_params)
+        except _fbr.Denied as e:
+            return _fb_json({"error": str(e)}, e.status)
+        except _pf.PathDenied as e:
+            return _fb_json({"error": str(e)}, e.status)
+        except ValueError:
+            return _fb_json({"error": "parâmetros inválidos"}, 400)
+        return out if isinstance(out, Response) else _fb_json(out)
+    return handler
+
+
+def _fb_q_roots(qp):
+    return {"roots": _fb_roots()}
+
+
+def _fb_q_list(qp):
+    root = _fb_root(qp.get("root", ""))
+    return _fbr.list_dir(root["path"], qp.get("dir", ""), _fb_type(qp), _fb_guard())
+
+
+def _fb_q_search(qp):
+    guard, base = _fb_guard(), None
+    if qp.get("root"):
+        roots = [_fb_root(qp["root"])]
+        base = _fbr.resolve(roots[0]["path"], qp.get("dir", ""), guard)
+    else:
+        roots = _fb_roots()
+    return _fbr.search(roots, qp.get("q", "")[:200], _fb_type(qp), guard, base=base)
+
+
+def _fb_q_recent(qp):
+    roots = [_fb_root(qp["root"])] if qp.get("root") else _fb_roots()
+    return _fbr.recent(roots, _fb_type(qp, "images"), _fb_guard(), limit=int(qp.get("limit") or 120))
+
+
+def _fb_file(qp):
+    root = _fb_root(qp.get("root", ""))
+    real, st = _fbr.resolve_file(root["path"], qp.get("path", ""), _fb_guard())
+    return root, real, st
+
+
+def _fb_q_info(qp):
+    root, real, st = _fb_file(qp)
+    d = _pf.file_info(root["path"], os.path.relpath(real, root["path"]))
+    d.update(root=root["id"], abs=real)
+    return d
+
+
+def _fb_q_text(qp):
+    root, real, _st = _fb_file(qp)
+    if os.path.splitext(real)[1].lower() in _DOC_EXTS:
+        from pathlib import Path as _Path
+        res = extract_for_preview(_Path(real))
+        return {"text": res["text"], "next": None, "extracted": True, "fmt": res["fmt"], "truncated": res["truncated"]}
+    return _pf.read_text(root["path"], os.path.relpath(real, root["path"]), qp.get("offset", "0") or 0, qp.get("length") or None)
+
+
+def _fb_q_raw(qp):
+    _root, real, _st = _fb_file(qp)
+    download = qp.get("dl") in ("1", "true") or _pf.kind_of(real) not in ("image", "pdf", "video", "audio")
+    return FileResponse(path=real, media_type=_pf.mime_of(real), headers=_pf.raw_headers(real, download=download))
+
+
+def _fb_q_thumb(qp):
+    _root, real, st = _fb_file(qp)
+    if _pf.ext_of(real) == "svg":
+        if st.st_size > _fbr.THUMB_MAX_SVG:
+            raise _fbr.Denied("imagem grande demais para miniatura", 413)
+        return FileResponse(path=real, media_type="image/svg+xml", headers=_pf.raw_headers(real))
+    out = _fbr.thumbnail(real, st, _fb_thumb_dir())
+    # a URL leva ?v=<mtime>: pode ficar no cache do navegador (privado)
+    return FileResponse(path=out, media_type="image/webp",
+                        headers={"Cache-Control": "private, max-age=86400", "X-Content-Type-Options": "nosniff"})
+
+
+async def api_fb_root_add(request):
+    denied = _fb_gate(request, mutate=True)
+    if denied:
+        return denied
+    body = await _json_body(request)
+    try:
+        rid = await _fb_run(_fb_store().add, str(body.get("path") or ""), _fb_guard())
+    except _fbr.Denied as e:
+        return _fb_json({"error": str(e)}, e.status)
+    log.info("[arquivos] raiz adicionada (id %s)", rid)
+    return _fb_json({"ok": True, "id": rid, "roots": await _fb_run(_fb_roots)})
+
+
+async def api_fb_root_remove(request):
+    denied = _fb_gate(request, mutate=True)
+    if denied:
+        return denied
+    body = await _json_body(request)
+    try:
+        root = await _fb_run(_fb_root, str(body.get("id") or ""))
+    except _fbr.Denied as e:
+        return _fb_json({"error": str(e)}, e.status)
+    await _fb_run(_fb_store().remove, root["path"])
+    log.info("[arquivos] raiz removida da lista (id %s)", root["id"])
+    return _fb_json({"ok": True, "roots": await _fb_run(_fb_roots)})
+
+
 async def api_export(request):
     """Exporta a conversa ativa como arquivo Markdown para download."""
     if not authed(request):
@@ -15737,6 +15917,16 @@ routes = [
     Route("/api/pf/raw", api_pf_raw),
     Route("/api/pf/locate", api_pf_locate),
     Route("/api/pf/desktop", api_pf_desktop, methods=["POST"]),
+    Route("/api/arquivos/roots", _fb_handler(_fb_q_roots), methods=["GET"]),
+    Route("/api/arquivos/roots", api_fb_root_add, methods=["POST"]),
+    Route("/api/arquivos/roots/remove", api_fb_root_remove, methods=["POST"]),
+    Route("/api/arquivos/list", _fb_handler(_fb_q_list)),
+    Route("/api/arquivos/search", _fb_handler(_fb_q_search)),
+    Route("/api/arquivos/recent", _fb_handler(_fb_q_recent)),
+    Route("/api/arquivos/info", _fb_handler(_fb_q_info)),
+    Route("/api/arquivos/text", _fb_handler(_fb_q_text)),
+    Route("/api/arquivos/raw", _fb_handler(_fb_q_raw)),
+    Route("/api/arquivos/thumb", _fb_handler(_fb_q_thumb)),
     Route("/api/export", api_export),
     Route("/api/download", api_download),
     Route("/api/download_path", api_download_path),
