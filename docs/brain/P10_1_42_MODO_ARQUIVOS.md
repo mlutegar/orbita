@@ -82,10 +82,11 @@ Windows 11, Python 3.12, Chromium (Playwright). Nenhum iPhone real.
 - Não testado: folha de compartilhamento do iOS (exige HTTPS e aparelho real), macOS e Linux.
 - «Voltar» do navegador com o visualizador aberto volta à tela anterior; ao retornar, o arquivo continua aberto.
 
-## 8. Conflitos esperados
+## 8. Conflitos com P10.1.40 e P10.1.41
 
-P10.1.40 também altera `claude_web.py`, `frontend/src/utils/sidebarModes.js` e `CHANGELOG.md`; P10.1.41 altera `CHANGELOG.md`.
-Ao integrar, manter `MODE_BLOCKS.arquivos` e o `'arquivos'` no laço de `sharedBlocks`, e conferir o alternador com 4 modos.
+Verificado com `git merge-tree` contra cada branch: o único conflito é em `CHANGELOG.md` (as duas entradas em «Próxima versão»).
+`claude_web.py` e `frontend/src/utils/sidebarModes.js` (também alterados pela P10.1.40) mesclam sem conflito textual. A combinação
+não foi executada: após integrar, rodar os testes e conferir o alternador com 4 modos.
 
 ## 9. Rollback
 
