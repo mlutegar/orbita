@@ -226,7 +226,8 @@ def new_page(b, w, h, mobile, theme="dark", init=""):
     ctx = b.new_context(viewport={"width": w, "height": h}, has_touch=mobile, is_mobile=mobile, device_scale_factor=1, accept_downloads=True)
     if os.environ.get("ORBITA_BREAK_WORKER"):   # P64: simula o pdf.worker .mjs falhando (MIME errado / cache antigo)
         ctx.route(re.compile(r"pdf\.worker\.min(-[\w-]+)?\.mjs(\?(?!url).*)?$"), lambda r: r.abort())
-    ctx.add_init_script(f"try{{localStorage.setItem('theme','{theme}')}}catch(e){{}};{init}")
+    # P10.1.43: preferencia de teste "Abrir Abas" (o padrao do app e' a tela inicial)
+    ctx.add_init_script(f"try{{localStorage.setItem('theme','{theme}');localStorage.setItem('orbita_start_pref:{ME['id']}','abas')}}catch(e){{}};{init}")
     pg = ctx.new_page()
     errs = []
     pg.on("pageerror", lambda e: errs.append(str(e)))
@@ -516,8 +517,8 @@ def main(b):
               const r = await fetch('/api/pf/text?project=' + encodeURIComponent(PROJ_PATH) + '&path=' + encodeURIComponent(rel));
               out[rel] = [r.status, (await r.text()).includes('TOP SECRET')]; }
             return out; }""".replace("PROJ_PATH", json.dumps(PROJ)), SECRET)
-        check(f"{tag} bloqueio: ../ e caminho absoluto fora da pasta dao 403 e nao vazam conteudo", all(v[0] == 403 and not v[1] for v in blocked.values()), str(blocked))
-        # a UI mostra 'Acesso bloqueado' para um caminho fora da pasta (aba restaurada com esse arquivo aberto)
+        check(f"{tag} bloqueio: ../ e caminho absoluto fora da pasta dao 404 e nao vazam conteudo", all(v[0] == 404 and not v[1] for v in blocked.values()), str(blocked))
+        # a UI mostra 'Arquivo não encontrado' para um caminho fora da pasta (aba restaurada com esse arquivo aberto)
         ctx.close()
         seed = json.dumps({"list": ["../segredo.txt"], "cur": "../segredo.txt"})
         ctx, pg, errs = new_page(b, w, h, mob, theme, init=f"try{{localStorage.setItem('pfOpen:'+{json.dumps(PROJ)},{json.dumps(seed)});localStorage.setItem('fileTabs',JSON.stringify({{[{json.dumps(PROJ)}]:{{path:{json.dumps(PROJ)},name:'Alfa'}}}}))}}catch(e){{}}")
@@ -526,7 +527,7 @@ def main(b):
         if mob:   # arquivos restaurados: o celular abre na arvore; para o print/ação mostramos o visualizador
             pg.evaluate("document.querySelector('[data-testid=project-files]').dataset.view = 'viewer'")
             pg.wait_for_timeout(300)
-        check(f"{tag} bloqueio: a tela mostra 'Acesso bloqueado' e nao o conteudo", "Acesso bloqueado" in pg.locator("[data-testid=file-error]").inner_text() and "TOP SECRET" not in pg.content())
+        check(f"{tag} bloqueio: a tela mostra 'Arquivo não encontrado' e nao o conteudo", "Arquivo não encontrado" in pg.locator("[data-testid=file-error]").inner_text() and "TOP SECRET" not in pg.content())
         shot(pg, f"bloqueado-{tag}")
         if mob:
             pg.evaluate("document.querySelector('[data-testid=project-files]').dataset.view = 'tree'")
@@ -556,7 +557,7 @@ def main(b):
         pg.locator("button[aria-label='Mostrar ocultos']").click()
         pg.wait_for_timeout(900)
         names2 = pg.locator(".pf-row .pf-name").all_inner_texts()
-        check(f"{tag} arvore: 'Mostrar ocultos' revela .git e node_modules", {".git", "node_modules"} <= set(names2), str(names2[:12]))
+        check(f"{tag} arvore: 'Mostrar ocultos' revela node_modules, nunca .git", "node_modules" in names2 and ".git" not in names2, str(names2[:12]))   # P10.1.43
         pg.locator("button[aria-label='Mostrar ocultos']").click()
         pg.wait_for_timeout(500)
         pg.locator("[data-testid=tree-search]").fill("zzzinexistente")
@@ -613,8 +614,9 @@ with sync_playwright() as p:
         main(b)
     finally:
         b.close()
+        if os.name == "nt":
+            subprocess.run("taskkill /F /T /PID %d" % vite.pid, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         vite.terminate()
-        subprocess.run("taskkill /F /T /PID %d" % vite.pid, shell=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         shutil.rmtree(WORK, ignore_errors=True)
 
 print(f"\n{'FALHAS: ' + str(len(fails)) if fails else 'TUDO OK'}")
