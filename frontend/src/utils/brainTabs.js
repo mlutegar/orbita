@@ -68,17 +68,14 @@ export const sameProject = (a, b) => pathKey(a) === pathKey(b)
 /** Número de abas abertas de um Brain: o MESMO agrupamento da lista "Abas abertas (N)". */
 export const countTabs = (tabs, tabOrder, project) => groupTabs(tabs, tabOrder, 'project', projectPaths(project)).reduce((n, g) => n + g.keys.length, 0)
 
-const HALTED = ['stopped', 'interrupted']
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 
-/** Textos (title/aria-label) dos indicadores de cada Brain. `runs`: execuções do projeto (para dizer quantas estão paradas). */
-export function indicatorLabels({ tabs = 0, active = 0, awaiting = 0 }, runs = []) {
-  const halted = runs.filter(r => !['done', 'failed', 'cancelled', 'unknown'].includes(r.outcome) && HALTED.includes(r.real?.state)).length
+/** Textos (title/aria-label) dos indicadores de cada Brain. */
+export function indicatorLabels({ tabs = 0, active = 0, interrupted = 0, awaiting = 0 }) {
   return {
     tabs: plural(tabs, 'aba aberta', 'abas abertas'),
-    run: halted
-      ? `${plural(active, 'execução não concluída', 'execuções não concluídas')} (${plural(halted, 'parada ou interrompida', 'paradas ou interrompidas')})`
-      : plural(active, 'execução em andamento', 'execuções em andamento'),
+    run: plural(active, 'execução ativa agora', 'execuções ativas agora'),
+    halted: plural(interrupted, 'interrompida · recuperável', 'interrompidas · recuperáveis'),
     report: plural(awaiting, 'relatório aguardando análise', 'relatórios aguardando análise'),
   }
 }

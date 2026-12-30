@@ -239,7 +239,7 @@ with sync_playwright() as p:
         check(tag + " contagem por Brain = lista; sem abas não mostra", (badge(pg, "alfa"), badge(pg, "beta"), badge(pg, "vazio")) == (len(keys(pg)), 2, 0), (badge(pg, "alfa"), badge(pg, "beta"), badge(pg, "vazio")))
         beta = pg.locator("[data-testid=sb-brain]:visible", has_text="beta Brain")
         labels = [beta.locator(f"[data-testid={t}]").get_attribute("aria-label") for t in ("sb-brain-tabs", "sb-brain-runs", "sb-brain-reports")]
-        check(tag + " rótulos dos indicadores", labels == ["2 abas abertas", "1 execução em andamento", "1 relatório aguardando análise"], labels)
+        check(tag + " rótulos dos indicadores", labels == ["2 abas abertas", "2 execuções ativas agora", "1 relatório aguardando análise"], labels)
         check(tag + " estados", states == {"k1": "running", "k4": "idle", "k5": "done"}, states)
         t = pg.locator("[data-testid=sb-tab][data-key=k5]:visible").inner_text()
         check(tag + " vínculo com prompt e tempo", "P18" in t and "há 10 min" in t, t)

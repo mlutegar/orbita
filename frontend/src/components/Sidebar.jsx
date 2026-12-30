@@ -1781,7 +1781,7 @@ export default function Sidebar() {
       {mode === 'brain' && (
         <div className="rail-section rail-scroll" data-testid="rail-brains">
           {[{ path: 'global', name: 'Brain global', global: true }, ...(brainCfg?.projects || []).map(p => ({ path: p.path, name: `${p.name} Brain` }))].map(b => {
-            const ind = b.global ? { active: 0, awaiting: 0 } : brainIndicators(execRuns.byProject, execRuns.keyMap, b.path)
+            const ind = b.global ? { active: 0, awaiting: 0 } : brainIndicators(execRuns.byProject, execRuns.keyMap, b.path, state.tabs)
             return railButton({ k: 'b:' + b.path, icon: <Icon name="brain" size={18} />, tip: b.name, active: screen === 'obrain' && brainUi.project === b.path,
               count: ind.awaiting, dot: ind.active > 0, onClick: () => { obrainSet({ project: b.path, tab: 'chat' }); dispatch({ type: 'SET_SCREEN', screen: 'obrain' }) } })
           })}

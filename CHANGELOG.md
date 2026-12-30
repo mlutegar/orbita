@@ -559,3 +559,7 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Segurança** (P10.1.43): o mesmo filtro de arquivos sensíveis e de caminho do modo Arquivos agora vale nas demais telas e rotas de arquivos.
 - **Brain: respostas com cara nova** (P10.1.44): avatar do Órbita, nome “Órbita Brain”, data amigável (Hoje, Ontem ou dd/mm/aaaa) e ações com ícones em uma linha; no celular, só os ícones.
 - **Brain: continuações não enviadas na faixa «Pendentes»** (P10.1.46): ir ao cartão, enviar (com confirmação) e dispensar/restaurar (neste aparelho); com a sessão encerrada, é preciso retomá-la antes de enviar.
+
+## Próxima versão
+
+- **Brain: indicador verde ao vivo na lista** (P10.1.47): o verde passa a contar só execuções ativas agora (inclusive de Brains que não tinham execução antes); as interrompidas · recuperáveis aparecem em cinza.

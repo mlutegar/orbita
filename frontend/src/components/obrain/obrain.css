@@ -503,6 +503,8 @@ body.kb-open .ob-tabs-select { display: none; }
 .sb-brains-list.full { max-height: none; flex: 1; }
 .sb-brain-ind { font-size: 10px; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; font-weight: 700; flex-shrink: 0; }
 .sb-brain-ind.run { background: rgb(52 211 153 / .2); color: #34d399; }
+/* P10.1.47 — legenda: verde = ativas agora; cinza = interrompidas · recuperáveis; laranja = relatórios aguardando */
+.sb-brain-ind.halt { background: rgb(148 163 184 / .16); color: #94a3b8; font-weight: 600; }
 .sb-brain-ind.rep { background: rgb(245 158 11 / .22); color: #f59e0b; }
 .sb-conv { margin-top: 8px; padding-top: 6px; border-top: 1px solid var(--z800); display: flex; flex-direction: column; gap: 1px; flex-shrink: 0; }
 .sb-conv-h { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--z700); padding: 2px 6px 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
