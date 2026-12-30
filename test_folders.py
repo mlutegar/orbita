@@ -218,7 +218,7 @@ def test_api_browse(env):
     assert get(c, "/api/browse?show_hidden=1").json()["entries"][0]["name"] == ".x"
     assert get(c, "/api/browse?path=" + os.path.join(home, "a")).json()["parent"] == home
     assert get(c, "/api/browse?path=" + os.path.dirname(home)).status_code == 403
-    assert get(c, "/api/browse?path=" + data).status_code == 403
+    assert get(c, "/api/browse?path=" + data).status_code == 404      # P10.1.43: dados do Órbita = inexistente
     assert get(c, "/api/browse?path=" + os.path.join(home, "f.txt")).status_code == 404
     assert d["native"] is False                            # TestClient não é 127.0.0.1
 

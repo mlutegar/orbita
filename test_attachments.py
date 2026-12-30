@@ -5,6 +5,7 @@ Exercita os helpers puros do backend (sanitização, dedup, containment, limite,
     python test_attachments.py
 """
 import os
+import shutil
 import tempfile
 
 
@@ -156,8 +157,10 @@ def test_api_send_integration_mixed_modes():
     cw.provider_for_key = lambda k: "claude"
     cw.record_prompt = lambda *a, **k: None
 
-    pdf = _mktmp_file(b"%PDF-1.4 conteudo", "doc.pdf")
-    txt = _mktmp_file(b"linha de texto", "notas.txt")
+    # P10.1.43: anexo so vem da pasta temporaria de upload
+    up = lambda p: shutil.move(p, os.path.join(tempfile.mkdtemp(dir=cw.UPLOAD_TMP_DIR), os.path.basename(p)))
+    pdf = up(_mktmp_file(b"%PDF-1.4 conteudo", "doc.pdf"))
+    txt = up(_mktmp_file(b"linha de texto", "notas.txt"))
 
     class FakeReq:
         async def json(self):
