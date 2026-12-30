@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from '../Icon'
 import { oGet, oPost } from './obrainApi'
 import { ExecuteDialog } from './PromptCard'
+import { PromptDeleteDialog } from './PromptDelete'
 import { useExecRuns, runsFor, loadRuns } from './execStore'
 import { obrainSet } from './obrainStore'
 import { splitPending } from './pendingState'
@@ -17,6 +18,7 @@ export default function PendingStrip({ project, onGoTo }) {
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(LS) === '1' } catch { return false } })
   const [sheet, setSheet] = useState(null)      // {code, confirm?} | {archived: true}
   const [dlg, setDlg] = useState(null)
+  const [del, setDel] = useState(null)          // código em exclusão (diálogo seguro do P10.1.33)
   const [err, setErr] = useState('')
   const seq = useRef(0)
 
@@ -80,17 +82,20 @@ export default function PendingStrip({ project, onGoTo }) {
               <button type="button" className="confirm-btn" onClick={() => goTo(cur.code)} data-testid="ob-pend-goto">Ir ao prompt</button>
               <button type="button" className="confirm-btn ob-primary" onClick={() => execute(cur.code)} data-testid="ob-pend-exec"><Icon name="play" /> Executar</button>
               <button type="button" className="confirm-btn" onClick={() => setSheet({ code: cur.code, confirm: true })} data-testid="ob-pend-archive">Arquivar</button>
+              <button type="button" className="confirm-btn" onClick={() => { close(); setDel(cur.code) }} data-testid="ob-pend-delete">Excluir</button>
             </>}
           </> : <>
             <h3 className="ob-h">Arquivados ({archived.length})</h3>
             {archived.length === 0 && <div className="st-row-desc">Nenhum prompt arquivado.</div>}
             {archived.map(p => <div key={p.code} className="ob-pend-row"><span><b>{p.code}</b> {titleOf(p)}</span>
-              <button type="button" className="confirm-btn" onClick={() => setArchived(p.code, false)} data-testid="ob-pend-restore" data-code={p.code}>Restaurar</button></div>)}
+              <button type="button" className="confirm-btn" onClick={() => setArchived(p.code, false)} data-testid="ob-pend-restore" data-code={p.code}>Restaurar</button>
+              <button type="button" className="confirm-btn" onClick={() => { close(); setDel(p.code) }} data-testid="ob-pend-delete" data-code={p.code}>Excluir</button></div>)}
           </>}
           {err && <div className="st-msg err" role="alert">{err}</div>}
           <button type="button" className="confirm-btn" onClick={close} data-testid="ob-pend-close">{sheet.confirm ? 'Cancelar' : 'Fechar'}</button>
         </div>
       </div>}
+      {del && <PromptDeleteDialog project={project} code={del} onClose={() => setDel(null)} onDeleted={load} />}
       {dlg && <ExecuteDialog project={project} code={dlg.code} title={titleOf(dlg)} text={dlg.body} sourceMsg={dlg.source_msg} onClose={closeDlg} />}
     </>
   )

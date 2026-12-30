@@ -80,7 +80,7 @@ HUB = A.port + 1000
 threading.Thread(target=_Srv(("127.0.0.1", HUB), SSE).serve_forever, daemon=True).start()
 
 
-STATE = {"archived": set(), "calls": [], "empty": False}
+STATE = {"archived": set(), "deleted": set(), "calls": [], "empty": False}
 TITLES = {"P8": "Exportar relatorio", "P9": "Um titulo bem longo para conferir o truncamento do chip na faixa", "P10": "Concluido", "P11": "Interrompido", "P18": "Corrigir login"}
 STATUS = {"P10": "sent", "P11": "sent"}
 RUNS = [{"id": f"r{c}", "project_key": "C:/proj/projeto-alfa", "code": c, "attempt": 1, "kind": "exec", "state": st, "tab_key": tk, "outcome": o, "report_state": "none", "created_at": 1, "updated_at": 1, "error": "a aba não abriu"}
@@ -96,10 +96,16 @@ def prompts_api(route, path, J):
         if path.endswith("/prompts/archive"):
             STATE["archived"].add(b["code"]) if b["archived"] else STATE["archived"].discard(b["code"])
             return J({"ok": True, "prompt": {}})
+        if path.endswith("/prompts/delete"):
+            STATE["sent"] = b
+            STATE["deleted"].add(b["code"])
+            return J({"ok": True, "code": b["code"]})
         return J({"ok": False, "error": "nao deveria chamar"}, 400)
+    if path.endswith("/prompts/delete-preview"):
+        return J({"ok": True, "sessions": []})
     if path.endswith("/prompts/runs"):
         return J({"ok": True, "runs": [] if STATE["empty"] else [r for r in RUNS if q.get("code") in (None, r["code"])]})
-    items = [] if STATE["empty"] else [{"code": c, "title": t, "objective": t, "status": STATUS.get(c, "draft"), "rev": 1, "created_at": 1, "archived": int(c in STATE["archived"])} for c, t in TITLES.items()]
+    items = [] if STATE["empty"] else [{"code": c, "title": t, "objective": t, "status": STATUS.get(c, "draft"), "rev": 1, "created_at": 1, "archived": int(c in STATE["archived"])} for c, t in TITLES.items() if c not in STATE["deleted"]]
     if q.get("code"):
         return J({"ok": True, "prompts": [dict(p, body="Corpo do " + p["code"]) for p in items if p["code"] == q["code"]]})
     return J({"ok": True, "prompts": items, "items": items, "next_cursor": None, "total": len(items), "total_all": len(items), "conflicts": [], "next": "P19"})
@@ -169,7 +175,7 @@ def chip(pg, code):
 with sync_playwright() as p:
     b = p.chromium.launch()
     for tag, vp, mobile in (("desktop", {"width": 1280, "height": 900}, False), ("mobile", {"width": 390, "height": 844}, True)):
-        STATE.update(archived=set(), calls=[], empty=False)
+        STATE.update(archived=set(), deleted=set(), calls=[], empty=False)
         ctx = b.new_context(viewport=vp, is_mobile=mobile, has_touch=mobile)
         ctx.add_init_script("try{ if(!localStorage.getItem('_i')){ localStorage.clear(); localStorage.setItem('_i','1'); localStorage.setItem('theme','" + A.theme + "') } }catch(e){}")
         pg, errs = open_brain(ctx)
@@ -201,6 +207,22 @@ with sync_playwright() as p:
         tid(pg, "ob-pend-toggle").click()
         chip(pg, "P18"); tid(pg, "ob-pend-goto").click(); tid(pg, "ob-prompt-detail").wait_for(); pg.wait_for_timeout(600)
         check(tag + ": bloco ausente abre na aba Prompts", "P18" in tid(pg, "ob-prompt-detail").inner_text() and tid(pg, "ob-prompt-detail").is_visible())
+        pg.locator("[data-testid=mode-abas]:visible").first.click(); pg.wait_for_timeout(400)
+        pg.evaluate("localStorage.setItem('obrain_ui_v1', JSON.stringify(Object.assign(JSON.parse(localStorage.getItem('obrain_ui_v1')), {tab: 'chat'})))")
+        pg.reload(); pg.wait_for_selector(".scr.on", timeout=30000); pg.wait_for_timeout(900)
+        pg.locator("[data-testid=mode-brain]:visible").first.click(); tid(pg, "ob-pend").wait_for()
+        STATE["calls"].clear()
+        chip(pg, "P8"); tid(pg, "ob-pend-delete").click(); tid(pg, "ob-delete-dialog").wait_for()
+        txt = tid(pg, "ob-delete-dialog").inner_text()
+        check(tag + ": excluir pede confirmacao e avisa que nao desfaz", "Excluir P8?" in txt and "sai da lista e do controle" in txt and "Não é possível desfazer" in txt and STATE["calls"] == [], txt)
+        pg.screenshot(path=os.path.join(A.out, tag + "-" + A.theme + "-4-excluir.png"))
+        tid(pg, "ob-delete-cancel").click()
+        check(tag + ": cancelar nao exclui", STATE["calls"] == [] and "P8" in chips(pg))
+        chip(pg, "P8"); tid(pg, "ob-pend-delete").click(); tid(pg, "ob-delete-go").click(); pg.wait_for_timeout(600)
+        check(tag + ": excluido some da faixa, mantendo sessao", chips(pg) == ["P9", "P18"] and STATE["sent"]["session"] == "keep", str(chips(pg)))
+        chip(pg, "P9"); tid(pg, "ob-pend-archive").click(); tid(pg, "ob-pend-confirm").click(); pg.wait_for_timeout(600)
+        tid(pg, "ob-pend-archived").click(); tid(pg, "ob-pend-delete").click(); tid(pg, "ob-delete-go").click(); pg.wait_for_timeout(600)
+        check(tag + ": excluir pela lista de arquivados", chips(pg) == ["P18"] and tid(pg, "ob-pend-archived").count() == 0, str(chips(pg)))
         check(tag + ": sem erro de pagina", not errs, str(errs))
         ctx.close()
         STATE["empty"] = True

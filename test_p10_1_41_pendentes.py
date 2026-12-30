@@ -8,6 +8,21 @@ import pytest
 from cw.obrain import store as storemod
 
 
+def test_numero_excluido_nao_volta_e_tentativas_ficam(tmp_path):
+    s = storemod.Store(str(tmp_path / "brain.sqlite3"))
+    for code in ("P0", "P1"):
+        s.create_prompt("proj", "Objetivo", "Corpo " + code, code=code)
+    run = s.create_prompt_run("proj", "P1", text="Corpo P1", cwd=str(tmp_path))
+    s.update_prompt_run(run["id"], state="failed", error="a aba não abriu")
+    s.delete_prompt("proj", "P1")
+    assert [p["code"] for p in s.list_prompts("proj")] == ["P0"]
+    assert [r["state"] for r in s.list_prompt_runs("proj", "P1")] == ["failed"]
+    assert s.next_prompt_code("proj") == "P2"
+    assert s.create_prompt("proj", "Novo", "Outro corpo")["code"] == "P2"
+    with pytest.raises(storemod.StoreError):
+        s.create_prompt("proj", "Novo", "Mais um", code="P1")
+
+
 def test_arquivar_restaurar_e_migracao(tmp_path):
     db = str(tmp_path / "brain.sqlite3")
     s = storemod.Store(db)

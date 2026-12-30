@@ -549,4 +549,4 @@ O texto da seção vira o item "Novidades" das notas do Release.
 
 ## Próxima versão
 
-- **Brain: faixa «Pendentes» no topo da conversa** (P10.1.41): prompts ainda não executados, com ir ao prompt, executar (com confirmação) e arquivar/restaurar. O banco do Brain passa à versão 16 (cópia automática antes; versões anteriores não abrem o banco novo).
+- **Brain: faixa «Pendentes» no topo da conversa** (P10.1.41): prompts ainda não executados, com ir ao prompt, executar (com confirmação), arquivar/restaurar e excluir (exclusão segura, sem desfazer). O banco do Brain passa à versão 16 (cópia automática antes; versões anteriores não abrem o banco novo).

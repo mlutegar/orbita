@@ -304,7 +304,8 @@
 .ob-pend-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ob-pend-chip em { flex-shrink: 0; font-style: normal; color: var(--red); }
 .ob-pend-box { width: min(420px, 100%); }
-.ob-pend-box .confirm-btn { min-height: 44px; }
+.ob-delbox { width: min(480px, 100%); }
+.ob-pend-box .confirm-btn, .ob-delbox .confirm-btn { min-height: 44px; }
 .ob-pend-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
 .ob-pend-row span { min-width: 0; overflow-wrap: anywhere; }
 .ob-scrollwrap { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
