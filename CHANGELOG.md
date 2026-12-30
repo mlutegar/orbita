@@ -3,10 +3,6 @@
 Cada versão tem um título `## <versão>` igual à tag sem o "v" (tag v0.2.0-rc1 usa `## 0.2.0-rc1`).
 O texto da seção vira o item "Novidades" das notas do Release.
 
-## P10.1.45
-
-- Execução só conclui sem trabalho em segundo plano pendente; o relatório é sempre a última resposta final (versão anterior preservada); fechar/suspender protegidos; envio com prazo vira "Falhou antes de começar", com "Tentar de novo". Banco do Brain v17. Ver `docs/brain/P10_1_45_CONCLUSAO_REAL.md`.
-
 ## 0.2.0-rc1
 
 - Instaladores para Windows e Mac (antes era só pelo código).
@@ -564,6 +560,8 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Brain: respostas com cara nova** (P10.1.44): avatar do Órbita, nome “Órbita Brain”, data amigável (Hoje, Ontem ou dd/mm/aaaa) e ações com ícones em uma linha; no celular, só os ícones.
 - **Brain: continuações não enviadas na faixa «Pendentes»** (P10.1.46): ir ao cartão, enviar (com confirmação) e dispensar/restaurar (neste aparelho); com a sessão encerrada, é preciso retomá-la antes de enviar.
 
-## Próxima versão
+## 0.2.0-rc45
 
+- **Conclusão real das execuções** (P10.1.45): só conclui sem trabalho em segundo plano pendente; o relatório é sempre a última resposta final (versão anterior preservada); fechar/suspender são protegidos; envio com prazo vira «Falhou antes de começar», com «Tentar de novo».
 - **Brain: indicador verde ao vivo na lista** (P10.1.47): o verde passa a contar só execuções ativas agora (inclusive de Brains que não tinham execução antes); as interrompidas · recuperáveis aparecem em cinza.
+- Atenção: **o banco do Brain é atualizado (versão 17); versões anteriores não abrem o banco novo.** O Órbita faz uma cópia automática antes da atualização (em `orbita_brain/backups/pre-migracao/`).
