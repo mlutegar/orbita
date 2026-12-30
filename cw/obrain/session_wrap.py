@@ -34,7 +34,7 @@ BLOCK_TEXT = {
     "no_report": "o relatório final não foi capturado",
     "report_incomplete": "o relatório está incompleto",
     "report_in_transit": "o relatório ainda está sendo devolvido ao Brain",
-    "bg_task": "há tarefa em segundo plano rodando na aba",
+    "bg_task": "há trabalho em andamento na aba (tarefa em segundo plano ou notificação pendente)",
     "pending_auth": "há autorização ou pergunta aguardando resposta na aba",
     "busy": "a aba está ocupada",
     "activity_after": "houve atividade nova na aba depois da conclusão",

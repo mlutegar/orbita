@@ -113,6 +113,24 @@ class ExecLoopMixin:
             self._exec_emit(run)
         return (public_run(run) if run else None), changed
 
+    # ── P10.1.45 ───────────────────────────────────────────────────────────
+    def exec_mark_pending(self, run_id, task):
+        run = self.store.set_pending(run_id, task)
+        cur = run or self.store.get_prompt_run(run_id)
+        if cur:
+            self._exec_emit(cur)
+
+    def exec_supersede(self, run_id, *, report, complete=True, source="result_message"):
+        """A MESMA execução produziu uma resposta final mais nova. Uma atualização por conteúdo; nunca reanalisa sozinho."""
+        rep, _ = clean_report(report) if report else ("", False)
+        run, changed = self.store.replace_report(run_id, rep, source=source, complete=complete)
+        if run:
+            if changed:
+                self._exec_emit(run)
+            else:
+                self.exec_mark_pending(run_id, None)
+        return (public_run(run) if run else None), changed
+
     async def exec_finalize_async(self, run_id, **kw):
         # P10.1.12.1: eventos terminais da MESMA execução entram em fila (asyncio.Lock é FIFO): o primeiro a chegar é o primeiro a ser gravado
         locks = self.__dict__.setdefault("_fin_locks", {})
@@ -226,6 +244,8 @@ class ExecLoopMixin:
             if txt.strip():
                 pub.update(report_text=txt, has_report=True, report_chars=len(txt), report_complete=False, source="tab_last_assistant_text", fallback=True)
         pub["text_for_brain"] = self._report_text_of(r) or pub.get("report_text") or ""
+        pub["versions"] = [{"n": v["n"], "status": v["status"], "replaced_at": v["replaced_at"], "text": v["edited"] or v["text"]}
+                           for v in self.store.report_versions(run_id)]
         return pub
 
     def report_edit(self, run_id, text) -> dict:
@@ -353,6 +373,8 @@ class ExecLoopMixin:
         import re
         fence = "`" * (max([len(m) for m in re.findall(r"`{3,}", report)] or [2]) + 1)
         att = f" (tentativa {run['attempt']})" if run["attempt"] > 1 else ""
+        if run.get("report_updated_at"):
+            att += " — RELATÓRIO ATUALIZADO (substitui o anterior desta mesma execução)"
         if attempt and attempt > 1:
             att += f" — nova análise do mesmo relatório (análise nº {attempt}; o prompt técnico não foi reexecutado)"
         done = {"done": "concluída pelo executor", "failed": "FALHOU", "cancelled": "CANCELADA", "unknown": "desfecho DESCONHECIDO"}.get(run.get("outcome") or "", "desfecho não registrado")

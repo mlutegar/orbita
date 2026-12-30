@@ -16,7 +16,10 @@ assert.equal(deriveExecState(run(), { state: 'waiting_tool' }, { permId: 'x' }),
 assert.equal(deriveExecState(run(), { state: 'running' }, {}, { interrupting: true }), 'interrupting')
 assert.equal(deriveExecState(run(), { state: 'disconnected' }, {}), 'lost')
 assert.equal(deriveExecState(run(), { state: 'done' }, {}), 'completed')   // evento ao vivo chegou antes do registro
-assert.equal(deriveExecState(run({ state: 'opened' }), null, null), 'starting')
+assert.equal(deriveExecState(run({ state: 'opened' }), null, null), 'prepared')   // P10.1.45: não enviada nunca é "Iniciando"
+assert.equal(deriveExecState(run({ state: 'sent', real: { state: 'waiting_bg' } }), { state: 'done' }, {}), 'waiting_bg')   // turno acabou, trabalho pendente
+assert.equal(deriveExecState(run({ state: 'sent', real: { state: 'waiting_bg' } }), null, { busy: true }), 'running')
+assert.ok(isActiveState('waiting_bg'))
 assert.equal(deriveExecState(run({ state: 'failed' }), null, null), 'failed')
 assert.equal(deriveExecState(null, null, null), 'unknown')
 // "concluído" é do processo, nunca "sucesso"

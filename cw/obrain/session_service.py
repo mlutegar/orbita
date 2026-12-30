@@ -38,7 +38,7 @@ class SessionStateMixin:
         return (self._sess_env or {}).get(name, default)
 
     # ── sinais e estado real (fonte única) ───────────────────────────────────────────────────────────────────────────────────────
-    def _tr_summary(self, run, *, recent=0):
+    def _tr_summary(self, run, *, recent=0, stop_prefixes=()):
         pdir = (self._se("projects_dir") or (lambda: ""))()
         path = ss.find_transcript(run.get("claude_session_id"), run.get("cwd"), pdir)
         if not path:
@@ -48,11 +48,11 @@ class SessionStateMixin:
         except OSError:
             return {"exists": False}
         c = self._tr_cache = self._tr_cache if self._tr_cache is not None else {}
-        k = (path, stt.st_mtime_ns, stt.st_size, run["id"], recent)
+        k = (path, stt.st_mtime_ns, stt.st_size, run["id"], recent, tuple(stop_prefixes))
         if k not in c:
             if len(c) > 64:
                 c.clear()
-            c[k] = {**ss.inspect_transcript(path, prompt_prefix=run.get("text") or "", recent=recent), "path": path}
+            c[k] = {**ss.inspect_transcript(path, prompt_prefix=run.get("text") or "", recent=recent, stop_prefixes=stop_prefixes), "path": path}
         return c[k]
 
     def session_sig(self, run, *, transcript=True, recent=0) -> dict:
@@ -63,7 +63,7 @@ class SessionStateMixin:
         else:
             tab = ((self._se("tab_state") or (lambda k: {"state": "missing"}))(tk) or {}).get("state", "missing") if tk else "missing"
             tab = "closed" if tab == "closed" else ("open" if tab == "open" else "missing")
-        sig = {"tab": tab, "busy": bool(sg.get("busy")), "pending": bool(sg.get("pending")), "bg": bool(sg.get("bg")), "last_activity": sg.get("last_activity") or 0}
+        sig = {"tab": tab, "busy": bool(sg.get("busy")), "pending": bool(sg.get("pending")), "bg": bool(sg.get("bg")), "bg_label": sg.get("bg_label") or "", "last_activity": sg.get("last_activity") or 0}
         if transcript and run.get("claude_session_id"):
             sig["transcript"] = self._tr_summary(run, recent=recent)
         return sig
@@ -206,21 +206,31 @@ class SessionStateMixin:
             if not run:
                 raise ServiceError("not_found", "Execução inexistente.", 404)
             changed = False
-            if not (run.get("report_text") or "").strip():
+            had = bool((run.get("report_text") or "").strip())
+            # P10.1.45: relatório ausente OU execução concluída que pode ter capturado uma mensagem intermediária (só por este clique)
+            if not had or run.get("outcome") == "done":
                 if not run.get("claude_session_id"):
-                    raise ServiceError("no_session", "Sem sessão do Claude vinculada: não há transcrição para recuperar.", 409)
-                if run.get("outcome") not in (None, "unknown"):
+                    if not had:
+                        raise ServiceError("no_session", "Sem sessão do Claude vinculada: não há transcrição para recuperar.", 409)
+                elif not had and run.get("outcome") not in (None, "unknown"):
                     raise ServiceError("not_recoverable", "Esta execução já tem um desfecho registrado; o relatório não pode ser reconstruído por aqui.", 409)
-                tr = await t(lambda: self._tr_summary(run))
-                if not tr.get("exists"):
-                    raise ServiceError("no_transcript", "A transcrição local do Claude Code não foi encontrada neste computador.", 404)
-                txt, _ = clean_report(tr.get("final_text") or "")
-                if not txt.strip():
-                    raise ServiceError("no_final_answer", "A transcrição não contém uma resposta final do agente para esta execução. Nenhum relatório foi criado.", 409)
-                new, changed = await t(lambda: self.store.recover_report(run_id, txt, complete_by_transcript=bool(tr.get("ended"))))
-                run = new or run
-                if changed:
-                    self._exec_emit(run)
+                else:
+                    later = await t(lambda: [r["text"] for r in self.store.list_prompt_runs(run["project_key"])
+                                             if r.get("claude_session_id") == run["claude_session_id"] and r["created_at"] > run["created_at"]])
+                    tr = await t(lambda: self._tr_summary(run, stop_prefixes=later))
+                    txt, _ = clean_report(tr.get("final_text") or "")
+                    if not had:
+                        if not tr.get("exists"):
+                            raise ServiceError("no_transcript", "A transcrição local do Claude Code não foi encontrada neste computador.", 404)
+                        if not txt.strip():
+                            raise ServiceError("no_final_answer", "A transcrição não contém uma resposta final do agente para esta execução. Nenhum relatório foi criado.", 409)
+                        new, changed = await t(lambda: self.store.recover_report(run_id, txt, complete_by_transcript=bool(tr.get("ended"))))
+                        run = new or run
+                    elif tr.get("bound") and tr.get("ended") and txt.strip() and txt.strip() != (run.get("report_text") or "").strip():
+                        new, changed = await t(lambda: self.store.replace_report(run_id, txt, source="transcript_recovered", complete=True))
+                        run = new or run
+                    if changed:
+                        self._exec_emit(run)
             out = {"ok": True, "changed": changed, "run": await t(self.run_view, run)}
             if forward and (run.get("report_text") or "").strip():
                 out["forward"] = await self.report_forward(run_id, source="recovered")
