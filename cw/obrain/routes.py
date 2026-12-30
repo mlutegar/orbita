@@ -5,11 +5,13 @@ import asyncio
 import hashlib
 import json
 import os
+import re
 import time
 
 from starlette.responses import FileResponse, JSONResponse, PlainTextResponse
 from starlette.routing import Route
 
+from ..filebrowser import blocked_name
 from . import git as ogit
 from . import voice as ovoice
 from .service import BrainService, ServiceError
@@ -53,6 +55,13 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
                     return JSONResponse({"ok": False, "error": "erro interno", "code": "internal_error"}, status_code=500)
             return inner
         return deco
+
+    def secret(rel):
+        """P10.1.43: mesmo filtro de nomes do modo Arquivos. MENSAGENS.md e documento da propria base: continua visivel ao dono."""
+        parts = [p for p in re.split(r"[\\/]+", str(rel or "")) if p]
+        if ".git" in parts or ".." in parts:      # a base ja recusa (400), exista ou nao
+            return False
+        return any(blocked_name(p) for p in parts if p.upper() != "MENSAGENS.MD")
 
     def pkey(v):
         """'global' -> chave global; caminho -> chave normalizada, só se o projeto for conhecido/permitido."""
@@ -185,10 +194,16 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
     # ── conhecimento ──
     @guard()
     async def kb_tree(request, _):
-        return JSONResponse({"ok": True, **await t(svc.kb_tree, q(request, "base"))})
+        d = await t(svc.kb_tree, q(request, "base"))
+        keep = lambda docs: [x for x in docs if not secret(x["rel"])]
+        d.update({k: keep(d[k]) for k in ("global", "playbooks")})
+        d["projects"] = {pid: keep(docs) for pid, docs in d["projects"].items()}
+        return JSONResponse({"ok": True, **d})
 
     @guard()
     async def kb_doc_get(request, _):
+        if secret(q(request, "rel")):
+            raise ServiceError("not_found", "Não é um arquivo.", 404)
         return JSONResponse({"ok": True, **await t(svc.kb_read, q(request, "base"), q(request, "rel"))})
 
     @guard(True)
@@ -290,6 +305,13 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
             raise ServiceError("bad_project", "Projeto não permitido.", 403)
         return row
 
+    async def _att_read_row(aid):
+        """Leitura/download: anexo com nome sensivel responde como inexistente (remover continua possivel)."""
+        row = await _att_row(aid)
+        if secret(row["name"]):
+            raise ServiceError("not_found", "Anexo inexistente.", 404)
+        return row
+
     @guard(True, raw=True)
     async def att_upload(request, _):
         """Corpo = bytes do arquivo (octet-stream, em fluxo). Nome em ?name=; conversa em ?conv=. Progresso/cancelamento: XHR no cliente."""
@@ -352,7 +374,8 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
     @guard()
     async def att_list(request, _):
         key = pkey(q(request, "project"))
-        return JSONResponse({"ok": True, "attachments": await t(svc.list_project_attachments, key, q(request, "q"))})
+        rows = await t(svc.list_project_attachments, key, q(request, "q"))
+        return JSONResponse({"ok": True, "attachments": [a for a in rows if not secret(a["name"])]})
 
     @guard(True)
     async def att_delete(request, b):
@@ -361,12 +384,12 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
 
     @guard()
     async def att_info(request, _):
-        row = await _att_row(q(request, "id"))
+        row = await _att_read_row(q(request, "id"))
         return JSONResponse({"ok": True, "attachment": svc.store._att_pub(row)})
 
     @guard()
     async def att_file(request, _):
-        row = await _att_row(q(request, "id"))
+        row = await _att_read_row(q(request, "id"))
         path, row = await t(svc.attachment_file, row["id"])
         from . import attachments as A
         inline = q(request, "inline") == "1" and (row["ext"] in A.IMAGE_NATIVE or row["ext"] == "pdf")
@@ -378,14 +401,14 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
 
     @guard()
     async def att_thumb(request, _):
-        row = await _att_row(q(request, "id"))
+        row = await _att_read_row(q(request, "id"))
         path = await t(svc.attachment_thumb, row["id"])
         return FileResponse(path, media_type="image/jpeg", headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, max-age=3600",
                                                                     "Cross-Origin-Resource-Policy": "same-origin"})
 
     @guard()
     async def att_text(request, _):
-        row = await _att_row(q(request, "id"))
+        row = await _att_read_row(q(request, "id"))
         return JSONResponse({"ok": True, **await t(svc.attachment_text, row["id"])})
 
     @guard(True)
@@ -396,8 +419,10 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
 
     @guard()
     async def att_zip(request, _):
-        row = await _att_row(q(request, "id"))
-        return JSONResponse({"ok": True, **await t(svc.zip_manifest, row["id"])})
+        row = await _att_read_row(q(request, "id"))
+        d = await t(svc.zip_manifest, row["id"])
+        d["entries"] = [e for e in d["entries"] if not secret(e["path"])]
+        return JSONResponse({"ok": True, **d})
 
     @guard()
     async def att_verify(request, _):

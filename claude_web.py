@@ -6211,14 +6211,14 @@ async def api_create_folder(request):
     if not name:
         return _folder_err("empty_name", "Informe o nome da pasta.", 400)
     # Nome invalido: separadores, '..', caracteres proibidos no Windows, ponto/espaco no fim, nomes reservados.
-    if not _valid_folder_name(name):
+    if not _valid_folder_name(name) or _fbr.blocked_name(name):
         return _folder_err("invalid_name",
                            "Nome inválido: não use / \\ : * ? \" < > |, termine com ponto nem use nomes reservados do Windows.", 400)
     if not parent:
         return _folder_err("no_parent", "Não foi possível determinar a pasta onde criar. Escolha uma pasta de projetos.", 400)
     if not os.path.isabs(parent):
         return _folder_err("relative_path", "O caminho precisa ser completo (por exemplo C:\\Projetos), não relativo.", 400)
-    if not os.path.isdir(parent):
+    if _fbr.unsafe_path(parent) or _fbr.hidden(parent, _allowed_open_roots(), _fbr.Guard()) or not os.path.isdir(parent):
         return _folder_err("parent_missing", "A pasta onde criar não existe mais: " + parent, 400)
     # Seguranca: so permite criar dentro dos diretorios de projetos conhecidos.
     if not _folder_creation_allowed(parent):
@@ -6265,7 +6265,7 @@ async def api_clone(request):
     name = str(body.get("name") or "").strip() or _gc.suggest_name(url)
     if not name:
         return _folder_err("empty_name", "Informe o nome da pasta.", 400)
-    if not _valid_folder_name(name):
+    if not _valid_folder_name(name) or _fbr.blocked_name(name):
         return _folder_err("invalid_name",
                            "Nome inválido: não use / \\ : * ? \" < > |, termine com ponto nem use nomes reservados do Windows.", 400)
     if not parent or not os.path.isabs(parent):
@@ -6968,6 +6968,13 @@ async def _api_send_impl(request):
             if fp:
                 norm_attachments.append({"path": fp, "name": os.path.basename(fp), "mode": "file"})
 
+    # P10.1.43: anexo so vem do upload/colar/URL (pasta temporaria). Um caminho qualquer do PC seria lido
+    # para o chat e movido ou apagado da origem.
+    for a in norm_attachments:
+        if _fbr.unsafe_path(a["path"]) or not _is_within(UPLOAD_TMP_DIR, a["path"]):
+            return JSONResponse({"ok": False, "code": "attachment_not_found", "state": "rejected",
+                                 "error": "Anexo não encontrado; a mensagem NÃO foi enviada. Anexe o arquivo de novo."},
+                                status_code=404)
     # Órbita P1.1: NUNCA confirmar o que o backend nao recebeu. Antes, chave desconhecida (aba fechada,
     # Orbita reiniciado) devolvia {"ok": true} e a mensagem sumia sem erro.
     if not key or key not in S.paths:
@@ -8229,7 +8236,7 @@ def _ask_build_prompt(params: dict) -> str:
     # Arquivos injetados
     injected = []
     for fp in file_paths_raw:
-        if os.path.isfile(fp):
+        if not _fbr.unsafe_path(fp) and not _file_hidden(fp) and os.path.isfile(fp):
             try:
                 with open(fp, "r", encoding="utf-8", errors="replace") as fh:
                     content = fh.read(50000)  # máx 50 KB por arquivo
@@ -10411,6 +10418,36 @@ def _is_in_allowed_roots(target) -> bool:
     return False
 
 
+# ── P10.1.43: filtro de segredos e de caminho do modo Arquivos nas rotas antigas ──
+def _file_roots():
+    return list(PROJECT_FOLDERS) + list(SCAN_ROOTS) + _pf_known_projects()
+
+
+def _claude_dirs():
+    """Unicas pastas sob ~/.claude que o app serve (planos e transcricoes)."""
+    home = os.path.join(os.path.expanduser("~"), ".claude")
+    return [os.path.join(home, "plans"), os.path.join(home, "projects")]
+
+
+def _file_hidden(path, guard=None) -> bool:
+    return _fbr.hidden(str(path), _file_roots(), guard or _fb_guard(), trusted=_claude_dirs())
+
+
+def _file_404():
+    """Segredo, caminho recusado e arquivo inexistente respondem exatamente igual."""
+    return JSONResponse({"error": _fbr.NOT_FOUND}, status_code=404)
+
+
+def _file_outside(lexical):
+    """Destino fora do permitido: se o caminho PEDIDO esta dentro (link/juncao que sai) finge inexistencia;
+    senao mantem o 403 (a tela oferece adicionar a pasta)."""
+    p = os.path.normcase(os.path.abspath(str(lexical)))
+    for r in _file_roots():
+        if r and p.startswith(os.path.normcase(os.path.abspath(r)).rstrip("\\/") + os.sep):
+            return _file_404()
+    return JSONResponse({"error": "acesso negado"}, status_code=403)
+
+
 # Extensões de documento que têm texto extraível (preview via _extract_file_content)
 _DOC_EXTS = {".docx", ".doc", ".pdf", ".xlsx", ".xls", ".pptx", ".ppt"}
 
@@ -10444,7 +10481,7 @@ async def api_file_exists(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     key = request.query_params.get("key", "").strip()
     rel = request.query_params.get("path", "").strip().replace("\\", "/")
-    if not rel:
+    if not rel or _fbr.unsafe_path(rel):
         return JSONResponse({"exists": False})
     from pathlib import Path as _Path
     candidate = _Path(rel)
@@ -10456,7 +10493,10 @@ async def api_file_exists(request):
             target = _Path(project_dir_raw) / rel
         else:
             return JSONResponse({"exists": False})
-        return JSONResponse({"exists": target.is_file()})
+        real = target.resolve()
+        allowed = _is_in_allowed_roots(real) or _is_allowed_target(
+            real, _Path(project_dir_raw or _claude_dirs()[0]).resolve())
+        return JSONResponse({"exists": allowed and not _file_hidden(target) and real.is_file()})
     except Exception:
         return JSONResponse({"exists": False})
 
@@ -10469,6 +10509,8 @@ async def api_file_content(request):
     rel = request.query_params.get("path", "").strip().replace("\\", "/")
     if not rel:
         return JSONResponse({"error": "parametros ausentes"}, status_code=400)
+    if _fbr.unsafe_path(rel):
+        return _file_404()
     from pathlib import Path as _Path
     candidate = _Path(rel)
     project_dir_raw = S.paths.get(key) if key else None
@@ -10476,17 +10518,19 @@ async def api_file_content(request):
         # Fluxo com aba: resolve relativo contra o projeto e valida por projeto/.claude.
         project_dir = _Path(project_dir_raw).resolve()
         target = candidate.resolve() if candidate.is_absolute() else (project_dir / rel).resolve()
+        lexical = candidate if candidate.is_absolute() else project_dir / rel
         if not _is_allowed_target(target, project_dir) and not _is_in_allowed_roots(target):
-            return JSONResponse({"error": "acesso negado"}, status_code=403)
+            return _file_outside(lexical)
     else:
         # Sem aba: exige caminho absoluto e valida pelos roots globais.
         if not candidate.is_absolute():
             return JSONResponse({"error": "aba nao encontrada"}, status_code=404)
         target = candidate.resolve()
+        lexical = candidate
         if not _is_in_allowed_roots(target):
-            return JSONResponse({"error": "acesso negado"}, status_code=403)
-    if not target.is_file():
-        return JSONResponse({"error": "arquivo nao encontrado"}, status_code=404)
+            return _file_outside(lexical)
+    if _file_hidden(lexical) or not target.is_file():
+        return _file_404()
     # Documentos (docx/pdf/xlsx/pptx...): extrai texto em vez de tratar como binário.
     if target.suffix.lower() in _DOC_EXTS:
         res = extract_for_preview(target)
@@ -10532,7 +10576,20 @@ def _pf_root(request, src=None):
     key = (q.get("key") or "").strip()
     if not proj and key:
         proj = S.paths.get(key, "")
-    return _pf.validate_project(proj, _pf_known_projects(), list(PROJECT_FOLDERS) + list(SCAN_ROOTS))
+    if _fbr.unsafe_path(proj):
+        raise _pf.PathDenied(_fbr.NOT_FOUND, 404)
+    root = _pf.validate_project(proj, _pf_known_projects(), list(PROJECT_FOLDERS) + list(SCAN_ROOTS))
+    if _file_hidden(root):                        # pasta de credenciais ou de dados do Órbita
+        raise _pf.PathDenied(_fbr.NOT_FOUND, 404)
+    return root
+
+
+def _pf_path(root, rel):
+    """safe_join + pastas internas do Órbita (os nomes sensiveis o safe_join ja recusa)."""
+    real = _pf.safe_join(root, rel)
+    if _fb_guard().path_blocked(real):
+        raise _pf.PathDenied(_fbr.NOT_FOUND, 404)
+    return real
 
 
 def _pf_err(e):
@@ -10545,7 +10602,8 @@ async def api_pf_tree(request):
     try:
         root = _pf_root(request)
         hidden = request.query_params.get("hidden") in ("1", "true")
-        d = await asyncio.to_thread(_pf.list_dir, root, request.query_params.get("dir", ""), hidden)
+        _pf_path(root, request.query_params.get("dir", ""))
+        d = await asyncio.to_thread(_pf.list_dir, root, request.query_params.get("dir", ""), hidden, _fb_guard())
         d["project"] = root
         return JSONResponse(d, headers={"Cache-Control": "no-store"})
     except _pf.PathDenied as e:
@@ -10558,7 +10616,7 @@ async def api_pf_search(request):
     try:
         root = _pf_root(request)
         hidden = request.query_params.get("hidden") in ("1", "true")
-        d = await asyncio.to_thread(_pf.search, root, request.query_params.get("q", ""), hidden)
+        d = await asyncio.to_thread(_pf.search, root, request.query_params.get("q", ""), hidden, guard=_fb_guard())
         return JSONResponse(d, headers={"Cache-Control": "no-store"})
     except _pf.PathDenied as e:
         return _pf_err(e)
@@ -10569,6 +10627,7 @@ async def api_pf_info(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     try:
         root = _pf_root(request)
+        _pf_path(root, request.query_params.get("path", ""))
         d = await asyncio.to_thread(_pf.file_info, root, request.query_params.get("path", ""))
         d["desktop"] = _is_local_request(request)
         return JSONResponse(d, headers={"Cache-Control": "no-store"})
@@ -10582,6 +10641,7 @@ async def api_pf_text(request):
     try:
         root = _pf_root(request)
         qp = request.query_params
+        _pf_path(root, qp.get("path", ""))
         d = await asyncio.to_thread(
             _pf.read_text, root, qp.get("path", ""), qp.get("offset", "0") or 0,
             qp.get("length") or None)
@@ -10598,7 +10658,7 @@ async def api_pf_raw(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     try:
         root = _pf_root(request)
-        real = _pf.safe_join(root, request.query_params.get("path", ""))
+        real = _pf_path(root, request.query_params.get("path", ""))
     except _pf.PathDenied as e:
         return _pf_err(e)
     if not os.path.isfile(real):
@@ -10613,6 +10673,8 @@ async def api_pf_locate(request):
     if not authed(request):
         return JSONResponse({"error": "forbidden"}, status_code=403)
     path = (request.query_params.get("path") or "").strip()
+    if _fbr.unsafe_path(path) or (path and os.path.isabs(path) and _file_hidden(path)):
+        return _file_404()
     hit = _pf.locate(path, _pf_known_projects(), list(PROJECT_FOLDERS) + list(SCAN_ROOTS))
     if not hit:
         return JSONResponse({"error": "fora das pastas permitidas"}, status_code=403)
@@ -10631,7 +10693,7 @@ async def api_pf_desktop(request):
         body = {}
     try:
         root = _pf_root(request, {"project": (body.get("project") or ""), "key": (body.get("key") or "")})
-        real = _pf.safe_join(root, body.get("path", ""))
+        real = _pf_path(root, body.get("path", ""))
     except _pf.PathDenied as e:
         return _pf_err(e)
     if not os.path.exists(real):
@@ -10875,6 +10937,8 @@ async def api_download(request):
     rel = request.query_params.get("path", "").strip().replace("\\", "/")
     if not rel:
         return JSONResponse({"error": "parametros ausentes"}, status_code=400)
+    if _fbr.unsafe_path(rel):
+        return _file_404()
     from pathlib import Path as _Path
     candidate = _Path(rel)
     project_dir_raw = S.paths.get(key) if key else None
@@ -10883,17 +10947,19 @@ async def api_download(request):
         # Suporte a caminhos absolutos gerados pelo Claude (ex: C:\...\file.md)
         target = candidate.resolve() if candidate.is_absolute() else (project_dir / rel).resolve()
         # Segurança: dentro do projeto, da .claude do usuário, ou dos roots globais
+        lexical = candidate if candidate.is_absolute() else project_dir / rel
         if not _is_allowed_target(target, project_dir) and not _is_in_allowed_roots(target):
-            return JSONResponse({"error": "acesso negado"}, status_code=403)
+            return _file_outside(lexical)
     else:
         # Sem aba: exige caminho absoluto e valida pelos roots globais.
         if not candidate.is_absolute():
             return JSONResponse({"error": "aba nao encontrada"}, status_code=404)
         target = candidate.resolve()
+        lexical = candidate
         if not _is_in_allowed_roots(target):
-            return JSONResponse({"error": "acesso negado"}, status_code=403)
-    if not target.is_file():
-        return JSONResponse({"error": "arquivo nao encontrado"}, status_code=404)
+            return _file_outside(lexical)
+    if _file_hidden(lexical) or not target.is_file():
+        return _file_404()
     inline = request.query_params.get("inline") in ("1", "true", "yes")
     disp = "inline" if inline else "attachment"
     return FileResponse(
@@ -10910,11 +10976,13 @@ async def api_download_path(request):
     path_str = request.query_params.get("path", "").strip().replace("\\", "/")
     if not path_str:
         return JSONResponse({"error": "path ausente"}, status_code=400)
+    if _fbr.unsafe_path(path_str):
+        return _file_404()
     from pathlib import Path as _Path
     target = _Path(path_str)
     if not target.is_absolute():
         return JSONResponse({"error": "apenas caminhos absolutos sao permitidos"}, status_code=400)
-    target = target.resolve()
+    lexical, target = target, target.resolve()
     # Seguranca: o arquivo deve estar dentro dos roots permitidos
     real_str = os.path.normcase(str(target))
     allowed_roots = list(PROJECT_FOLDERS) + list(SCAN_ROOTS)
@@ -10922,12 +10990,14 @@ async def api_download_path(request):
                or real_str == os.path.normcase(os.path.realpath(r))
                for r in allowed_roots):
         readable = [str(_Path(r).resolve()) for r in allowed_roots]
+        if _file_outside(lexical).status_code == 404:
+            return _file_404()
         return JSONResponse({
             "error": "acesso negado — o arquivo deve estar em uma pasta permitida",
             "allowed_roots": readable,
         }, status_code=403)
-    if not target.is_file():
-        return JSONResponse({"error": "arquivo nao encontrado"}, status_code=404)
+    if _file_hidden(lexical) or not target.is_file():
+        return _file_404()
     inline = request.query_params.get("inline") in ("1", "true", "yes")
     disp = "inline" if inline else "attachment"
     return FileResponse(
@@ -11088,6 +11158,8 @@ async def api_browse(request):
     path = (request.query_params.get("path") or "").strip()
     show_hidden = request.query_params.get("show_hidden") in ("1", "true", "yes")
     roots = _allowed_open_roots()
+    if path and (_fbr.unsafe_path(path) or _fbr.hidden(path, roots, _fb_guard())):
+        return JSONResponse({"error": "pasta nao encontrada"}, status_code=404)
     if not path:
         home = os.path.expanduser("~")
         path = home if any(_folders.within(home, r) for r in roots) else (roots[0] if roots else "")
@@ -11148,6 +11220,9 @@ async def api_upload_view(request):
     base = os.path.basename(name.replace("\\", "/"))
     if not base or base in (".", ".."):
         return JSONResponse({"error": "nome invalido"}, status_code=400)
+    # o upload grava `<8 hex>_<nome>`: confere os dois
+    if _fbr.unsafe_path(base) or _fbr.blocked_name(base) or _fbr.blocked_name(re.sub(r"^[0-9a-f]{8}_", "", base)):
+        return _file_404()
     target = _safe_dir_file(ATTACH_DIR, base) or _safe_dir_file(UPLOAD_TMP_DIR, base)
     if not target:
         return JSONResponse({"error": "arquivo nao encontrado"}, status_code=404)
@@ -11209,10 +11284,11 @@ def _resolve_attachment(key, rel):
         return None
     root = os.path.join(cwd, ".orbita", "attachments")
     rel = str(rel or "").replace("\\", "/").lstrip("/")
-    if ".." in rel.split("/"):
+    if _fbr.unsafe_path(rel):
         return None
-    target = os.path.realpath(os.path.join(cwd, rel))
-    if not _is_within(root, target) or not os.path.isfile(target):
+    lexical = os.path.join(cwd, rel)
+    target = os.path.realpath(lexical)
+    if not _is_within(root, target) or _file_hidden(lexical) or not os.path.isfile(target):
         return None
     return target
 
@@ -11347,16 +11423,16 @@ async def api_download_path_zip(request):
             if not p_str:
                 continue
             target = _Path(p_str)
-            if not target.is_absolute():
+            if _fbr.unsafe_path(p_str) or not target.is_absolute():
                 skipped.append(p_str); continue
-            target = target.resolve()
+            lexical, target = target, target.resolve()
             real_str = os.path.normcase(str(target))
             allowed = any(
                 real_str.startswith(os.path.normcase(os.path.realpath(r)) + os.sep)
                 or real_str == os.path.normcase(os.path.realpath(r))
                 for r in allowed_roots
             )
-            if not allowed or not target.is_file():
+            if not allowed or _file_hidden(lexical) or not target.is_file():
                 skipped.append(p_str); continue
             zf.write(str(target), target.name)
             added += 1
@@ -11376,6 +11452,8 @@ async def api_open_vscode(request):
     rel = request.query_params.get("path", "").strip()
     if not rel:
         return JSONResponse({"error": "parametro path ausente"}, status_code=400)
+    if _fbr.unsafe_path(rel):
+        return _file_404()
     from pathlib import Path as _Path
     project_dir_raw = S.paths.get(key, "")
     candidate = _Path(rel)
@@ -11383,8 +11461,8 @@ async def api_open_vscode(request):
         target = candidate.resolve()
     else:
         target = (_Path(project_dir_raw) / rel).resolve() if project_dir_raw else candidate.resolve()
-    if not target.exists():
-        return JSONResponse({"error": "arquivo nao encontrado"}, status_code=404)
+    if _file_hidden(target) or not target.exists():
+        return _file_404()
     if not _is_allowed_target(target, project_dir_raw or str(target)):
         return JSONResponse({"error": "caminho nao permitido"}, status_code=403)
     try:
@@ -14268,7 +14346,7 @@ class OrbitaTgBackend:
             real = _pf.safe_join(hit[0], hit[1])
         except _pf.PathDenied:
             return {"error": "caminho não permitido"}
-        if not os.path.isfile(real):
+        if _file_hidden(real) or not os.path.isfile(real):
             return {"error": "arquivo não encontrado"}
         st, links = await self._http("GET", "/api/mobile-link")
         from urllib.parse import urlsplit, quote

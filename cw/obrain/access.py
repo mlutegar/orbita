@@ -133,6 +133,11 @@ def _norm_cmp(p: str) -> str:
     return os.path.normcase(os.path.realpath(p))
 
 
+def bad_component(p: str) -> bool:
+    """Componente de caminho recusado: fluxo alternativo (NTFS `:`), ponto/espaço no fim ou nome de dispositivo do Windows."""
+    return ":" in p or p.endswith((".", " ")) or bool(_WIN_RESERVED.match(p))
+
+
 def inside(path: str, root: str) -> bool:
     a, b = _norm_cmp(path), _norm_cmp(root)
     return a == b or a.startswith(b.rstrip("\\/") + os.sep)
@@ -154,7 +159,7 @@ def resolve_in_root(root: str, rel: str, *, must_exist=True) -> str:
     for p in parts:
         if p == "..":
             raise AccessDenied("traversal", "Caminhos com '..' não são permitidos.")
-        if ":" in p or p.endswith((".", " ")) or _WIN_RESERVED.match(p):
+        if bad_component(p):
             raise AccessDenied("bad_path", "Nome de arquivo não permitido.")
     cur = os.path.abspath(root)
     for p in parts:

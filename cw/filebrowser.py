@@ -95,6 +95,67 @@ class Guard:
         return False
 
 
+# ───────────────────── P10.1.43 - mesmo filtro nas rotas antigas de arquivos ─────────────────────
+NOT_FOUND = "arquivo nao encontrado"
+
+
+def unsafe_path(path):
+    """Recusa pela SINTAXE, antes de tocar no disco (abrir um UNC ja dispara a autenticacao de rede):
+    NUL, UNC/dispositivos, `..` e, no Windows, `:` (ADS), ponto/espaco no fim e CON/NUL/COM1..."""
+    s = str(path or "").replace("\\", "/")
+    if "\x00" in s or s.startswith("//"):
+        return True
+    parts = [p for p in os.path.splitdrive(s)[1].split("/") if p not in ("", ".")]
+    return ".." in parts or (os.name == "nt" and any(_access.bad_component(p) for p in parts))
+
+
+def _parts(path, base):
+    rel = os.path.relpath(path, base).replace("\\", "/")
+    return [] if rel == "." else rel.split("/")
+
+
+def _under(path, base):
+    p, b = _norm(path), _norm(base)
+    return p == b or p.startswith(b.rstrip("\\/") + os.sep)
+
+
+def hidden(path, bases, guard, trusted=()):
+    """True se `path` (absoluto) nunca pode ser listado, lido nem servido.
+
+    Os nomes sao conferidos do ponto da raiz mais especifica para baixo, no caminho pedido E no real (link ou
+    nome curto 8.3). A propria raiz nao pode estar numa pasta de credenciais, salvo as `trusted` (planos e
+    projetos do ~/.claude, criados pelo Claude). Fora de qualquer raiz, o caminho inteiro e conferido."""
+    requested, real = os.path.abspath(path), os.path.realpath(path)
+    if guard.path_blocked(real):
+        return True
+    trust = [os.path.realpath(t) for t in trusted]
+    roots = [os.path.realpath(b) for b in bases if b] + trust
+    for p in (requested, real):
+        base = max((b for b in roots if _under(p, b)), key=len, default="")
+        if not base:
+            if any(blocked_name(x) for x in re.split(r"[\\/]+", os.path.splitdrive(p)[1]) if x):
+                return True
+            continue
+        if any(blocked_name(x) for x in _parts(p, base)):
+            return True
+        if not any(_norm(base) == _norm(t) for t in trust) and any(
+                x.lower() in CREDENTIAL_DIRS for x in re.split(r"[\\/]+", base)):
+            return True
+    return False
+
+
+def entry_hidden(root_real, full, name, guard=None):
+    """Item de uma listagem de projeto (`full` dentro de `root_real`, ja real). So resolve o destino de links."""
+    if blocked_name(name):
+        return True
+    real = full
+    if _access._is_link(full):
+        real = os.path.realpath(full)
+        if not _under(real, root_real) or any(blocked_name(x) for x in _parts(real, root_real)):
+            return True
+    return bool(guard and guard.path_blocked(real))
+
+
 # ───────────────────────────── raizes ─────────────────────────────
 def root_id(path):
     return hashlib.sha1(os.path.normcase(os.path.realpath(path)).encode("utf-8", "surrogatepass")).hexdigest()[:12]

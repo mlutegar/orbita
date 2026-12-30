@@ -107,6 +107,7 @@ def list_subfolders(path, protected=(), with_badges=False, limit=MAX_ENTRIES):
     except OSError:
         return items
     entries.sort(key=lambda e: e.name.lower())
+    from cw.filebrowser import blocked_name       # P10.1.43 (import tardio: filebrowser importa este modulo)
     for e in entries:
         try:
             if not e.is_dir():
@@ -114,7 +115,7 @@ def list_subfolders(path, protected=(), with_badges=False, limit=MAX_ENTRIES):
         except OSError:
             continue
         full = os.path.join(path, e.name)
-        if is_never_listed(full, protected):
+        if blocked_name(e.name) or is_never_listed(full, protected):
             continue
         item = {"name": e.name, "path": full, "hidden": is_hidden_name(e.name)}
         if with_badges:

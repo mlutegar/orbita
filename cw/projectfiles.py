@@ -162,7 +162,10 @@ def safe_join(root, rel):
     - caminho absoluto so vale se estiver dentro de `root`;
     - o resultado e o realpath, entao link simbolico que aponta para fora e negado.
     """
+    from cw import filebrowser as fb          # P10.1.43: filtro unico (import tardio: filebrowser importa este modulo)
     rel = _norm_rel(rel)
+    if fb.unsafe_path(rel):
+        raise PathDenied(fb.NOT_FOUND, 404)
     root_real = os.path.realpath(root)
     absolute = rel.startswith("/") or bool(os.path.splitdrive(rel)[0]) or os.path.isabs(rel)
     if absolute:
@@ -170,14 +173,15 @@ def safe_join(root, rel):
     else:
         parts = [p for p in rel.split("/") if p not in ("", ".")]
         cand = os.path.join(root_real, *parts) if parts else root_real
-    if any(p == ".." for p in rel.replace("\\", "/").split("/")):
-        raise PathDenied("caminho com .. nao permitido")
     try:
         real = os.path.realpath(cand)
     except (OSError, ValueError):
         raise PathDenied("caminho invalido", 400)
-    if not within(real, root_real):
-        raise PathDenied("fora da pasta do projeto")
+    if not within(real, root_real) or (parts_of := rel_of(root_real, real)) and any(
+            fb.blocked_name(p) for p in parts_of.split("/")):
+        raise PathDenied(fb.NOT_FOUND, 404)
+    if not absolute and any(fb.blocked_name(p) for p in parts):
+        raise PathDenied(fb.NOT_FOUND, 404)
     return real
 
 
@@ -235,8 +239,9 @@ def _entry_info(root_real, full, name, is_dir, st):
     return info
 
 
-def list_dir(root, rel="", show_hidden=False):
+def list_dir(root, rel="", show_hidden=False, guard=None):
     """Um nivel da arvore. Pastas primeiro, ordem alfabetica. Links que saem do projeto somem."""
+    from cw import filebrowser as fb
     root_real = os.path.realpath(root)
     base = safe_join(root_real, rel)
     if not os.path.isdir(base):
@@ -252,6 +257,8 @@ def list_dir(root, rel="", show_hidden=False):
         if not show_hidden and is_hidden_entry(e.name, is_dir):
             continue
         full = os.path.join(base, e.name)
+        if fb.entry_hidden(root_real, full, e.name, guard):
+            continue
         try:
             if e.is_symlink():
                 real = os.path.realpath(full)
@@ -278,18 +285,21 @@ def _isdir(e):
         return False
 
 
-def search(root, query, show_hidden=False, limit=SEARCH_LIMIT):
+def search(root, query, show_hidden=False, limit=SEARCH_LIMIT, guard=None):
     """Busca por nome (sem acento, sem caixa) em todo o projeto, sem seguir links."""
     root_real = os.path.realpath(root)
     q = _fold(query).strip()
     out, visited, truncated = [], 0, False
     if not q:
         return {"items": [], "truncated": False}
+    from cw import filebrowser as fb
     for dirpath, dirnames, filenames in os.walk(root_real, followlinks=False):
         if not show_hidden:
             dirnames[:] = [d for d in dirnames if not is_hidden_entry(d, True)]
         # junctions/links que apontam para fora do projeto nunca entram na busca
         dirnames[:] = [d for d in dirnames if within(os.path.realpath(os.path.join(dirpath, d)), root_real)]
+        dirnames[:] = [d for d in dirnames if not fb.entry_hidden(root_real, os.path.join(dirpath, d), d, guard)]
+        filenames = [f for f in filenames if not fb.entry_hidden(root_real, os.path.join(dirpath, f), f, guard)]
         dirnames.sort(key=str.lower)
         for name in sorted(dirnames, key=str.lower) + sorted(filenames, key=str.lower):
             visited += 1

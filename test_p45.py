@@ -168,7 +168,7 @@ def test_arvore_oculta_pastas_de_sistema(proj):
 
 def test_arvore_mostrar_ocultos(proj):
     names = [i["name"] for i in pf.list_dir(str(proj), show_hidden=True)["items"]]
-    assert ".git" in names and "node_modules" in names
+    assert "node_modules" in names and ".git" not in names            # P10.1.43: .git nunca aparece
 
 
 def test_arvore_subpasta_e_inexistente(proj):
@@ -306,7 +306,7 @@ def test_handler_traversal_403(tab, handler, path):
 
 def test_handler_traversal_no_tree_e_busca(tab):
     r, _ = _call(cw.api_pf_tree, qp={"project": tab, "dir": ".."})
-    assert r.status_code == 403
+    assert r.status_code == 404                                       # P10.1.43
     r, _ = _call(cw.api_pf_tree, qp={"project": os.path.dirname(tab)})   # pasta-mae nao e projeto
     assert r.status_code == 403
 
