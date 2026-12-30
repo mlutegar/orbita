@@ -488,3 +488,6 @@ Branch `p1.4-multi-window` (a partir da v0.2.0-rc21 publicada). Várias janelas 
 
 ## Publicação rc42
 - **Data:** 2026-12-28 · **Branch:** `integ/rc42` (worktree `orbita-wt-rc42`, sobre a master `777d52f`) · Integra o P10.1.38 (deixa de estar "não integrado"); publicado no canal Teste como 0.2.0-rc42 conforme a política permanente. Relatório: `RC42_INTEGRACAO.md`. Homologação do usuário pendente.
+
+## Publicação rc44
+- **Data:** 2026-12-30 · **Branch:** `integ/rc44` (worktree `orbita-wt-rc44`, sobre a master `22155a3`) · Integra P10.1.43, P10.1.44 e P10.1.46 (deixam de estar "não integrados"); publicado no canal Teste como 0.2.0-rc44 conforme a política permanente. Relatório: `RC44_INTEGRACAO.md`. Homologação do usuário pendente.

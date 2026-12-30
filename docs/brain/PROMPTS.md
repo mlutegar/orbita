@@ -58,3 +58,6 @@ Integra P10.1.37 (composer/rolagem), P10.1.35 (Enviar ao Brain, migração 15) e
 
 ## Órbita — Publicação rc42
 Integra P10.1.38 em `integ/rc42`, valida (suíte completa, teste de `last_used`, Node, E2E) e publica `v0.2.0-rc42` no canal Teste pela política permanente. Relatório: `RC42_INTEGRACAO.md`.
+
+## Órbita — Integrador rc44
+Integra P10.1.43, P10.1.44 e P10.1.46 em `integ/rc44`, valida com testes direcionados e publica `v0.2.0-rc44` no canal Teste. Relatório: `RC44_INTEGRACAO.md`.

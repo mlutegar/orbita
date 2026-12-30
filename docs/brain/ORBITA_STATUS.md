@@ -301,3 +301,6 @@ Implementado e validado com executor/motor simulados (sem Claude real): fonte ú
 
 ## rc42 — P10.1.38 (ordenação da lista de Brains) [C]
 - Branch `integ/rc42` (sobre a master `777d52f`, docs pós-rc41): merge `34f3347` da `feat/p10.1.38-ordem-brains` (`d40cf6c`). Seletor «Ordenar» (Ativos primeiro / Recentes / A–Z) na barra do modo Brain; `last_used` em `/obrain/config` (de `conversations.updated_at`); rodapé «Configurações». Sem migração: `SCHEMA_VERSION` segue 15. Suíte 2245 passed (incl. 2 novos de `last_used`, 34 do onboarding), Node 83/83, E2E p10-1-38/36/37/35 verdes. Publicada no canal Teste como **0.2.0-rc42** (ver `RC42_INTEGRACAO.md`). Homologação do usuário pendente.
+
+## rc44 — P10.1.43 + P10.1.44 + P10.1.46 [C]
+- Branch `integ/rc44` (sobre a master `22155a3`, rc43): filtro de segredos nas rotas antigas, design das respostas do Brain e continuações na faixa «Pendentes». Sem migração: `SCHEMA_VERSION` segue 16. Testes direcionados e E2E verdes (suíte completa não rodada). Publicada no canal Teste como **0.2.0-rc44**, pacote varrido sem achados (ver `RC44_INTEGRACAO.md`). Homologação do usuário pendente.

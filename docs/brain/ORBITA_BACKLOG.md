@@ -340,3 +340,7 @@ Entregue (candidata rc26): memória automática, registro automático de prompts
 - **P10.1.38 publicado na rc42** (ordenação da barra do Brain). Limitação: o «Recentes» usa a última atividade da conversa (`conversations.updated_at`); Brain sem conversa fica por último.
 - **Flaky conhecido:** `test_p10_1_12_2_performance.py::test_consulta_de_modelos_nao_trava_o_event_loop` falha sob carga da suíte completa e passa isolado.
 - **Pendente:** homologação no app instalado e iPhone/PWA.
+
+## Registrado na integração rc44
+- **P10.1.43, P10.1.44 e P10.1.46 publicados na rc44.**
+- **Pendente:** suíte completa, botão Ouvir nas abas, homologação no app instalado e iPhone/PWA.
