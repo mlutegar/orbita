@@ -136,7 +136,7 @@ export function brainIndicators(byProject = {}, keyMap = {}, project = '', tabs 
     if (!t || !inProject(t.path, paths)) continue
     const run = latestRunForTab(byProject, key)
     const view = run ? deriveExecState(run, null, t) : null
-    if (view === 'waiting_bg' || ['running', 'waiting'].includes(tabStateOf(t, view))) active.add(key)
+    if (['running', 'waiting'].includes(tabStateOf(t, view))) active.add(key)
   }
   let interrupted = 0, awaiting = 0
   for (const r of Object.values(runs)) {

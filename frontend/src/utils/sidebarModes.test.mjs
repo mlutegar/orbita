@@ -70,6 +70,15 @@ test('indicadores por Brain: execuções ativas e relatórios aguardando', () =>
   assert.deepEqual(brainIndicators(byProject, {}, 'C:/p/outro'), { active: 0, interrupted: 0, awaiting: 0 })
 })
 
+test('P10.1.47 estados do P10.1.45: segundo plano é verde, incompleto é cinza, falha antes de começar não conta', () => {
+  const one = (o, tab) => brainIndicators({ k: { runs: { a: run({ id: 'a', tab_key: 't', state: 'sent', outcome: null, ...o }) } } }, { 'C:/p/x': 'k' }, 'C:/p/x', tab ? { t: { path: 'C:/p/x' } } : {})
+  for (const tab of [false, true]) {          // aba fora da tela e aba aberta ociosa
+    assert.deepEqual(one({ real: { state: 'waiting_bg' } }, tab), { active: 1, interrupted: 0, awaiting: 0 })
+    assert.deepEqual(one({ outcome: 'unknown', real: { state: 'interrupted', variant: 'incomplete' } }, tab), { active: 0, interrupted: 1, awaiting: 0 })
+    assert.deepEqual(one({ state: 'failed', real: { state: 'failed', variant: 'before_start' } }, tab), { active: 0, interrupted: 0, awaiting: 0 })
+  }
+})
+
 test('P10.1.47 contagem: ativas agora x interrompidas x concluídas', () => {
   const real = (state, o = {}) => run({ outcome: null, state: 'sent', real: { state }, ...o })
   const runs = {
