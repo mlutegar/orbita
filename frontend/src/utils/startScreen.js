@@ -1,5 +1,5 @@
 // P10.1.25 (parte A) — tela inicial e modos Abas/Brain. Funções PURAS (testáveis em Node, sem React/DOM).
-// "Modo" é derivado da tela: 'home' (neutra) | 'brain' (screen 'obrain') | 'abas' (qualquer outra).
+// "Modo" é derivado da tela: 'home' (neutra) | 'brain' (screen 'obrain') | 'arquivos' (P10.1.42) | 'abas' (qualquer outra).
 
 export const START_PREFS = ['home', 'abas', 'brain', 'resume']
 export const DEFAULT_START_PREF = 'home'
@@ -22,6 +22,7 @@ export const isStartPref = (v) => START_PREFS.includes(v)
 export function modeOfScreen(screen) {
   if (screen === 'home') return 'home'
   if (screen === 'obrain') return 'brain'
+  if (screen === 'arquivos') return 'arquivos'
   return 'abas'
 }
 
@@ -39,10 +40,10 @@ export function writeStartPref(storage, userId, pref) {
   try { storage.setItem(startPrefKey(userId), pref); return true } catch { return false }
 }
 export function readLastMode(storage, userId) {
-  try { const v = storage.getItem(lastModeKey(userId)); return v === 'brain' ? 'brain' : v === 'abas' ? 'abas' : null } catch { return null }
+  try { const v = storage.getItem(lastModeKey(userId)); return v === 'brain' || v === 'abas' || v === 'arquivos' ? v : null } catch { return null }
 }
 export function writeLastMode(storage, userId, mode) {
-  if (mode !== 'abas' && mode !== 'brain') return false
+  if (mode !== 'abas' && mode !== 'brain' && mode !== 'arquivos') return false
   try { storage.setItem(lastModeKey(userId), mode); return true } catch { return false }
 }
 
@@ -67,7 +68,7 @@ export function resolveStartScreen({ pref, lastMode, search = '', hash = '', sec
   const p = isStartPref(pref) ? pref : DEFAULT_START_PREF
   if (p === 'abas') return 'picker'
   if (p === 'brain') return 'obrain'
-  if (p === 'resume') return lastMode === 'brain' ? 'obrain' : 'picker'
+  if (p === 'resume') return lastMode === 'brain' ? 'obrain' : lastMode === 'arquivos' ? 'arquivos' : 'picker'
   return 'home'
 }
 
@@ -75,7 +76,7 @@ export function resolveStartScreen({ pref, lastMode, search = '', hash = '', sec
 export function abasTarget({ lastAbasScreen, activeKey, tabs }) {
   const hasTab = !!(activeKey && tabs && tabs[activeKey])
   const s = lastAbasScreen
-  if (s && s !== 'home' && s !== 'obrain') {
+  if (s && s !== 'home' && s !== 'obrain' && s !== 'arquivos') {
     if ((s === 'chat' || s === 'terminal') && !hasTab) return 'picker'
     return s
   }

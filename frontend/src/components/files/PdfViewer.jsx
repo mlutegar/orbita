@@ -120,7 +120,7 @@ function PdfPage({ pdf, num, scale, hits, current, root }) {
 }
 
 /** PDF embutido: páginas, zoom, ajustar largura e busca de texto. */
-export default function PdfViewer({ project, rel, version }) {
+export default function PdfViewer({ project, rel, version, src }) {
   const [pdf, setPdf] = useState(null)
   const [err, setErr] = useState('')
   const [notice, setNotice] = useState(false)
@@ -142,7 +142,7 @@ export default function PdfViewer({ project, rel, version }) {
     ;(async () => {
       try {
         const lib = await loadPdfjs()
-        const r = await fetch(pfUrl('raw', project, rel, { v: version }), { cache: 'no-store' })
+        const r = await fetch(src || pfUrl('raw', project, rel, { v: version }), { cache: 'no-store' })
         if (!r.ok) throw new Error(r.status === 404 ? 'Arquivo não encontrado' : 'Não foi possível abrir o PDF')
         const data = new Uint8Array(await r.arrayBuffer())
         doc = await lib.getDocument({ data }).promise

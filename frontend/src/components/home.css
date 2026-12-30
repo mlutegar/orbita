@@ -33,12 +33,13 @@
 .mode-switch button { display: inline-flex; align-items: center; justify-content: center; gap: 5px; min-height: 30px; min-width: 32px; padding: 0 9px; border-radius: 8px; border: 0; background: transparent; color: var(--muted); font-size: 12px; font-weight: 600; }
 .mode-switch button.on { background: var(--card); color: var(--fg); box-shadow: 0 0 0 1px var(--border); }
 .mode-switch--sidebar { margin: 8px 10px 0; display: flex; }
-.mode-switch--sidebar button { flex: 1; }
+.mode-switch--sidebar button { flex: 1; min-width: 0; flex-direction: column; gap: 2px; padding: 4px 2px; font-size: 10.5px; }   /* P10.1.42: 4 modos */
 /* celular: faixa fina no topo de todas as telas (segmentada, alvos de 40px); some com o teclado aberto */
 .mode-switch--bar { display: flex; width: 100%; box-sizing: border-box; border-radius: 0; border-width: 0 0 1px 0; padding: 0 8px; gap: 6px; background: var(--card); flex-shrink: 0; }
 .mode-switch--bar button { flex: 1; min-height: 40px; border-radius: 0; font-size: 13px; background: transparent; box-shadow: none; border-bottom: 2px solid transparent; }
 .mode-switch--bar button.on { background: transparent; box-shadow: none; color: var(--fg); border-bottom-color: var(--purple); }
 body.kbd-open .mode-switch--bar { display: none; }
+@media (max-width: 420px) { .mode-switch--bar { gap: 2px; padding: 0 4px; } .mode-switch--bar button { min-width: 0; flex-direction: column; gap: 1px; padding: 4px 0 2px; font-size: 11.5px; } }
 
 @media (max-width: 899px) {
   .home-wrap { padding: 12px 16px calc(24px + var(--sab, 0px)); gap: 18px; }

@@ -82,7 +82,7 @@ export function CsvTable({ text, truncatedTail }) {
 }
 
 /** Markdown com o mesmo renderizador do chat (código com realce, tabelas) + links/imagens relativos ao arquivo. */
-export function MarkdownView({ text, project, rel, onOpenRel }) {
+export function MarkdownView({ text, project, rel, onOpenRel, urlFor }) {
   const base = dirName(rel)
   const comps = useMemo(() => {
     const c = makeMdComponents(null)
@@ -93,7 +93,7 @@ export function MarkdownView({ text, project, rel, onOpenRel }) {
         if (/^(https?:|data:)/i.test(src)) return <img src={src} alt={alt || ''} className="pf-md-img" loading="lazy" />
         const r = joinRel(base, decodeURIComponent(src.split('?')[0]))
         if (r == null) return null
-        return <img src={pfUrl('raw', project, r)} alt={alt || ''} className="pf-md-img" loading="lazy" />
+        return <img src={urlFor ? urlFor(r) : pfUrl('raw', project, r)} alt={alt || ''} className="pf-md-img" loading="lazy" />
       },
       a({ href, children }) {
         if (href && !/^([a-z][a-z0-9+.-]*:|#|\/\/)/i.test(href)) {   // link relativo → abre na aba Arquivos
@@ -104,7 +104,7 @@ export function MarkdownView({ text, project, rel, onOpenRel }) {
         return <a href={href} target="_blank" rel="noopener noreferrer">{children}</a>
       },
     }
-  }, [base, project, onOpenRel])
+  }, [base, project, onOpenRel, urlFor])
   return (
     <div className="pf-md msg-claude-body" data-testid="md-view">
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={comps}>{text}</ReactMarkdown>
