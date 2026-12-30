@@ -29,6 +29,9 @@ def test_arquivar_restaurar_e_migracao(tmp_path):
     s.create_prompt("proj", "Objetivo", "Corpo", code="P1")
     with sqlite3.connect(db) as c:                      # volta ao esquema v15
         c.execute("ALTER TABLE prompts DROP COLUMN archived")
+        c.execute("ALTER TABLE prompt_runs DROP COLUMN pending_task")          # v17 (P10.1.45)
+        c.execute("ALTER TABLE prompt_runs DROP COLUMN report_updated_at")
+        c.execute("DROP TABLE report_versions")
         c.execute("PRAGMA user_version=15")
     c.close()
     s = storemod.Store(db)

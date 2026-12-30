@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import os
 import time
+import logging
 
 from . import context as ctx
 from . import kb
@@ -88,6 +89,9 @@ TEMPLATE = """# Instruções de gestão de projetos (modelo — edite à vontade
 def _sha(t: str) -> str:
     return hashlib.sha256(t.encode("utf-8")).hexdigest()
 
+
+log = logging.getLogger(__name__)
+from .exec_loop import clean_report  # noqa: E402
 
 class UnifiedMixin:
     # ── cadastro persistente de projetos ───────────────────────────────────
@@ -346,6 +350,8 @@ class UnifiedMixin:
         if save_pref and not run.get("existing"):
             self.report_pref_set(mode, aa)
         from .exec_loop import public_run
+        if not run.get("existing"):
+            self._exec_emit(run)        # P10.1.45: as outras janelas veem "Preparado · não enviado" (e depois o desfecho do envio)
         return {"run": {**public_run(run), "text": run["text"], "existing": run.get("existing", False)}, "path": path, "label": code, "name": (e or {}).get("name", ""),
                 "pref": self.report_pref_get()}
 
@@ -354,6 +360,8 @@ class UnifiedMixin:
         run = self.store.get_prompt_run(run_id)
         if not run:
             raise ServiceError("not_found", "Execução inexistente.", 404)
+        if run["state"] in ("failed", "cancelled") and run["outcome"] is None:       # P10.1.45: aviso tardio nunca vira envio
+            raise ServiceError("expired", "Esta execução já foi encerrada antes de começar; nada foi enviado. Use \"Tentar de novo\".", 409)
         if run.get("kind") == "followup":      # P10.1.20: continuação — valida aba + sessão exatamente iguais às do destino
             return self.followup_opened(run, tab_key, tab)
         if not tab:   # a aba recém-aberta (lazy) pode ainda não estar registrada: NÃO é erro fatal, o cliente repete (nada foi enviado)
@@ -367,13 +375,13 @@ class UnifiedMixin:
             self._exec_emit(run)
         return run
 
-    def exec_sent(self, run_id, msg_id):
+    def exec_sent(self, run_id, msg_id, started=False):
         from .service import ServiceError, _wrap
         run = self.store.get_prompt_run(run_id)
         if not run:
             raise ServiceError("not_found", "Execução inexistente.", 404)
-        if run["state"] in ("opened", "prepared"):
-            run = _wrap(self.store.update_prompt_run, run_id, state="sent", run_msg_id=msg_id, started_at=time.time())
+        if run["state"] in ("opened", "prepared") or (started and run["state"] == "failed" and run["outcome"] is None and run.get("stop_reason") == "before_start"):
+            run = _wrap(self.store.update_prompt_run, run_id, state="sent", run_msg_id=msg_id, started_at=time.time(), error=None, stop_reason=None)
             self._exec_emit(run)
             try:
                 p = self.store.get_prompt(run["project_key"], run["code"])
@@ -392,9 +400,78 @@ class UnifiedMixin:
         if not run:
             raise ServiceError("not_found", "Execução inexistente.", 404)
         if run["state"] in ("prepared", "opened"):
-            run = _wrap(self.store.update_prompt_run, run_id, state=state, error=(error or "")[:300])
+            extra = {"stop_reason": "before_start"} if state == "failed" else {}
+            if state == "failed":
+                error = (error or "").strip() or "causa desconhecida"
+                log.warning("execução %s falhou antes de começar: %s", run_id, clean_report(error)[0][:200])
+            run = _wrap(self.store.update_prompt_run, run_id, state=state, error=clean_report(error or "")[0][:300], **extra)
             self._exec_emit(run)
         return run
+
+    # ── P10.1.45: envio com prazo ──────────────────────────────────────────
+    def exec_prestart_fail(self, run_id, cause, cancelled=False):
+        """O servidor recusou/abandonou a mensagem ANTES de o executor começar."""
+        run = self.store.get_prompt_run(run_id)
+        if not run or run["outcome"] is not None:
+            return None
+        if cancelled:
+            return self.exec_fail(run_id, "cancelled", "cancelado antes de começar")
+        new = self.store.fail_before_start(run_id, cause, from_states=("prepared", "opened", "sent"))
+        if new:
+            log.warning("execução %s falhou antes de começar: %s", run_id, cause)
+            self._unsend_prompt(new)
+            self._exec_emit(new)
+        return new
+
+    def _unsend_prompt(self, run):
+        """Nada rodou: o prompt volta a 'pronto' (reaparece em Pendentes), salvo se outra tentativa dele já rodou."""
+        try:
+            p = self.store.get_prompt(run["project_key"], run["code"])
+            if p and p["status"] == "sent" and not any(r.get("started_at") or r.get("outcome") for r in self.store.list_prompt_runs(run["project_key"], run["code"])):
+                self.store.update_prompt(run["project_key"], run["code"], None, status="ready")
+                self.register_prompt(run["project_key"], run["code"])
+        except Exception:
+            log.exception("não consegui devolver o prompt a 'pronto'")
+
+    def expire_unsent(self, deadline_s, *, received=lambda rid: None, cause=lambda run: "", now=None) -> list:
+        """Execução não enviada dentro do prazo → 'Falhou antes de começar'. `received(rid)` = estado da mensagem no servidor (ou None):
+        se o servidor a recebeu, ela FOI enviada (o navegador só não confirmou)."""
+        now = now or time.time()
+        out = []
+        for r in self.store.unsent_runs(self._boot_ts - 1, now - deadline_s):
+            rec = received(r["id"])
+            if rec and rec not in ("failed", "cancelled"):
+                self.exec_sent(r["id"], r["id"])
+                continue
+            new = self.store.fail_before_start(r["id"], cause(r) or ("a aba não abriu" if not r.get("tab_key") else "causa desconhecida"))
+            if new:
+                log.warning("execução %s não enviada em %ss: %s", r["id"], int(deadline_s), new["error"])
+                self._exec_emit(new)
+                out.append(new)
+        return out
+
+    def exec_retry(self, run_id, *, deadline_s=45) -> dict:
+        """"Tentar de novo": uma única execução ativa por prompt (clique duplo/outra janela recebem a mesma, `existing`)."""
+        from .exec_loop import public_run
+        from .service import ServiceError, _wrap
+        run = self.store.get_prompt_run(run_id)
+        if not run or run.get("kind") != "exec":
+            raise ServiceError("not_found", "Execução inexistente.", 404)
+        if run["outcome"] is None and run["state"] in ("prepared", "opened") and time.time() - run["updated_at"] >= deadline_s:
+            run = self.store.fail_before_start(run_id, "não foi enviada a tempo") or run
+            self._exec_emit(run)
+        if not (run["outcome"] is None and run["state"] == "failed"):
+            raise ServiceError("not_retryable", "Só execuções que falharam antes de começar podem ser tentadas de novo.", 409)
+        new = _wrap(self.store.create_prompt_run, run["project_key"], run["code"], text=run["text"], cwd=run["cwd"], source_msg=run.get("source_msg"),
+                    conv_id=run.get("conv_id"), return_mode=run.get("return_mode"), auto_analyze=bool(run.get("auto_analyze")))
+        reuse = run.get("tab_key")
+        sig = (self._se("tab_signals") or (lambda k: {}))(reuse) if reuse else {}
+        if new.get("existing") or not (sig.get("open") and not sig.get("busy") and self.norm(sig.get("path") or "") == self.norm(run["cwd"])):
+            reuse = None
+        if not new.get("existing"):
+            self._exec_emit(new)
+        return {"run": {**public_run(new), "text": new["text"], "existing": new.get("existing", False)}, "path": run["cwd"],
+                "label": run["code"], "reuse_tab_key": reuse}
 
     def exec_close(self, run_id, force=False):
         """P10.1.24: encerra a demanda (marca; NÃO apaga sessão/relatório/versões). Execução ativa só com force=True (cancelamento registrado)."""

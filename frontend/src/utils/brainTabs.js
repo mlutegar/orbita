@@ -9,7 +9,7 @@ const hasBackground = (tab) => (tab?.bgTasks || []).some(t => t.status === 'runn
 /** `view`: estado derivado da última execução de prompt desta aba (deriveExecState), se houver. */
 export function tabStateOf(tab, view) {
   if (tab?.permId) return 'waiting'
-  if (tab?.busy || hasBackground(tab)) return 'running'
+  if (tab?.busy || hasBackground(tab) || view === 'waiting_bg') return 'running'
   if (view === 'interrupted' || view === 'stopped' || view === 'failed' || view === 'unknown') return 'interrupted'
   if (view === 'completed') return 'done'
   return 'idle'
@@ -38,7 +38,7 @@ export function closeReasons(tab, check) {
   const out = []
   if (tab?.permId || check?.pending) out.push('há autorização ou pergunta aguardando resposta')
   if (tab?.busy || check?.busy) out.push('está executando (a tarefa será interrompida)')
-  if (hasBackground(tab) || check?.bg) out.push('há tarefa em segundo plano')
+  if (hasBackground(tab) || check?.bg) out.push('há trabalho em andamento (tarefa em segundo plano)')
   if (check === null) out.push('não foi possível verificar o estado da aba')
   else if (check?.git?.state === 'dirty') out.push(`há alterações não commitadas (${check.git.count})`)
   else if (check?.git?.state === 'unverifiable' && check.git.timed_out) out.push('não foi possível verificar alterações não commitadas')

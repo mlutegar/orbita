@@ -462,9 +462,9 @@ def test_restart_reconciles_received_results_without_resending(env):
 def test_migration_15_adds_received_results_with_backup(env):
     import sqlite3
     from cw.obrain import store as storemod
-    assert storemod.SCHEMA_VERSION == 16 and sorted(storemod.MIGRATIONS) == list(range(1, 17))
+    assert storemod.SCHEMA_VERSION == 17 and sorted(storemod.MIGRATIONS) == list(range(1, 18))
     with sqlite3.connect(env.svc.store.path) as c:
-        assert c.execute("PRAGMA user_version").fetchone()[0] == 16
+        assert c.execute("PRAGMA user_version").fetchone()[0] == 17
         cols = {r[1] for r in c.execute("PRAGMA table_info(received_results)")}
     assert {"project_key", "tab_key", "text_sha", "state", "forward_run_id"} <= cols
 

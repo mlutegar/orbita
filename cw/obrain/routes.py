@@ -656,6 +656,11 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         from .exec_loop import public_run
         return JSONResponse({"ok": True, "run": await t(svc.run_view, await t(svc.exec_fail, b.get("run_id") or "", b.get("state") or "failed", b.get("error") or ""))})
 
+    @guard(True)
+    async def exec_retry(request, b):                  # P10.1.45: "Tentar de novo" (não duplica; o envio continua sendo do cliente)
+        r = await t(lambda: svc.exec_retry(b.get("run_id") or ""))
+        return JSONResponse({"ok": True, **r})
+
     # ── P10.1.20: instruções de continuidade para abas existentes (nunca enviam sozinhas; o envio é do cliente, após o clique) ──
     @guard(True)
     async def followup_lookup(request, b):
@@ -1132,6 +1137,7 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         Route(f"{P}/instr/template", instr_template), Route(f"{P}/instr/export", instr_export), Route(f"{P}/prompts/versions", prompt_versions), Route(f"{P}/projects/locate", project_locate, methods=["POST"]),
         Route(f"{P}/prompts/exec", exec_prepare, methods=["POST"]), Route(f"{P}/prompts/exec/opened", exec_opened, methods=["POST"]),
         Route(f"{P}/prompts/exec/sent", exec_sent, methods=["POST"]), Route(f"{P}/prompts/exec/fail", exec_fail, methods=["POST"]),
+        Route(f"{P}/prompts/exec/retry", exec_retry, methods=["POST"]),
         Route(f"{P}/orchestration", orch_inventory), Route(f"{P}/orchestration/config", orch_config, methods=["POST"]),
         Route(f"{P}/orchestration/decide", orch_decide, methods=["POST"]), Route(f"{P}/orchestration/apply", orch_apply, methods=["POST"]),
         Route(f"{P}/orchestration/dismiss", orch_dismiss, methods=["POST"]), Route(f"{P}/orchestration/dep", orch_dep, methods=["POST"]),

@@ -18,12 +18,19 @@ export default function useTabActions() {
   // Fechar NÃO apaga nada (P08): a aba vai para "Fechadas recentemente" e pode ser
   // reaberta com a mesma sessão. Só confirma se estiver ocupada (interrompe a tarefa).
   // skipConfirm: quando quem chama já confirmou na própria UI (ex.: bottom-sheet)
-  function closeTab(key, { skipConfirm = false, silent = false, keep = false } = {}) {
+  function closeTab(key, { skipConfirm = false, silent = false, keep = false, force = false } = {}) {
     const tb = tabs[key]
     if (!tb) return
     if (!skipConfirm && tb.busy && !confirm('Esta aba está ocupada (Claude trabalhando). Fechar mesmo assim?')) return
     const name = tb.name || 'aba'
-    return api('/api/close', keep ? { key, keep: true } : { key }).then((res) => {
+    const post = (f) => api('/api/close', { key, ...(keep ? { keep: true } : {}), ...(f ? { force: true } : {}) })
+    return post(force).then(async (res) => {
+      if (res.status === 409) {          // P10.1.45: trabalho pendente só fecha com confirmação explícita
+        const d = await res.json().catch(() => ({}))
+        if (d.code !== 'work_pending' || !confirm(`${d.error} Há trabalho em andamento. Fechar mesmo assim?`)) return false
+        res = await post(true)
+      }
+      if (!res.ok) { if (!silent) flashErr('Não foi possível fechar a aba.'); return false }
       if (silent) return res.ok
       // Aviso rápido com "Desfazer" (~6s)
       dispatch({

@@ -16,7 +16,7 @@ from contextlib import contextmanager
 
 from . import prompt_ids
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 17
 GLOBAL_KEY = "__global__"
 MEMORY_KINDS = ("fact", "hypothesis", "decision", "plan", "result", "pending", "context", "preference", "goal", "activity")
 MEMORY_STATUS = ("proposed", "active", "done", "rejected", "superseded")
@@ -188,6 +188,12 @@ MIGRATIONS = {
     """,
     16: """
     ALTER TABLE prompts ADD COLUMN archived INTEGER NOT NULL DEFAULT 0
+    """,
+    17: """
+    ALTER TABLE prompt_runs ADD COLUMN pending_task TEXT;
+    ALTER TABLE prompt_runs ADD COLUMN report_updated_at REAL;
+    CREATE TABLE report_versions(run_id TEXT NOT NULL, n INTEGER NOT NULL, text TEXT NOT NULL, edited TEXT, source TEXT,
+        complete INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'substituída', replaced_at REAL NOT NULL, PRIMARY KEY(run_id, n))
     """,
 
     2: """
@@ -433,7 +439,7 @@ class Store:
 
     # colunas LEVES: a lista da UI nunca precisa do texto do prompt nem do relatório (só do tamanho); o texto sai por consulta própria
     _RUN_LIGHT = ("id,project_key,code,prompt_rev,prompt_sha,attempt,source_msg,conv_id,text_sha,cwd,tab_key,claude_session_id,run_msg_id,state,error,"
-                  "report_sent_at,created_at,updated_at,outcome,started_at,finished_at,duration_s,model,tool_count,report_sha,report_source,report_complete,"
+                  "report_sent_at,created_at,updated_at,pending_task,report_updated_at,outcome,started_at,finished_at,duration_s,model,tool_count,report_sha,report_source,report_complete,"
                   "closed_at,closed_reason,stop_reason,last_activity_at,link_source,resumed_at,resume_count,recovered_at,report_state,return_mode,auto_analyze,queued_at,forwarded_at,forward_run_id,analyzed_at,analysis_attempts,analysis_code,analysis_error,kind,parent_run_id,"
                   "(report_text IS NOT NULL AND TRIM(report_text)<>'') AS _has_report,"
                   "LENGTH(COALESCE(NULLIF(report_edited,''),report_text,'')) AS _report_len,(report_edited IS NOT NULL AND report_edited<>'') AS _is_edited")
@@ -763,9 +769,74 @@ class Store:
             if rep is not None and r["report_state"] in ("none", "available", "pending_review"):
                 f.update(report_text=rep, report_sha=sha256(rep), report_source=source or "result", report_complete=1 if (complete and outcome == "done") else 0)
                 f["report_state"] = "pending_review" if (outcome == "done" and r["return_mode"] == "review" and complete) else "available"
+            if outcome != "unknown" and "pending_task" in r:        # P10.1.45: 'unknown' preserva a marca de trabalho pendente (= "incompleto")
+                f["pending_task"] = None
             c.execute("UPDATE prompt_runs SET " + ", ".join(f"{k}=?" for k in f) + " WHERE id=?", [*f.values(), rid])
             self._log(c, "prompt_run", rid, "finalize", None, outcome)
             return dict(c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone()), True
+
+    # ── P10.1.45: trabalho pendente, substituição do relatório e envio com prazo ────────────────────────────────────────────────
+    def set_pending(self, rid, task) -> dict | None:
+        """Marca (texto) ou limpa (None) o trabalho pendente de uma execução ainda sem desfecho concreto. None se nada mudou."""
+        task = (task or "")[:200] or None
+        with self.tx() as c:
+            r = c.execute("SELECT outcome, pending_task FROM prompt_runs WHERE id=?", (rid,)).fetchone()
+            if not r or r["outcome"] not in (None, "unknown") or r["pending_task"] == task:
+                return None
+            c.execute("UPDATE prompt_runs SET pending_task=?, updated_at=? WHERE id=?", (task, _now(), rid))
+            return dict(c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone())
+
+    def replace_report(self, rid, text, *, source, complete) -> tuple[dict | None, bool]:
+        """A sessão continuou depois de uma captura: a NOVA resposta final substitui o relatório; a anterior fica em `report_versions`.
+        Idempotente pelo conteúdo. Nunca envia nada ao Brain (o usuário decide)."""
+        from .kb import sha256
+        with self.tx() as c:
+            r = c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone()
+            if not r:
+                return None, False
+            r = dict(r)
+            old = r.get("report_text") or ""
+            if not (text or "").strip() or r["outcome"] == "cancelled" or r.get("report_sha") == sha256(text):
+                return r, False
+            now = _now()
+            f = {"report_text": text, "report_sha": sha256(text), "report_source": source, "report_complete": 1 if complete else 0,
+                 "report_edited": None, "updated_at": now, "pending_task": None}
+            if r["outcome"] != "done" and complete:
+                f.update(outcome="done", state="completed", error=None, finished_at=now,
+                         started_at=r["started_at"] or r["created_at"])
+                f["duration_s"] = max(0.0, now - f["started_at"])
+            if old.strip():
+                f["report_updated_at"] = now
+                n = (c.execute("SELECT MAX(n) FROM report_versions WHERE run_id=?", (rid,)).fetchone()[0] or 0) + 1
+                c.execute("INSERT INTO report_versions(run_id,n,text,edited,source,complete,replaced_at) VALUES(?,?,?,?,?,?,?)",
+                          (rid, n, old, r.get("report_edited"), r.get("report_source"), r.get("report_complete") or 0, now))
+            if r["report_state"] not in ("queued", "forwarding"):      # fila/envio em curso leem o texto novo; não mexe no estado
+                f["report_state"] = "pending_review" if (r["return_mode"] == "review" and complete) else "available"
+            c.execute("UPDATE prompt_runs SET " + ", ".join(f"{k}=?" for k in f) + " WHERE id=?", [*f.values(), rid])
+            self._log(c, "prompt_run", rid, "replace_report", None, source)
+            return dict(c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone()), True
+
+    def report_versions(self, rid) -> list[dict]:
+        with self.tx(write=False) as c:
+            return [dict(r) for r in c.execute("SELECT * FROM report_versions WHERE run_id=? ORDER BY n", (rid,))]
+
+    def unsent_runs(self, since_ts, before_ts) -> list[dict]:
+        """Preparadas/abertas e paradas há mais que o prazo. `since_ts`: só as deste processo (antigas não são reclassificadas)."""
+        with self.tx(write=False) as c:
+            return [dict(r) for r in c.execute(
+                "SELECT * FROM prompt_runs WHERE outcome IS NULL AND closed_at IS NULL AND state IN ('prepared','opened') "
+                "AND created_at>=? AND updated_at<?", (since_ts, before_ts))]
+
+    def fail_before_start(self, rid, cause, from_states=("prepared", "opened")) -> dict | None:
+        """Transição atômica para 'Falhou antes de começar'. None se a execução já andou."""
+        with self.tx() as c:
+            r = c.execute("SELECT state, outcome FROM prompt_runs WHERE id=?", (rid,)).fetchone()
+            if not r or r["outcome"] is not None or r["state"] not in from_states:
+                return None
+            c.execute("UPDATE prompt_runs SET state='failed', error=?, stop_reason='before_start', started_at=NULL, updated_at=? WHERE id=?",
+                      ((cause or "causa desconhecida")[:300], _now(), rid))
+            self._log(c, "prompt_run", rid, "fail_before_start", None, (cause or "")[:100])
+            return dict(c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone())
 
     def report_cas(self, rid, from_states, to_state, bump_attempt=0, **fields):
         """Transição atômica do estado do relatório. None se o estado atual não está em `from_states` (outra janela/chamada já agiu)."""
