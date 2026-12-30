@@ -583,6 +583,12 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         return JSONResponse({"ok": True, "prompt": p, "registered": bool(reg.get("registered"))})
 
     @guard(True)
+    async def prompt_archive(request, b):
+        from .service import _wrap
+        p = await t(_wrap, svc.store.set_prompt_archived, pkey(b.get("project")), str(b.get("code") or ""), b.get("archived") is True)
+        return JSONResponse({"ok": True, "prompt": p})
+
+    @guard(True)
     async def prompt_publish(request, b):
         return JSONResponse({"ok": True, **await t(lambda: svc.publish_prompt(pkey(b.get("project")), b.get("code"),
                                                                               overwrite=b.get("overwrite") is True))})
@@ -1154,6 +1160,7 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         Route(f"{P}/memory/update", mem_update, methods=["POST"]), Route(f"{P}/memory/delete", mem_delete, methods=["POST"]),
         Route(f"{P}/prompts", prompts_list), Route(f"{P}/prompts", prompt_create, methods=["POST"]),
         Route(f"{P}/prompts/update", prompt_update, methods=["POST"]), Route(f"{P}/prompts/publish", prompt_publish, methods=["POST"]),
+        Route(f"{P}/prompts/archive", prompt_archive, methods=["POST"]),
         Route(f"{P}/backups", backups), Route(f"{P}/backups/make", backup_make, methods=["POST"]),
         Route(f"{P}/backups/restore", backup_restore, methods=["POST"]),
         Route(f"{P}/evidence", ev_list), Route(f"{P}/evidence/import", ev_import, methods=["POST"]), Route(f"{P}/evidence/file", ev_file),

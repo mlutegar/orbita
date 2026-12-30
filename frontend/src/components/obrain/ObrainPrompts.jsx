@@ -2,6 +2,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from '../Icon'
 import { oGet, oPost, PROMPT_STATUS_LABEL, fmtDate } from './obrainApi'
+import { obrainSet, useObrain } from './obrainStore'
 import PromptCard from './PromptCard'
 import ExecRunPanel from './ExecRunPanel'
 import { useExecRuns, runsFor, loadRuns, putRun } from './execStore'
@@ -60,6 +61,10 @@ export default function ObrainPrompts({ project }) {
   }, [params])
   useEffect(() => { setSel(null); setForm(null); setEditing(null); setQ(''); setDq(''); setFlt(''); setLflt('') }, [project])
   useEffect(() => { load({ reset: true }) }, [load])
+  // P10.1.41: "Ir ao prompt" da faixa de pendentes abre o prompt aqui (depois do reset por projeto) e traz o detalhe para a tela
+  const { focusCode } = useObrain()
+  const reveal = useRef(null)
+  useEffect(() => { if (focusCode) { setSel(focusCode); reveal.current = focusCode; obrainSet({ focusCode: '' }) } }, [focusCode])
   const loadMore = useCallback(async () => {
     if (!meta.has_more || loadingMore || phase !== 'ready') return
     const id = reqRef.current
@@ -103,6 +108,9 @@ export default function ObrainPrompts({ project }) {
   // o selecionado pode não estar nas páginas carregadas (busca/filtro, criado agora): o detalhe por código basta
   const base = items.find(p => p.code === sel) || (detail && detail.code === sel ? detail : null)
   const cur = base && (detail && detail.code === sel ? { ...base, ...detail } : null)
+
+  const detailRef = useRef(null)
+  useEffect(() => { if (cur && phase === 'ready' && reveal.current === cur.code) { reveal.current = null; detailRef.current?.scrollIntoView({ block: 'nearest' }) } }, [cur, phase])
 
   const create = async () => {
     const r = await oPost('prompts', { project, objective: form.objective, body: form.body, parent: form.parent || undefined })
@@ -159,7 +167,7 @@ export default function ObrainPrompts({ project }) {
             {moreErr && <div className="st-msg err" role="alert" data-testid="ob-p-more-err">{moreErr}</div>}
           </div>
         </div>
-        {cur && <div className="ob-detail" data-testid="ob-prompt-detail" key={cur.code}>
+        {cur && <div className="ob-detail" ref={detailRef} data-testid="ob-prompt-detail" key={cur.code}>
           <div className="ob-line"><h4 className="ob-h ob-grow">{cur.code} — {cur.objective}</h4><span className="st-row-desc">{fmtDate(cur.created_at)} · rev {cur.rev}</span></div>
           {editing === cur.code
             ? <div className="ob-form"><textarea className="txt ob-exec-ta" rows={14} value={editing_text} onChange={e => setEditingText(e.target.value)} data-testid="ob-p-edit-text" />

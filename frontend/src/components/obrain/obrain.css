@@ -295,6 +295,19 @@
 .ob-searchrow { display: flex; justify-content: flex-end; gap: 6px; margin-top: 4px; margin-bottom: 2px; }
 .ob-searchrow .ob-iconbtn { display: inline-flex; align-items: center; justify-content: center; min-width: 32px; min-height: 32px; text-decoration: none; }
 .ob-searchbar { margin-bottom: 6px; }
+/* P10.1.41: faixa de prompts pendentes (compacta, rolagem horizontal; alvos de toque de 44 px) */
+.ob-pend { flex-shrink: 0; min-width: 0; padding: 0 14px; border-bottom: 1px solid var(--card2); }
+.ob-pend-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ob-pend-head button { min-height: 44px; display: inline-flex; align-items: center; gap: 4px; border: 0; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; padding: 0; }
+.ob-pend-list { display: flex; gap: 6px; overflow-x: auto; overscroll-behavior-x: contain; padding-bottom: 6px; }
+.ob-pend-chip { flex: 0 0 auto; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; max-width: 260px; padding: 0 12px; border: 0; border-radius: 999px; background: var(--card2); color: var(--fg); font: inherit; font-size: 12px; cursor: pointer; }
+.ob-pend-chip span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ob-pend-chip em { flex-shrink: 0; font-style: normal; color: var(--red); }
+.ob-pend-box { width: min(420px, 100%); }
+.ob-delbox { width: min(480px, 100%); }
+.ob-pend-box .confirm-btn, .ob-delbox .confirm-btn { min-height: 44px; }
+.ob-pend-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.ob-pend-row span { min-width: 0; overflow-wrap: anywhere; }
 .ob-scrollwrap { flex: 1; min-height: 0; position: relative; display: flex; flex-direction: column; }
 .ob-scroll { flex: 1; min-height: 0; overflow-y: auto; overflow-x: hidden; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; padding: 6px 14px 10px; }
 .ob-scroll > .ob-msgs { min-height: 0; flex: none; }
