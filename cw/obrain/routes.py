@@ -145,8 +145,20 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
     async def access_cross(request, b):
         req = pkey(b.get("project"))
         tg = b.get("targets") or []
-        tg = ["*"] if tg == ["*"] else [norm(x) for x in tg if isinstance(x, str)]
-        await t(svc.access_set_cross, req, tg)
+        tg = ["*"] if "*" in tg else [norm(x) for x in tg if isinstance(x, str)]
+        mode = b.get("mode")
+        await t(svc.access_set_cross, req, tg, mode if isinstance(mode, str) else None)
+        return JSONResponse({"ok": True})
+
+    @guard(True)
+    async def access_cross_all(request, b):
+        fo = b.get("folders")
+        await t(svc.access_set_cross_all, bool(b.get("enabled")), fo if isinstance(fo, bool) else None)
+        return JSONResponse({"ok": True})
+
+    @guard(True)
+    async def access_cross_folders(request, b):
+        await t(svc.access_set_cross_folders, bool(b.get("enabled")))
         return JSONResponse({"ok": True})
 
     @guard(True)
@@ -1091,6 +1103,7 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         Route(f"{P}/access", access_get), Route(f"{P}/access/enable", access_enable, methods=["POST"]),
         Route(f"{P}/access/roots/add", access_root_add, methods=["POST"]), Route(f"{P}/access/roots/remove", access_root_del, methods=["POST"]),
         Route(f"{P}/access/cross", access_cross, methods=["POST"]), Route(f"{P}/access/restrict", access_restrict, methods=["POST"]),
+        Route(f"{P}/access/cross_all", access_cross_all, methods=["POST"]), Route(f"{P}/access/cross_folders", access_cross_folders, methods=["POST"]),
         Route(f"{P}/access/aliases", access_aliases, methods=["POST"]), Route(f"{P}/access/audit", access_audit),
         Route(f"{P}/rekey-project", rekey, methods=["POST"]),
         Route(f"{P}/setup/defaults", setup_defaults), Route(f"{P}/setup/apply", setup_apply, methods=["POST"]),

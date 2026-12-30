@@ -3,6 +3,7 @@ import React, { useCallback, useEffect, useState } from 'react'
 import { Card, Row, Toggle } from '../settings/ui'
 import FolderBrowserModal from '../FolderBrowserModal'
 import { oGet, oPost } from './obrainApi'
+import ObrainCross from './ObrainCross'
 
 const KIND = { project: 'Pasta do projeto', kb: 'Base de conhecimento', extra: 'Pasta extra' }
 
@@ -48,19 +49,8 @@ export default function ObrainAccess({ projects = [] }) {
         {browsing && <FolderBrowserModal mode="root" title="Pasta que o Brain poderá ler" onClose={() => setBrowsing(false)}
           onAddRoot={(p) => { setBrowsing(false); act('access/roots/add', { path: p }, 'Pasta autorizada (somente leitura).') }} />}
       </Row>
-      <Row label="Consulta entre projetos" stack desc="Por padrão nenhum Brain consulta outro. Marque quais projetos cada Brain pode consultar (só a base de conhecimento, nunca conversas nem pastas).">
-        {(st.projects || []).map(p => (
-          <div key={p.key} className="st-row-desc" data-testid="ob-access-cross">
-            <b>{p.name}</b> pode consultar:{' '}
-            {(st.projects || []).filter(q => q.key !== p.key && !q.restricted).map(q => {
-              const on = (p.can_consult || []).includes(q.key) || (p.can_consult || []).includes('*')
-              return <label key={q.key} style={{ marginRight: 10 }}><input type="checkbox" checked={on} disabled={(p.can_consult || []).includes('*')}
-                onChange={e => act('access/cross', { project: pathOf(p.key), targets: [...(p.can_consult || []).filter(x => x !== q.key), ...(e.target.checked ? [q.key] : [])] })} /> {q.name}</label>
-            })}
-            <label style={{ marginLeft: 6 }}><input type="checkbox" checked={p.restricted} onChange={e => act('access/restrict', { project: pathOf(p.key), restricted: e.target.checked })} /> restrito (ninguém consulta)</label>
-          </div>
-        ))}
-        {!(st.projects || []).length && <div className="st-row-desc">Abra projetos no Órbita para cadastrá-los.</div>}
+      <Row label="Consulta entre projetos" stack desc="Por padrão nenhum Brain consulta outro. Ligue o acesso total ou libere Brain a Brain no modo avançado. Sempre somente leitura.">
+        <ObrainCross st={st} act={act} pathOf={pathOf} />
         <div className="st-row-desc">Limites por mensagem: {st.limits?.rounds} rodadas, {st.limits?.files} arquivos, {Math.round((st.limits?.chars || 0) / 1000)} mil caracteres. Sem papéis corporativos granulares nesta versão: o controle é por projeto, neste computador.</div>
       </Row>
       <Row label="Auditoria (sem conteúdo)" stack>

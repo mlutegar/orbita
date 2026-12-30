@@ -5,13 +5,18 @@ Configuração em `config.json["access"]`:
   roots        [{id, path, label, projects[]}]  pastas EXTRAS autorizadas (projects vazio = todos os Brains)
   cross        {chave_do_projeto: [chaves autorizadas] | ["*"]}  quem pode consultar o conhecimento de quem
   restricted   [chaves]  projetos que NUNCA podem ser consultados por outro Brain
+  cross_all    bool  (padrão False)  P10.1.39: "Acesso total entre projetos" — todo Brain consulta todos os projetos (somente leitura)
+  cross_folders bool (padrão False)  P10.1.39: além da base, permite find/grep/read/list nas PASTAS dos projetos consultáveis (somente leitura)
+  schema       int   2 = migrado pelo P10.1.39
+Precedência: restrito > configuração por Brain (`cross[req]`: ["*"]=Todos, []=Nenhum, [chaves]=Escolher) > acesso total > padrão (nenhum).
   aliases      {chave: [apelidos]}  nomes alternativos para "consulte o Brain da X"
-Sem autorização explícita em `cross`, nenhum Brain consulta outro. O mesmo computador/repositório NÃO basta.
+Sem autorização explícita (cross ou cross_all), nenhum Brain consulta outro. O mesmo computador/repositório NÃO basta.
 """
 from __future__ import annotations
 
 import asyncio
 import os
+import shutil
 import threading
 import time
 import uuid
@@ -40,7 +45,34 @@ class AccessMixin:
         a.setdefault("cross", {})
         a.setdefault("restricted", [])
         a.setdefault("aliases", {})
+        a["cross_all"] = bool(a.get("cross_all", False))
+        a["cross_folders"] = bool(a.get("cross_folders", False))
         return a
+
+    def _migrate_access(self):
+        """P10.1.39 — idempotente. Preserva `cross`/`restricted` como estão (viram a configuração por Brain do modo avançado); o acesso total
+        começa DESLIGADO e as pastas de outros projetos também. Antes de gravar, guarda cópia do config.json (uma vez)."""
+        c = self.load_cfg()
+        a = c.get("access")
+        if not isinstance(a, dict) or int(a.get("schema") or 1) >= 2:
+            return
+        try:
+            d = os.path.join(self.dir, "backups", "pre-migracao")
+            os.makedirs(d, exist_ok=True)
+            dst = os.path.join(d, "config.p10139.json")
+            if not os.path.exists(dst) and os.path.exists(self.cfg_path):
+                shutil.copy2(self.cfg_path, dst)
+        except OSError:
+            return          # sem backup não migra; refeito no próximo início (os padrões já valem em memória)
+
+        def go(cfg):
+            ac = cfg.setdefault("access", {})
+            if int(ac.get("schema") or 1) >= 2:
+                return
+            ac.setdefault("cross_all", False)
+            ac.setdefault("cross_folders", False)
+            ac["schema"] = 2
+        self._mutate(go)
 
     def _project_name(self, cfg, key) -> str:
         if key == GLOBAL_KEY:
@@ -136,19 +168,49 @@ class AccessMixin:
             return {"status": "ambiguo", "names": sorted({self._project_name(cfg, c) + f" ({idx[c] and sorted(idx[c])[0]})" for c in cands})[:6]}
         return {"status": "none"}
 
-    def access_cross_denied(self, requester, target) -> str:
-        """'' se `requester` pode consultar o conhecimento de `target`; senão o motivo (mostrado ao modelo e ao usuário)."""
+    def access_cross_decision(self, requester, target) -> tuple[bool, str, str]:
+        """(permitido, via, motivo). Precedência: restrito > por Brain > acesso total > padrão (nenhum). Aplicada no servidor a cada operação."""
         if requester == target:
-            return ""
+            return True, "proprio", ""
         a = self.access_cfg()
         name = self.access_label(target)
         if target in a["restricted"]:
-            return f"O projeto '{name}' é restrito: outros Brains não podem consultá-lo."
-        allowed = a["cross"].get(requester) or []
-        if "*" in allowed or target in allowed:
-            return ""
-        return (f"Sem autorização para consultar '{name}' a partir deste Brain. O usuário pode autorizar em "
-                "Configurações → Órbita Brain → Acesso a arquivos e entre projetos.")
+            return False, "restrito", f"O projeto '{name}' é restrito: outros Brains não podem consultá-lo."
+        if requester in a["cross"]:
+            allowed = a["cross"].get(requester) or []
+            if "*" in allowed or target in allowed:
+                return True, "brain", ""
+            return False, "brain", (f"Este Brain não tem permissão para consultar '{name}' (configuração por Brain). O usuário pode ajustar em "
+                                    "Configurações → Órbita Brain → Acesso a arquivos e entre projetos.")
+        if a["cross_all"]:
+            return True, "total", ""
+        return False, "padrao", (f"Sem autorização para consultar '{name}' a partir deste Brain. O usuário pode autorizar em "
+                                 "Configurações → Órbita Brain → Acesso a arquivos e entre projetos.")
+
+    def access_cross_denied(self, requester, target) -> str:
+        """'' se `requester` pode consultar o conhecimento de `target`; senão o motivo (mostrado ao modelo e ao usuário)."""
+        return self.access_cross_decision(requester, target)[2]
+
+    def access_other_roots(self, requester, target) -> tuple[list[dict], str]:
+        """(raízes, motivo). Pastas LEGÍVEIS de OUTRO projeto: só o diretório do projeto, só com cross_folders ligado e o alvo consultável."""
+        ok, _via, why = self.access_cross_decision(requester, target)
+        if not ok:
+            return [], why
+        if not self.access_cfg()["cross_folders"]:
+            return [], (f"A leitura das pastas de outros projetos está desligada ('{self.access_label(target)}'); só a base de conhecimento pode ser consultada. "
+                        "O usuário pode ligar \"Incluir pastas dos projetos\" em Configurações → Órbita Brain → Acesso a arquivos e entre projetos.")
+        own = os.path.realpath(self.dir)
+        roots = []
+        for r in self.access_roots(target):
+            if r["kind"] != "project":
+                continue
+            rp = os.path.realpath(r["path"])
+            if acc.inside(own, rp) or acc.inside(rp, own):      # nunca a pasta de dados do Órbita (nem um projeto que a contenha)
+                continue
+            roots.append(r)
+        if not roots:
+            return [], f"O projeto '{self.access_label(target)}' não tem pasta legível."
+        return roots, ""
 
     def access_kb_chunks(self, key, query, target=False) -> list[dict]:
         _, chunks = self._retrieve(key, query, messages=not target)      # P10.1.27.1: mensagens privadas nunca saem em consulta cross-project
@@ -159,9 +221,14 @@ class AccessMixin:
         cfg = self.load_cfg()
         a = self.access_cfg()
         names = self._name_index(cfg)
-        projects = [{"key": k, "name": self._project_name(cfg, k), "restricted": k in a["restricted"],
+        def mode(k):
+            if k not in a["cross"]:
+                return "default"
+            c = a["cross"][k] or []
+            return "all" if "*" in c else ("some" if c else "none")
+        projects = [{"key": k, "name": self._project_name(cfg, k), "restricted": k in a["restricted"], "mode": mode(k),
                      "can_consult": a["cross"].get(k, []), "aliases": a["aliases"].get(k, [])} for k in names]
-        out = {"enabled": a["enabled"], "extra_roots": [{"id": r["id"], "label": r["label"], "path": r["path"], "projects": r.get("projects", [])}
+        out = {"enabled": a["enabled"], "cross_all": a["cross_all"], "cross_folders": a["cross_folders"], "extra_roots": [{"id": r["id"], "label": r["label"], "path": r["path"], "projects": r.get("projects", [])}
                                                           for r in a["roots"]],
                "projects": sorted(projects, key=lambda p: p["name"].lower()),
                "limits": {"rounds": acc.MAX_ROUNDS, "files": acc.MAX_FILES_TURN, "chars": acc.MAX_CHARS_TURN}}
@@ -207,19 +274,47 @@ class AccessMixin:
             raise ServiceError("not_found", "Pasta não encontrada.", 404)
         self._acc().audit.write({"op": "revoke_root", "requester": "usuario", "status": "ok"})
 
-    def access_set_cross(self, requester: str, targets: list):
+    def access_set_cross(self, requester: str, targets: list, mode: str | None = None):
+        """Configuração por Brain. `mode`: default (segue a regra geral) | all (Todos) | none (Nenhum) | some (Escolher). Sem `mode` (legado):
+        lista vazia remove a entrada; ["*"] = Todos."""
         known = set((self.load_cfg().get("projects") or {}))
-        t = [x for x in (targets or []) if isinstance(x, str) and (x in known or x == "*")][:100]
+        t = [x for x in (targets or []) if isinstance(x, str) and (x in known or x == "*")][:200]
+        if mode not in (None, "default", "all", "none", "some"):
+            from .service import ServiceError
+            raise ServiceError("bad_mode", "Modo inválido.", 400)
 
         def go(c):
             a = c.setdefault("access", {})
             cr = a.setdefault("cross", {})
-            if t:
-                cr[requester] = t
-            else:
+            if mode == "default" or (mode is None and not t):
                 cr.pop(requester, None)
+            elif mode == "all":
+                cr[requester] = ["*"]
+            elif mode == "none":
+                cr[requester] = []
+            else:
+                cr[requester] = ["*"] if "*" in t else t
+                if mode == "some" and not t:
+                    cr[requester] = []
         self._mutate(go)
         self._acc().audit.write({"op": "set_cross", "requester": self.access_label(requester), "status": "ok", "bytes": len(t)})
+
+    def access_set_cross_all(self, on: bool, folders: bool | None = None):
+        """"Acesso total entre projetos". Ao LIGAR sem `folders` explícito, as pastas dos projetos também são incluídas (padrão do P10.1.39)."""
+        def go(c):
+            a = c.setdefault("access", {})
+            a["cross_all"] = bool(on)
+            if folders is not None:
+                a["cross_folders"] = bool(folders)
+            elif on:
+                a["cross_folders"] = True
+            a.setdefault("schema", 2)
+        self._mutate(go)
+        self._acc().audit.write({"op": "set_cross_all", "requester": "usuario", "status": "ok", "bytes": int(bool(on))})
+
+    def access_set_cross_folders(self, on: bool):
+        self._mutate(lambda c: c.setdefault("access", {}).__setitem__("cross_folders", bool(on)))
+        self._acc().audit.write({"op": "set_cross_folders", "requester": "usuario", "status": "ok", "bytes": int(bool(on))})
 
     def access_set_restricted(self, key: str, on: bool):
         def go(c):

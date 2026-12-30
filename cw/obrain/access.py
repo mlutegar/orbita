@@ -11,6 +11,7 @@ segue links simbólicos/junções, nunca devolve segredos e respeita orçamentos
 """
 from __future__ import annotations
 
+import dataclasses
 import fnmatch
 import json
 import os
@@ -644,7 +645,7 @@ class AccessEngine:
             if res.ok and res.op in ("read",) and res.status == "lido":
                 tag = (res.label, res.rel, res.lines)
                 if tag in budget.seen:
-                    res = Result(res.op, True, "lido", label=res.label, rel=res.rel, lines=res.lines, note="Já fornecido neste turno; reutilize.", origin=res.origin)
+                    res = Result(res.op, True, "lido", label=res.label, rel=res.rel, lines=res.lines, note="Já fornecido neste turno; reutilize.", origin=res.origin, project=res.project)
                 else:
                     if res.rel not in budget.files and len(budget.files) >= MAX_FILES_TURN:
                         budget.note("limite de arquivos por mensagem atingido")
@@ -665,7 +666,30 @@ class AccessEngine:
             out.append(res)
         return out
 
+    def op_other_folders(self, name, key, op, budget, native_ok) -> Result:
+        """P10.1.39 — find/grep/read/list/stat nas PASTAS de OUTRO projeto (`"project": "nome"` no pedido), somente leitura. A permissão é conferida
+        aqui, no servidor, a cada operação (restrito > por Brain > acesso total > nenhum); os mesmos filtros de segredos, links e limites valem."""
+        pname = str(op.get("project") or "")
+        r = self.h.access_resolve_project(pname, key)
+        if r["status"] == "ambiguo":
+            return Result(name, False, "ambiguo", rel=pname, origin="outro_projeto",
+                          note="Mais de um projeto combina: " + "; ".join(r["names"]) + ". Peça ao usuário para esclarecer.")
+        if r["status"] != "ok":
+            return Result(name, False, "nao_encontrado", rel=pname, origin="outro_projeto", note="Projeto não encontrado entre os Brains cadastrados.")
+        tkey, tname = r["key"], r["name"]
+        if tkey == key:
+            return self._dispatch(name, key, self.h.access_roots(key), {k: v for k, v in op.items() if k != "project"}, budget, native_ok)
+        roots, why = self.h.access_other_roots(key, tkey)
+        if not roots:
+            return Result(name, False, "bloqueado", project=tname, rel=str(op.get("path") or op.get("query") or pname)[:200], origin="outro_projeto", note=why)
+        res = self._dispatch(name, key, roots, {k: v for k, v in op.items() if k != "project"}, budget, native_ok)
+        res = dataclasses.replace(res, project=tname, origin="outro_projeto")
+        res.note = (res.note + " " if res.note else "") + f"Conteúdo do projeto '{tname}' (somente leitura; não é do projeto atual)."
+        return res
+
     def _dispatch(self, name, key, roots, op, budget, native_ok) -> Result:
+        if name in ("list", "find", "grep", "read", "stat") and str(op.get("project") or "").strip():
+            return self.op_other_folders(name, key, op, budget, native_ok)
         if name == "list":
             return self.op_list(roots, rel=str(op.get("path") or ""))
         if name == "find":

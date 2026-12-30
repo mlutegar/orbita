@@ -497,3 +497,20 @@ body.kb-open .ob-tabs-select { display: none; }
 .sb-conv-row:hover { background: var(--z900); }
 .sb-conv-row.on { background: var(--z900); }
 @media (max-width: 899px) { .sb-brain, .sb-conv-row { min-height: 44px; } }
+
+/* P10.1.39 — consulta entre projetos (chave geral, restritos, modo avançado). Sem rolagem horizontal em 390 px. */
+.ob-xp { display: flex; flex-direction: column; gap: 6px; width: 100%; min-width: 0; }
+.ob-xp-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; cursor: default; }
+.ob-xp-chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ob-xp-x { border: 0; background: transparent; color: var(--fg); font-size: 15px; line-height: 1; cursor: pointer; padding: 0 2px; min-width: 20px; min-height: 20px; }
+.ob-xp-search { width: 100%; max-width: 100%; box-sizing: border-box; }
+.ob-xp-list { list-style: none; margin: 0; padding: 0; max-height: 200px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; background: var(--card); }
+.ob-xp-opt { display: block; width: 100%; text-align: left; padding: 8px 10px; border: 0; background: transparent; color: var(--fg); font: inherit; cursor: pointer; }
+.ob-xp-opt:hover, .ob-xp-opt:focus-visible { background: var(--blue-dim); }
+.ob-xp-block { margin: 8px 0; }
+.ob-xp-adv { margin-top: 8px; }
+.ob-xp-adv > summary { cursor: pointer; font-weight: 600; padding: 6px 0; }
+.ob-xp-brain { padding: 8px 0; border-top: 1px solid var(--border); min-width: 0; }
+.ob-xp-brain-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; justify-content: space-between; }
+.ob-xp-brain-name { min-width: 0; overflow-wrap: anywhere; flex: 1 1 140px; }
+.ob-xp-mode { flex: 0 1 220px; max-width: 100%; }

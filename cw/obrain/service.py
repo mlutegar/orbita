@@ -150,6 +150,10 @@ class BrainService(TabSendMixin, SessionStateMixin, SessionRestartMixin, Session
         except Exception:       # a migração é idempotente e refeita no próximo início; nunca impede o Brain de abrir
             pass
         try:
+            self._migrate_access()
+        except Exception:       # P10.1.39: idempotente; os padrões (acesso total desligado) já valem sem a migração
+            pass
+        try:
             self.att_startup_cleanup()
         except Exception:       # limpeza é oportunista: nunca impede o Brain de abrir
             pass

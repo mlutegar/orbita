@@ -546,3 +546,10 @@ O texto da seção vira o item "Novidades" das notas do Release.
 ## 0.2.0-rc42
 
 - **Brain: ordenar a lista de Brains** (P10.1.38): «Ativos primeiro» (padrão), «Recentes» ou «A–Z», lembrado por aparelho; o Brain em uso fica visível ao abrir. O rodapé da barra agora diz «Configurações».
+
+## Próxima versão (ainda sem número)
+
+- **Acesso total entre projetos** (P10.1.39): em Configurações → Órbita Brain, a matriz de caixas de «Consulta entre projetos» foi substituída por uma chave **«Acesso total entre projetos»** (todo Brain lê os outros projetos, só leitura), a opção **«Incluir pastas dos projetos»** (find, grep, read e list nas pastas, ligada por padrão ao ligar o acesso total), a lista pesquisável **«Projetos restritos»** e um **modo avançado** recolhido com um seletor por Brain (Todos, Nenhum ou Escolher… em chips). Funciona no desktop e no celular.
+- Precedência aplicada no servidor: restrito, depois a regra por Brain, depois o acesso total, depois o padrão (nenhum). Segredos, `.env`, chaves, certificados, bancos, `.ssh`, conversas de outros Brains e o disco fora das pastas permitidas continuam sempre bloqueados.
+- O acesso total começa **desligado**; as permissões que você já marcou são preservadas (com cópia automática do `config.json` em `orbita_brain/backups/pre-migracao/`).
+
