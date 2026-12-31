@@ -565,3 +565,7 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Conclusão real das execuções** (P10.1.45): só conclui sem trabalho em segundo plano pendente; o relatório é sempre a última resposta final (versão anterior preservada); fechar/suspender são protegidos; envio com prazo vira «Falhou antes de começar», com «Tentar de novo».
 - **Brain: indicador verde ao vivo na lista** (P10.1.47): o verde passa a contar só execuções ativas agora (inclusive de Brains que não tinham execução antes); as interrompidas · recuperáveis aparecem em cinza.
 - Atenção: **o banco do Brain é atualizado (versão 17); versões anteriores não abrem o banco novo.** O Órbita faz uma cópia automática antes da atualização (em `orbita_brain/backups/pre-migracao/`).
+
+## Próxima versão
+
+- **Aguardando em segundo plano** (P10.1.48): novo “Não esperar esta tarefa” conclui a execução sem encerrar o processo, e “Atualizar agora” passa a avisar quando há execuções nesse estado.

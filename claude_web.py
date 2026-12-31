@@ -3722,7 +3722,7 @@ def work_pending(key) -> bool:
 
 
 def _pending_label(key) -> str:
-    act = BG.active(key)
+    act = BG.blocking(key)
     if act:
         return _bg.summarize_command(act[0].get("description") or "tarefa", 120) + (f" (+{len(act) - 1})" if len(act) > 1 else "")
     return "resposta do agente à notificação da tarefa"
@@ -3781,7 +3781,7 @@ def _persist_pending(key, emit_update=False):
         return
     try:
         svc = _obrain_service()
-        task = _pending_label(key) if (pend or BG.active(key)) else None
+        task = _pending_label(key) if (pend or BG.blocking(key)) else None
         if emit_update:
             svc.exec_mark_pending(rid, task)
         else:
@@ -3843,7 +3843,7 @@ def _obrain_exec_done(key, msg_id, end_state, st, auto=False):
             return
         cand.update(rid=rid, supersede=supersede)
         _LAST_RUN[key] = rid
-        defer = outcome == "done" and (auto or bool(BG.active(key)) or bool(getattr(st, "bg_seen", False))
+        defer = outcome == "done" and (auto or bool(BG.blocking(key)) or bool(getattr(st, "bg_seen", False))
                                        or any(i.get("key") == key for i in S.pending_info.values()))
         if defer:
             _PENDING_END[key] = cand
@@ -4081,7 +4081,9 @@ def _bg_state_event(key):
     """Estado atual das tarefas da aba (lista + 'Aguardando: ...') para o SSE e o load."""
     busy = bool(S.busy.get(key))
     return {"type": "bg_tasks", "key": key, "tasks": BG.public_list(key),
-            "waiting": BG.waiting_label(key, busy, S.current_tool.get(key))}
+            "waiting": BG.waiting_label(key, busy, S.current_tool.get(key)),
+            # P10.1.48: tarefas que mantêm a execução desta aba em "Aguardando" (recebem "Não esperar esta tarefa")
+            "holding": [t["id"] for t in BG.blocking(key)] if key in _PENDING_END and not busy else []}
 
 
 def bg_finish_notice(tab_name, t):
@@ -4143,7 +4145,7 @@ async def _idle_listen(key):
     """
     client = S.clients.get(key)
     if not isinstance(client, ClaudeSDKClient):
-        await _resolve_pending(key, interrupted="process_died" if BG.active(key) else None)
+        await _resolve_pending(key, interrupted="process_died" if BG.blocking(key) else None)
         return
     st = _new_turn_state()
     in_turn = False
@@ -4153,22 +4155,29 @@ async def _idle_listen(key):
         while True:
             if nxt is None:
                 nxt = asyncio.ensure_future(it.__anext__())
-            quiet = not (in_turn or BG.active(key))       # sem tarefa e fora de turno: só a carência pela reação do Claude
+            # sem tarefa esperada e fora de turno: só a carência pela reação do Claude. P10.1.48: já concluída e restando só
+            # tarefa ignorada -> segue ouvindo o fim dela (sem carência).
+            quiet = not (in_turn or BG.blocking(key)) and (key in _PENDING_END or not BG.active(key))
             done, _p = await asyncio.wait({nxt}, timeout=max(0.0, min(EXEC_POLL_S, last + IDLE_GRACE_SECONDS - time.time())) if quiet else EXEC_POLL_S)
             if not done:
                 if _process_alive(key) is False:
                     dead = True
                     break
                 if quiet and time.time() - last >= IDLE_GRACE_SECONDS:
-                    break
+                    if not BG.active(key):
+                        break
+                    await _resolve_pending(key)          # P10.1.48: o processo da tarefa ignorada continua
+                    broadcast(_bg_state_event(key))
                 continue
-            task, nxt, last = nxt, None, time.time()
+            task, nxt = nxt, None
             try:
                 msg = task.result()
             except StopAsyncIteration:
                 dead = bool(BG.active(key)) or in_turn
                 break
             is_sys = bool(SystemMessage) and isinstance(msg, SystemMessage)
+            if not (is_sys and getattr(msg, "subtype", None) == "task_progress"):
+                last = time.time()      # progresso contínuo de tarefa ignorada não adia a conclusão
             if not is_sys and not in_turn:
                 in_turn = True       # o Claude começou a reagir sozinho (ex.: leu a saída)
                 st = _new_turn_state()
@@ -10246,6 +10255,35 @@ async def api_bg_task_stop(request):
     return JSONResponse({"ok": True})
 
 
+async def api_bg_task_ignore(request):
+    """P10.1.48: "Não esperar esta tarefa". A tarefa deixa de bloquear a conclusão; o processo NÃO é encerrado. Idempotente."""
+    if not authed(request):
+        return JSONResponse({"error": "forbidden"}, status_code=403)
+    body = await request.json()
+    key = (body.get("key") or "").strip()
+    tid = (body.get("id") or "").strip()
+    t = BG.get(key, tid)
+    if not t:
+        return JSONResponse({"error": "tarefa nao encontrada"}, status_code=404)
+    if t["status"] != "running":
+        return JSONResponse({"ok": True})
+    pend = _PENDING_END.get(key)
+    rid = pend["rid"] if pend else _CUR_RUN.get(key)
+    if rid:                                  # grava a escolha ANTES de liberar a conclusão
+        try:
+            svc = _obrain_service()
+            await asyncio.to_thread(svc.store.ignore_bg_task, rid, tid, t.get("description") or tid)
+        except Exception:
+            log.exception("P10.1.48: falha ao gravar a escolha")
+            return JSONResponse({"error": "Não foi possível gravar a escolha. Tente de novo."}, status_code=500)
+    BG.ignore(key, tid)
+    _persist_pending(key, emit_update=key in _PENDING_END and not S.busy.get(key))
+    if not S.busy.get(key):
+        _ensure_idle_listener(key)
+    broadcast(_bg_state_event(key))
+    return JSONResponse({"ok": True})
+
+
 async def api_tab_avoid_bg(request):
     """'Evitar tarefas em segundo plano' por aba. Vale na próxima abertura da sessão
     (aplica já se a aba estiver ociosa; reabre preservando o contexto)."""
@@ -12080,13 +12118,18 @@ def _ru_activity() -> dict:
         tools += sum(1 for r in list(AGENTS.runs.values()) if getattr(r, "status", "") not in ("completed", "failed", "cancelled"))
         pending = len(S.pending_info) + len(S.pending)
         pending += sum(1 for j in list(_CLONE_JOBS.values()) if getattr(j, "status", "") == "running")
+        # P10.1.48: execuções em "Aguardando tarefa em segundo plano" contam como ativas
+        waiting = [f"{proj_name_for_key(k)}: {_pending_label(k)}" for k in list(_PENDING_END)
+                   if not S.busy.get(k) and _provider_alive(k) is not False]
         extra = []
+        if waiting:
+            extra.append(f"{len(waiting)} execução(ões) aguardando tarefa em segundo plano")
         if UPDATE_GATE.admitted:
             extra.append(f"{UPDATE_GATE.admitted} execução(ões) em andamento (gateway/Telegram/prompt)")
         if stuck_n:
             extra.append(f"{stuck_n} execução(ões) possivelmente travada(s): use Recuperar sessão / Forçar encerramento da aba antes de atualizar")
         return _ru.summarize(len(busy_keys), queued_blocking, queued_total - queued_blocking, tools, pending,
-                             known=(unknown_n == 0), extra_reasons=extra)
+                             known=(unknown_n == 0), extra_reasons=extra, waiting_bg=waiting)
     except Exception:
         log.exception("atualização remota: não foi possível consultar as execuções")
         return _ru.summarize(0, 0, 0, 0, 0, known=False)
@@ -16180,6 +16223,7 @@ routes = [
     Route("/api/exec/cancel", api_exec_cancel, methods=["POST"]),
     Route("/api/exec/force", api_exec_force, methods=["POST"]),
     Route("/api/bg_tasks/dismiss", api_bg_task_dismiss, methods=["POST"]),
+    Route("/api/bg_tasks/ignore", api_bg_task_ignore, methods=["POST"]),
     Route("/api/exec/kill_orphan", api_exec_kill_orphan, methods=["POST"]),
     Route("/api/exec/incidents", api_exec_incidents, methods=["GET"]),
     Route("/api/exec/incidents/diagnostic", api_exec_incidents_diagnostic, methods=["GET"]),

@@ -786,6 +786,25 @@ class Store:
             c.execute("UPDATE prompt_runs SET pending_task=?, updated_at=? WHERE id=?", (task, _now(), rid))
             return dict(c.execute("SELECT * FROM prompt_runs WHERE id=?", (rid,)).fetchone())
 
+    def ignore_bg_task(self, rid, task_id, description) -> None:
+        """P10.1.48: o usuário escolheu não esperar esta tarefa (registro no `changelog`; idempotente)."""
+        after = json.dumps({"task_id": task_id, "description": (description or "")[:120]}, ensure_ascii=False)
+        with self.tx() as c:
+            seen = c.execute("SELECT after FROM changelog WHERE entity='prompt_run' AND entity_id=? AND action='ignore_bg'", (rid,)).fetchall()
+            if not any(json.loads(r[0]).get("task_id") == task_id for r in seen):
+                self._log(c, "prompt_run", rid, "ignore_bg", None, after)
+        self._bg_ignored = None
+
+    def ignored_bg_tasks(self, rid) -> list[str]:
+        cache = getattr(self, "_bg_ignored", None)
+        if cache is None:            # uma leitura só: `changelog` não tem índice e a lista pergunta por execução
+            cache = {}
+            with self.tx(write=False) as c:
+                for r in c.execute("SELECT entity_id, after FROM changelog WHERE entity='prompt_run' AND action='ignore_bg' ORDER BY id"):
+                    cache.setdefault(r[0], []).append(json.loads(r[1]).get("description") or "tarefa")
+            self._bg_ignored = cache
+        return list(cache.get(rid) or [])
+
     def replace_report(self, rid, text, *, source, complete) -> tuple[dict | None, bool]:
         """A sessão continuou depois de uma captura: a NOVA resposta final substitui o relatório; a anterior fica em `report_versions`.
         Idempotente pelo conteúdo. Nunca envia nada ao Brain (o usuário decide)."""
