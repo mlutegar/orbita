@@ -27,6 +27,8 @@ if A.serve:
 
 from playwright.sync_api import sync_playwright  # noqa: E402
 
+NOWIN = {"creationflags": 0x08000000} if os.name == "nt" else {}
+
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 assert A.port != 8765
 out = A.out or tempfile.mkdtemp(prefix="p10149shots_")
@@ -61,7 +63,7 @@ def go_settings(pg):
 
 
 srv = subprocess.Popen([sys.executable, __file__, "--serve", "--port", str(A.port), "--data", data],
-                       stdout=open(os.path.join(out, "server.log"), "w"), stderr=subprocess.STDOUT)
+                       stdout=open(os.path.join(out, "server.log"), "w"), stderr=subprocess.STDOUT, **NOWIN)
 try:
     for _ in range(120):
         try:
