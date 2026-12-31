@@ -5,6 +5,7 @@ import { BG_STATUS as STATUS, formatElapsed, shortCommand, bgCounts } from '../.
 import { fmtDur } from '../../utils/execHealth'
 import { useUiActions } from '../../context/UiActionsContext'
 import useIsMobile from '../../hooks/useIsMobile'
+import useIgnoreBgTask from '../../hooks/useIgnoreBgTask'
 import Icon from '../Icon'
 
 /** Saída ao vivo de UMA tarefa: consulta o servidor a cada 1,5 s enquanto aberta e rodando. */
@@ -66,13 +67,15 @@ export default function BgTasksBar() {
   const isMobile = useIsMobile()
   const [collapsed, setCollapsed] = useState(isMobile)   // recolhido por padrão no celular
   const { invoke } = useUiActions()
+  const ignoreTask = useIgnoreBgTask()
+  const holding = tab?.bgHolding || []
   const hasRunning = tasks.some(t => t.status === 'running')
 
   // Ao abrir a aba (ou reconectar) busca o estado atual no servidor.
   useEffect(() => {
     if (!key) return
     apiFetch(`/api/bg_tasks?key=${encodeURIComponent(key)}`).then(r => r.json())
-      .then(d => d && Array.isArray(d.tasks) && dispatch({ type: 'HANDLE_EVENT', m: { type: 'bg_tasks', key, tasks: d.tasks, waiting: d.waiting } }))
+      .then(d => d && Array.isArray(d.tasks) && dispatch({ type: 'HANDLE_EVENT', m: { type: 'bg_tasks', key, tasks: d.tasks, waiting: d.waiting, holding: d.holding } }))
       .catch(() => {})
   }, [key, dispatch])
 
@@ -132,6 +135,7 @@ export default function BgTasksBar() {
               <span className={`bg-dot ${t.status}`} title={STATUS[t.status] || t.status} />
               <span className="bg-cmd" title={t.description || t.command}>{shortCommand(t, 60)}</span>
               <span className="bg-meta">
+                {run && t.ignored ? 'não esperada · ' : ''}
                 {t.status === 'lost' ? 'órfã · ' : t.status === 'failed' ? 'erro · ' : ''}
                 {!run && t.exit_code != null && t.exit_code !== 0 ? `cód. ${t.exit_code} · ` : ''}{formatElapsed(secs)}
                 {t.updated ? ` · ativ. há ${fmtDur(((run ? now : (t.ended || t.updated) * 1000) - t.updated * 1000) / 1000)}` : ''}
@@ -140,6 +144,9 @@ export default function BgTasksBar() {
                 <button className="bg-mini" onClick={() => setOpen(o => ({ ...o, [t.id]: !o[t.id] }))}>
                   {open[t.id] ? 'Ocultar' : 'Saída'}
                 </button>
+              )}
+              {run && !t.ignored && holding.includes(t.id) && (
+                <button className="bg-mini" data-testid="bg-ignore" onClick={() => ignoreTask(key, t)}>Não esperar esta tarefa</button>
               )}
               {run
                 ? <button className="bg-mini bg-stop" onClick={() => stopTask(t)}>Parar</button>

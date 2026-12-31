@@ -953,7 +953,7 @@ function _reducer(state, action) {
       if (m.type === 'bg_tasks') {
         const tab = state.tabs[m.key]
         if (!tab) return state
-        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, bgTasks: m.tasks || [], bgWaiting: m.waiting || null } } }
+        return { ...state, tabs: { ...state.tabs, [m.key]: { ...tab, bgTasks: m.tasks || [], bgWaiting: m.waiting || null, bgHolding: m.holding || [] } } }
       }
       if (m.type === 'bg_task') {
         const tab = state.tabs[m.key]

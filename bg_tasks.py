@@ -179,14 +179,26 @@ class BgTasks:
     def public(self, t):
         return {k: t.get(k) for k in ("id", "kind", "description", "command", "status", "started",
                                       "ended", "exit_code", "tokens", "summary", "updated", "last_tool")} | {
-            "has_output": bool(t.get("output_file")), "orphan": t.get("status") == "lost"}
+            "has_output": bool(t.get("output_file")), "ignored": bool(t.get("ignored")), "orphan": t.get("status") == "lost"}
+
+    def blocking(self, key):
+        """P10.1.48: rodando E ainda esperada pela execução (o usuário não escolheu "Não esperar esta tarefa")."""
+        return [t for t in self.active(key) if not t.get("ignored")]
+
+    def ignore(self, key, task_id):
+        """Deixa de esperar a tarefa (idempotente). O processo NÃO é tocado."""
+        t = self.get(key, task_id)
+        if t is None:
+            return False
+        t["ignored"] = True
+        return True
 
     def waiting_label(self, key, busy, current_tool=None):
         """'Aguardando: <tarefa>' quando o Claude só espera uma tarefa; senão None.
 
         Vale quando há tarefa rodando e (a aba está ociosa, ou o Claude está numa ferramenta de espera).
         """
-        act = self.active(key)
+        act = self.blocking(key)
         if not act:
             return None
         if busy and current_tool not in WAIT_TOOLS:

@@ -95,6 +95,10 @@ class SessionStateMixin:
         from .exec_loop import public_run
         pub = public_run(run)
         try:
+            pub["bg_ignored"] = self.store.ignored_bg_tasks(run["id"])
+        except Exception:
+            pub["bg_ignored"] = []
+        try:
             pub["real"] = real if real is not None else ss.public(self.exec_real(run))
         except Exception:
             pub["real"] = {"state": "unknown", "label": ss.LABEL["unknown"], "reason": "Não foi possível apurar o estado agora.", "reason_code": "error",

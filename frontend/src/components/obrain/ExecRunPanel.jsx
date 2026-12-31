@@ -12,6 +12,7 @@ import { putRun, loadRuns } from './execStore'
 import SessionRecovery from './SessionRecovery'
 import { usePromptExec } from './promptExec'
 import { deriveExecState, isActiveState, viewText, REPORT_TEXT, RETRY_STATES, fmtElapsed, elapsedOf, notSent, failedBeforeStart, itemsOfRun, visibleEvents, lastActivity } from './execState'
+import useIgnoreBgTask from '../../hooks/useIgnoreBgTask'
 
 function useNow(active) {
   const [now, setNow] = useState(Date.now())
@@ -104,6 +105,7 @@ export default function ExecRunPanel({ run, project, compact = false, reportOnly
   const [rep, setRep] = useState(false)
   const [retrying, setRetrying] = useState(false)
   const exec = usePromptExec()
+  const ignoreTask = useIgnoreBgTask()
   const [retryErr, setRetryErr] = useState('')
   const view = deriveExecState(run, live, tab, { interrupting: !!tab?.cancelRequested })
   const active = isActiveState(view)
@@ -145,6 +147,12 @@ export default function ExecRunPanel({ run, project, compact = false, reportOnly
       {act && <div className="ob-xline" data-testid="ob-xact">{act}</div>}
       {view === 'waiting_auth' && <div className="st-msg err" role="alert" data-testid="ob-xauth">O agente pediu autorização. Abra a aba técnica para aprovar ou negar; o Órbita nunca aprova sozinho.</div>}
       {view === 'waiting_bg' && <div className="ob-xline" role="status" data-testid="ob-xbg">Aguardando: {run.pending_task || run.real?.reason || 'tarefa em segundo plano'}. A execução só conclui quando isso terminar (para interromper a tarefa, use “Em segundo plano” na aba técnica).</div>}
+      {view === 'waiting_bg' && (tab?.bgTasks || []).filter(t => t.status === 'running' && !t.ignored).map(t => (
+        <div key={t.id} className="ob-actions ob-xactions" data-testid="ob-xbg-task">
+          <span className="ob-xline">{t.description || t.command}</span>
+          <button className="confirm-btn ob-xbtn" data-testid="ob-xbg-ignore" onClick={() => ignoreTask(run.tab_key, t)}>Não esperar esta tarefa</button>
+        </div>
+      ))}
       {failedBeforeStart(run) && <div className="st-msg err" role="alert" data-testid="ob-xnotsent">
         <div>Falhou antes de começar: {run.error || 'causa desconhecida'}. Nada foi executado.</div>
         {run.kind !== 'followup' && <div className="ob-actions ob-xactions">
@@ -164,6 +172,7 @@ export default function ExecRunPanel({ run, project, compact = false, reportOnly
       {run.outcome === 'failed' && <div className="st-msg err" role="alert" data-testid="ob-xfailed">A execução terminou com falha{run.error ? `: ${run.error}` : ''}. Isto não é sucesso.</div>}
       {run.outcome === 'cancelled' && <div className="st-msg" data-testid="ob-xcancelled">Execução cancelada. Nenhum prompt novo foi gerado.</div>}
       {run.outcome === 'done' && <div className="st-row-desc" data-testid="ob-xdone-note">O processo terminou. Isso não significa que a tarefa foi bem-sucedida: confira o resultado.</div>}
+      {run.outcome === 'done' && run.bg_ignored?.length > 0 && <div className="st-row-desc" data-testid="ob-xbg-ignored">Concluído com tarefa em segundo plano ainda ativa: {run.bg_ignored.join(', ')}.</div>}
       <div className="ob-actions ob-xactions">
         <button className="confirm-btn ob-xbtn" onClick={() => setOpen(o => !o)} aria-expanded={open} data-testid="ob-xdetail">{open ? 'Recolher detalhes' : 'Detalhes'}</button>
         {run.tab_key && state.tabs?.[run.tab_key] && <button className="confirm-btn ob-xbtn" onClick={openTab} data-testid="ob-xopen-tab">{view === 'waiting_auth' ? 'Abrir aba para autorizar' : 'Abrir aba técnica'}</button>}

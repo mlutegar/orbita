@@ -421,7 +421,7 @@ class UpdateGate:
             self.frozen, self.reason = False, ""
 
 
-def summarize(busy_tabs, queued_blocking, queued_idle, running_tools, pending_ops, known=True, extra_reasons=()):
+def summarize(busy_tabs, queued_blocking, queued_idle, running_tools, pending_ops, known=True, extra_reasons=(), waiting_bg=()):
     """Resumo único do que impede instalar. `known=False` => nunca instalar."""
     reasons = []
     if not known:
@@ -437,7 +437,8 @@ def summarize(busy_tabs, queued_blocking, queued_idle, running_tools, pending_op
     reasons.extend(extra_reasons)
     idle = bool(known) and not (busy_tabs or queued_blocking or running_tools or pending_ops or extra_reasons)
     return {"known": bool(known), "idle": idle, "busy_tabs": busy_tabs, "queued_blocking": queued_blocking,
-            "queued_idle": queued_idle, "running_tools": running_tools, "pending_ops": pending_ops, "reasons": reasons}
+            "queued_idle": queued_idle, "running_tools": running_tools, "pending_ops": pending_ops, "reasons": reasons,
+            "waiting_bg": list(waiting_bg)}
 
 
 # ── identificação da instância ────────────────────────────────────────────────────

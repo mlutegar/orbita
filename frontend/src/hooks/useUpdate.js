@@ -88,10 +88,15 @@ export default function useUpdate({ poll = false } = {}) {
       return r
     }
     if (r.status === 409 && r.data.code !== 'already_active') {
-      const n = r.data.busy || 1
+      const waiting = r.data.activity?.waiting_bg || []
+      const n = r.data.busy || (waiting.length ? 0 : 1)
+      const what = [
+        n ? `Há ${n} aba${n > 1 ? 's' : ''} com o Claude trabalhando.` : '',
+        waiting.length ? `Aguardando tarefa em segundo plano (${waiting.length}): ${waiting.join('; ')}.` : '',
+      ].filter(Boolean).join(' ')
       const ok = await invoke('confirm', {
         title: 'Claude trabalhando',
-        message: `Há ${n} aba${n > 1 ? 's' : ''} com o Claude trabalhando. Atualizar agora fecha o Órbita e interrompe esse trabalho. Atualizar mesmo assim?`,
+        message: `${what} Atualizar agora fecha o Órbita e interrompe esse trabalho. Atualizar mesmo assim?`,
         confirmLabel: 'Atualizar mesmo assim', cancelLabel: 'Esperar', danger: true,
       })
       if (!ok) return r
