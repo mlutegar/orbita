@@ -565,3 +565,7 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Conclusão real das execuções** (P10.1.45): só conclui sem trabalho em segundo plano pendente; o relatório é sempre a última resposta final (versão anterior preservada); fechar/suspender são protegidos; envio com prazo vira «Falhou antes de começar», com «Tentar de novo».
 - **Brain: indicador verde ao vivo na lista** (P10.1.47): o verde passa a contar só execuções ativas agora (inclusive de Brains que não tinham execução antes); as interrompidas · recuperáveis aparecem em cinza.
 - Atenção: **o banco do Brain é atualizado (versão 17); versões anteriores não abrem o banco novo.** O Órbita faz uma cópia automática antes da atualização (em `orbita_brain/backups/pre-migracao/`).
+
+## Não publicado
+
+- **HTTPS no celular** (P10.1.49): com o Tailscale Serve configurado, o QR e os links de «Abrir no celular» usam o endereço https (microfone liberado); Configurações › Tailscale mostra o estado do HTTPS e o passo a passo.

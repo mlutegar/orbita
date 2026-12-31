@@ -15,6 +15,7 @@ import AudioPanel from '../AudioPanel'
 import UpdatePanel from '../UpdatePanel'
 import DevicesPanel from '../DevicesPanel'
 import TailscaleConnect from '../TailscaleConnect'
+import TailscaleHttps from '../TailscaleHttps'
 import ObrainSettings from '../obrain/ObrainSettings'
 import '../obrain/obrain.css'
 import DuplicateTabsPanel from '../DuplicateTabsPanel'
@@ -364,7 +365,7 @@ export default function SettingsScreen({ active }) {
       case 'diagnostico': return <><ClaudeRuntimePanel /><DiagnosticsPanel /><ExecIncidentsPanel /></>
       case 'conta': return <AccountPanel />
       case 'dispositivos': return <DevicesPanel />
-      case 'tailscale': return <TailscaleConnect />
+      case 'tailscale': return <><TailscaleHttps /><TailscaleConnect /></>
       case 'obrain': return <ObrainSettings />
       case 'admin-usuarios': return isAdmin ? <AdminUsersPanel /> : null
       case 'admin-cadastro': return isAdmin ? <AdminSignupPanel /> : null

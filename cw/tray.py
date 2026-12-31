@@ -61,7 +61,7 @@ def fetch_pair_link(url: str, timeout: float = 8.0):
             links = (json.loads(r.read().decode("utf-8")) or {}).get("links") or {}
     except Exception:
         return None
-    return links.get("public") or links.get("tailscale") or links.get("lan")
+    return links.get("public") or links.get("https") or links.get("tailscale") or links.get("lan")
 
 
 def _copy_mobile_link(url: str, notify=None) -> None:

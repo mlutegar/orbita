@@ -78,7 +78,7 @@ def is_server_instance():
 
 
 def build_mobile_links(*, port, token, db_mode, hide_token, ts_ip, lan,
-                       public_url="", server_mode=False):
+                       public_url="", server_mode=False, https_url=""):
     """Monta os links para abrir o Orbita no celular.
 
     Mesma regra do banner/bandeja, mas separada do estado global (testavel):
@@ -106,6 +106,8 @@ def build_mobile_links(*, port, token, db_mode, hide_token, ts_ip, lan,
     if public_url:
         out["public"] = public_url.rstrip("/") + suffix
         return out
+    if https_url:
+        out["https"] = https_url.rstrip("/") + suffix
     out["tailscale"] = mk(ts_ip) if ts_ip else None
     out["lan"] = mk(lan) if lan and lan != "127.0.0.1" else None
     out["local"] = mk("127.0.0.1")

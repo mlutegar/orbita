@@ -31,6 +31,7 @@ function mmss(s) {
 }
 
 const WARN_HTTP = 'Rede de casa usa HTTP sem criptografia: use só em rede confiável.'
+const WARN_MIC = 'Em HTTP o microfone não funciona.'
 
 function LinkRow({ title, url, warn, onCopied }) {
   const [done, setDone] = useState(false)
@@ -75,7 +76,7 @@ export default function PairQr({ qrSize = 220, onData }) {
   }, [data])
 
   const links = data?.links || {}
-  const main = links.public || links.tailscale || links.lan
+  const main = links.public || links.https || links.tailscale || links.lan
   const expired = !!data && left <= 0
   const isLan = main && main === links.lan && !links.tailscale && !links.public
 
@@ -107,6 +108,7 @@ export default function PairQr({ qrSize = 220, onData }) {
           )}
           <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 4 }}>
             {links.public ? 'Endereço público'
+              : links.https ? 'HTTPS do Tailscale — microfone liberado; o login vale neste endereço'
               : links.tailscale ? 'Tailscale — o link é criptografado e funciona de qualquer lugar'
                 : 'Rede de casa (mesmo Wi-Fi)'}
           </div>
@@ -114,7 +116,8 @@ export default function PairQr({ qrSize = 220, onData }) {
           {!expired && (
             <>
               <LinkRow title="Copiar link do celular" url={main} />
-              {links.tailscale && links.lan && <LinkRow title="Rede de casa (mesmo Wi-Fi)" url={links.lan} warn={WARN_HTTP} />}
+              {main === links.https && <LinkRow title="Alternativa em HTTP (Tailscale)" url={links.tailscale} warn={WARN_MIC} />}
+              {(links.https || links.tailscale) && links.lan && <LinkRow title="Rede de casa (mesmo Wi-Fi)" url={links.lan} warn={links.https ? `${WARN_HTTP} ${WARN_MIC}` : WARN_HTTP} />}
             </>
           )}
         </>

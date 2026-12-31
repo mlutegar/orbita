@@ -37,6 +37,7 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setattr(cw, "_RUN_PORT", PORT)
     monkeypatch.setattr(cw, "PUBLIC_URL", "")
     monkeypatch.setattr(cw, "tailscale_ip", lambda: TAILSCALE)
+    monkeypatch.setattr(cw, "_https_link", lambda: "")   # nunca lê o Tailscale real
     monkeypatch.setattr(cw, "lan_ip", lambda: LAN)
     monkeypatch.setattr(cw, "is_server_instance", lambda: False)
     monkeypatch.setattr(cw, "_SEEN", {})

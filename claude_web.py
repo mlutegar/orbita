@@ -5407,8 +5407,10 @@ async def api_pair_code(request):
     expires_at = await _db.create_pair_code(_pairing.hash_code(code), _pairing.CODE_TTL_SECONDS, uid, ip)
     loop = asyncio.get_running_loop()
     ts, lan = await loop.run_in_executor(None, lambda: (tailscale_ip(), lan_ip()))
+    https_url = await asyncio.to_thread(_https_link)
     links = _pairing.build_pair_links(port=_RUN_PORT, code=code, ts_ip=ts, lan=lan,
-                                      public_url=PUBLIC_URL, server_mode=is_server_instance())
+                                      public_url=PUBLIC_URL, server_mode=is_server_instance(),
+                                      https_url=https_url)
     if local_ok:
         links["local"] = _pairing.pair_url(f"http://127.0.0.1:{_LOCAL_PORT}", code)
     return JSONResponse({
@@ -5964,11 +5966,12 @@ async def api_mobile_link(request):
     loop = asyncio.get_running_loop()
     # tailscale_ip() chama o CLI (ate 4s) — fora do event loop.
     ts, lan = await loop.run_in_executor(None, lambda: (tailscale_ip(), lan_ip()))
+    https_url = await asyncio.to_thread(_https_link)
     return JSONResponse(build_mobile_links(
         port=_RUN_PORT,
         token=TOKEN, db_mode=_db.db_enabled(), hide_token=HIDE_TOKEN,
         ts_ip=ts, lan=lan, public_url=PUBLIC_URL,
-        server_mode=is_server_instance()))
+        server_mode=is_server_instance(), https_url=https_url))
 
 
 # ── Brain-P3: Tailscale Connect (CLI oficial do computador LOCAL) ─────────────────────────────────
@@ -9789,9 +9792,22 @@ def _https_info():
         if not exe:
             info = {"state": _ha.UNAVAILABLE, "reason": "tailscale_missing", "https_url": "", "dns": "", "https_port": 0, "commands": None}
         else:
-            info = _ha.collect(_RUN_PORT, exe, _ts._real_run)
+            # o Serve aponta para o 127.0.0.1: vale a porta de loopback (difere da pública se outro programa a ocupa)
+            info = _ha.collect(_LOCAL_PORT, exe, _ts._real_run, timeout=3.0)
     _HTTPS_CACHE.update(t=now, v=info)
     return info
+
+
+def _https_link() -> str:
+    """P10.1.49: endereço https validado deste Órbita para QR/links, ou "" (sem rota, erro ou timeout)."""
+    from cw import https_access as _ha
+    try:
+        info = _https_info()
+        url = info.get("https_url") or ""
+        return url if url and _ha.validate_target(url, info) else ""
+    except Exception:
+        log.warning("leitura do HTTPS do Tailscale falhou; seguindo sem o link https")
+        return ""
 
 
 async def api_https_access(request):
@@ -9801,6 +9817,7 @@ async def api_https_access(request):
         return bad
     info = await asyncio.to_thread(_https_info)
     pub = {k: info.get(k, "") for k in ("state", "reason", "https_url", "dns", "https_port")}
+    pub["local_port"] = _LOCAL_PORT
     if _is_admin_req(request):
         pub["commands"] = info.get("commands")
         pub["planned_url"] = info.get("planned_url", "")
