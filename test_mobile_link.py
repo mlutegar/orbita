@@ -22,6 +22,7 @@ def client(monkeypatch):
     monkeypatch.setattr(cw, "_RUN_PORT", 8765)
     monkeypatch.setattr(cw, "is_server_instance", lambda: False)
     monkeypatch.setattr(cw, "tailscale_ip", lambda: "100.101.102.103")
+    monkeypatch.setattr(cw, "_https_link", lambda: "")   # nunca lê o Tailscale real
     monkeypatch.setattr(cw, "lan_ip", lambda: "192.168.0.10")
     monkeypatch.setattr(cw._db, "db_enabled", lambda: False)
     return TestClient(cw.app)

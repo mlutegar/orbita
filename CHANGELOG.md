@@ -566,6 +566,7 @@ O texto da seção vira o item "Novidades" das notas do Release.
 - **Brain: indicador verde ao vivo na lista** (P10.1.47): o verde passa a contar só execuções ativas agora (inclusive de Brains que não tinham execução antes); as interrompidas · recuperáveis aparecem em cinza.
 - Atenção: **o banco do Brain é atualizado (versão 17); versões anteriores não abrem o banco novo.** O Órbita faz uma cópia automática antes da atualização (em `orbita_brain/backups/pre-migracao/`).
 
-## Próxima versão
+## 0.2.0-rc46
 
 - **Aguardando em segundo plano** (P10.1.48): novo “Não esperar esta tarefa” conclui a execução sem encerrar o processo, e “Atualizar agora” passa a avisar quando há execuções nesse estado.
+- **HTTPS no celular** (P10.1.49): com o Tailscale Serve configurado, o QR e os links de «Abrir no celular» usam o endereço https (microfone liberado); Configurações › Tailscale mostra o estado do HTTPS e o passo a passo.

@@ -2,6 +2,7 @@
 // Permissão do microfone só no clique; tracks/timers/requisições liberados em toda saída (parar, cancelar, erro, troca de conversa, saída da página).
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from '../Icon'
+import { useApp } from '../../context/AppContext'
 import { T, api } from '../../api'
 import { oPost } from './obrainApi'
 import './voice.css'
@@ -272,12 +273,18 @@ function VoiceSettings({ v }) {
 
 /** Botão (link) para abrir o MESMO Órbita pelo HTTPS privado validado. Nova aba: esta página e o rascunho ficam intactos. */
 function HttpsOpen({ info }) {
+  const { dispatch } = useApp()
   const href = httpsTarget(info)
-  if (href) return <a className="ob-link" href={href} target="_blank" rel="noopener noreferrer" data-testid="ob-voice-https">Abrir em HTTPS (microfone)</a>
-  if (!info) return null
+  const steps = () => {
+    dispatch({ type: 'SET_SCREEN', screen: 'settings' })
+    window.dispatchEvent(new CustomEvent('orbita-settings-section', { detail: 'tailscale' }))
+  }
+  const link = <button type="button" className="ob-link" onClick={steps} data-testid="ob-voice-https-steps">Ver HTTPS em Configurações › Tailscale</button>
+  if (href) return <><a className="ob-link" href={href} target="_blank" rel="noopener noreferrer" data-testid="ob-voice-https">Abrir em HTTPS (microfone)</a>{link}</>
+  if (!info) return link
   const msg = info.state === 'funnel_blocked' ? 'A rota HTTPS existente está pública; por segurança ela não é usada.'
-    : 'O HTTPS privado ainda não está configurado neste computador. O administrador encontra os passos em Configurações › Tailscale (ou em docs/brain/P10_1_13_5_HTTPS_MICROFONE.md).'
-  return <span className="ob-voice-hint" data-testid="ob-voice-https-help" data-state={info.state}>{msg}</span>
+    : 'O HTTPS privado ainda não está configurado neste computador. O administrador encontra os passos em Configurações › Tailscale.'
+  return <><span className="ob-voice-hint" data-testid="ob-voice-https-help" data-state={info.state}>{msg}</span>{link}</>
 }
 
 export function VoiceStrip({ v }) {

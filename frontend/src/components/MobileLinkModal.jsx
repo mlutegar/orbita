@@ -59,15 +59,19 @@ function CopyBtn({ text, label = 'Copiar', small }) {
   )
 }
 
-function SmallLink({ title, url }) {
+// com HTTPS disponível, o token nunca aparece escrito (Copiar leva o link inteiro)
+const mask = url => url.replace(/([?&]t=)[^&]+/, '$1…')
+
+function SmallLink({ title, url, warn }) {
   if (!url) return null
   return (
     <div style={{ marginTop: 10 }}>
       <div style={{ fontSize: 12, color: 'var(--muted)', marginBottom: 3 }}>{title}</div>
       <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-        <code style={{ flex: 1, fontSize: 11, wordBreak: 'break-all', color: 'var(--fg)' }}>{url}</code>
+        <code style={{ flex: 1, fontSize: 11, wordBreak: 'break-all', color: 'var(--fg)' }}>{mask(url)}</code>
         <CopyBtn text={url} small />
       </div>
+      {warn && <div style={{ fontSize: 11, color: 'var(--t-amber)', marginTop: 3 }}><Icon name="warn" /> {warn}</div>}
     </div>
   )
 }
@@ -99,8 +103,9 @@ export default function MobileLinkModal() {
 
   if (!open) return null
 
-  const main = data?.public || data?.tailscale
-  const noTs = data && !data.public && !data.tailscale
+  const main = data?.public || data?.https || data?.tailscale
+  const noTs = data && !main
+  const micWarn = data?.https ? 'Em HTTP o microfone não funciona.' : undefined
 
   return (
     <div className="modal-overlay confirm-overlay" onClick={() => setOpen(false)}>
@@ -123,9 +128,9 @@ export default function MobileLinkModal() {
           <div style={{ textAlign: 'center' }}>
             <div style={{ display: 'inline-block' }}><Qr text={main} size={220} /></div>
             <div style={{ fontSize: 12, color: 'var(--muted)', margin: '8px 0 4px' }}>
-              {data.public ? 'Endereço público' : 'Tailscale (funciona de qualquer lugar)'}
+              {data.public ? 'Endereço público' : data.https ? 'HTTPS do Tailscale (microfone liberado)' : 'Tailscale (funciona de qualquer lugar)'}
             </div>
-            <code style={{ fontSize: 12, wordBreak: 'break-all', display: 'block', marginBottom: 8 }}>{main}</code>
+            <code style={{ fontSize: 12, wordBreak: 'break-all', display: 'block', marginBottom: 8 }}>{mask(main)}</code>
             <CopyBtn text={main} />
             <div style={{ fontSize: 12, color: 'var(--muted)', marginTop: 8 }}>
               {data.mode === 'login'
@@ -146,7 +151,8 @@ export default function MobileLinkModal() {
 
         {data && !data.public && data.mode !== 'login' && (
           <>
-            <SmallLink title="Rede de casa (mesmo Wi-Fi)" url={data.lan} />
+            {data.https && <SmallLink title="Alternativa em HTTP (Tailscale)" url={data.tailscale} warn={micWarn} />}
+            <SmallLink title="Rede de casa (mesmo Wi-Fi)" url={data.lan} warn={micWarn} />
             <SmallLink title="Neste computador" url={data.local} />
           </>
         )}

@@ -51,7 +51,7 @@ def pair_url(base: str, code: str) -> str:
     return f"{base.rstrip('/')}/pair?code={quote(code, safe='')}"
 
 
-def build_pair_links(*, port, code, ts_ip, lan, public_url="", server_mode=False) -> dict:
+def build_pair_links(*, port, code, ts_ip, lan, public_url="", server_mode=False, https_url="") -> dict:
     """Links de pareamento (mesma logica de build_mobile_links, mas /pair?code=...).
 
     `warn_http`: o link da rede de casa e' HTTP puro (so para rede confiavel); o do
@@ -64,6 +64,8 @@ def build_pair_links(*, port, code, ts_ip, lan, public_url="", server_mode=False
     if public_url:
         out["public"] = pair_url(public_url, code)
         return out
+    if https_url:                                   # Tailscale Serve: único em que o microfone funciona
+        out["https"] = pair_url(https_url, code)
     if ts_ip:
         out["tailscale"] = pair_url(f"http://{ts_ip}:{port}", code)
     if lan and lan != "127.0.0.1":
