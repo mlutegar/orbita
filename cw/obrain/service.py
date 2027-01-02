@@ -596,6 +596,8 @@ class BrainService(TabSendMixin, SessionStateMixin, SessionRestartMixin, Session
         msg_status = "cancelled" if status == "cancelled" else "partial" if partial.strip() else "error"
         if partial.strip():
             await asyncio.to_thread(st.update_message, am["id"], content=partial, status=msg_status)
+            cv = await asyncio.to_thread(st.get_conversation, conv_id)
+            await self._capture_msgs(run, conv_id, cv["project_key"], am["id"], e)
         else:
             await asyncio.to_thread(st.delete_empty_message, am["id"])
         if diagnostic:      # P10.1.34: o aviso (com o código) SEMPRE é registrado, mesmo com resposta parcial preservada
@@ -608,6 +610,28 @@ class BrainService(TabSendMixin, SessionStateMixin, SessionRestartMixin, Session
         self.emit({"type": "obrain", "event": "run_end", "conv_id": conv_id, "run_id": run["id"], "ok": False, "code": status,
                    "assistant_message": st.get_message(am["id"]), "reload": True})
         asyncio.create_task(self.after_brain_run(conv_id, run["id"], False, "internal_error" if diagnostic else status))
+
+    async def _capture_msgs(self, run, conv_id, key, msg_id, e) -> list:
+        """P10.1.55: toda mensagem gerada vai para o MENSAGENS.md (também em resposta parcial/cancelada); o que não for gravado é AVISADO."""
+        st = self.store
+        try:
+            msg = await asyncio.to_thread(st.get_message, msg_id)
+            out = await asyncio.to_thread(self._auto_mensagens, key, msg)
+        except Exception as ex:
+            d = diagnose_exception(ex, stage="registro automático de mensagens", run_id=run["id"])
+            log.error("Brain: registro de mensagens falhou (%s) conv=%s\n%s", d["code"], conv_id, d["traceback"])
+            why = f" {ex.message}" if isinstance(ex, ServiceError) else ""
+            n = await asyncio.to_thread(st.add_message, conv_id, "system", "As mensagens sugeridas nesta resposta NÃO foram gravadas no MENSAGENS.md "
+                                        f"(código {d['code']}).{why} A resposta foi mantida; use o cartão para tentar de novo.", engine=e.id, status="notice")
+            await asyncio.to_thread(st.add_diagnostic, conv_id, run["id"], n["id"], d["code"], diagnostic_text(d))
+            return []
+        blocked = [x for x in out if x["action"] == "blocked"]
+        if blocked:
+            why = {"secret_detected": "parece conter um segredo", "too_big": "acima do tamanho permitido"}
+            await asyncio.to_thread(st.add_message, conv_id, "system", "Mensagem sugerida NÃO gravada no MENSAGENS.md: "
+                                    + "; ".join(f"“{x['subject'] or x['to'] or 'sem assunto'}” ({why.get(x.get('code'), x.get('code'))})" for x in blocked) + ".",
+                                    engine=e.id, status="notice")
+        return out
 
     async def _do_turn(self, run, cv, um, am, e, text, on_delta, acc) -> dict:
         conv_id, key, st = cv["id"], cv["project_key"], self.store
@@ -653,6 +677,13 @@ class BrainService(TabSendMixin, SessionStateMixin, SessionRestartMixin, Session
         _ob, _os = await asyncio.to_thread(self.orch_brain_block, key, self.tab_state_fn)      # P10.1.20.1: inventário real, só deste projeto
         if _ob:
             extra, extra_sources = extra + [_ob], extra_sources + _os
+        msg_seen = None
+        try:      # P10.1.55: estado real das mensagens (e o que mudou desde o último turno)
+            _mb, _ms, msg_seen = await asyncio.to_thread(self.msg_inventory_block, key)
+            if _mb:
+                extra, extra_sources = extra + [_mb], extra_sources + _ms
+        except Exception as ex:
+            _soft("inventário de mensagens", ex)
         blocks = (prep["blocks"] + actx["blocks"] + astate["blocks"]) if streaming else []
         astate["sources"] = []          # as fontes do início já estão em extra_sources; daqui em diante só as rodadas pedidas pelo modelo
         if a_rows and not (text or "").strip() or text == ONLY_ATTACH_TEXT:
@@ -736,6 +767,7 @@ class BrainService(TabSendMixin, SessionStateMixin, SessionRestartMixin, Session
             partial = _partial(acc)
             if partial.strip():
                 await asyncio.to_thread(st.update_message, am["id"], content=partial, status="partial")
+                await self._capture_msgs(run, conv_id, key, am["id"], e)
             else:
                 await asyncio.to_thread(st.delete_empty_message, am["id"])
             n = await asyncio.to_thread(st.add_message, conv_id, "system",
@@ -747,10 +779,13 @@ class BrainService(TabSendMixin, SessionStateMixin, SessionRestartMixin, Session
                     "user_message": um, "assistant_message": await asyncio.to_thread(st.get_message, am["id"]), "notice": n, "engine": e.id}
         await asyncio.to_thread(st.update_message, am["id"], content=res["text"], status="ok", sources=sources, model=res["model"])
         amf = await asyncio.to_thread(st.get_message, am["id"])
+        try:      # o Brain recebeu o inventário: estas mudanças não são avisadas de novo
+            await asyncio.to_thread(self.msg_inventory_ack, key, msg_seen)
+        except Exception as ex:
+            log.error("Brain: não gravei o inventário de mensagens visto: %s", type(ex).__name__)
         # P10.1.34: a resposta JÁ está gravada; falha nos registros automáticos (memória/prompts/mensagens) não pode transformá-la em erro
-        mem_r, registered, msgs_reg = {"created": [], "updated": [], "needs_confirmation": [], "blocked": 0}, [], []
-        for stage, fn, slot in (("registro automático de memória", self._auto_memory, "mem"), ("registro automático de prompts", self._auto_prompts, "reg"),
-                                ("registro automático de mensagens", lambda k, m, c=None: self._auto_mensagens(k, m), "msg")):
+        mem_r, registered = {"created": [], "updated": [], "needs_confirmation": [], "blocked": 0}, []
+        for stage, fn, slot in (("registro automático de memória", self._auto_memory, "mem"), ("registro automático de prompts", self._auto_prompts, "reg")):
             try:
                 v = await asyncio.to_thread(fn, key, amf, conv_id)
             except Exception as ex:
@@ -762,10 +797,9 @@ class BrainService(TabSendMixin, SessionStateMixin, SessionRestartMixin, Session
                 continue
             if slot == "mem":
                 mem_r = v
-            elif slot == "reg":
-                registered = v
             else:
-                msgs_reg = v
+                registered = v
+        msgs_reg = await self._capture_msgs(run, conv_id, key, am["id"], e)
         if mem_r["created"] or mem_r["updated"] or mem_r["needs_confirmation"] or registered:
             self.emit({"type": "obrain", "event": "memory", "conv_id": conv_id, "project_key": key})
         if registered or mem_r["created"] or mem_r["needs_confirmation"]:

@@ -9,7 +9,7 @@ import { obrainSet } from './obrainStore'
 export const MSG_STATUS = { rascunho: 'rascunho', pendente: 'pendente de envio', enviada: 'enviada', aguardando: 'aguardando resposta', respondida: 'respondida', encerrada: 'encerrada', cancelada: 'cancelada' }
 const CLOSED = ['encerrada', 'cancelada', 'arquivada']
 const ROLE_LABEL = { cliente: 'cliente', 'sócio': 'sócio', colaborador: 'colaborador', outro: 'outro' }
-const stLabel = (m) => (m.kind === 'recebida' && m.status === 'pendente') ? 'a responder' : m.status === 'aguardando' && m.waiting_days != null ? `aguardando resposta há ${m.waiting_days} dia${m.waiting_days === 1 ? '' : 's'}` : (m.status === 'arquivada' ? 'encerrada' : (MSG_STATUS[m.status] || m.status))
+const stLabel = (m) => m.superseded_by ? `superada por ${m.superseded_by}` : m.status === 'cancelada' && !m.sent_at ? 'descartada (cancelada)' : (m.kind === 'recebida' && m.status === 'pendente') ? 'a responder' : m.status === 'aguardando' && m.waiting_days != null ? `aguardando resposta há ${m.waiting_days} dia${m.waiting_days === 1 ? '' : 's'}` : (m.status === 'arquivada' ? 'encerrada' : (MSG_STATUS[m.status] || m.status))
 const ORIGIN = { brain: 'sugerida pelo Brain', manual: 'manual', antiga: 'mensagem antiga', recebida: 'recebida' }
 const fmt = (iso) => { try { return new Date(iso).toLocaleString('pt-BR', { dateStyle: 'short', timeStyle: 'short' }) } catch { return iso || '' } }
 const EMPTY = { kind: 'saida', origin: 'manual', to: '', role: '', channel: '', subject: '', body: '' }
@@ -63,7 +63,7 @@ function Card({ m, project, reload, setErr }) {
   const long = text.split('\n').length > 5 || text.length > 400
   const out = m.kind === 'saida'
   return (
-    <div className={`ob-pcard ob-mcard ob-ms-${m.status}${m.status === 'aguardando' && (m.waiting_days || 0) >= 3 ? ' ob-mlate' : ''}`} data-testid="ob-msg" data-id={m.id} data-status={m.status}>
+    <div className={`ob-pcard ob-mcard ob-ms-${m.status}${m.status === 'aguardando' && (m.waiting_days || 0) >= 3 ? ' ob-mlate' : ''}`} data-testid="ob-msg" data-id={m.id} data-status={m.status} data-superseded={m.superseded_by || undefined}>
       <div className="ob-pcard-head">
         <span className="ob-pcard-id">{m.id}</span>
         <span className="ob-pcard-title ob-grow">{m.subject}</span>
@@ -78,7 +78,7 @@ function Card({ m, project, reload, setErr }) {
       {m.replies.length > 0 && <div className="ob-mreplies" data-testid="ob-msg-replies">{m.replies.map(r => (
         <div key={r.id} className="ob-mreply"><div className="ob-meta">{r.id} · {fmt(r.at)} · de <b>{r.from || '—'}</b>{r.channel ? ` · ${r.channel}` : ''}</div><pre className="ob-pcard-body">{r.text}</pre>
           {out && <button className="ob-link" data-testid="ob-mreply-analyze" title="Leva esta resposta ao campo de texto da conversa; nada é enviado ao Brain até você enviar" onClick={() => { obrainSet({ tab: 'chat', prefill: analyzeText(m, r) }) }}>Analisar com o Brain</button>}</div>))}</div>}
-      {mode !== 'edit' && (m.versions?.length > 0) && <details className="ob-mver" data-testid="ob-msg-versions"><summary>Histórico de versões do texto ({m.versions.length})</summary>
+      {mode !== 'edit' && (m.versions?.length > 0) && <details className="ob-mver" data-testid="ob-msg-versions"><summary>Versões superadas do texto ({m.versions.length})</summary>
         {[...m.versions].reverse().map(v => <div key={v.id}><div className="ob-meta">{v.id} · {fmt(v.at)}</div><pre className="ob-pcard-body">{v.text}</pre></div>)}</details>}
       {mode !== 'edit' && (m.history?.length > 1) && <details className="ob-mver" data-testid="ob-msg-history"><summary>Histórico de estados ({m.history.length})</summary>
         <ul className="ob-mhist">{m.history.map((h, i) => <li key={i}>{fmt(h.at)} · {h.from ? `${MSG_STATUS[h.from] || h.from} → ` : ''}<b>{MSG_STATUS[h.to] || h.to}</b></li>)}</ul></details>}
@@ -103,7 +103,7 @@ function Card({ m, project, reload, setErr }) {
         {!CLOSED.includes(m.status) && <button className="ob-link" data-testid="ob-msg-reply" onClick={() => setMode('reply')}>{out ? 'registrar resposta' : 'registrar minha resposta/anotação'}</button>}
         {!out && m.status !== 'respondida' && !CLOSED.includes(m.status) && <button className="ob-link" onClick={() => call('action', { action: 'answered' })}>marcar como respondida</button>}
         {out && m.status === 'aguardando' && <button className="ob-link" onClick={() => call('action', { action: 'answered' })}>marcar como respondida</button>}
-        {out && !m.sent_at && !CLOSED.includes(m.status) && <button className="ob-link" data-testid="ob-msg-cancel" onClick={() => call('action', { action: 'cancel' })}>cancelar</button>}
+        {out && !m.sent_at && !CLOSED.includes(m.status) && <button className="ob-link" data-testid="ob-msg-cancel" title="Marca a sugestão como descartada (cancelada); dá para reabrir" onClick={() => call('action', { action: 'cancel' })}>descartar</button>}
         {m.sent_at && !CLOSED.includes(m.status) && <button className="ob-link" data-testid="ob-msg-close" onClick={() => call('action', { action: 'close' })}>encerrar</button>}
         {!out && !CLOSED.includes(m.status) && <button className="ob-link" onClick={() => call('action', { action: 'close' })}>encerrar</button>}
         {CLOSED.includes(m.status) && <button className="ob-link" data-testid="ob-msg-restore" onClick={() => call('action', { action: 'restore' })}>reabrir</button>}

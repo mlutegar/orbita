@@ -7,11 +7,25 @@ import { copyText, oPost } from './obrainApi'
 import { obrainSet } from './obrainStore'
 import { BrainPromptCtx, StreamCtx } from './PromptCard'
 
+// Mesma leitura do servidor (messages.extract_drafts): formato canônico ou, fora dele, só as primeiras linhas reconhecidas viram campos.
+const HEAD = /^\s*\**\s*(para|destinat[áa]rio|canal|assunto)\s*\**\s*:\s*(.*)$/i
+const header = (ln) => { const m = HEAD.exec(ln); if (!m) return null; const k = m[1].toLowerCase(); return [k.startsWith('destinat') ? 'para' : k, (ln.trim().startsWith('*') ? m[2].trim().replace(/^\*+|\*+$/g, '') : m[2]).trim()] }
+
 export function parseMensagem(code) {
-  const [head, ...rest] = String(code || '').split(/\n---/)
-  const f = {}
-  for (const ln of head.split('\n')) { const m = /^\s*(para|destinat[áa]rio|canal|assunto)\s*:\s*(.*)$/i.exec(ln); if (m) f[m[1].toLowerCase().replace('destinatario', 'para').replace('destinatário', 'para')] = m[2].trim() }
-  return { to: f.para || '', channel: f.canal || '', subject: f.assunto || '', body: rest.join('\n---').replace(/^-*\n?/, '').trim() }
+  const lines = String(code || '').replace(/\r\n/g, '\n').split('\n')
+  const sep = lines.findIndex(l => /^-{3,}$/.test(l.trim()))
+  const head = lines.slice(0, Math.max(sep, 0)).filter(l => l.trim()).map(header)
+  let f = {}, i = 0
+  if (sep >= 0 && head.every(Boolean) && new Set(head.map(h => h[0])).size === head.length) { f = Object.fromEntries(head); i = sep + 1 }
+  else {
+    for (; i < lines.length; i++) {
+      if (!lines[i].trim()) continue
+      const h = header(lines[i])
+      if (!h || h[0] in f) break
+      f[h[0]] = h[1]
+    }
+  }
+  return { to: f.para || '', channel: f.canal || '', subject: f.assunto || '', body: lines.slice(i).join('\n').replace(/^\n+/, '').trimEnd() }
 }
 
 const ST = { rascunho: 'rascunho', pendente: 'pendente de envio', enviada: 'enviada', aguardando: 'aguardando resposta', respondida: 'respondida', encerrada: 'encerrada', cancelada: 'cancelada', arquivada: 'encerrada' }

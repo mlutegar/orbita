@@ -431,32 +431,33 @@ def matches(m: dict, q="", status="", to="", subject="", kind="", role="") -> bo
 
 
 # ── protocolo do Brain (```orbita-mensagem```) ─────────────────────────────────────────────────
-_OPEN = re.compile(r"^(`{3,})orbita-mensagem[ \t]*$")
-_BARE = re.compile(r"^(`{3,})[ \t]*$")
-_INFO = re.compile(r"^(`{3,})[ \t]*\S")
+_OPEN = re.compile(r"^([ \t]*)(`{3,}|~{3,})[ \t]*orbita-mensagem[ \t]*$")
 _PROTO_KEYS = {"para": "to", "destinatário": "to", "destinatario": "to", "canal": "channel", "assunto": "subject"}
+MAX_DRAFTS = 20
 
 
 def _blocks(text: str) -> list[str]:
     """Corpos dos blocos ```orbita-mensagem```, preservando cercas internas. Cerca externa com N crases fecha só em linha de ≥N crases; com 3 crases,
-    uma cerca interna com linguagem (```py) abre um bloco aninhado que o ``` seguinte fecha, e só então o ``` seguinte fecha o bloco externo."""
+    uma cerca interna com linguagem (```py) abre um bloco aninhado que o ``` seguinte fecha, e só então o ``` seguinte fecha o bloco externo.
+    P10.1.55: aceita `~~~` e bloco recuado (dentro de lista), removendo o recuo da cerca."""
     out, lines, i = [], (text or "").replace("\r\n", "\n").split("\n"), 0
     while i < len(lines):
         mo = _OPEN.match(lines[i])
         i += 1
         if not mo:
             continue
-        n, body, inner, closed = len(mo.group(1)), [], 0, False
+        indent, fence = mo.group(1), mo.group(2)
+        n, c, body, inner, closed = len(fence), fence[0], [], 0, False
         while i < len(lines):
-            ln = lines[i]
+            ln = lines[i][len(indent):] if lines[i].startswith(indent) else lines[i].lstrip()
             i += 1
-            mb = _BARE.match(ln)
+            mb = re.match(rf"^({c}{{3,}})[ \t]*$", ln)
             if mb and len(mb.group(1)) >= n and (n > 3 or inner == 0):
                 closed = True
                 break
             if n == 3 and mb:
                 inner -= 1
-            elif n == 3 and _INFO.match(ln):
+            elif n == 3 and re.match(rf"^({c}{{3,}})[ \t]*\S", ln):
                 inner += 1
             body.append(ln)
         if closed:
@@ -464,31 +465,58 @@ def _blocks(text: str) -> list[str]:
     return out
 
 
-def extract_drafts(text: str, limit=5) -> list[dict]:
-    """Só blocos ESTRITOS: cabeçalho `Para:`/`Assunto:` (+ `Canal:` opcional), linha `---`, corpo. Fora disso é explicação comum e é ignorado.
-    O corpo é preservado integralmente (cercas, código, linhas em branco, indentação)."""
+def _header(ln: str):
+    """'Para: x' (também '**Para:** x') -> (campo, valor) | None."""
+    k, c, v = ln.partition(":")
+    key = _PROTO_KEYS.get(k.strip().strip("*").strip().lower())
+    if not c or not key:
+        return None
+    if k.strip().startswith("*"):
+        v = v.strip().strip("*")
+    return key, v.strip()
+
+
+def extract_drafts(text: str, limit=MAX_DRAFTS) -> list[dict]:
+    """Todo bloco ```orbita-mensagem``` FECHADO e não vazio é uma mensagem gerada (P10.1.55: nada é descartado por causa do cabeçalho).
+    Formato canônico: `Para:`/`Assunto:` (+ `Canal:`), linha `---`, corpo. Fora dele, só as primeiras linhas reconhecidas viram campos e TODO o
+    restante é corpo. O corpo é preservado integralmente (cercas, código, linhas em branco, indentação)."""
     out = []
     for raw in _blocks(text):
         lines = raw.split("\n")
         sep = next((k for k, ln in enumerate(lines) if ln.strip() and set(ln.strip()) == {"-"} and len(ln.strip()) >= 3), -1)
-        if sep < 0:
-            continue
-        f, ok = {}, True
-        for ln in lines[:sep]:
-            if not ln.strip():
-                continue
-            k, c, v = ln.partition(":")
-            key = _PROTO_KEYS.get(k.strip().lower())
-            if not c or not key or key in f:
-                ok = False
-                break
-            f[key] = v.strip()
-        body = "\n".join(lines[sep + 1:]).strip("\n").rstrip()
-        # P10.1.27.3: destinatário/assunto desconhecidos ficam vazios (editáveis na central); nada é inventado. Ao menos um dos dois ou o corpo bastam.
-        if ok and body.strip() and len(body) <= MAX_TEXT:
+        head = [_header(ln) for ln in lines[:max(sep, 0)] if ln.strip()]
+        if sep >= 0 and all(head) and len({h[0] for h in head}) == len(head):
+            f, rest = dict(head), lines[sep + 1:]
+        else:
+            f, k = {}, 0
+            while k < len(lines):
+                h = _header(lines[k]) if lines[k].strip() else None
+                if lines[k].strip() and (not h or h[0] in f):
+                    break
+                if h:
+                    f[h[0]] = h[1]
+                k += 1
+            rest = lines[k:]
+        body = "\n".join(rest).strip("\n").rstrip()
+        # P10.1.27.3: destinatário/assunto desconhecidos ficam vazios (editáveis na central); nada é inventado.
+        if body.strip():
             out.append({"to": f.get("to", "")[:MAX_FIELD], "channel": f.get("channel", "")[:MAX_FIELD], "subject": f.get("subject", "")[:MAX_FIELD], "body": body})
         if len(out) >= limit:
             break
+    return out
+
+
+def superseded(msgs: list[dict]) -> dict:
+    """P10.1.55: sugestão ainda não enviada que tem outra mais nova (mesmo Para+Assunto, não cancelada) está superada. Calculado, nada é gravado."""
+    later, out = {}, {}
+    for m in sorted(msgs, key=lambda m: int(m["id"][2:]), reverse=True):
+        k = (_norm(m.get("to")), _norm(m.get("subject")))
+        if m["kind"] != "saida" or not all(k):
+            continue
+        if k in later and not m.get("sent_at") and m["status"] in ("rascunho", "pendente"):
+            out[m["id"]] = later[k]
+        if m["status"] != "cancelada":
+            later.setdefault(k, m["id"])
     return out
 
 

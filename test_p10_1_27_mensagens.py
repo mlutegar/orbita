@@ -116,7 +116,7 @@ def test_protocolo_dedup_e_segredos(env):
     # explicações comuns e blocos inválidos NÃO viram mensagem
     assert M.extract_drafts("Sugiro escrever para a Ana sobre o prazo.") == []
     assert M.extract_drafts("```orbita-mensagem\nAssunto: x\n---\ncorpo\n```")[0]["to"] == ""         # P10.1.27.3: sem destinatário vira campo editável
-    assert M.extract_drafts("```orbita-mensagem\nPara: A\nAssunto: x\nFoo: y\n---\ncorpo\n```") == []
+    assert M.extract_drafts("```orbita-mensagem\nPara: A\nAssunto: x\nFoo: y\n---\ncorpo\n```")[0]["body"] == "Foo: y\n---\ncorpo"      # P10.1.55: nada se perde
     assert s._auto_mensagens(env.kb, {"id": "m2", "content": "Só conversa."}) == []
     # segredo bloqueado (manual e automático)
     with pytest.raises(ServiceError) as e:
