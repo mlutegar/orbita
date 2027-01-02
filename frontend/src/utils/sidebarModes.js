@@ -2,7 +2,7 @@
 // A TABELA DE DESTINO abaixo é a fonte única de "onde foi parar cada item da barra antiga": o teste automatizado confere
 // que nenhum item ficou sem destino e que cada barra mostra só o conteúdo do seu modo.
 import { REPORT_AWAITING } from './homeSummary.js'
-import { latestRunForTab, tabStateOf, projectPaths, inProject } from './brainTabs.js'
+import { latestRunForTab, tabStateOf, projectPaths, inProject, groupTabs } from './brainTabs.js'
 import { deriveExecState } from '../components/obrain/execState.js'
 
 /** Modo efetivo da barra: telas globais (Configurações) mantêm o modo de onde o usuário veio. */
@@ -149,6 +149,16 @@ export function brainIndicators(byProject = {}, keyMap = {}, project = '', tabs 
     if (!tab && (!r.real || LIVE_REAL.includes(r.real.state))) active.add(r.tab_key || r.id)
   }
   return { active: active.size, interrupted, awaiting }
+}
+
+/** P10.1.53 — abas abertas do Brain e quantas estão ativas (mesmo estado da linha em "Abas abertas"). */
+export function brainTabCounts(byProject = {}, tabs = {}, tabOrder = [], project = {}) {
+  const keys = groupTabs(tabs, tabOrder, 'project', projectPaths(project)).flatMap(g => g.keys)
+  const running = keys.filter(k => {
+    const run = latestRunForTab(byProject, k)
+    return ['running', 'waiting'].includes(tabStateOf(tabs[k], run ? deriveExecState(run, null, tabs[k]) : null))
+  }).length
+  return { open: keys.length, running }
 }
 
 export const BRAIN_ORDERS = ['ativos', 'recentes', 'az']

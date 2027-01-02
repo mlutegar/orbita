@@ -116,3 +116,14 @@ test('P10.1.38 ordem dos Brains: 3 modos, global no topo e desempate', () => {
   assert.equal(names('ativos', () => ({})), 'gcbdae', 'sem sinais = recentes')
   assert.equal(orderBrains([{ key: 'x', name: 'B' }, { key: 'y', name: 'A' }], 'recentes').map(i => i.key).join(''), 'yx', 'empate de uso = nome')
 })
+
+// P10.1.53 — abas abertas x executando
+import { brainTabCounts } from './sidebarModes.js'
+{
+  const tabs = { a: { path: 'C:/p/x' }, b: { path: 'C:/p/x' }, c: { path: 'C:/p/outro', busy: true } }
+  const order = ['a', 'b', 'c'], p = { path: 'C:/p/x' }
+  assert.deepEqual(brainTabCounts({}, tabs, order, p), { open: 2, running: 0 })
+  assert.deepEqual(brainTabCounts({}, { ...tabs, a: { ...tabs.a, busy: true }, b: { ...tabs.b, permId: 'q' } }, order, p), { open: 2, running: 2 })
+  const bg = { k: { runs: { r: { id: 'r', tab_key: 'a', state: 'sent', outcome: null, created_at: 1, real: { state: 'waiting_bg' } } } } }
+  assert.deepEqual(brainTabCounts(bg, tabs, order, p), { open: 2, running: 1 })
+}

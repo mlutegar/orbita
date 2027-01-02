@@ -207,6 +207,10 @@ def ind(pg, name, testid):
     return int(el.inner_text()) if el.count() else 0
 
 
+def green(pg, name):
+    return pg.locator("[data-testid=sb-brain]:visible", has_text=name + " Brain").locator("[data-testid=sb-brain-tabs].run").count()
+
+
 def order(pg):
     return pg.locator("[data-testid=sb-brain]:visible .sb-brain-name").all_inner_texts()
 
@@ -234,16 +238,14 @@ with sync_playwright() as p:
         pg.locator("[data-testid=sb-brain]:visible", has_text="alfa Brain").click(); pg.wait_for_timeout(700)
         drawer(pg, mobile); pg.wait_for_timeout(900)
         before = order(pg)
-        check(tag + " Brain parado sem indicadores", (ind(pg, "vazio", "sb-brain-runs"), ind(pg, "vazio", "sb-brain-halted")) == (0, 0))
+        check(tag + " Brain parado sem indicadores", (ind(pg, "vazio", "sb-brain-tabs"), green(pg, "vazio")) == (0, 0))
         emit_tab(True); emit_run(None, "running"); pg.wait_for_timeout(1200)
-        check(tag + " verde aparece sem reabrir", ind(pg, "vazio", "sb-brain-runs") == 1, ind(pg, "vazio", "sb-brain-runs"))
+        check(tag + " verde aparece sem reabrir", green(pg, "vazio") == 1, green(pg, "vazio"))
         check(tag + " ordem congelada", order(pg) == before, (before, order(pg)))
         pg.screenshot(path=os.path.join(A.out, tag + "-verde.png"))
         emit_tab(False); emit_run("unknown", "interrupted"); pg.wait_for_timeout(1200)
-        got = (ind(pg, "vazio", "sb-brain-runs"), ind(pg, "vazio", "sb-brain-halted"))
-        check(tag + " interromper vira cinza", got == (0, 1), got)
-        label = pg.locator("[data-testid=sb-brain]:visible", has_text="vazio Brain").locator("[data-testid=sb-brain-halted]")
-        check(tag + " rótulo do cinza", label.count() == 1 and label.get_attribute("aria-label") == "1 interrompida · recuperável")
+        got = (ind(pg, "vazio", "sb-brain-tabs"), green(pg, "vazio"), pg.locator("[data-testid=sb-brain]:visible", has_text="vazio Brain").locator(".sb-brain-ind").count())
+        check(tag + " interrompida: aba aberta sem verde e sem bolinhas", got == (1, 0, 0), got)
         pg.screenshot(path=os.path.join(A.out, tag + "-cinza.png"))
         ctx.close()
     b.close()

@@ -71,11 +71,9 @@ export const countTabs = (tabs, tabOrder, project) => groupTabs(tabs, tabOrder, 
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`
 
 /** Textos (title/aria-label) dos indicadores de cada Brain. */
-export function indicatorLabels({ tabs = 0, active = 0, interrupted = 0, awaiting = 0 }) {
+export function indicatorLabels({ tabs = 0, running = 0, pending = 0 }) {
   return {
-    tabs: plural(tabs, 'aba aberta', 'abas abertas'),
-    run: plural(active, 'execução ativa agora', 'execuções ativas agora'),
-    halted: plural(interrupted, 'interrompida · recuperável', 'interrompidas · recuperáveis'),
-    report: plural(awaiting, 'relatório aguardando análise', 'relatórios aguardando análise'),
+    tabs: `${plural(tabs, 'aba aberta', 'abas abertas')} · ${running} executando`,
+    pending: plural(pending, 'prompt não executado', 'prompts não executados'),
   }
 }
