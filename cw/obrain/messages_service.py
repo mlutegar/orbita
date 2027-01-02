@@ -217,6 +217,10 @@ class MessagesMixin:
 
         def go(segs):
             for d in drafts:
+                if any(kb.scan_secrets(d[k]) for k in ("to", "channel", "subject", "body")):      # nada do bloco é gravado nem repetido no aviso
+                    safe = {k: "" if kb.scan_secrets(d[k]) else d[k] for k in ("subject", "to")}
+                    out.append({"id": "", **safe, "status": "", "action": "blocked", "code": "secret_detected"})
+                    continue
                 try:
                     rev = self._msg_revise(segs, d, f"msg:{msg.get('id', '')}")
                     if rev:

@@ -627,8 +627,8 @@ class BrainService(TabSendMixin, SessionStateMixin, SessionRestartMixin, Session
             return []
         blocked = [x for x in out if x["action"] == "blocked"]
         if blocked:
-            why = {"secret_detected": "parece conter um segredo", "too_big": "acima do tamanho permitido"}
-            await asyncio.to_thread(st.add_message, conv_id, "system", "Mensagem sugerida NÃO gravada no MENSAGENS.md: "
+            why = {"secret_detected": "parece conter segredo", "too_big": "acima do tamanho permitido"}
+            await asyncio.to_thread(st.add_message, conv_id, "system", "Mensagem não registrada no MENSAGENS.md: "
                                     + "; ".join(f"“{x['subject'] or x['to'] or 'sem assunto'}” ({why.get(x.get('code'), x.get('code'))})" for x in blocked) + ".",
                                     engine=e.id, status="notice")
         return out

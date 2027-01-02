@@ -138,3 +138,30 @@ def test_resposta_falha_parcial_ainda_grava(env):
     am = s.store.add_message(cv["id"], "assistant", blk("parcial"), engine="fake", status="partial")
     asyncio.run(s._capture_msgs({"id": "r"}, cv["id"], env.ka, am["id"], Fake()))
     assert only(env)["M-0001"]["suggested"] == "parcial"
+
+
+def test_segredo_aparente_nao_e_gravado_e_o_usuario_e_avisado(env):
+    s, fake = env.svc, Fake()
+    s.engines = eng.Registry()
+    s.engines.register(fake)
+    s._mutate(lambda c: c.update(default_engine="fake", engines_allowed=["fake"]))
+    cv = s.open_conversation(env.ka)["conversation"]
+    auto(env, blk("versão limpa"))
+    chave = "sk-" + "a1B2" * 8
+    casos = [("senha: hunter2hunter2", blk("senha: hunter2hunter2", para="Bia")),
+             ("abcdefgh12345678", blk("token: abcdefgh12345678", para="Caio")),
+             (chave, blk(f"use {chave}", para="Duda")),
+             ("hunter2hunter2", blk("senha: hunter2hunter2")),                                  # revisão de uma pendente
+             (chave, blk("texto limpo", para="Edu", assunto=chave)),                            # no assunto
+             (chave, blk("senha: outrasenha123", para="Ana", assunto="Prazo") + "\n" + blk("x", para=chave)),      # no destinatário
+             (chave, f"```orbita-mensagem\nPara: Ana\nAssunto: Prazo\nCanal: {chave}\n---\nrevisão limpa\n```")]   # no canal, em revisão
+    for segredo, bloco in casos:
+        antes = len(s.store.messages(cv["id"]))
+        fake.answer = bloco
+        r = asyncio.run(s.send(cv["id"], "oi", engine_id="fake"))
+        assert r["ok"] and all(x["action"] == "blocked" for x in r["mensagens_registered"]), bloco
+        with open(fpath(env), encoding="utf-8") as f:
+            assert segredo not in f.read()
+        assert list(only(env)) == ["M-0001"] and only(env)["M-0001"]["suggested"] == "versão limpa" and not only(env)["M-0001"]["versions"]
+        avisos = [m["content"] for m in s.store.messages(cv["id"])[antes:] if m["role"] == "system"]
+        assert len(avisos) == 1 and avisos[0].startswith("Mensagem não registrada no MENSAGENS.md") and "parece conter segredo" in avisos[0] and segredo not in avisos[0]
