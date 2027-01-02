@@ -31,7 +31,9 @@ import './arquivos/arquivos.css'
 import { uiModeOf, abasTarget } from '../utils/startScreen'
 import { useBrainCfg, obrainSet, useObrain } from './obrain/obrainStore'
 import { useExecRuns } from './obrain/execStore'
-import { brainIndicators } from '../utils/sidebarModes'
+import { brainTabCounts } from '../utils/sidebarModes'
+import { indicatorLabels } from '../utils/brainTabs'
+import { usePendingCounts, pendingCount } from './obrain/pendingCountStore'
 import './obrain/obrain.css'
 import useHideEmptyGroups from '../hooks/useHideEmptyGroups'
 import { visibleGroupIds } from '../utils/emptyGroups'
@@ -1738,6 +1740,7 @@ export default function Sidebar() {
   const { user: authUser, dbEnabled: authDb } = useAuthContext()   // P10.1.42
   const brainUi = useObrain()
   const execRuns = useExecRuns()
+  const brainPend = usePendingCounts()
   const goMode = (m) => {
     if (m === 'home') dispatch({ type: 'SET_SCREEN', screen: 'home' })
     else if (m === 'brain') dispatch({ type: 'SET_SCREEN', screen: 'obrain' })
@@ -1780,10 +1783,13 @@ export default function Sidebar() {
 
       {mode === 'brain' && (
         <div className="rail-section rail-scroll" data-testid="rail-brains">
-          {[{ path: 'global', name: 'Brain global', global: true }, ...(brainCfg?.projects || []).map(p => ({ path: p.path, name: `${p.name} Brain` }))].map(b => {
-            const ind = b.global ? { active: 0, awaiting: 0 } : brainIndicators(execRuns.byProject, execRuns.keyMap, b.path, state.tabs)
-            return railButton({ k: 'b:' + b.path, icon: <Icon name="brain" size={18} />, tip: b.name, active: screen === 'obrain' && brainUi.project === b.path,
-              count: ind.awaiting, dot: ind.active > 0, onClick: () => { obrainSet({ project: b.path, tab: 'chat' }); dispatch({ type: 'SET_SCREEN', screen: 'obrain' }) } })
+          {[{ path: 'global', name: 'Brain global', global: true }, ...(brainCfg?.projects || []).map(p => ({ ...p, name: `${p.name} Brain` }))].map(b => {
+            const n = b.global ? { open: 0, running: 0 } : brainTabCounts(execRuns.byProject, state.tabs, tabOrder, b)
+            const pending = b.global ? 0 : pendingCount(brainPend, execRuns, b.path)
+            const label = indicatorLabels({ tabs: n.open, running: n.running, pending })
+            const tip = [b.name, n.open > 0 && label.tabs, pending > 0 && label.pending].filter(Boolean).join(' · ')
+            return railButton({ k: 'b:' + b.path, icon: <Icon name="brain" size={18} />, tip, active: screen === 'obrain' && brainUi.project === b.path,
+              count: pending, dot: n.running > 0, onClick: () => { obrainSet({ project: b.path, tab: 'chat' }); dispatch({ type: 'SET_SCREEN', screen: 'obrain' }) } })
           })}
         </div>
       )}

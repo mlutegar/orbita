@@ -254,9 +254,9 @@ with sync_playwright() as p:
             check(t + ": barra do modo Brain", mode_of(pg) == "brain")
             check(t + ": Brain lista os Brains (global + 2)", cnt(pg, "[data-testid=sb-brain]") == 3)
             check(t + ": Brain SEM abas, sem Fechadas e sem navegação de abas", cnt(pg, "[data-tab-key]") == 0 and cnt(pg, "[data-testid=sb-nav-abas]") == 0 and cnt(pg, "[data-testid=sidebar-home]") == 0)
-            ind = {k: sorted(e.inner_text() for e in pg.locator(f"[data-testid=sb-brain-{k}]:visible").all()) for k in ("runs", "halted", "reports")}
-            # P10.1.47: verde = ativas agora (alfa: aba ocupada + execução sem aba = 2; beta: aba aguardando autorização = 1); interrompida em cinza
-            check(t + ": indicadores discretos (execuções ativas e relatórios)", ind == {"runs": ["1", "2"], "halted": ["1"], "reports": ["2"]}, ind)
+            # P10.1.53: saíram as contagens de execuções; só restam abas abertas e prompts não executados
+            old = cnt(pg, "[data-testid=sb-brain-runs]") + cnt(pg, "[data-testid=sb-brain-halted]") + cnt(pg, "[data-testid=sb-brain-reports]")
+            check(t + ": sem contagens de execuções", old == 0 and cnt(pg, "[data-testid=sb-brain-tabs]") > 0, old)
             check(t + ": bloco do Brain selecionado (conversa permanente + nova sessão)", cnt(pg, "[data-testid=sb-conv-chat]") == 1 and cnt(pg, "[data-testid=sb-conv-new]") == 1)
             check(t + ": rodapé comum no Brain", common_footer(pg))
             pg.screenshot(path=os.path.join(A.out, f"{t}-4-brain.png"))

@@ -1,15 +1,16 @@
 // P10.1.7 — seção BRAINS da barra lateral única. Os Brains vêm do cadastro persistente (não das abas abertas):
 // "Lowtax Brain" aparece mesmo sem nenhuma aba do Lowtax. Clicar abre o Brain (conversa, conhecimento, prompts…) sem criar aba de execução.
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { AppWindow } from 'lucide-react'
 import Icon from '../Icon'
 import { useApp } from '../../context/AppContext'
 import { GLOBAL } from './obrainApi'
 import { obrainSet, refreshBrainCfg, useBrainCfg, useObrain } from './obrainStore'
 import { useExecRuns, loadRuns } from './execStore'
 import BrainTabs from './BrainTabs'
-import { countTabs, indicatorLabels, projectPaths } from '../../utils/brainTabs'
-import { brainIndicators, orderBrains, brainSignals, BRAIN_ORDERS } from '../../utils/sidebarModes'
+import BrainBadges from './BrainBadges'
+import { usePendingCounts, pendingCount, focusPending } from './pendingCountStore'
+import { projectPaths } from '../../utils/brainTabs'
+import { brainTabCounts, orderBrains, brainSignals, BRAIN_ORDERS } from '../../utils/sidebarModes'
 
 const ORDER_KEY = 'orbita.brainOrder'
 const ORDER_LABEL = { ativos: 'Ativos primeiro', recentes: 'Recentes', az: 'A–Z' }
@@ -17,7 +18,7 @@ const readOrder = () => { try { const v = localStorage.getItem(ORDER_KEY); retur
 
 const norm = (s) => (s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '')
 
-// `full` (P10.1.36, modo Brain): lista sempre aberta, com indicadores discretos (verde: ativas agora; cinza: interrompidas; laranja: relatórios aguardando) e o bloco do Brain selecionado.
+// `full` (P10.1.36, modo Brain): lista sempre aberta, com indicadores (abas abertas; prompts não executados) e o bloco do Brain selecionado.
 export default function SidebarBrains({ onNavigate, externalQuery = '', full = false }) {
   const { state, dispatch } = useApp()
   const ui = useObrain()
@@ -25,6 +26,7 @@ export default function SidebarBrains({ onNavigate, externalQuery = '', full = f
   const [q, setQ] = useState('')
   const nTabs = (state.tabOrder || []).length
   const runs = useExecRuns()
+  const pend = usePendingCounts()
   const [order, setOrder] = useState(readOrder)
   const [rank, setRank] = useState(null)        // chaves na ordem congelada: só muda ao abrir, ao trocar a opção e ao trocar de modo (montagem)
   const listRef = useRef(null)
@@ -106,18 +108,13 @@ export default function SidebarBrains({ onNavigate, externalQuery = '', full = f
           <div ref={listRef} className={'sb-brains-list' + (full ? ' full' : '')} role="list">
             {items.map(it => {
               const sel = onScreen && ui.project === it.path
-              const ind = full && !it.global ? brainIndicators(runs.byProject, runs.keyMap, it, state.tabs) : null
-              const nOpen = full && !it.global ? countTabs(state.tabs, state.tabOrder, it) : 0
-              const label = indicatorLabels({ tabs: nOpen, ...ind })
+              const n = full && !it.global ? brainTabCounts(runs.byProject, state.tabs, state.tabOrder, it) : null
               return (
                 <button key={it.key} role="listitem" type="button" className={'sb-brain' + (sel ? ' on' : '')} aria-current={sel ? 'page' : undefined}
-                  onClick={() => select(it)} title={it.global ? 'Brain global' : (it.available ? it.path : `${it.path} — pasta indisponível neste computador`)} data-testid="sb-brain">
+                  onClick={(e) => { select(it); if (e.target.closest('[data-testid=sb-brain-pend]')) focusPending(it.path) }} title={it.global ? 'Brain global' : (it.available ? it.path : `${it.path} — pasta indisponível neste computador`)} data-testid="sb-brain">
                   <Icon name="brain" size="sm" />
                   <span className="sb-brain-name">{it.global ? 'Brain global' : `${it.name} Brain`}</span>
-                  {nOpen > 0 && <span className="sb-brain-tabs" role="img" title={label.tabs} aria-label={label.tabs} data-testid="sb-brain-tabs"><AppWindow size={12} aria-hidden="true" />{nOpen}</span>}
-                  {ind && ind.active > 0 && <span className="sb-brain-ind run" role="img" title={label.run} aria-label={label.run} data-testid="sb-brain-runs">{ind.active}</span>}
-                  {ind && ind.interrupted > 0 && <span className="sb-brain-ind halt" role="img" title={label.halted} aria-label={label.halted} data-testid="sb-brain-halted">{ind.interrupted}</span>}
-                  {ind && ind.awaiting > 0 && <span className="sb-brain-ind rep" role="img" title={label.report} aria-label={label.report} data-testid="sb-brain-reports">{ind.awaiting}</span>}
+                  {n && <BrainBadges {...n} pending={pendingCount(pend, runs, it.path)} testid="sb-brain" />}
                   {it.active && <span className="sb-brain-dot" role="img" title="Brain respondendo" aria-label="Brain respondendo" data-testid="sb-brain-active" />}
                   {!it.global && !it.available && <span className="sb-brain-off" role="img" title="Pasta indisponível neste computador" aria-label="Pasta indisponível neste computador">⌀</span>}
                   {!it.global && !it.association && <span className="sb-brain-nobase" role="img" title="Sem base de conhecimento associada" aria-label="Sem base de conhecimento associada" />}

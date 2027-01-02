@@ -2,6 +2,7 @@
 // "Executar" só abre o diálogo de confirmação: nada é enviado daqui.
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import Icon from '../Icon'
+import { publishPrompts, publishFuCount, focusPending, usePendingCounts } from './pendingCountStore'
 import { oGet, oPost } from './obrainApi'
 import { ExecuteDialog } from './PromptCard'
 import { PromptDeleteDialog } from './PromptDelete'
@@ -11,12 +12,13 @@ import { splitPending, splitFollowups } from './pendingState'
 import { useFollowups, setDismissed, loadDismissed } from './followupStore'
 
 const LS = 'obrain_pending_collapsed'
+const NOT_LOADED = []
 const titleOf = (p) => p.title || p.objective
 
 export default function PendingStrip({ project, onGoTo, onGoToCard }) {
   const snap = useExecRuns()
   const fuSnap = useFollowups()
-  const [prompts, setPrompts] = useState([])
+  const [prompts, setPrompts] = useState(NOT_LOADED)
   const [collapsed, setCollapsed] = useState(() => { try { return localStorage.getItem(LS) === '1' } catch { return false } })
   const [sheet, setSheet] = useState(null)      // {code, confirm?} | {fu: origem, confirm?} | {archived: true}
   const [dlg, setDlg] = useState(null)
@@ -48,6 +50,16 @@ export default function PendingStrip({ project, onGoTo, onGoToCard }) {
   const fus = splitFollowups(fuSnap.entries.values(), fuSnap.dismissed, project)
   const total = pending.length + fus.pending.length
   const totalArchived = archived.length + fus.archived.length
+  // P10.1.53: contagem para o cabeçalho/lista; tocar nela abre a faixa e a mostra
+  const box = useRef(null)
+  const { focus } = usePendingCounts()
+  useEffect(() => { if (prompts !== NOT_LOADED) publishPrompts(project, prompts) }, [project, prompts])
+  useEffect(() => { publishFuCount(project, fus.pending.length) }, [project, fus.pending.length])
+  useEffect(() => {
+    if (focus !== project || !total) return
+    setCollapsed(false); box.current?.scrollIntoView({ block: 'nearest' }); box.current?.querySelector('[data-testid=ob-pend-toggle]')?.focus()
+    focusPending('')
+  }, [focus, project, total])
 
   const toggle = () => { const v = !collapsed; setCollapsed(v); try { localStorage.setItem(LS, v ? '1' : '0') } catch { /* sem storage */ } }
   const goTo = (code) => { close(); if (!onGoTo(code)) obrainSet({ tab: 'prompts', focusCode: code }) }
@@ -73,7 +85,7 @@ export default function PendingStrip({ project, onGoTo, onGoToCard }) {
 
   return (
     <>
-      {(total > 0 || totalArchived > 0) && <div className="ob-pend" data-testid="ob-pend">
+      {(total > 0 || totalArchived > 0) && <div className="ob-pend" ref={box} data-testid="ob-pend">
         <div className="ob-pend-head">
           {total > 0
             ? <button type="button" onClick={toggle} aria-expanded={!collapsed} data-testid="ob-pend-toggle"><Icon name={collapsed ? 'chevron-down' : 'chevron-up'} size={14} /> Pendentes ({total})</button>

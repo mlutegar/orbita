@@ -15,6 +15,10 @@ import ObrainInstructions from '../obrain/ObrainInstructions'
 import { GitBadge } from '../obrain/GitPanel'
 import { oPost, GLOBAL } from '../obrain/obrainApi'
 import { obrainSet, refreshBrainCfg, useBrainCfg, useObrain } from '../obrain/obrainStore'
+import BrainBadges from '../obrain/BrainBadges'
+import { usePendingCounts, pendingCount, focusPending } from '../obrain/pendingCountStore'
+import { useExecRuns } from '../obrain/execStore'
+import { brainTabCounts } from '../../utils/sidebarModes'
 import '../obrain/obrain.css'
 
 const TABS = [
@@ -61,8 +65,10 @@ function BrainPicker({ cfg }) {
 }
 
 export default function ObrainScreen({ active }) {
-  const { dispatch } = useApp()
+  const { state, dispatch } = useApp()
   const ui = useObrain()
+  const runs = useExecRuns()
+  const pend = usePendingCounts()
   const isMobile = useIsMobile()
   const { cfg, denied } = useBrainCfg()
   const [tick, setTick] = useState(0)
@@ -96,7 +102,9 @@ export default function ObrainScreen({ active }) {
               <div className="ob-title">
                 <button className="ob-iconbtn" data-testid="ob-sbtoggle" onClick={() => dispatch({ type: isMobile ? 'SIDEBAR_TOGGLE' : 'SET_SIDEBAR' })}
                   aria-label={isMobile ? 'Abrir menu' : 'Recolher ou expandir a barra lateral'} title={isMobile ? 'Menu' : 'Recolher/expandir barra lateral'}>☰</button>
-                <Icon name="brain" /> <b data-testid="ob-title">{name}</b>
+                <Icon name="brain" /> <span className="ob-title-name"><b data-testid="ob-title">{name}</b>
+                {proj && <BrainBadges {...brainTabCounts(runs.byProject, state.tabs, state.tabOrder, proj)} pending={pendingCount(pend, runs, proj.path)} testid="ob-head"
+                  onPending={() => { obrainSet({ tab: 'chat' }); focusPending(proj.path) }} />}</span>
                 <span className="ob-badge ob-brain-tag">Brain · permanente</span></div>
               <div className="ob-head-r"><GitBadge baseId={assoc?.base_id} onClick={() => obrainSet({ tab: 'kb' })} />
                 <button className="ob-link" onClick={() => obrainSet({ tab: 'instr' })} data-testid="ob-open-instr">Instruções</button>

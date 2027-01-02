@@ -575,3 +575,4 @@ O texto da seção vira o item "Novidades" das notas do Release.
 
 - **Início:** abas com emoji no nome aparecem com o ícone na tela inicial e na barra lateral do Início (P10.1.51).
 - **Continuações** (P10.1.52): com a sessão encerrada, «Reabrir aba e enviar» faz tudo num toque; «Dispensar» e «Restaurar» agora valem em todos os aparelhos.
+- **Indicadores do Brain** (P10.1.53): o cabeçalho e a lista mostram só as abas abertas (ícone verde se alguma executa) e os prompts não executados; saem as contagens de execuções.
