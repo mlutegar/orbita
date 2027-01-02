@@ -109,9 +109,10 @@ EVENTS = [
 ]
 
 
-def new_page(b, w, h, mobile, theme="dark", admin=True):
+def new_page(b, w, h, mobile, theme="dark", admin=True, start="abas"):
     ctx = b.new_context(viewport={"width": w, "height": h}, has_touch=mobile, is_mobile=mobile, device_scale_factor=1)
     ctx.add_init_script(f"try{{localStorage.setItem('theme','{theme}')}}catch(e){{}}")
+    ctx.add_init_script(f"try{{localStorage.setItem('orbita_start_pref:1','{start}')}}catch(e){{}}")
     pg = ctx.new_page()
     errs = []
     pg.on("pageerror", lambda e: errs.append(str(e)))
@@ -279,6 +280,22 @@ def main(b):
                 pg.locator("[data-testid=settings-back]").dispatch_event("click"); pg.wait_for_timeout(250)
         if AFTER:
             check(f"sem erros de JS (config {tag})", not errs, str(errs)[:200])
+        ctx.close()
+
+    # ------- tela Início e barra lateral do Início: aba com emoji salvo mostra o ícone -------
+    for (w, h, mob, theme) in ((390, 844, True, "dark"), (390, 844, True, "light"), (1280, 800, False, "dark"), (1280, 800, False, "light")):
+        tag = f"{w}-{theme}"
+        ctx, pg, errs = new_page(b, w, h, mob, theme, start="home")
+        check(f"home {tag}: aberta", screen(pg) == "home-scr", screen(pg))
+        for where, sel in (("home", "[data-testid=home-recent-tab]"), ("barra do Início", "[data-testid=sbh-recent-tab]")):
+            if where != "home" and mob:
+                pg.locator("[data-testid=home-drawer]").click(); pg.wait_for_timeout(400)
+            row = pg.locator(sel + ":visible", has_text="quinta")
+            ok = row.count() == 1
+            check(f"{where} {tag}: aba antiga com ícone Bug", ok and row.locator("[data-icon=bug]").count() == 1)
+            check(f"{where} {tag}: sem o emoji cru", ok and "🐛" not in row.inner_text(), row.inner_text() if ok else "linha ausente")
+            shot(pg, f"{'home' if where == 'home' else 'home-sidebar'}-{tag}")
+        check(f"sem erros de JS (Início {tag})", not errs, str(errs)[:200])
         ctx.close()
 
     # menu global + toast de permissao + modal de nome (1280, claro e escuro)

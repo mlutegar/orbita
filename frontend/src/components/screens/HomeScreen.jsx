@@ -4,6 +4,7 @@ import React, { useEffect, useMemo } from 'react'
 import { House, LayoutGrid } from 'lucide-react'
 import { useApp } from '../../context/AppContext'
 import Icon from '../Icon'
+import TabTag, { tagRest } from '../TabTag'
 import useIsMobile from '../../hooks/useIsMobile'
 import useUpdate from '../../hooks/useUpdate'
 import { refreshBrainCfg, useBrainCfg, useObrain, obrainSet } from '../obrain/obrainStore'
@@ -83,7 +84,7 @@ export default function HomeScreen({ active }) {
                 <ul>{tabsRecent.map(t => (
                   <li key={t.key}><button type="button" className="home-link" data-testid="home-recent-tab" onClick={() => openTab(t.key)}>
                     <span className={`home-dot${t.waiting ? ' wait' : t.busy ? ' busy' : ''}`} aria-hidden="true" />
-                    <span className="home-link-name">{t.name}</span>{t.project && t.project !== t.name && <span className="home-link-sub">{t.project}</span>}
+                    <span className="home-link-name"><TabTag name={t.name} />{tagRest(t.name)}</span>{t.project && t.project !== t.name && <span className="home-link-sub">{t.project}</span>}
                   </button></li>
                 ))}</ul>
               </div>

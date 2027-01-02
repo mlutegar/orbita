@@ -4,7 +4,7 @@
 Estados: disponível, aguardando execuções, download, instalação, reconexão, sucesso, falha, remoto desabilitado, VPS, confirmação,
 desktop (permissão local) e celular; desktop e celular, temas claro e escuro.
 """
-import argparse, json, os, subprocess, sys, time, urllib.request, http.server, socketserver, threading
+import argparse, json, os, re, subprocess, sys, time, urllib.request, http.server, socketserver, threading
 sys.stdout.reconfigure(encoding="utf-8", errors="replace")
 from playwright.sync_api import sync_playwright
 
@@ -24,6 +24,12 @@ for _ in range(120):
         time.sleep(0.5)
 fails = []
 
+
+# Versão atual lida do arquivo VERSION (a interface é compilada com ela); vizinhas derivadas do número final.
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "VERSION"), encoding="utf-8") as _f:
+    V_CUR = _f.read().strip()
+_n = re.search(r"\d+$", V_CUR)
+V_NEXT, V_PREV, V_OLD = (V_CUR[:_n.start()] + str(int(_n.group()) + d) for d in (1, -1, -2))
 
 def check(name, cond, extra=""):
     print(("OK   " if cond else "FAIL ") + name, extra)
@@ -53,16 +59,16 @@ IDLE = {"known": True, "idle": True, "busy_tabs": 0, "queued_blocking": 0, "queu
 BUSY = dict(IDLE, idle=False, busy_tabs=2, queued_blocking=3, running_tools=1,
             reasons=["2 aba(s) com o Claude trabalhando", "3 prompt(s) na fila de abas em execução", "1 ferramenta(s)/processo(s) em execução"])
 BASE_V = {"instance": {"id": "ab12cd34ef56ab12", "host": "pc-casa", "kind": "desktop", "platform": "windows", "arch": "x86_64",
-                       "version": "0.2.0-rc19", "channel": "rc"},
-          "supported": True, "unsupported_reason": "", "enabled": True, "enabled_at": time.time() - 3600, "version": "0.2.0-rc19",
-          "last_check": time.time() - 120, "check_result": {"kind": "available", "version": "0.2.0-rc20", "ts": time.time(), "message": "Nova versão 0.2.0-rc20 disponível."},
-          "available": {"version": "0.2.0-rc20", "channel": "rc", "date": "2026-12-10", "notes": NOTES, "size": 52428800},
+                       "version": V_CUR, "channel": "rc"},
+          "supported": True, "unsupported_reason": "", "enabled": True, "enabled_at": time.time() - 3600, "version": V_CUR,
+          "last_check": time.time() - 120, "check_result": {"kind": "available", "version": V_NEXT, "ts": time.time(), "message": "Nova versão " + V_NEXT + " disponível."},
+          "available": {"version": V_NEXT, "channel": "rc", "date": "2026-12-10", "notes": NOTES, "size": 52428800},
           "updater_state": "idle", "updater_error": "", "op": None, "waiting": False, "request": None, "activity": IDLE,
           "csrf": "tok-csrf", "server_time": time.time(), "local": False, "device_authorized": True, "secure_transport": True, "devices_count": 1, "history": [], "can_act": True, "account_required": False, "audit": []}
 
 
 def op(state, **kw):
-    return dict({"id": "upd_1", "version": "0.2.0-rc20", "from_version": "0.2.0-rc19", "state": state, "progress": 0.0, "host": "pc-casa",
+    return dict({"id": "upd_1", "version": V_NEXT, "from_version": V_CUR, "state": state, "progress": 0.0, "host": "pc-casa",
                  "error": "", "message": ""}, **kw)
 
 
@@ -75,22 +81,22 @@ VIEWS = {
     "integridade": dict(BASE_V, op=op("verifying_integrity", progress=1.0)),
     "instalando": dict(BASE_V, op=op("installing", progress=1.0)),
     "reiniciando": dict(BASE_V, op=op("restarting", progress=1.0)),
-    "sucesso": dict(BASE_V, version="0.2.0-rc20", available=None, check_result=None, op=op("done", progress=1.0, message="Órbita atualizado para 0.2.0-rc20.")),
+    "sucesso": dict(BASE_V, version=V_NEXT, available=None, check_result=None, op=op("done", progress=1.0, message="Órbita atualizado para " + V_NEXT + ".")),
     "falha": dict(BASE_V, op=op("failed", error="Instalador recusado pelo Windows (bloqueado por antivírus/SmartScreen ou sem permissão)",
-                                message="A atualização para 0.2.0-rc20 não foi concluída; o Órbita continua na versão 0.2.0-rc19.")),
+                                message="A atualização para " + V_NEXT + " não foi concluída; o Órbita continua na versão " + V_CUR + ".")),
     "desabilitada": dict(BASE_V, enabled=False, can_act=False, csrf=""),
     "vps": dict(BASE_V, supported=False, can_act=False, available=None, check_result=None,
                 instance=dict(BASE_V["instance"], host="orbita-vps", kind="server", platform="linux", arch="x86_64"),
                 unsupported_reason="Esta instância é um servidor/Docker (VPS). O Órbita da VPS é atualizado pelo deploy (git pull + docker compose), nunca pelos instaladores de desktop."),
     "sucesso-novo": dict(BASE_V, version="0.2.0-rc99", available=None, check_result=None, op=op("done", version="0.2.0-rc99", progress=1.0)),
-    "interface-antiga": dict(BASE_V, version="0.2.0-rc18", available=None, check_result=None, instance=dict(BASE_V["instance"], version="0.2.0-rc18")),
+    "interface-antiga": dict(BASE_V, version=V_PREV, available=None, check_result=None, instance=dict(BASE_V["instance"], version=V_PREV)),
     "local-off": dict(BASE_V, enabled=False, local=True, csrf=""),
     "local-on": dict(BASE_V, enabled=True, local=True, device_authorized=False),
     "nao-autorizado": dict(BASE_V, device_authorized=False, can_act=False),
     "http-lan": dict(BASE_V, secure_transport=False, can_act=False),
     "historico": dict(BASE_V, history=[
-        {"id": "u0", "state": "done", "version": "0.2.0-rc19", "from_version": "0.2.0-rc18", "finished_at": time.time() - 86400, "error": ""},
-        {"id": "u9", "state": "failed", "version": "0.2.0-rc18", "from_version": "0.2.0-rc17", "finished_at": time.time() - 864000, "error": "Instalador recusado pelo Windows"}]),
+        {"id": "u0", "state": "done", "version": V_CUR, "from_version": V_PREV, "finished_at": time.time() - 86400, "error": ""},
+        {"id": "u9", "state": "failed", "version": V_PREV, "from_version": V_OLD, "finished_at": time.time() - 864000, "error": "Instalador recusado pelo Windows"}]),
 }
 DEVICES = [
     {"ref": "a1b2c3d4e5", "name": "iPhone · Safari", "paired_at": "2026-12-01T10:00:00", "last_seen_at": "2026-12-10T11:00:00",
@@ -147,7 +153,7 @@ def handler(route):
         except Exception: CUR["bodies"].append({})
         if path == "/api/update/remote/authorize":
             if CUR["bodies"][-1].get("password") != "senha": return J({"error": "Senha incorreta.", "code": "bad_password"}, 401)
-            return J({"ticket": "tk", "host": "pc-casa", "version": "0.2.0-rc20", "expires_at": time.time() + 120})
+            return J({"ticket": "tk", "host": "pc-casa", "version": V_NEXT, "expires_at": time.time() + 120})
         if path == "/api/update/remote/install":
             CUR["v"] = "aguardando" if CUR["bodies"][-1].get("mode") == "when_idle" else "assinatura"
             return J({"ok": True, "accepted": True}, 202)
@@ -172,7 +178,7 @@ def handler(route):
     if path == "/api/telegram/status": return J({"enabled": False})
     if path == "/api/update/status":
         local = CUR["v"].startswith("local")
-        return J({"supported": True, "local": local, "version": "0.2.0-rc19", "hint": "", "settings": {"auto": True, "channel": "rc"}, "state": "idle",
+        return J({"supported": True, "local": local, "version": V_CUR, "hint": "", "settings": {"auto": True, "channel": "rc"}, "state": "idle",
                   "progress": 0, "error": "", "manual_url": "", "last_check": time.time() - 60, "last_result": None,
                   "check_result": None, "stage": "", "available": None, "dismissed": False, "busy_tabs": 0})
     if path == "/api/devices": return J({"devices": []})
@@ -185,7 +191,7 @@ def start(b, theme, w, h, mobile, view, noflag=True):
     ctx = b.new_context(viewport={"width": w, "height": h}, has_touch=mobile, is_mobile=mobile)
     ctx.add_init_script(f"try{{localStorage.setItem('theme','{theme}');localStorage.setItem('activeKey','C:/proj/alfa::s1')}}catch(e){{}}")
     if noflag:   # a atualização da interface (PWA) é testada à parte: aqui o mock não recarrega a página
-        ctx.add_init_script("try{sessionStorage.setItem('orbita-pwa-refreshed-0.2.0-rc20','1');sessionStorage.setItem('orbita-pwa-refreshed-0.2.0-rc19','1')}catch(e){}")
+        ctx.add_init_script("try{sessionStorage.setItem('orbita-pwa-refreshed-" + V_NEXT + "','1');sessionStorage.setItem('orbita-pwa-refreshed-" + V_CUR + "','1')}catch(e){}")
     pg = ctx.new_page(); errs = []
     pg.on("pageerror", lambda e: errs.append(str(e)))
     pg.route("**/api/**", handler)
@@ -236,16 +242,16 @@ with sync_playwright() as p:
                 ctx, pg, errs = start(b, theme, w, h, mob, "disponivel")
                 # 01 disponível: identifica computador/versão, changelog, ações
                 t = txt(pg)
-                check(f"[{tag}] identifica computador e versão", "pc-casa" in t and "0.2.0-rc19" in t and "windows x86_64" in t)
+                check(f"[{tag}] identifica computador e versão", "pc-casa" in t and V_CUR in t and "windows x86_64" in t)
                 check(f"[{tag}] mostra o acesso (rede/Tailscale/PWA)", "Acesso:" in t)
-                check(f"[{tag}] versão disponível e changelog", "0.2.0-rc20" in t and "Reconexão automática" in t)
+                check(f"[{tag}] versão disponível e changelog", V_NEXT in t and "Reconexão automática" in t)
                 check(f"[{tag}] botões Atualizar agora / quando terminar", pg.get_by_role("button", name="Atualizar agora").count() == 1 and pg.get_by_role("button", name="Atualizar quando as execuções terminarem").count() == 1)
                 check(f"[{tag}] sem rolagem horizontal", not overflow(pg))
                 shot(pg, f"01-disponivel-{tag}")
                 # confirmação explícita (computador + versão) + senha
                 pg.get_by_role("button", name="Atualizar agora").click(); pg.wait_for_timeout(400)
                 dlg = pg.locator("[role=dialog]")
-                check(f"[{tag}] confirmação cita computador e versões", "pc-casa" in dlg.inner_text() and "0.2.0-rc19" in dlg.inner_text() and "0.2.0-rc20" in dlg.inner_text())
+                check(f"[{tag}] confirmação cita computador e versões", "pc-casa" in dlg.inner_text() and V_CUR in dlg.inner_text() and V_NEXT in dlg.inner_text())
                 check(f"[{tag}] confirmar exige senha", dlg.locator("button.st-btn--primary").is_disabled())
                 shot(pg, f"02-confirmacao-{tag}")
                 dlg.locator("input[type=password]").fill("errada"); dlg.locator("button.st-btn--primary").click(); pg.wait_for_timeout(500)
@@ -254,7 +260,7 @@ with sync_playwright() as p:
                 inst = [b2 for c, b2 in zip(CUR["calls"], CUR["bodies"]) if c.endswith("/install")]
                 check(f"[{tag}] pedido: ticket, nonce, idempotência, host e versão confirmados, sem URL/comando",
                       len(inst) == 1 and inst[0]["ticket"] == "tk" and len(inst[0]["nonce"]) >= 16 and len(inst[0]["idempotency_key"]) >= 16
-                      and inst[0]["confirm_host"] == "pc-casa" and inst[0]["confirm_version"] == "0.2.0-rc20"
+                      and inst[0]["confirm_host"] == "pc-casa" and inst[0]["confirm_version"] == V_NEXT
                       and not ({"url", "path", "cmd", "installer", "argv"} & set(inst[0])))
                 check(f"[{tag}] sem erros de página", not errs, str(errs[:2]))
                 ctx.close()
@@ -302,13 +308,13 @@ with sync_playwright() as p:
                 pg.wait_for_timeout(6500)
                 check(f"[{tag}] reconectou mas servidor ainda não confirmou: sem sucesso", state(pg) != "done")
                 S(pg, "sucesso", 3000)
-                check(f"[{tag}] sucesso só com a versão confirmada", state(pg) == "done" and "0.2.0-rc20" in txt(pg) and "Versão confirmada pelo servidor" in txt(pg))
+                check(f"[{tag}] sucesso só com a versão confirmada", state(pg) == "done" and V_NEXT in txt(pg) and "Versão confirmada pelo servidor" in txt(pg))
                 check(f"[{tag}] sucesso: sem rolagem horizontal", not overflow(pg))
                 shot(pg, f"08-sucesso-{tag}")
                 ctx.close()
 
                 ctx, pg, errs = start(b, theme, w, h, mob, "falha")
-                check(f"[{tag}] falha com motivo e versão preservada", state(pg) == "failed" and "Instalador recusado" in txt(pg) and "continua na versão 0.2.0-rc19" in txt(pg))
+                check(f"[{tag}] falha com motivo e versão preservada", state(pg) == "failed" and "Instalador recusado" in txt(pg) and "continua na versão " + V_CUR in txt(pg))
                 shot(pg, f"09-falha-{tag}")
                 ctx.close()
 
@@ -321,13 +327,13 @@ with sync_playwright() as p:
                 ctx, pg, errs = start(b, theme, w, h, mob, "vps")
                 check(f"[{tag}] VPS: mecanismo diferente, sem ações de instalar", "servidor/Docker (VPS)" in txt(pg) and "deploy" in txt(pg)
                       and pg.get_by_role("button", name="Atualizar agora").count() == 0 and pg.get_by_text("Buscar atualizações").first.is_disabled())
-                check(f"[{tag}] VPS identifica o servidor (host e versão)", "0.2.0-rc19" in txt(pg) and "orbita-vps" in txt(pg))
+                check(f"[{tag}] VPS identifica o servidor (host e versão)", V_CUR in txt(pg) and "orbita-vps" in txt(pg))
                 shot(pg, f"11-vps-docker-{tag}")
                 ctx.close()
 
         for dev, (w, h, mob) in {"desktop": (1280, 900, False), "celular": (390, 844, True)}.items():
             ctx, pg, errs = start(b, "light", w, h, mob, "interface-antiga")
-            check(f"[{dev}] interface ≠ servidor: aviso e botão de recarregar", "Esta tela é da versão 0.2.0-rc19" in txt(pg) and "0.2.0-rc18" in txt(pg)
+            check(f"[{dev}] interface ≠ servidor: aviso e botão de recarregar", "Esta tela é da versão " + V_CUR in txt(pg) and V_PREV in txt(pg)
                   and pg.get_by_role("button", name="Recarregar interface").count() == 1)
             shot(pg, f"15-interface-antiga-em-cache-{dev}-light")
             ctx.close()

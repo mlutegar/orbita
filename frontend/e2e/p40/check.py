@@ -115,6 +115,9 @@ EVENTS = [
 def new_page(b, w, h, mobile, theme="dark", admin=True):
     ctx = b.new_context(viewport={"width": w, "height": h}, has_touch=mobile, is_mobile=mobile, device_scale_factor=1)
     ctx.add_init_script(f"try{{localStorage.setItem('theme','{theme}')}}catch(e){{}}")
+    ctx.add_init_script("try{localStorage.setItem('orbita_start_pref:1','abas')}catch(e){}")
+    # agrupamento por projeto (padrão) dá uma seção por aba aqui; a grade é medida com ele desligado
+    ctx.add_init_script("try{localStorage.setItem('group-by-project','0');localStorage.setItem('group-by-project-default-on-v1','1')}catch(e){}")
     pg = ctx.new_page()
     errs = []
     pg.on("pageerror", lambda e: errs.append(str(e)))

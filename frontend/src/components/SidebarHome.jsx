@@ -5,6 +5,7 @@ import React, { useEffect, useMemo, useState } from 'react'
 import { Plus } from 'lucide-react'
 import { useApp } from '../context/AppContext'
 import Icon from './Icon'
+import TabTag, { tagRest } from './TabTag'
 import useNav from '../hooks/useNav'
 import useIsMobile from '../hooks/useIsMobile'
 import { refreshBrainCfg, useBrainCfg, useObrain, obrainSet } from './obrain/obrainStore'
@@ -141,7 +142,7 @@ export default function SidebarHome({ onNavigate, updateVersion, onOpenUpdates }
           <div className="sbh-h">Recentes</div>
           {tabsRecent.map(t => (
             <button key={t.key} type="button" className="sbh-row" data-testid="sbh-recent-tab" onClick={() => openTab(t.key)}>
-              <span className={`home-dot${t.waiting ? ' wait' : t.busy ? ' busy' : ''}`} aria-hidden="true" /><span className="sbh-name">{t.name}</span>
+              <span className={`home-dot${t.waiting ? ' wait' : t.busy ? ' busy' : ''}`} aria-hidden="true" /><span className="sbh-name"><TabTag name={t.name} />{tagRest(t.name)}</span>
             </button>
           ))}
           {!denied && brainsRecent.map(b => (
