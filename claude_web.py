@@ -13230,17 +13230,26 @@ async def api_closed_list(request):
     return JSONResponse({"items": items, "total": len(items)})
 
 
+_REOPEN_LOCKS: dict = {}
+
+
 async def _closed_reopen_core(key):
+    """P10.1.52: uma reabertura por aba de cada vez (duas janelas/duplo toque: a segunda recebe `already_open`)."""
+    async with _REOPEN_LOCKS.setdefault(key, asyncio.Lock()):
+        return await _closed_reopen_locked(key)
+
+
+async def _closed_reopen_locked(key):
     """Reabre a aba fechada `key` retomando a MESMA sessão (resume). Devolve (payload, status). P10.1.33: extraído do endpoint
     para o "Retomar sessão" das execuções reutilizar exatamente o mesmo mecanismo."""
     rec = S.closed_tabs.get(key)
-    if not rec:
-        return {"error": "aba fechada nao encontrada"}, 404
     if key in S.clients:
         S.closed_tabs.pop(key, None)
         save_closed_tabs(S.closed_tabs)
         _broadcast_closed_tabs()
         return {"ok": True, "key": key, "already_open": True}, 200
+    if not rec:
+        return {"error": "aba fechada nao encontrada"}, 404
     path = rec.get("path") or ""
     if not path or not os.path.isdir(path):
         return {"error": f"A pasta nao existe mais: {path}"}, 400

@@ -699,6 +699,21 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
                                                  source_msg=str(b.get("source_msg") or "")[:64] or None, tab_state=tab_state))
         return JSONResponse({"ok": True, **r})
 
+    # ── P10.1.52: dispensar/restaurar continuação vale em todos os aparelhos ──
+    @guard()
+    async def followup_dismissed_get(request, _):
+        return JSONResponse({"ok": True, "keys": await t(svc.store.followup_dismissed, pkey(q(request, "project")))})
+
+    @guard(True)
+    async def followup_dismissed_set(request, b):
+        from .service import ServiceError
+        key, origin = pkey(b.get("project")), str(b.get("key") or "")[:64]
+        if not origin:
+            raise ServiceError("empty", "Continuação não informada.")
+        keys = await t(svc.store.set_followup_dismissed, key, origin, b.get("dismissed") is True)
+        svc.emit({"type": "obrain", "event": "followup_dismissed", "project": key})      # as outras janelas/aparelhos releem
+        return JSONResponse({"ok": True, "keys": keys})
+
     # ── P10.1.32: sugestão de encerramento de sessões concluídas (nunca fecha sozinho; fechar = clique do usuário) ──
     sigs = tab_signals or (lambda k: {"open": False})
 
@@ -1168,6 +1183,7 @@ def build_routes(svc: BrainService, *, authed, is_admin, same_origin, projects, 
         Route(f"{P}/orchestration/dismiss", orch_dismiss, methods=["POST"]), Route(f"{P}/orchestration/dep", orch_dep, methods=["POST"]),
         Route(f"{P}/orchestration/validate", orch_validate, methods=["POST"]), Route(f"{P}/orchestration/close", orch_close, methods=["POST"]),
         Route(f"{P}/orchestration/parallel", orch_parallel), Route(f"{P}/orchestration/parallel/authorize", orch_parallel_auth, methods=["POST"]),
+        Route(f"{P}/followups/dismissed", followup_dismissed_get), Route(f"{P}/followups/dismissed", followup_dismissed_set, methods=["POST"]),
         Route(f"{P}/followups/lookup", followup_lookup, methods=["POST"]), Route(f"{P}/followups", followup_prepare, methods=["POST"]),
         Route(f"{P}/prompts/exec/report", exec_report, methods=["POST"]), Route(f"{P}/prompts/runs", exec_list),
         Route(f"{P}/prompts/runs/report", exec_report_get), Route(f"{P}/prompts/runs/report/forward", report_forward, methods=["POST"]),
