@@ -570,3 +570,7 @@ O texto da seção vira o item "Novidades" das notas do Release.
 
 - **Aguardando em segundo plano** (P10.1.48): novo “Não esperar esta tarefa” conclui a execução sem encerrar o processo, e “Atualizar agora” passa a avisar quando há execuções nesse estado.
 - **HTTPS no celular** (P10.1.49): com o Tailscale Serve configurado, o QR e os links de «Abrir no celular» usam o endereço https (microfone liberado); Configurações › Tailscale mostra o estado do HTTPS e o passo a passo.
+
+## Não lançado
+
+- **Início:** abas com emoji no nome aparecem com o ícone na tela inicial e na barra lateral do Início (P10.1.51).
