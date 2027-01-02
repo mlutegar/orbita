@@ -1478,6 +1478,19 @@ class Store:
             self._log(c, "instruction", f"{scope}:{key}", "update", None, f"{len(text)} chars")
             return dict(c.execute("SELECT * FROM user_instructions WHERE scope=? AND key=?", (scope, key)).fetchone())
 
+    # ── P10.1.52: continuações dispensadas da faixa "Pendentes", iguais em todos os aparelhos. Estado (não auditoria) em user_instructions ──
+    def followup_dismissed(self, project_key) -> list:
+        r = self.get_user_instruction("fu_dismissed", project_key)
+        return json.loads(r["text"]) if r else []
+
+    def set_followup_dismissed(self, project_key, origin, on: bool) -> list:
+        with self.tx() as c:      # ler e gravar na mesma transação: dois aparelhos ao mesmo tempo não se sobrescrevem
+            r = c.execute("SELECT text FROM user_instructions WHERE scope='fu_dismissed' AND key=?", (project_key,)).fetchone()
+            keys = [k for k in (json.loads(r["text"]) if r else []) if k != origin] + ([origin] if on else [])
+            c.execute("INSERT INTO user_instructions VALUES('fu_dismissed',?,?,1,?) ON CONFLICT(scope,key) DO UPDATE SET "
+                      "text=excluded.text, rev=rev+1, updated_at=excluded.updated_at", (project_key, json.dumps(keys), _now()))
+            return keys
+
     # ── promoções (projeto -> global, com revisão) ──────────────────────────
     def add_promotion(self, project_key, base_id, source_rel, title, text) -> dict:
         with self.tx() as c:

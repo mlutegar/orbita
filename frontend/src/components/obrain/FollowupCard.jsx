@@ -65,13 +65,18 @@ export function FollowupBlock({ code: block }) {
   const tabClosed = !tabOpen && !!target && (target.tab?.state === 'closed' || !!state.closedTabs?.some(c => c.key === target.tab_key))
   const tabBusy = tabOpen && !!tab.busy
   const sent = !!fr && !['failed', 'cancelled'].includes(fr.state) && view !== 'sending'      // já saiu: não há "enviar de novo" aqui
-  const canSend = usable && !streaming && !!target && !sent && !busy && !active && tabOpen      // P10.1.46: sessão encerrada → retomar antes
+  const canSend = usable && !streaming && !!target && !sent && !busy && !active && (tabOpen || tabClosed)      // P10.1.52: sessão encerrada → um toque reabre e envia
   const label = target ? `${target.code}${target.attempt > 1 ? ` · tentativa ${target.attempt}` : ''}` : (parsed.code || '…')
 
   const fail = async (runId, message) => {
     if (runId) await oPost('prompts/exec/fail', { run_id: runId, state: 'failed', error: message }).then(r => { if (r.run) putRun(project, r.run) }).catch(() => {})
     setErr(message)      // o texto continua no cartão (e no registro do servidor): nada se perde
   }
+
+  // '' = reaberta (ou já aberta); senão, o motivo
+  const reopen = (key) => api('/api/closed/reopen', { key }, { timeout: 45000, noRetry: true })
+    .then(async rr => { const j = await rr.json().catch(() => ({})); return rr.ok && !j.error ? '' : j.error || `erro ${rr.status}` })
+    .catch(() => 'tempo esgotado ou sem conexão')
 
   const doSend = async (text) => {
     if (lock.current || !canSend || !text.trim()) return
@@ -85,6 +90,14 @@ export function FollowupBlock({ code: block }) {
       putRun(project, run); setFid(run.id); setFRun(run); setTarget(p.target)
       if (run.existing && !['prepared', 'opened'].includes(run.state)) return        // mesma instrução já enviada: não duplica
       const key = run.tab_key
+      if (!state.tabs?.[key]) {      // `p.target` é o estado do servidor agora: "open" = outra janela já reabriu
+        if (p.target.tab.state === 'missing') { await fail(runId, 'A aba de destino não existe mais neste Órbita; nada foi enviado. Use "Copiar".'); return }
+        if (p.target.tab.state === 'closed') {
+          setStep('Reabrindo a aba na mesma sessão…')
+          const x = await reopen(key)
+          if (x) { await fail(runId, `Não foi possível reabrir a aba (${x}); nada foi enviado.`); return }
+        }
+      }
       setStep('Confirmando a aba e a sessão de destino…')
       let o = await oPost('prompts/exec/opened', { run_id: runId, tab_key: key })
       for (let i = 0; i < 30 && !o.ok && o.code === 'tab_not_ready'; i++) { await sleep(500); o = await oPost('prompts/exec/opened', { run_id: runId, tab_key: key }) }
@@ -103,8 +116,8 @@ export function FollowupBlock({ code: block }) {
     if (lock.current || !target) return
     lock.current = true; setBusy(true); setErr(''); setStep('Reabrindo a aba na mesma sessão…')
     try {
-      const x = await api('/api/closed/reopen', { key: target.tab_key }, { timeout: 45000, noRetry: true }).then(async rr => ({ ok: rr.ok, ...(await rr.json().catch(() => ({}))) })).catch(() => ({ ok: false }))
-      if (!x.ok || x.error) setErr(`Não foi possível reabrir a aba${x.error ? `: ${x.error}` : ''}.`)
+      const x = await reopen(target.tab_key)
+      if (x) setErr(`Não foi possível reabrir a aba: ${x}.`)
       else await lookup()
     } finally { lock.current = false; setBusy(false); setStep('') }
   }
@@ -120,7 +133,7 @@ export function FollowupBlock({ code: block }) {
   const pubKey = usable && !streaming && origin ? origin : ''
   useEffect(() => {
     if (pubKey) publishFollowup({ key: pubKey, project, code: parsed.code || target?.code || '', text: edit ?? shown, send,
-      hasTarget: !!target, unsent: !busy && (!fr || ['failed', 'cancelled'].includes(fr.state)), sessionOpen: tabOpen, tabBusy, failed })
+      hasTarget: !!target, unsent: !busy && (!fr || ['failed', 'cancelled'].includes(fr.state)), sessionOpen: tabOpen, sessionClosed: tabClosed, tabBusy, failed })
   })
   useEffect(() => () => removeFollowup(pubKey), [pubKey])
 
@@ -148,7 +161,7 @@ export function FollowupBlock({ code: block }) {
       </dl>}
       {terr && <div className="st-msg err" role="alert" data-testid="ob-fu-noerr">{terr}</div>}
       {tabBusy && !sent && <div className="st-msg" role="status" data-testid="ob-fu-busy">A aba está executando. Se você enviar agora, a instrução entra na fila da própria aba e só é processada quando a execução atual terminar; nada é interrompido. Você decide quando enviar.</div>}
-      {tabClosed && !sent && <div className="st-msg" role="status" data-testid="ob-fu-closed">Sessão encerrada — retomar a sessão antes.</div>}
+      {tabClosed && !sent && <div className="st-row-desc" data-testid="ob-fu-closed">Sessão encerrada. Enviar reabre a mesma sessão do Claude Code (com o contexto) e entrega a instrução.</div>}
       {!!target && !tabOpen && !tabClosed && !sent && <div className="st-msg err" role="alert" data-testid="ob-fu-missing">A aba de destino não existe mais neste Órbita. Use «Copiar».</div>}
       {err && <div className="st-msg err" role="alert" data-testid="ob-fu-err">{err} O texto foi preservado.</div>}
       {fr && sent && <div className="st-row-desc" data-testid="ob-fu-return">{followupReturnText(fr) || 'A resposta do agente voltará ao Brain quando terminar.'}</div>}
@@ -159,10 +172,10 @@ export function FollowupBlock({ code: block }) {
             <button className="confirm-btn" onClick={() => setEdit(null)} data-testid="ob-fu-edit-cancel">Cancelar edição</button></>
           : <>
             <button className="confirm-btn ob-primary" disabled={!canSend} onClick={() => doSend(shown)} data-testid="ob-fu-send">
-              <Icon name="play" size={14} /> {failed ? 'Tentar enviar de novo' : tabBusy ? 'Enviar mesmo assim (entra na fila)' : 'Enviar para aba'}</button>
+              <Icon name="play" size={14} /> {tabClosed ? 'Reabrir aba e enviar' : failed ? 'Tentar enviar de novo' : tabBusy ? 'Enviar mesmo assim (entra na fila)' : 'Enviar para aba'}</button>
             <button className="confirm-btn" disabled={!canSend} onClick={() => setEdit(shown)} data-testid="ob-fu-edit"><Icon name="edit" size={14} /> Editar e enviar</button></>}
         <button className="confirm-btn" onClick={copy} data-testid="ob-fu-copy"><Icon name="copy" size={14} /> {copied ? 'Copiado' : 'Copiar'}</button>
-        {tabClosed && !sent && edit === null && <button className="confirm-btn" disabled={busy} onClick={reopenOnly} data-testid="ob-fu-reopen">Retomar a sessão</button>}
+        {tabClosed && !sent && edit === null && <button className="confirm-btn" disabled={busy} onClick={reopenOnly} data-testid="ob-fu-reopen">Só reabrir a aba</button>}
       </div>
     </div>
   )

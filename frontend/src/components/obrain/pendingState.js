@@ -21,9 +21,9 @@ export function splitPending(prompts, runs) {
   return { pending, archived }
 }
 
-// P10.1.46 — continuações na faixa: com destino, não enviada (ou com falha) e com a sessão aberta. Dispensada vai para "Arquivados".
-/** @param {{key: string, project: string, hasTarget: boolean, unsent: boolean, sessionOpen: boolean}[]} entries */
+// P10.1.46 — continuações na faixa: com destino, não enviada (ou com falha) e com a sessão aberta ou encerrada (P10.1.52: reabre e envia). Dispensada vai para "Arquivados".
+/** @param {{key: string, project: string, hasTarget: boolean, unsent: boolean, sessionOpen: boolean, sessionClosed?: boolean}[]} entries */
 export function splitFollowups(entries, dismissed, project) {
   const mine = [...entries].filter(e => e.project === project && e.hasTarget && e.unsent)
-  return { pending: mine.filter(e => !dismissed.has(e.key) && e.sessionOpen), archived: mine.filter(e => dismissed.has(e.key)) }
+  return { pending: mine.filter(e => !dismissed.has(e.key) && (e.sessionOpen || e.sessionClosed)), archived: mine.filter(e => dismissed.has(e.key)) }
 }

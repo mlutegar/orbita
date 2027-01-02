@@ -8,7 +8,7 @@ import { PromptDeleteDialog } from './PromptDelete'
 import { useExecRuns, runsFor, loadRuns } from './execStore'
 import { obrainSet } from './obrainStore'
 import { splitPending, splitFollowups } from './pendingState'
-import { useFollowups, setDismissed } from './followupStore'
+import { useFollowups, setDismissed, loadDismissed } from './followupStore'
 
 const LS = 'obrain_pending_collapsed'
 const titleOf = (p) => p.title || p.objective
@@ -26,12 +26,13 @@ export default function PendingStrip({ project, onGoTo, onGoToCard }) {
 
   const load = useCallback(async () => {
     const id = ++seq.current
+    loadDismissed(project)
     const r = await oGet('prompts', { project, light: '1' }).catch(() => null)
     if (id === seq.current && r?.prompts) setPrompts(r.prompts)
   }, [project])
   useEffect(() => {
     load(); loadRuns(project)
-    const f = (e) => { if (['run_start', 'run_end', 'reconnected'].includes((e.detail || {}).event)) load() }
+    const f = (e) => { if (['run_start', 'run_end', 'reconnected', 'followup_dismissed'].includes((e.detail || {}).event)) load() }
     window.addEventListener('orbita-obrain', f)
     return () => window.removeEventListener('orbita-obrain', f)
   }, [load, project])
@@ -60,6 +61,10 @@ export default function PendingStrip({ project, onGoTo, onGoToCard }) {
     const r = await oPost('prompts/archive', { project, code, archived: archived_ })
     if (!r.ok) { setErr(r.error || 'Falhou.'); return }
     close(); load()
+  }
+  const dismiss = async (key, on) => {
+    const r = await setDismissed(project, key, on)
+    if (r.ok) close(); else setErr(r.error)
   }
   const cur = sheet?.code && prompts.find(p => p.code === sheet.code)
   const fu = sheet?.fu && fus.pending.find(e => e.key === sheet.fu)
@@ -99,7 +104,7 @@ export default function PendingStrip({ project, onGoTo, onGoToCard }) {
             <h3 className="ob-h">Arquivados ({totalArchived})</h3>
             {totalArchived === 0 && <div className="st-row-desc">Nada arquivado.</div>}
             {fus.archived.map(e => <div key={e.key} className="ob-pend-row"><span><b>↪ {e.code}</b> continuação</span>
-              <button type="button" className="confirm-btn" onClick={() => { setDismissed(e.key, false); close() }} data-testid="ob-pend-fu-restore">Restaurar</button></div>)}
+              <button type="button" className="confirm-btn" onClick={() => dismiss(e.key, false)} data-testid="ob-pend-fu-restore">Restaurar</button></div>)}
             {archived.map(p => <div key={p.code} className="ob-pend-row"><span><b>{p.code}</b> {titleOf(p)}</span>
               <button type="button" className="confirm-btn" onClick={() => setArchived(p.code, false)} data-testid="ob-pend-restore" data-code={p.code}>Restaurar</button>
               <button type="button" className="confirm-btn" onClick={() => { close(); setDel(p.code) }} data-testid="ob-pend-delete" data-code={p.code}>Excluir</button></div>)}
@@ -114,13 +119,15 @@ export default function PendingStrip({ project, onGoTo, onGoToCard }) {
           {sheet.confirm ? <>
             <div className="st-row-desc">Enviar esta instrução para a aba técnica {fu.code}?</div>
             <pre className="ob-pcard-body">{fu.text}</pre>
+            {fu.sessionClosed && <div className="st-msg" role="status">A sessão está encerrada: a mesma sessão é reaberta e a instrução é entregue.</div>}
             {fu.tabBusy && <div className="st-msg" role="status">A aba está executando: a instrução entra na fila dela; nada é interrompido.</div>}
-            <button type="button" className="confirm-btn ob-primary" onClick={sendFu} data-testid="ob-pend-fu-confirm"><Icon name="play" /> {fu.tabBusy ? 'Enviar mesmo assim (entra na fila)' : 'Enviar para aba'}</button>
+            <button type="button" className="confirm-btn ob-primary" onClick={sendFu} data-testid="ob-pend-fu-confirm"><Icon name="play" /> {fu.sessionClosed ? 'Reabrir aba e enviar' : fu.tabBusy ? 'Enviar mesmo assim (entra na fila)' : 'Enviar para aba'}</button>
           </> : <>
             <button type="button" className="confirm-btn" onClick={() => goToCard(fu.key)} data-testid="ob-pend-fu-goto">Ir ao cartão</button>
-            <button type="button" className="confirm-btn ob-primary" onClick={() => setSheet({ fu: fu.key, confirm: true })} data-testid="ob-pend-fu-send"><Icon name="play" /> Enviar</button>
-            <button type="button" className="confirm-btn" onClick={() => { setDismissed(fu.key, true); close() }} data-testid="ob-pend-fu-dismiss">Dispensar</button>
+            <button type="button" className="confirm-btn ob-primary" onClick={() => setSheet({ fu: fu.key, confirm: true })} data-testid="ob-pend-fu-send"><Icon name="play" /> {fu.sessionClosed ? 'Reabrir aba e enviar' : 'Enviar'}</button>
+            <button type="button" className="confirm-btn" onClick={() => dismiss(fu.key, true)} data-testid="ob-pend-fu-dismiss">Dispensar</button>
           </>}
+          {err && <div className="st-msg err" role="alert">{err}</div>}
           <button type="button" className="confirm-btn" onClick={close} data-testid="ob-pend-close">{sheet.confirm ? 'Cancelar' : 'Fechar'}</button>
         </div>
       </div>}

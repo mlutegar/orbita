@@ -1,4 +1,4 @@
-"""Órbita P10.1.46 - continuacoes nao enviadas na faixa Pendentes. A API é MOCKADA (só o frontend roda, via vite); dados 100% sintéticos.
+"""Órbita P10.1.46 - continuacoes nao enviadas na faixa Pendentes. P10.1.52: sessão encerrada reabre e envia num toque; dispensar vale em outro aparelho. A API é MOCKADA (só o frontend roda, via vite); dados 100% sintéticos.
 
   python e2e/p10-1-46/check.py --out <pasta> [--port 5337]
 """
@@ -82,7 +82,7 @@ HUB = A.port + 1000
 threading.Thread(target=_Srv(("127.0.0.1", HUB), SSE).serve_forever, daemon=True).start()
 
 
-STATE = {"archived": set(), "deleted": set(), "calls": [], "empty": False}
+STATE = {"archived": set(), "deleted": set(), "calls": [], "empty": False, "dismissed": [], "reopen_fail": True, "n": 0}
 TITLES = {"P8": "Exportar relatorio", "P9": "Um titulo bem longo para conferir o truncamento do chip na faixa", "P10": "Concluido", "P11": "Interrompido", "P18": "Corrigir login"}
 STATUS = {"P10": "sent", "P11": "sent"}
 RUNS = [{"id": f"r{c}", "project_key": "C:/proj/projeto-alfa", "code": c, "attempt": 1, "kind": "exec", "state": st, "tab_key": tk, "outcome": o, "report_state": "none", "created_at": 1, "updated_at": 1, "error": "a aba não abriu"}
@@ -117,13 +117,18 @@ TAB = {"P10": "k2", "P11": "fechada", "P12": "k3"}
 FU = {}
 
 
-def fu_run(code, state):
-    return {"id": "run_fu_" + code, "project_key": "C:/proj/projeto-alfa", "code": code, "attempt": 2, "kind": "followup", "state": state,
-            "tab_key": TAB[code], "outcome": None, "report_state": "none", "created_at": 2, "updated_at": {"prepared": 2, "opened": 3, "sent": 4}[state],
+def fu_run(code, state, n=0):
+    return {"id": f"run_fu_{code}_{n or STATE['n']}", "project_key": "C:/proj/projeto-alfa", "code": code, "attempt": 2, "kind": "followup", "state": state,
+            "tab_key": TAB[code], "outcome": None, "report_state": "none", "created_at": 2, "updated_at": {"prepared": 2, "opened": 3, "sent": 4, "failed": 5}[state],
             "source_msg": FU.get(code, "")}
 
 
 def followups_api(route, path, J):
+    if path.endswith("/dismissed"):      # estado do "servidor", comum a todos os contextos (aparelhos)
+        if route.request.method == "POST":
+            b = route.request.post_data_json
+            STATE["dismissed"] = [k for k in STATE["dismissed"] if k != b["key"]] + ([b["key"]] if b["dismissed"] else [])
+        return J({"ok": True, "keys": STATE["dismissed"]})
     b = route.request.post_data_json
     code = b.get("code")
     if path.endswith("/lookup"):
@@ -132,8 +137,9 @@ def followups_api(route, path, J):
         sent = dict(fu_run(code, "sent"), source_msg=b["source_msg"]) if code == "P12" else None      # P12 ja foi enviada
         return J({"ok": True, "target": target, "followup": sent})
     STATE["calls"].append("followup")
+    STATE["n"] += 1
     FU[code] = b["source_msg"]
-    return J({"ok": True, "run": dict(fu_run(code, "prepared"), text=b["text"]), "target": {"run_id": "run_0000000000000010", "code": code, "attempt": 1, "tab_key": TAB[code], "tab": {"state": "open"}}})
+    return J({"ok": True, "run": dict(fu_run(code, "prepared"), text=b["text"]), "target": {"run_id": "run_0000000000000010", "code": code, "attempt": 1, "tab_key": TAB[code], "tab": {"state": "closed" if code == "P11" else "open"}}})
 
 
 def handler(route):
@@ -149,8 +155,13 @@ def handler(route):
     if path == "/api/obrain/config": return J(BRAIN_CFG)
     if path == "/api/obrain/conversation": return J(CONV())
     if path.startswith("/api/obrain/followups"): return followups_api(route, path, J)
-    if path == "/api/obrain/prompts/exec/opened": return J({"ok": True, "run": fu_run("P10", "opened")})
-    if path == "/api/obrain/prompts/exec/sent": return J({"ok": True, "run": fu_run("P10", "sent")})
+    for step, state in (("opened", "opened"), ("sent", "sent"), ("fail", "failed")):
+        if path == "/api/obrain/prompts/exec/" + step:
+            code = route.request.post_data_json["run_id"].split("_")[2]
+            return J({"ok": True, "run": fu_run(code, state)})
+    if path == "/api/closed/reopen":
+        STATE["calls"].append("reopen")
+        return J({"error": "nao foi possivel reabrir a sessao"}, 500) if STATE["reopen_fail"] else J({"ok": True, "key": "fechada"})
     if path == "/api/send":
         STATE["calls"].append("send"); STATE["sent"] = route.request.post_data_json
         return J({"ok": True, "msg_id": STATE["sent"].get("msg_id")})
@@ -206,28 +217,47 @@ def chip(pg, code):
 with sync_playwright() as p:
     b = p.chromium.launch()
     for tag, vp, mobile in (("desktop", {"width": 1280, "height": 900}, False), ("mobile", {"width": 390, "height": 844}, True)):
-        STATE.update(archived=set(), deleted=set(), calls=[], empty=False); FU.clear()
+        STATE.update(archived=set(), deleted=set(), calls=[], empty=False, dismissed=[], reopen_fail=True, n=0); FU.clear()
         ctx = b.new_context(viewport=vp, is_mobile=mobile, has_touch=mobile)
         pg, errs = open_brain(ctx)
         fus = lambda: [e.get_attribute("data-code") for e in pg.locator("[data-testid=ob-pend-fu]").all()]
         title = lambda: tid(pg, "ob-pend-toggle").inner_text()
         card = lambda c: pg.locator(f"[data-testid=ob-fu][data-code={c}]")
-        check(tag + ": so a nao enviada com sessao aberta entra", fus() == ["P10"], str(fus()))
-        check(tag + ": contagem soma prompts e continuacoes", "Pendentes (4)" in title() and chips(pg) == ["P8", "P9", "P18"], title())
-        check(tag + ": sessao encerrada continua na conversa com aviso", "retomar a sessão antes" in card("P11").inner_text() and card("P11").locator("[data-testid=ob-fu-send]").is_disabled())
+        check(tag + ": nao enviadas entram, inclusive com sessao encerrada", fus() == ["P10", "P11"], str(fus()))
+        check(tag + ": contagem soma prompts e continuacoes", "Pendentes (5)" in title() and chips(pg) == ["P8", "P9", "P18"], title())
+        btn = card("P11").locator("[data-testid=ob-fu-send]")
+        check(tag + ": sessao encerrada oferece reabrir e enviar", "Reabrir aba e enviar" in btn.inner_text() and btn.is_enabled(), btn.inner_text())
         pg.screenshot(path=os.path.join(A.out, tag + "-1-faixa.png"))
-        tid(pg, "ob-pend-fu").click(); tid(pg, "ob-pend-fu-goto").click()
+        p10 = pg.locator("[data-testid=ob-pend-fu][data-code=P10]")
+        p10.click(); tid(pg, "ob-pend-fu-goto").click()
         off = pg.evaluate("document.querySelector('[data-testid=ob-fu][data-code=P10]').getBoundingClientRect().top - document.querySelector('[data-testid=ob-scroll]').getBoundingClientRect().top")
         check(tag + ": ir ao cartao rola e destaca", -2 <= off < 40 and "ob-flash" in card("P10").get_attribute("class"), str(off))
-        tid(pg, "ob-pend-fu").click(); tid(pg, "ob-pend-fu-dismiss").click()
-        check(tag + ": dispensar tira da faixa", fus() == [] and "Pendentes (3)" in title() and "Arquivados (1)" in tid(pg, "ob-pend-archived").inner_text())
-        tid(pg, "ob-pend-archived").click(); tid(pg, "ob-pend-fu-restore").click()
-        check(tag + ": restaurar devolve", fus() == ["P10"] and tid(pg, "ob-pend-archived").count() == 0)
-        tid(pg, "ob-pend-fu").click(); tid(pg, "ob-pend-fu-send").click()
+        p10.click(); tid(pg, "ob-pend-fu-dismiss").click(); pg.wait_for_timeout(600)
+        check(tag + ": dispensar tira da faixa", fus() == ["P11"] and "Pendentes (4)" in title() and "Arquivados (1)" in tid(pg, "ob-pend-archived").inner_text())
+        other = b.new_context(viewport=vp, is_mobile=mobile, has_touch=mobile)
+        pg2, errs2 = open_brain(other)
+        check(tag + ": dispensada some no outro aparelho", [e.get_attribute("data-code") for e in pg2.locator("[data-testid=ob-pend-fu]").all()] == ["P11"] and not errs2)
+        other.close()
+        tid(pg, "ob-pend-archived").click(); tid(pg, "ob-pend-fu-restore").click(); pg.wait_for_timeout(600)
+        check(tag + ": restaurar devolve", fus() == ["P10", "P11"] and tid(pg, "ob-pend-archived").count() == 0 and STATE["dismissed"] == [])
+        p10.click(); tid(pg, "ob-pend-fu-send").click()
         check(tag + ": enviar abre a confirmacao sem enviar", tid(pg, "ob-pend-fu-confirm").is_visible() and "Continue o P10." in tid(pg, "ob-pend-fu-sheet").inner_text() and STATE["calls"] == [], str(STATE["calls"]))
         pg.screenshot(path=os.path.join(A.out, tag + "-2-confirmar.png"))
         tid(pg, "ob-pend-fu-confirm").click(); pg.wait_for_timeout(1200)
-        check(tag + ": confirmada envia uma vez e sai da faixa", STATE["calls"] == ["followup", "send"] and fus() == [] and "Pendentes (3)" in title(), str(STATE["calls"]) + str(fus()))
+        check(tag + ": confirmada envia uma vez e sai da faixa", STATE["calls"] == ["followup", "send"] and fus() == ["P11"] and "Pendentes (4)" in title(), str(STATE["calls"]) + str(fus()))
+        STATE["calls"].clear()
+        tid(pg, "ob-pend-fu").click(); tid(pg, "ob-pend-fu-send").click()
+        check(tag + ": chip oferece reabrir e enviar", "Reabrir aba e enviar" in tid(pg, "ob-pend-fu-confirm").inner_text() and STATE["calls"] == [])
+        pg.screenshot(path=os.path.join(A.out, tag + "-3-reabrir.png"))
+        tid(pg, "ob-pend-fu-confirm").click(); pg.wait_for_timeout(1200)
+        err = card("P11").locator("[data-testid=ob-fu-err]")
+        check(tag + ": falha na reabertura mostra o motivo e nao envia", STATE["calls"] == ["followup", "reopen"] and "nao foi possivel reabrir" in err.inner_text(), str(STATE["calls"]))
+        check(tag + ": falha mantem nao enviada e reenviavel", fus() == ["P11"] and "falhou" in tid(pg, "ob-pend-fu").inner_text() and btn.is_enabled() and "Reabrir aba e enviar" in btn.inner_text())
+        pg.screenshot(path=os.path.join(A.out, tag + "-4-falha.png"))
+        STATE["calls"].clear(); STATE["reopen_fail"] = False
+        btn.dblclick(); pg.wait_for_timeout(1500)
+        check(tag + ": um toque (ate duplo) reabre e envia uma vez", STATE["calls"] == ["followup", "reopen", "send"], str(STATE["calls"]))
+        check(tag + ": enviada sai da faixa", fus() == [] and "Pendentes (3)" in title() and card("P11").get_attribute("data-view") == "sent", str(fus()))
         check(tag + ": sem rolagem lateral e sem erro de pagina", not geom(pg)["wide"] and not errs, str(errs))
         ctx.close()
     b.close()
