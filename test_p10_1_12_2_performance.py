@@ -3,7 +3,7 @@
 
 Cobre: paginação por cursor (ordem natural, sem duplicar/perder ao inserir/editar durante a navegação, busca e filtro no projeto inteiro,
 cursor inválido), histórico de execuções paginado, contrato HTTP (aditivo: sem parâmetros = lista completa como na rc30), concorrência REAL de
-escritores/leitores no SQLite, e o isolamento do push (ntfy) do pool compartilhado de threads (causa-raiz do soak da rc30).
+escritores/leitores no SQLite.
 
 Rodar:  python -m pytest test_p10_1_12_2_performance.py -q
 """
@@ -254,7 +254,7 @@ def test_fila_de_escritores_e_justa_fifo():
     assert order == list(range(8))
 
 
-# ───────────────────────── isolamento do push (causa-raiz do soak da rc30) ─────────────────────────
+# ───────────────────────── consulta de modelos fora do event loop ─────────────────────────
 def _run(coro):
     loop = asyncio.new_event_loop()
     try:
@@ -263,94 +263,6 @@ def _run(coro):
         loop.close()
 
 
-@pytest.fixture
-def ntfy(monkeypatch):
-    """Push ligado com um 'servidor' que trava; reinicia o estado do disjuntor/contador entre testes. Nenhuma rede."""
-    monkeypatch.setattr(cw, "NTFY_TOPIC", "topico-de-teste")
-    monkeypatch.setattr(cw, "_NTFY_POOL", None)
-    monkeypatch.setattr(cw, "_NTFY_PENDING", 0)
-    monkeypatch.setattr(cw, "_NTFY_DOWN_UNTIL", 0.0)
-    gate = threading.Event()
-    calls = []
-
-    def fake(title, message, tags, priority, click):
-        calls.append(threading.current_thread().name)
-        gate.wait(20)
-        raise OSError("sem rota")
-    monkeypatch.setattr(cw, "_ntfy_sync", fake)
-    yield type("N", (), dict(gate=gate, calls=calls))
-    gate.set()
-
-
-def test_push_travado_nao_ocupa_o_pool_compartilhado(ntfy):
-    async def go():
-        tasks = [asyncio.create_task(cw.notify("t", "m")) for _ in range(30)]
-        await asyncio.sleep(0.3)
-        t0 = time.perf_counter()
-        # o pool PADRÃO continua livre: 40 tarefas simultâneas terminam na hora, mesmo com o push preso
-        await asyncio.gather(*[asyncio.to_thread(lambda: 1) for _ in range(40)])
-        dt = time.perf_counter() - t0
-        ntfy.gate.set()
-        for t in tasks:
-            t.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        return dt
-    dt = _run(go())
-    assert dt < 1.0
-    assert set(ntfy.calls) and all(n.startswith("ntfy") for n in ntfy.calls) and len(set(ntfy.calls)) <= cw.NTFY_WORKERS
-
-
-def test_push_limita_pendentes_e_abre_disjuntor(ntfy, monkeypatch):
-    monkeypatch.setattr(cw, "NTFY_MAX_PENDING", 5)
-
-    async def go():
-        tasks = [asyncio.create_task(cw.notify("t", "m")) for _ in range(12)]
-        await asyncio.sleep(0.3)
-        pend = cw._NTFY_PENDING
-        ntfy.gate.set()                                   # a rede "responde" com falha: as retentativas (0/5/15 s) seguem em segundo plano
-        for t in tasks:
-            t.cancel()
-        await asyncio.gather(*tasks, return_exceptions=True)
-        return pend
-    assert _run(go()) == 5                                # excedentes descartados, sem fila infinita
-    assert cw._NTFY_PENDING == 0                          # contador volta a zero mesmo com cancelamento
-
-
-def test_push_disjuntor_pausa_apos_falha_total(ntfy, monkeypatch):
-    ntfy.gate.set()
-    monkeypatch.setattr(cw.asyncio, "sleep", lambda s: _fast_sleep())      # sem esperar 5 s/15 s reais entre tentativas
-
-    async def _go():
-        await cw.notify("t", "m")                         # 3 tentativas falham -> abre o disjuntor
-        n = len(ntfy.calls)
-        await cw.notify("t", "m")                         # com o disjuntor aberto: nem tenta
-        return n, len(ntfy.calls)
-    n1, n2 = _run(_go())
-    assert n1 == 3 and n2 == 3 and cw._NTFY_DOWN_UNTIL > time.monotonic()
-
-
-async def _fast_sleep():
-    return None
-
-
-def test_push_sucesso_nao_abre_disjuntor(monkeypatch):
-    monkeypatch.setattr(cw, "NTFY_TOPIC", "t")
-    monkeypatch.setattr(cw, "_NTFY_POOL", None)
-    monkeypatch.setattr(cw, "_NTFY_PENDING", 0)
-    monkeypatch.setattr(cw, "_NTFY_DOWN_UNTIL", 0.0)
-    got = []
-    monkeypatch.setattr(cw, "_ntfy_sync", lambda *a: got.append(a))
-    _run(cw.notify("titulo", "msg"))
-    assert len(got) == 1 and cw._NTFY_DOWN_UNTIL == 0.0 and cw._NTFY_PENDING == 0
-
-
-def test_push_desligado_sem_topico_nao_faz_nada(monkeypatch):
-    monkeypatch.setattr(cw, "NTFY_TOPIC", "")
-    monkeypatch.setattr(cw, "_ntfy_sync", lambda *a: pytest.fail("não deveria enviar"))
-    _run(cw.notify("t", "m"))
-
-
-# ───────────────────────── consulta de modelos fora do event loop ─────────────────────────
 def test_consulta_de_modelos_nao_trava_o_event_loop(monkeypatch):
     """api_models fazia rede síncrona (até 6 s/provedor) DENTRO do loop. Agora vai para executor próprio: o loop segue respondendo."""
     monkeypatch.setenv("OPENAI_API_KEY", "chave-de-teste-falsa")

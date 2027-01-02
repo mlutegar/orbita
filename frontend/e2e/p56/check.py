@@ -37,7 +37,7 @@ def shot(pg, name):
 
 PROJECTS = {"folders": [], "quick": [], "default_parent": "C:/proj", "scan_roots": ["C:/proj"],
             "roots_setup": {"needed": False, "suggestions": []}}
-CFG = {"backend": "claude", "auto_aprovar": "perguntar", "ntfy_topic": "", "ntfy_server": "", "lazy_start": True,
+CFG = {"backend": "claude", "auto_aprovar": "perguntar", "lazy_start": True,
        "idle_suspend_minutes": 30, "project_folders": "", "quick_prompts": "", "max_attachment_mb": 50}
 ME = {"db_enabled": True, "id": 1, "email": "mlutegar@gmail.com", "name": "Michel"}
 HELLO = {"type": "hello", "tabs": [], "auto": True, "auto_level": "tudo", "backend": "claude", "claude_model": "claude-sonnet-5-5",

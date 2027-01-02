@@ -29,33 +29,7 @@ sys.path.insert(0, HERE)
 for _k in [k for k in os.environ if any(w in k.upper() for w in ("API_KEY", "AUTH_TOKEN", "SECRET", "PASSWORD", "BOT_TOKEN", "ACCESS_TOKEN"))
            and k not in ("CLAUDE_WEB_TOKEN",)]:
     os.environ.pop(_k, None)
-# P10.1.12.2: o tópico ntfy padrão do app é o do proprietário (push real no celular). Em teste NUNCA se fala com ele: por padrão fica DESLIGADO;
-# ORBITA_BENCH_NTFY=blackhole  -> servidor local que aceita a conexão e nunca responde (rede sem rota: cada envio prende o chamador até o timeout);
-# ORBITA_BENCH_NTFY=fast       -> servidor local que responde 200 na hora (rede saudável).
-_ntfy = os.environ.get("ORBITA_BENCH_NTFY", "off")
-_cfg = {"ntfy_topic": "", "ntfy_server": "http://127.0.0.1:9"}
-if _ntfy in ("blackhole", "fast"):
-    import socket
-    import threading
-    _ls = socket.socket()
-    _ls.bind(("127.0.0.1", 0))
-    _ls.listen(512)
-    _held = []
-
-    def _tarpit():
-        while True:
-            c, _ = _ls.accept()
-            if _ntfy == "fast":
-                try:
-                    c.recv(65536)
-                    c.sendall(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\n{}")
-                except OSError:
-                    pass
-                c.close()
-            else:
-                _held.append(c)          # nunca responde; o cliente desiste pelo próprio timeout
-    threading.Thread(target=_tarpit, daemon=True).start()
-    _cfg = {"ntfy_topic": "bench-sintetico", "ntfy_server": ("https" if _ntfy == "blackhole" else "http") + f"://127.0.0.1:{_ls.getsockname()[1]}"}
+_cfg = {}
 json.dump(_cfg, open(os.path.join(data, "claude_web_config.json"), "w", encoding="utf-8"))
 sys.argv = [sys.argv[0], "--port", str(a.port), "--no-window"]
 import claude_web as cw  # noqa: E402

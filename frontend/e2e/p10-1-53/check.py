@@ -59,7 +59,7 @@ BRAIN_CFG = {"ok": True, "global_active": True, "global_base_id": None, "project
 RUNS = {"C:/proj/alfa": [{"id": "r5", "code": "P18", "project_key": "kalfa", "outcome": "done", "report_state": "analyzed", "state": "sent", "attempt": 1, "created_at": 1, "updated_at": 2, "tab_key": "k5"}],
         "C:/proj/beta": [{"id": "b1", "code": "P1", "project_key": "kbeta", "outcome": None, "report_state": "none", "state": "sent", "attempt": 1, "created_at": 1, "updated_at": 2, "tab_key": "zz-b1"},
                         {"id": "b2", "code": "P2", "project_key": "kbeta", "outcome": "done", "report_state": "available", "state": "sent", "attempt": 1, "created_at": 1, "updated_at": 2, "tab_key": "zz-b2"}]}
-CFG = {"backend": "claude", "auto_aprovar": "perguntar", "ntfy_topic": "", "ntfy_server": "", "lazy_start": True, "idle_suspend_minutes": 30, "project_folders": "",
+CFG = {"backend": "claude", "auto_aprovar": "perguntar", "lazy_start": True, "idle_suspend_minutes": 30, "project_folders": "",
        "max_attachment_mb": 50, "quick_prompts": "", "quick_prompt_cards": []}
 
 

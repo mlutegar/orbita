@@ -215,21 +215,10 @@ HIDE_TOKEN = _env_flag("CLAUDE_WEB_HIDE_TOKEN", False)          # true: não imp
 _ENV_TOKEN = os.environ.get("CLAUDE_WEB_TOKEN", "").strip()
 TOKEN = _ENV_TOKEN
 
-# Notificacoes PUSH no celular (ntfy) - chegam mesmo com a tela bloqueada.
-# Como ligar:
-#   1) Instale o app "ntfy" no iPhone (App Store, gratis).
-#   2) No app, toque em + e ASSINE este mesmo topico abaixo (NTFY_TOPIC).
-#   3) Pronto. Toda vez que o Claude pedir permissao ou terminar, chega push.
-# Deixe NTFY_TOPIC = "" para DESLIGAR as notificacoes.
-NTFY_TOPIC = "mlute-claude-7q2x9k"
-NTFY_SERVER = "https://ntfy.sh"
-# O que notificar:
-NOTIFY_ON_PERMISSION = True   # quando o Claude pede pra rodar algo (APROVAR/NEGAR)
 AVOID_BG_DEFAULT = False      # P33: padrão de "Evitar tarefas em segundo plano" (Configurações)
 LAZY_START = True             # P34: ao reabrir, o processo do Claude só sobe quando a aba é usada
 IDLE_SUSPEND_MINUTES = 30     # P34: encerra o processo de abas ociosas após N min (0 = nunca)
 SEND_DEADLINE_S = int(os.environ.get("ORBITA_SEND_DEADLINE_S") or 45)   # P10.1.45: prazo p/ a execução preparada ser enviada
-NOTIFY_ON_DONE = True         # quando o Claude termina de responder e te espera
 
 # ================ FIM DA CONFIG ================
 
@@ -888,8 +877,8 @@ def _hello_history_meta(key):
 TRANSCRIPT_ARCHIVE_DAYS = 30 # sessoes sem atividade ha N dias sao arquivadas (fora da memoria)
 
 def load_config():
-    global BACKEND, AUTO_APROVAR, NTFY_TOPIC, NTFY_SERVER
-    global NOTIFY_ON_PERMISSION, NOTIFY_ON_DONE, AVOID_BG_DEFAULT, LAZY_START, IDLE_SUSPEND_MINUTES
+    global BACKEND, AUTO_APROVAR
+    global AVOID_BG_DEFAULT, LAZY_START, IDLE_SUSPEND_MINUTES
     global PROJECT_FOLDERS, SCAN_ROOTS, QUICK_PROMPTS, PROJECT_QUICK_PROMPTS, QUICK_CARDS
     global USER_SCAN_ROOTS, USER_PROJECT_FOLDERS, ROOTS_PROMPTED
     global GEMINI_API_KEY, GEMINI_MODEL, GEMINI_PRICES
@@ -904,10 +893,6 @@ def load_config():
         if "backend" in cfg: BACKEND = cfg["backend"]
         if "codex_model" in cfg: CODEX_MODEL = str(cfg["codex_model"] or "")
         if "auto_aprovar" in cfg: AUTO_APROVAR = cfg["auto_aprovar"]
-        if "ntfy_topic" in cfg: NTFY_TOPIC = cfg["ntfy_topic"]
-        if "ntfy_server" in cfg: NTFY_SERVER = cfg["ntfy_server"]
-        if "notify_on_permission" in cfg: NOTIFY_ON_PERMISSION = cfg["notify_on_permission"]
-        if "notify_on_done" in cfg: NOTIFY_ON_DONE = cfg["notify_on_done"]
         if "avoid_bg_default" in cfg: AVOID_BG_DEFAULT = bool(cfg["avoid_bg_default"])
         if "lazy_start" in cfg: LAZY_START = bool(cfg["lazy_start"])
         if "idle_suspend_minutes" in cfg:
@@ -1177,7 +1162,6 @@ from cw.netutils import lan_ip, tailscale_ip, build_mobile_links, is_server_inst
 LAN_IP = lan_ip()
 TS_IP = tailscale_ip()
 PHONE_HOST = TS_IP or LAN_IP   # endereco que o celular deve usar
-PHONE_URL = f"http://{PHONE_HOST}:{PORT}/?t={TOKEN}"  # link p/ abrir ao tocar no push
 
 
 _IPS_CHECKED = [0.0]
@@ -1211,85 +1195,14 @@ async def _refresh_ips_async():
 def _refresh_ips():
     """Recomputa TS_IP e LAN_IP globais (chamado a cada conexão SSE para
     detectar Tailscale que conectou APÓS a inicialização do servidor)."""
-    global TS_IP, LAN_IP, PHONE_HOST, PHONE_URL
+    global TS_IP, LAN_IP, PHONE_HOST
     new_ts = tailscale_ip()
     new_lan = lan_ip()
     if new_ts != TS_IP or new_lan != LAN_IP:
         TS_IP = new_ts
         LAN_IP = new_lan
         PHONE_HOST = TS_IP or LAN_IP
-        PHONE_URL = f"http://{PHONE_HOST}:{PORT}/?t={TOKEN}"
         log.info("IPs atualizados: TS=%s LAN=%s", TS_IP, LAN_IP)
-
-
-def _ntfy_sync(title, message, tags, priority, click):
-    """Manda 1 notificacao push pro ntfy. Roda em thread (nao trava o servidor)."""
-    url = f"{NTFY_SERVER.rstrip('/')}/{NTFY_TOPIC.strip('/')}"
-    req = urllib.request.Request(url, data=(message or "").encode("utf-8"),
-                                 method="POST")
-    # Cabecalhos HTTP so aceitam ASCII; titulo fica sem acento/emoji de proposito.
-    req.add_header("Title", title)
-    req.add_header("Tags", tags)
-    req.add_header("Priority", priority)
-    if click:
-        req.add_header("Click", click)
-    urllib.request.urlopen(req, timeout=8).read()
-
-
-# P10.1.12.2: o push (ntfy) faz rede síncrona com timeout de 8 s por tentativa. No pool PADRÃO de threads (compartilhado por TODAS as rotas
-# do Órbita e do Brain) isso saturava o servidor quando o ntfy não respondia: 14-16 threads presas por 8-18 s e listas/relatórios/reanálise
-# esperando na fila (p95 de 12-21 s medido no soak da rc30; ver docs/brain/P10_1_12_2_PERFORMANCE.md). Agora: executor PRÓPRIO e pequeno
-# (nunca consome o pool compartilhado), limite de notificações pendentes e disjuntor (rede indisponível → pausa curta, sem prender threads).
-_NTFY_POOL = None
-_NTFY_LOCK = threading.Lock()
-_NTFY_PENDING = 0
-_NTFY_DOWN_UNTIL = 0.0
-NTFY_WORKERS = 2
-NTFY_MAX_PENDING = 20
-NTFY_BREAKER_S = 60.0
-
-
-def _ntfy_pool():
-    global _NTFY_POOL
-    with _NTFY_LOCK:
-        if _NTFY_POOL is None:
-            from concurrent.futures import ThreadPoolExecutor
-            _NTFY_POOL = ThreadPoolExecutor(max_workers=NTFY_WORKERS, thread_name_prefix="ntfy")
-        return _NTFY_POOL
-
-
-async def notify(title, message, tags="bell", priority="default", click=PHONE_URL):
-    """Dispara push no celular sem bloquear o resto. Tenta ate 3x com backoff, em executor dedicado (ver nota acima)."""
-    global _NTFY_PENDING, _NTFY_DOWN_UNTIL
-    if not NTFY_TOPIC:
-        return
-    if time.monotonic() < _NTFY_DOWN_UNTIL:
-        log.debug("ntfy indisponivel (disjuntor aberto): notificacao descartada")
-        return
-    with _NTFY_LOCK:
-        if _NTFY_PENDING >= NTFY_MAX_PENDING:
-            log.warning("ntfy: %d notificacoes pendentes; esta foi descartada", _NTFY_PENDING)
-            return
-        _NTFY_PENDING += 1
-    try:
-        loop = asyncio.get_running_loop()
-        delays = [0, 5, 15]  # tentativas: imediata, 5s, 15s
-        for attempt, delay in enumerate(delays):
-            if delay:
-                await asyncio.sleep(delay)
-            try:
-                await loop.run_in_executor(_ntfy_pool(), _ntfy_sync, title, message, tags, priority, click)
-                _NTFY_DOWN_UNTIL = 0.0
-                return  # sucesso — para
-            except Exception:
-                if attempt == len(delays) - 1:
-                    _NTFY_DOWN_UNTIL = time.monotonic() + NTFY_BREAKER_S
-                    log.exception("erro ao enviar ntfy (todas as tentativas falharam); pausa de %.0f s", NTFY_BREAKER_S)
-                else:
-                    log.warning("erro ntfy tentativa %d — vai tentar novamente", attempt + 1)
-    finally:
-        with _NTFY_LOCK:
-            _NTFY_PENDING -= 1
 
 
 def load_recents():
@@ -3300,13 +3213,6 @@ def make_can_use_tool(key):
                                    "key": key}
             broadcast({"type": "permission", "id": rid, "name": tool_name,
                        "summary": summary, "key": key})
-            if NOTIFY_ON_PERMISSION:
-                msg = summary if len(summary) <= 180 else summary[:180] + " ..."
-                pname = proj_name_for_key(key)
-                asyncio.create_task(notify(
-                    "Claude precisa de permissao",
-                    f"[{pname}] Quer usar: {tool_name}\n{msg}",
-                    tags="warning", priority="high"))
             allow = await fut
             return PermissionResultAllow() if allow else \
                 PermissionResultDeny(message="Negado pelo usuario")
@@ -4111,7 +4017,7 @@ def _handle_bg_system(key, msg):
             emit(key, {"type": "sys", "text": f"{icon} Tarefa em segundo plano {_bg.STATUS_LABEL.get(t['status'], t['status']).lower()}: {t['description']}{code}",
                        "bg_event": "end", "task_id": t.get("id"), "bg_status": t.get("status"), "exit_code": t.get("exit_code")})
             if note:
-                # PC: bandeja/barra de menu (sempre; só avisa se a tarefa foi longa). Celular: ntfy + aviso na aba.
+                # PC: bandeja/barra de menu (sempre; só avisa se a tarefa foi longa). Celular: aviso na aba.
                 if (t.get("ended") or 0) - (t.get("started") or 0) >= BG_NOTIFY_MIN_SECONDS:
                     title, text = bg_finish_notice(proj_name_for_key(key), t)
                     try:
@@ -4119,14 +4025,12 @@ def _handle_bg_system(key, msg):
                         _tray.notify(title, text)
                     except Exception:
                         log.exception("aviso da bandeja falhou")
-                    if NOTIFY_ON_DONE:
-                        asyncio.create_task(notify(title, text, tags="white_check_mark"))
     broadcast(_bg_state_event(key))
     if getattr(msg, "subtype", None) != "task_progress":
         _persist_pending(key, emit_update=key in _PENDING_END and not S.busy.get(key))
 
 
-BG_NOTIFY_MIN_SECONDS = 10   # só notifica (bandeja/ntfy) tarefas que duraram ao menos isso
+BG_NOTIFY_MIN_SECONDS = 10   # só notifica (bandeja) tarefas que duraram ao menos isso
 IDLE_GRACE_SECONDS = float(os.environ.get("ORBITA_WORK_GRACE_S") or 30)   # carência: espera pela reação do Claude depois que a última tarefa termina
 
 
@@ -4673,11 +4577,6 @@ async def _ask_codex_permission(key, method, params):
     S.pending_info[rid] = {"name": name, "summary": summary, "key": key, "provider": "codex"}
     broadcast({"type": "permission", "id": rid, "name": name,
                "summary": summary, "key": key, "provider": "codex"})
-    if NOTIFY_ON_PERMISSION:
-        asyncio.create_task(notify(
-            "Codex precisa de permissao",
-            f"[{proj_name_for_key(key)}] {name}\n{summary[:180]}",
-            tags="warning", priority="high"))
     try:
         return bool(await fut)
     finally:
@@ -4927,17 +4826,6 @@ def _record_cost(key, cost, completed=False, last_text="", notify_label="Claude"
                    "by_day": S.usage["by_day"],
                    "tab_usd": S.tab_usd,
                    "estimated": estimated})
-    if NOTIFY_ON_DONE and completed:
-        preview = last_text.strip().replace("\n", " ")
-        if len(preview) > 180:
-            preview = preview[:180] + " ..."
-        pname = proj_name_for_key(key)
-        asyncio.create_task(notify(
-            f"{notify_label} terminou de responder",
-            f"[{pname}] " + (preview or "Toque para abrir e ver a resposta."),
-            tags="white_check_mark", priority="default"))
-
-
 # ---------------------------------------------------------------------------
 # Agentes (subagentes spawned pelo Claude via tool "Agent")
 # ---------------------------------------------------------------------------
@@ -9292,14 +9180,6 @@ async def api_pipeline_set(request):
     save_pipeline(S.pipelines)
     broadcast({"type": "pipeline", "key": key, "pipeline": pipeline if (pipeline and pipeline.get("active")) else None})
 
-    # Feature 8: ntfy quando implementação conclui e entra em modo de teste
-    if new_stage == "testando" and prev_stage != "testando" and NTFY_TOPIC:
-        tab_name = proj_name_for_key(key) if key in S.paths else key.split("::")[-2].split("/")[-1] if "::" in key else key
-        asyncio.create_task(notify(
-            "🧪 Implementação concluída!",
-            f'[{tab_name}] Teste a implementação e confirme no app.',
-            tags="white_check_mark", priority="high"))
-
     # Feature 5: salvar histórico quando pipeline finaliza
     if new_stage == "finalizado" and prev_stage != "finalizado":
         import time as _time
@@ -9362,10 +9242,6 @@ async def api_config_get(request):
         "codex_model": CODEX_MODEL,
         "codex_available": HAS_CODEX,
         "auto_aprovar": AUTO_APROVAR,
-        "ntfy_topic": NTFY_TOPIC,
-        "ntfy_server": NTFY_SERVER,
-        "notify_on_permission": NOTIFY_ON_PERMISSION,
-        "notify_on_done": NOTIFY_ON_DONE,
         "avoid_bg_default": AVOID_BG_DEFAULT,
         "lazy_start": LAZY_START,
         "idle_suspend_minutes": IDLE_SUSPEND_MINUTES,
@@ -10333,10 +10209,6 @@ async def api_config_post(request):
     cfg = {
         "backend": body.get("backend", BACKEND),
         "auto_aprovar": body.get("auto_aprovar", AUTO_APROVAR),
-        "ntfy_topic": body.get("ntfy_topic", NTFY_TOPIC),
-        "ntfy_server": body.get("ntfy_server", NTFY_SERVER),
-        "notify_on_permission": bool(body.get("notify_on_permission")),
-        "notify_on_done": bool(body.get("notify_on_done")),
         "avoid_bg_default": bool(body.get("avoid_bg_default", AVOID_BG_DEFAULT)),
         "lazy_start": bool(body.get("lazy_start", LAZY_START)),
         "idle_suspend_minutes": max(0, min(1440, int(body.get("idle_suspend_minutes", IDLE_SUSPEND_MINUTES) or 0))),
@@ -14304,11 +14176,12 @@ def _with_availability(payload):
 # async): com a rede lenta/indisponível travava o servidor inteiro (medido: travamento de 262 ms em rede boa; segundos em rede ruim).
 # Agora vai para um executor próprio e pequeno, sem tocar o loop nem o pool compartilhado.
 _NET_POOL = None
+_NET_LOCK = threading.Lock()
 
 
 def _net_pool():
     global _NET_POOL
-    with _NTFY_LOCK:
+    with _NET_LOCK:
         if _NET_POOL is None:
             from concurrent.futures import ThreadPoolExecutor
             _NET_POOL = ThreadPoolExecutor(max_workers=2, thread_name_prefix="extnet")

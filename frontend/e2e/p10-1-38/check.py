@@ -60,7 +60,7 @@ WRAP = {"C:/proj/projeto-alfa": [{"run_id": "a1", "code": "P1", "attempt": 1, "s
         "C:/proj/projeto-beta": [{"run_id": "b1", "code": "P9", "attempt": 1, "suggest": True, "tab_key": "zz-b1"}]}
 MSGS = {"C:/proj/projeto-alfa": 0, "C:/proj/projeto-beta": 2}
 
-CFG = {"backend": "claude", "auto_aprovar": "perguntar", "ntfy_topic": "", "ntfy_server": "", "lazy_start": True, "idle_suspend_minutes": 30, "project_folders": "",
+CFG = {"backend": "claude", "auto_aprovar": "perguntar", "lazy_start": True, "idle_suspend_minutes": 30, "project_folders": "",
        "max_attachment_mb": 50, "quick_prompts": "", "quick_prompt_cards": []}
 UPDATE = {"on": False}
 

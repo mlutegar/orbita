@@ -19,7 +19,7 @@ Uso pessoal/profissional do autor (mlutegar) e usuários técnicos que já têm 
 ### Reais (código + testes) [C]
 - Abas/sessões Claude Code (SDK), grupos, tags, abas fechadas reabríveis, duplicar aba, abas fantasma tratadas (P61), pasta sumida (P62), lazy-start de abas (P34).
 - Chat com streaming SSE, anexos/imagens/PDF, fila de prompts, rascunhos sincronizados, histórico paginado, busca de transcrições, fork/export de sessão.
-- Permissões por ferramenta (perguntar / edições / tudo / plano), notificação (ntfy).
+- Permissões por ferramenta (perguntar / edições / tudo / plano).
 - Terminal remoto, gerenciador de portas e proxy `/proxy/{port}`.
 - Login e-mail+senha (PostgreSQL ou SQLite embutido), sessões 30 dias, pareamento por QR, dispositivos, rate limit, hardening (P54).
 - Instalador Windows/Mac, atualizador assinado (ed25519), bandeja, janela própria (pywebview).

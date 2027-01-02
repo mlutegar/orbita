@@ -65,7 +65,7 @@ PROJECTS = {"folders": [{"path": "C:/proj/alfa", "name": "alfa"}, {"path": "C:/p
 # lista SEM o id do modelo da aba: o nome vem do fallback (bug "Sonnet 5 5")
 MODELS = {"claude": {"models": [
     {"id": "claude-opus-5-5", "name": "Claude Opus 5.5", "description": "x", "input_mtok": 5.0, "output_mtok": 25.0, "context": "1M"}]}}
-CFG = {"backend": "claude", "auto_aprovar": "perguntar", "ntfy_topic": "", "ntfy_server": "", "lazy_start": True,
+CFG = {"backend": "claude", "auto_aprovar": "perguntar", "lazy_start": True,
        "idle_suspend_minutes": 30, "project_folders": "", "max_attachment_mb": 50,
        "quick_prompts": "\n".join(LEGACY), "quick_prompt_cards": CARDS}
 ME = {"db_enabled": True, "id": 1, "email": "michel@exemplo.com", "name": "Michel", "is_admin": True}

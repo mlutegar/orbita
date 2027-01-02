@@ -52,7 +52,7 @@ HELLO = {"type": "hello", "tabs": TABS, "auto": True, "auto_level": "tudo", "bac
          "session_usd": 0, "total_usd": 0, "by_project": {}, "by_day": {}, "tab_usd": {}, "tags": {}, "ts_ip": "", "lan_ip": "",
          "contexts": {}, "session_contexts": {}, "closed_tabs": [],
          "groups": {"groups": {}, "assign": {}, "order": [], "collapsed": [], "active_key": "C:/proj/alfa::s1"}}
-CFG = {"backend": "claude", "auto_aprovar": "perguntar", "ntfy_topic": "", "ntfy_server": "", "lazy_start": True,
+CFG = {"backend": "claude", "auto_aprovar": "perguntar", "lazy_start": True,
        "idle_suspend_minutes": 30, "project_folders": "", "max_attachment_mb": 50, "quick_prompts": "", "quick_prompt_cards": []}
 NOTES = "- Atualização remota pelo celular (P3.3).\n- Reconexão automática depois de reiniciar.\n- Correções de estabilidade."
 IDLE = {"known": True, "idle": True, "busy_tabs": 0, "queued_blocking": 0, "queued_idle": 0, "running_tools": 0, "pending_ops": 0, "reasons": []}

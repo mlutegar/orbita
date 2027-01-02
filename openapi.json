@@ -1050,18 +1050,6 @@
                     "auto_aprovar": {
                       "type": "boolean"
                     },
-                    "ntfy_topic": {
-                      "type": "string"
-                    },
-                    "ntfy_server": {
-                      "type": "string"
-                    },
-                    "notify_on_permission": {
-                      "type": "boolean"
-                    },
-                    "notify_on_done": {
-                      "type": "boolean"
-                    },
                     "project_folders": {
                       "type": "string"
                     },
@@ -1101,18 +1089,6 @@
                     ]
                   },
                   "auto_aprovar": {
-                    "type": "boolean"
-                  },
-                  "ntfy_topic": {
-                    "type": "string"
-                  },
-                  "ntfy_server": {
-                    "type": "string"
-                  },
-                  "notify_on_permission": {
-                    "type": "boolean"
-                  },
-                  "notify_on_done": {
                     "type": "boolean"
                   },
                   "project_folders": {

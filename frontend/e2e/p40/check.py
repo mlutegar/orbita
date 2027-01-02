@@ -46,7 +46,7 @@ PROJECTS = {"folders": [], "quick": [], "default_parent": "C:/proj", "scan_roots
             "roots_setup": {"needed": False, "suggestions": []}}
 MODELS = {"claude": {"models": [
     {"id": "claude-sonnet-5-5", "name": "Claude Sonnet 5.5", "description": "x", "input_mtok": 2.0, "output_mtok": 10.0, "context": "1M"}]}}
-CFG = {"backend": "claude", "auto_aprovar": "perguntar", "ntfy_topic": "", "ntfy_server": "", "lazy_start": True,
+CFG = {"backend": "claude", "auto_aprovar": "perguntar", "lazy_start": True,
        "idle_suspend_minutes": 30, "project_folders": "", "quick_prompts": "", "max_attachment_mb": 50}
 ME = {"db_enabled": True, "id": 1, "email": "michel@exemplo.com", "name": "Michel", "is_admin": True}
 DEVICES = {"devices": [

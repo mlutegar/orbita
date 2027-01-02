@@ -90,7 +90,6 @@ def env(monkeypatch, tmp_path):
     monkeypatch.setattr(cw, "set_claude_session_id", lambda *a: None)
     monkeypatch.setattr(cw, "mark_session_meta_dirty", lambda: None)
     monkeypatch.setattr(cw, "scan_url", lambda *a, **k: None)
-    monkeypatch.setattr(cw, "NOTIFY_ON_DONE", False)
     monkeypatch.setattr(cw, "MODEL_STATUS", model_status.ModelStatus(str(tmp_path / "ms.json")))
     monkeypatch.setattr(cw, "BG", bg_tasks.BgTasks())
     cw.S.session_meta = {KEY: {"claude_model": "claude-opus-4-6"}}

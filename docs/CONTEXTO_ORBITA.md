@@ -20,7 +20,7 @@ Notas do Obsidian: `obsidian-orbita/` (0-Painel, 1-Autenticacao, 2-Banco-de-Dado
   - `frontend/src/{components,context,hooks,utils}` · `claude_web_attachments/`, `claude_web_history/`
   - `obsidian-orbita/`, `obsidian-gerenciar_claude_no_iphone/`
 - **Arquitetura:** SPA ↔ API REST + SSE (`/api/events`) ↔ Starlette (auth_middleware central) ↔ Claude SDK/CLI, PostgreSQL (auth e histórico semântico) e arquivos JSON/JSONL locais (estado de runtime).
-- **Integrações:** Anthropic/Claude (SDK/CLI), Codex (opcional), Gemini (opcional, não confirmado em código), OpenAI (chave), ntfy.sh (não confirmado), Whisper (`/api/transcribe`, opcional), Tailscale (detecção de IP). Pagamentos: nenhum.
+- **Integrações:** Anthropic/Claude (SDK/CLI), Codex (opcional), Gemini (opcional, não confirmado em código), OpenAI (chave), Whisper (`/api/transcribe`, opcional), Tailscale (detecção de IP). Pagamentos: nenhum.
 
 ## 3. Dados
 - **Banco:** PostgreSQL 16 + pgvector (docker `pgvector/pgvector:pg16`). Sem ORM, asyncpg com SQL parametrizado, pool 2–10.

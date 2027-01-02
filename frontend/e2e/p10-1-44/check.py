@@ -52,7 +52,7 @@ HELLO = {"type": "hello", "tabs": TABS, "auto": True, "auto_level": "tudo", "bac
          "groups": {"groups": {}, "assign": {}, "order": [], "collapsed": [], "active_key": "k1"}}
 BRAIN_CFG = {"ok": True, "global_active": True, "global_base_id": None, "projects": [
     {"path": "C:/proj/projeto-alfa", "name": "projeto-alfa", "available": True, "active": True}, {"path": "C:/proj/projeto-beta", "name": "projeto-beta", "available": True, "active": True}]}
-CFG = {"backend": "claude", "auto_aprovar": "perguntar", "ntfy_topic": "", "ntfy_server": "", "lazy_start": True, "idle_suspend_minutes": 30, "project_folders": "",
+CFG = {"backend": "claude", "auto_aprovar": "perguntar", "lazy_start": True, "idle_suspend_minutes": 30, "project_folders": "",
        "max_attachment_mb": 50, "quick_prompts": "", "quick_prompt_cards": []}
 UPDATE = {"on": False}
 

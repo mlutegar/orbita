@@ -25,7 +25,6 @@ def env(monkeypatch):
     sent, tray = [], []
     monkeypatch.setattr(cw, "broadcast", lambda ev: sent.append(ev))
     monkeypatch.setattr(cw, "emit", lambda key, ev: None)
-    monkeypatch.setattr(cw, "NOTIFY_ON_DONE", False)
     monkeypatch.setattr(cw, "BG", bg_tasks.BgTasks(clock=lambda: clock[0]))
     monkeypatch.setattr(cw, "proj_name_for_key", lambda k: "Minha aba")
     import cw.tray as tray_mod

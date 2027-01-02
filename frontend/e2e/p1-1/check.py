@@ -41,7 +41,7 @@ HELLO = {"type": "hello", "tabs": [TAB], "auto": True, "auto_level": "tudo", "ba
          "session_usd": 0, "total_usd": 0, "by_project": {}, "by_day": {}, "tab_usd": {}, "tags": {}, "ts_ip": "", "lan_ip": "",
          "contexts": {}, "session_contexts": {}, "closed_tabs": [],
          "groups": {"groups": {}, "assign": {}, "order": [], "collapsed": [], "active_key": "k1"}}
-CFG = {"backend": "claude", "auto_aprovar": "perguntar", "ntfy_topic": "", "ntfy_server": "", "lazy_start": True,
+CFG = {"backend": "claude", "auto_aprovar": "perguntar", "lazy_start": True,
        "idle_suspend_minutes": 30, "project_folders": "", "max_attachment_mb": 50, "quick_prompts": "", "quick_prompt_cards": []}
 RT = {"local": True, "orbita_version": "0.2.0-rc17", "sdk_version": "0.2.189", "os": "darwin", "arch": "arm64",
       "effective": {"version": "2.1.251", "origin": "externo", "kind": "externo"},

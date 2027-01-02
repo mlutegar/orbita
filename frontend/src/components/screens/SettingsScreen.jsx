@@ -63,10 +63,6 @@ function applyFontSize(px) {
 const defaultCfg = {
   backend: 'claude',
   auto_aprovar: 'perguntar',
-  ntfy_topic: '',
-  ntfy_server: '',
-  notify_on_permission: false,
-  notify_on_done: false,
   avoid_bg_default: false,
   lazy_start: true,
   idle_suspend_minutes: 30,
@@ -114,7 +110,6 @@ const SECTIONS = [
   { id: 'quickprompts', icon: <Icon name="zap" />, label: 'Quick Prompts' },
   { id: 'projetos', icon: <Icon name="folder" />, label: 'Projetos' },
   { id: 'atualizacoes', icon: <Icon name="refresh" />, label: 'Atualizações' },
-  { id: 'notificacoes', icon: <Icon name="bell" />, label: 'Notificações' },
   { id: 'telegram', icon: <Icon name="send" />, label: 'Telegram' },
   { id: 'memoria', icon: <Icon name="drive" />, label: 'Memória e processos' },
   { id: 'diagnostico', icon: <Icon name="stethoscope" />, label: 'Diagnóstico' },
@@ -127,7 +122,7 @@ const SECTIONS = [
   { id: 'admin-cadastro', icon: <Icon name="user" />, label: 'Cadastro', needsAdmin: true },
   { id: 'admin-gateway', icon: <Icon name="lock" />, label: 'Acesso do gateway', needsAdmin: true },
 ]
-const CFG_SECTIONS = ['geral', 'abas', 'projetos', 'notificacoes', 'memoria']   // têm campos do /api/config
+const CFG_SECTIONS = ['geral', 'abas', 'projetos', 'memoria']   // têm campos do /api/config
 
 export default function SettingsScreen({ active }) {
   const { state, dispatch } = useApp()
@@ -338,15 +333,6 @@ export default function SettingsScreen({ active }) {
         </>
       )
       case 'atualizacoes': return <UpdatePanel />
-      case 'notificacoes': return (
-        <Card icon="bell" title="Notificações push (NTFY)" desc="Avisos no celular quando o Claude precisa de você ou termina.">
-          <Field label="Tópico NTFY"><input className="txt" value={cfg.ntfy_topic} onChange={e => set('ntfy_topic', e.target.value)} /></Field>
-          <Field label="Servidor NTFY"><input className="txt" value={cfg.ntfy_server} onChange={e => set('ntfy_server', e.target.value)} /></Field>
-          <div style={{ height: 6 }} />
-          <Toggle checked={cfg.notify_on_permission} onChange={v => set('notify_on_permission', v)} label="Notificar permissões (aprovar/negar)" />
-          <Toggle checked={cfg.notify_on_done} onChange={v => set('notify_on_done', v)} label="Notificar resposta concluída" />
-        </Card>
-      )
       case 'memoria': return (
         <Card icon="drive" title="Memória e processos" desc="Economize memória com muitas abas abertas.">
           <Toggle testId="lazy-start" checked={cfg.lazy_start !== false} onChange={v => set('lazy_start', v)}
